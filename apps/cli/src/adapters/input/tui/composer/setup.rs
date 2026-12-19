@@ -24,6 +24,13 @@ impl Composer {
         Composer { agents, ..self }
     }
 
+    /// Describes `/terminal-setup` in the menu with `description`, in this catalog and the ones
+    /// that replace it.
+    pub fn set_terminal_setup(&mut self, description: String) {
+        self.catalog.describe("terminal-setup", &description);
+        self.terminal_setup = Some(description);
+    }
+
     /// Whether this launch configured any MCP server; without one `/mcp` keeps its old answer.
     pub fn set_mcp_configured(&mut self, configured: bool) {
         self.mcp_configured = configured;
@@ -92,6 +99,9 @@ impl Composer {
     /// so recover the highlighted contribution before replacing either.
     pub fn set_catalog(&mut self, mut catalog: Catalog, now: Instant) {
         catalog.set_classic(self.classic);
+        if let Some(description) = &self.terminal_setup {
+            catalog.describe("terminal-setup", description);
+        }
         self.column = listed_column(&catalog);
         let selected = match self.list.take() {
             Some(List::Commands { found, selected }) => selected.map(|at| {

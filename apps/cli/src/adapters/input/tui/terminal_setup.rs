@@ -1,0 +1,386 @@
+//! `/terminal-setup`: the rows it prints under its line, in the terminal's own wording, and the
+//! files it writes there: the Shift+Enter key binding of an editor of the VS Code family with its
+//! scrolling and GPU settings, Alacritty's or Zed's (fixtures/terminal/terminal-setup-120x40.json).
+//! A file the setup changes is copied first to `<file>.<8 hex digits>.bak`. Once a binding is
+//! installed or found, the global state file records `shiftEnterKeyBindingInstalled`.
+
+mod jsonc;
+
+use std::env;
+use std::fs;
+use std::hash::{BuildHasher, RandomState};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use serde_json::Value;
+
+use self::jsonc::Step;
+use crate::adapters::output::profile;
+use crate::domain::terminal::{self, Editor, Setup};
+
+const SCROLLING: &str = "terminal.integrated.mouseWheelScrollSensitivity";
+const GPU: &str = "terminal.integrated.gpuAcceleration";
+/// The sequence the bindings send for Shift+Enter: Esc and a carriage return.
+const NEWLINE: &str = "\u{1b}\r";
+
+const NO_CONFIGURATION: &str = "No configuration needed. Just use Shift+Enter to add newlines.";
+const TMUX: &str = "Inside tmux, Shift+Enter also needs these lines in ~/.tmux.conf:
+  set -s extended-keys on
+  set -as terminal-features 'xterm*:extkeys'
+Then run tmux source-file ~/.tmux.conf, detach and reattach, and restart Ryuzi.";
+
+/// Where the setup reads and writes: the home folder, and the values of `APPDATA` and
+/// `XDG_CONFIG_HOME`.
+struct Places {
+    home: PathBuf,
+    app_data: Option<PathBuf>,
+    config_home: Option<PathBuf>,
+}
+
+/// A variable of this process's environment; an empty one counts as unset.
+fn var(name: &str) -> Option<String> {
+    env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+/// The menu's description of `/terminal-setup` for the terminal this process runs in.
+pub fn description_here() -> String {
+    terminal::setup_description(terminal::identity(var).as_deref())
+}
+
+/// Runs the setup for the terminal this process runs in and returns the rows it prints. The
+/// answer to the kitty keyboard query is not read: Windows Terminal counts as older than 1.25.
+pub fn run_here() -> Vec<String> {
+    let identity = terminal::identity(var);
+    let setup = terminal::setup(identity.as_deref(), false);
+    let places = Places {
+        home: profile::home_dir().unwrap_or_default(),
+        app_data: var("APPDATA").map(PathBuf::from),
+        config_home: var("XDG_CONFIG_HOME").map(PathBuf::from),
+    };
+    run(
+        &setup,
+        var("TERM_PROGRAM").as_deref() == Some("tmux"),
+        &places,
+    )
+}
+
+/// Runs `setup` and returns the rows it prints. `tmux` says whether `TERM_PROGRAM` is `tmux`.
+fn run(setup: &Setup, tmux: bool, places: &Places) -> Vec<String> {
+    let closing = match tmux {
+        true => TMUX,
+        false => NO_CONFIGURATION,
+    };
+    let text = match setup {
+        Setup::Native(name) => {
+            format!("Shift+Enter is natively supported in {name}.\n\n{closing}")
+        }
+        Setup::OlderWindowsTerminal => "Shift+Enter needs Windows Terminal 1.25 or later, and this looks like an older version.
+
+To add a newline here, press Ctrl+J, or type a backslash and press Enter. For Shift+Enter, update Windows Terminal, or install Windows Terminal Preview if no update reaches 1.25.".to_owned(),
+        Setup::Elsewhere { terminal } => {
+            let terminal = terminal.as_deref().unwrap_or("your current terminal");
+            let tmux = match tmux {
+                true => format!("\n\n{TMUX}"),
+                false => String::new(),
+            };
+            format!("Terminal setup can't run from {terminal}.
+
+This command sets up Shift+Enter for multi-line prompts.
+You can already use backslash (\\) + return to add newlines.
+
+To set up the shortcut (optional):
+1. Exit tmux/screen temporarily
+2. Run /terminal-setup directly in one of these terminals:
+   • IDE: VSCode, Cursor, Devin Desktop, Zed
+   • Other: Alacritty
+3. Return to tmux/screen - settings will persist
+
+iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively.{tmux}")
+        }
+        Setup::Editor(editor) => installed(editor_setup(*editor, &places.home)),
+        Setup::Alacritty => installed(alacritty(places)),
+        Setup::Zed => installed(zed(places)),
+    };
+    let text = text.strip_suffix('\n').unwrap_or(&text);
+    text.split('\n').map(str::to_owned).collect()
+}
+
+/// The message of a setup that installs a binding, which the global state then records; a
+/// failure is its own message and records nothing.
+fn installed(outcome: Result<String, String>) -> String {
+    match outcome {
+        Ok(message) => {
+            let _ = profile::record_shift_enter_binding();
+            message
+        }
+        Err(message) => message,
+    }
+}
+
+/// The editor's settings folder: the first of its folders under the home's roaming
+/// application data that exists, else the last.
+fn editor_folder(editor: Editor, home: &Path) -> PathBuf {
+    let roaming = home.join("AppData").join("Roaming");
+    let folders = editor.folders();
+    folders
+        .iter()
+        .map(|folder| roaming.join(folder).join("User"))
+        .find(|folder| folder.exists())
+        .unwrap_or_else(|| roaming.join(folders[folders.len() - 1]).join("User"))
+}
+
+fn editor_setup(editor: Editor, home: &Path) -> Result<String, String> {
+    let folder = editor_folder(editor, home);
+    let name = editor.name();
+    let mut message = keybinding(name, &folder)
+        .map_err(|_| format!("Couldn't install the {name} terminal Shift+Enter key binding"))?;
+    let settings = folder.join("settings.json");
+    message.push_str(&setting(name, &settings, SCROLLING, Value::from(3)));
+    message.push_str(&setting(name, &settings, GPU, Value::from("off")));
+    Ok(message)
+}
+
+fn keybinding(name: &str, folder: &Path) -> io::Result<String> {
+    fs::create_dir_all(folder)?;
+    let path = folder.join("keybindings.json");
+    let see = format!("See {}\n", path.display());
+    let (text, existed) = read(&path)?;
+    if existed {
+        let backup = backup_path(&path);
+        if fs::copy(&path, &backup).is_err() {
+            return Ok(format!(
+                "Couldn't back up your {name} terminal keybindings, so they weren't changed.\n{see}Backup path: {}\n",
+                backup.display()
+            ));
+        }
+    }
+    let text = text.unwrap_or_else(|| "[]".to_owned());
+    let bindings = match jsonc::parse(&text) {
+        Some(Value::Array(bindings)) => bindings,
+        _ => Vec::new(),
+    };
+    let binding = serde_json::json!({
+        "key": "shift+enter",
+        "command": "workbench.action.terminal.sendSequence",
+        "args": { "text": NEWLINE },
+        "when": "terminalFocus"
+    });
+    let same = |found: &&Value| {
+        ["key", "command", "when"]
+            .iter()
+            .all(|member| found.get(member) == binding.get(member))
+    };
+    if let Some(found) = bindings.iter().find(same) {
+        return Ok(match found["args"]["text"] == binding["args"]["text"] {
+            true => format!("{name} terminal Shift+Enter key binding already configured\n{see}"),
+            false => format!(
+                "{name} already has a Shift+Enter terminal binding with different args; leaving it as-is.\n{see}"
+            ),
+        });
+    }
+    let written = match jsonc::insert(&text, &[], None, &binding, 4) {
+        Some(written) => written,
+        None => pretty(&Value::Array(vec![binding])),
+    };
+    fs::write(&path, written)?;
+    Ok(format!(
+        "Installed {name} terminal Shift+Enter key binding\n{see}"
+    ))
+}
+
+/// Sets `key` in the editor's settings file at `path` unless it already holds it.
+fn setting(name: &str, path: &Path, key: &str, value: Value) -> String {
+    let see = format!("See {}\n", path.display());
+    let advice = match key {
+        SCROLLING => format!("For smoother scrolling, set \"{SCROLLING}\": 3 in {name} settings.\n"),
+        _ => format!(
+            "To fix garbled text, set \"{GPU}\": \"off\" in {name} settings (undo: set it back to \"auto\").\n"
+        ),
+    };
+    let failed = format!("Couldn't update {name} settings.json.\n{advice}");
+    let Ok((text, existed)) = read(path) else {
+        return failed;
+    };
+    let text = text.unwrap_or_else(|| "{}".to_owned());
+    let Some(Value::Object(settings)) = jsonc::parse(&text) else {
+        return format!("{name} settings.json isn't a JSON object; not modifying it.\n{advice}");
+    };
+    match key {
+        SCROLLING if settings.contains_key(key) => {
+            return format!("{name} {SCROLLING} already set; leaving as-is\n{see}")
+        }
+        GPU if settings.get(key) == Some(&value) => {
+            return format!("{name} GPU acceleration already off; leaving as-is\n{see}")
+        }
+        _ => {}
+    }
+    let Some(written) = jsonc::insert(&text, &[], Some(key), &value, 4) else {
+        return failed;
+    };
+    if existed && fs::copy(path, backup_path(path)).is_err() {
+        return format!("Couldn't back up {name} settings.json; not modifying it.\n{advice}");
+    }
+    if fs::write(path, written).is_err() {
+        return failed;
+    }
+    match key {
+        SCROLLING => format!("Set {name} terminal scroll sensitivity to 3\n{see}"),
+        _ => format!(
+            "Turned off {name} GPU acceleration to fix garbled text\nReload the {name} window to apply. Undo: set \"{GPU}\" back to \"auto\".\n{see}"
+        ),
+    }
+}
+
+fn alacritty(places: &Places) -> Result<String, String> {
+    let mut candidates = vec![match &places.config_home {
+        Some(config) => config.join("alacritty").join("alacritty.toml"),
+        None => places
+            .home
+            .join(".config")
+            .join("alacritty")
+            .join("alacritty.toml"),
+    }];
+    if let Some(app_data) = &places.app_data {
+        candidates.push(app_data.join("alacritty").join("alacritty.toml"));
+    }
+    let failed = || "Couldn't install the Alacritty Shift+Enter key binding".to_owned();
+    let mut found = None;
+    for candidate in &candidates {
+        match fs::read_to_string(candidate) {
+            Ok(text) => {
+                found = Some((candidate.clone(), text));
+                break;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => return Err(failed()),
+        }
+    }
+    let (path, text) = match found {
+        Some((path, text)) => {
+            let see = format!("See {}\n", path.display());
+            if text.contains("mods = \"Shift\"") && text.contains("key = \"Return\"") {
+                return Ok(format!(
+                    "Alacritty Shift+Enter key binding already configured\n{see}"
+                ));
+            }
+            let backup = backup_path(&path);
+            if fs::copy(&path, &backup).is_err() {
+                return Ok(format!(
+                    "Couldn't back up your Alacritty config, so nothing was changed.\n{see}Backup path: {}\n",
+                    backup.display()
+                ));
+            }
+            (path, text)
+        }
+        None => {
+            let path = candidates.swap_remove(0);
+            fs::create_dir_all(path.parent().unwrap()).map_err(|_| failed())?;
+            (path, String::new())
+        }
+    };
+    let mut written = text;
+    if !written.is_empty() && !written.ends_with('\n') {
+        written.push('\n');
+    }
+    written.push_str(
+        "\n[[keyboard.bindings]]\nkey = \"Return\"\nmods = \"Shift\"\nchars = \"\\u001B\\r\"\n",
+    );
+    fs::write(&path, written).map_err(|_| failed())?;
+    Ok(format!(
+        "Installed Alacritty Shift+Enter key binding\nRestart Alacritty if Shift+Enter doesn't work yet\nSee {}\n",
+        path.display()
+    ))
+}
+
+fn zed(places: &Places) -> Result<String, String> {
+    let folder = places.home.join(".config").join("zed");
+    let path = folder.join("keymap.json");
+    let see = format!("See {}\n", path.display());
+    let failed = || "Couldn't install the Zed Shift+Enter key binding".to_owned();
+    let by_hand = format!(
+        "To add the binding yourself, add this block to the keymap array in {}:\n{{ \"context\": \"Terminal\", \"bindings\": {{ \"shift-enter\": [\"terminal::SendText\", \"\\u001b\\r\"] }} }}\n",
+        path.display()
+    );
+    let installed = format!("Installed Zed Shift+Enter key binding\n{see}");
+    fs::create_dir_all(&folder).map_err(|_| failed())?;
+    let (text, _) = read(&path).map_err(|_| failed())?;
+    let sequence = serde_json::json!(["terminal::SendText", NEWLINE]);
+    let block = serde_json::json!({
+        "context": "Terminal",
+        "bindings": { "shift-enter": sequence }
+    });
+    let text = text.unwrap_or_default();
+    if text.trim().is_empty() {
+        let mut written = serde_json::to_string_pretty(&Value::Array(vec![block])).unwrap();
+        written.push('\n');
+        fs::write(&path, written).map_err(|_| failed())?;
+        return Ok(installed);
+    }
+    let Some(Value::Array(blocks)) = jsonc::parse(&text) else {
+        return Err(format!(
+            "Your Zed keymap isn't a readable list of keybindings, so it was left unchanged.\n{by_hand}"
+        ));
+    };
+    let terminal = |block: &Value| block["context"] == "Terminal" && block["bindings"].is_object();
+    if blocks
+        .iter()
+        .any(|block| terminal(block) && block["bindings"].get("shift-enter").is_some())
+    {
+        return Ok(format!(
+            "Zed Shift+Enter key binding already configured\n{see}"
+        ));
+    }
+    if fs::copy(&path, backup_path(&path)).is_err() {
+        return Err(format!(
+            "Couldn't back up your Zed keymap; not modifying it.\n{by_hand}"
+        ));
+    }
+    let edited = match blocks.iter().position(terminal) {
+        Some(at) => jsonc::insert(
+            &text,
+            &[Step::Index(at), Step::Key("bindings")],
+            Some("shift-enter"),
+            &sequence,
+            2,
+        ),
+        None => jsonc::insert(&text, &[], None, &block, 2),
+    };
+    match edited {
+        Some(written) => {
+            fs::write(&path, written).map_err(|_| failed())?;
+            Ok(installed)
+        }
+        None => Err(format!(
+            "Couldn't update your Zed keymap, so it was left unchanged.\n{by_hand}"
+        )),
+    }
+}
+
+/// The file's text, `None` when it is missing, and whether it existed.
+fn read(path: &Path) -> io::Result<(Option<String>, bool)> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok((Some(text), true)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok((None, false)),
+        Err(error) => Err(error),
+    }
+}
+
+/// `<path>.<8 hex digits>.bak`.
+fn backup_path(path: &Path) -> PathBuf {
+    let random = RandomState::new().hash_one(Instant::now()) as u32;
+    PathBuf::from(format!("{}.{random:08x}.bak", path.display()))
+}
+
+/// `value` as JSON with four spaces a level.
+fn pretty(value: &Value) -> String {
+    let two = serde_json::to_string_pretty(value).unwrap();
+    let lines: Vec<String> = two
+        .lines()
+        .map(|line| {
+            let body = line.trim_start_matches(' ');
+            format!("{}{body}", " ".repeat(2 * (line.len() - body.len())))
+        })
+        .collect();
+    lines.join("\n")
+}

@@ -133,6 +133,8 @@ pub enum Effect {
     Permissions {
         line: String,
     },
+    /// `/terminal-setup`, typed as `line`.
+    TerminalSetup(String),
     /// `/add-dir <path>`, or bare `/add-dir` with `path` empty, typed as `line`.
     AddDirectory {
         path: String,

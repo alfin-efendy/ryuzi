@@ -285,6 +285,17 @@ pub fn record_backslash_return() -> io::Result<()> {
     Ok(())
 }
 
+/// Records that `/terminal-setup` installed or found the terminal's Shift+Enter key binding, as
+/// `shiftEnterKeyBindingInstalled` (fixtures/terminal/terminal-setup-120x40.json).
+pub fn record_shift_enter_binding() -> io::Result<()> {
+    if let Some(path) = state_file() {
+        update_file(&path, |state| {
+            state.insert("shiftEnterKeyBindingInstalled".into(), Value::Bool(true));
+        })?;
+    }
+    Ok(())
+}
+
 /// The answers to the environment key dialog, each kept as the key's fingerprint, never the key
 /// (ADR 0010).
 const KEY_RESPONSES: &str = "customApiKeyResponses";

@@ -21,7 +21,8 @@ use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::terminal::{self, Console, Event};
 use super::view::{self, DraftView, Entry, Frame};
 use super::{
-    draft, editor, export, help, hooks_panel, plugin_panel, quit, resume, skill_panel, wrap, Ending,
+    draft, editor, export, help, hooks_panel, plugin_panel, quit, resume, skill_panel,
+    terminal_setup, wrap, Ending,
 };
 use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
@@ -386,6 +387,7 @@ impl Shell<'_> {
                     | Effect::Model { .. }
                     | Effect::Permissions { .. }
                     | Effect::AddDirectory { .. }
+                    | Effect::TerminalSetup(_)
                     | Effect::Switch(..)
                     | Effect::Transcript(_)
             ) {
@@ -460,6 +462,11 @@ impl Shell<'_> {
                 Effect::Permissions { line } => {
                     self.housekeep();
                     self.conversation.permissions(line)
+                }
+                Effect::TerminalSetup(line) => {
+                    let result = terminal_setup::run_here();
+                    self.transcript.push(Entry::Submitted { line, result });
+                    self.scroll = 0;
                 }
                 Effect::AddDirectory { path, line } => {
                     self.housekeep();
@@ -1411,6 +1418,7 @@ impl Shell<'_> {
                         | Effect::Logout { .. }
                         | Effect::Model { .. }
                         | Effect::Permissions { .. }
+                        | Effect::TerminalSetup(_)
                         | Effect::AddDirectory { .. } => {}
                     }
                 }
