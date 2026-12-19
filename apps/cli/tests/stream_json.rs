@@ -3569,3 +3569,310 @@ fn assert_live_turns(records: &[Json], turns: usize, model: &str) {
     assert!(rest.is_empty(), "{:?}", kinds(rest));
     assert_one_session(records);
 }
+
+/// The comparator's built-in helper model, which the summary fixture's helper requests name; a
+/// run of Ryuzi names it with `ANTHROPIC_SMALL_FAST_MODEL` (ADR 0042).
+const HELPER_MODEL: &str = "claude-haiku-5-5";
+
+/// A queued mock script of one reply that stops for tool use: an optional text block `lead`,
+/// the `calls` (ID, tool name, input as JSON text) and an optional text block `trail`, in that
+/// order.
+fn batch_script(
+    message: &str,
+    lead: Option<&str>,
+    calls: &[(&str, &str, String)],
+    trail: Option<&str>,
+) -> String {
+    let mut events = vec![format!(
+        r#"{{"type":"message_start","message":{{"id":"{message}","type":"message","role":"assistant","model":"{{{{model}}}}","content":[],"stop_reason":null,"stop_sequence":null,"usage":{{"input_tokens":12,"output_tokens":1}}}}}}"#
+    )];
+    let text = |events: &mut Vec<String>, index: usize, text: &str| {
+        events.push(format!(
+            r#"{{"type":"content_block_start","index":{index},"content_block":{{"type":"text","text":""}}}}"#
+        ));
+        events.push(format!(
+            r#"{{"type":"content_block_delta","index":{index},"delta":{{"type":"text_delta","text":{}}}}}"#,
+            quote(text)
+        ));
+        events.push(format!(
+            r#"{{"type":"content_block_stop","index":{index}}}"#
+        ));
+    };
+    let mut index = 0;
+    if let Some(lead) = lead {
+        text(&mut events, index, lead);
+        index += 1;
+    }
+    for (id, name, input) in calls {
+        events.push(format!(
+            r#"{{"type":"content_block_start","index":{index},"content_block":{{"type":"tool_use","id":"{id}","name":"{name}","input":{{}}}}}}"#
+        ));
+        events.push(format!(
+            r#"{{"type":"content_block_delta","index":{index},"delta":{{"type":"input_json_delta","partial_json":{}}}}}"#,
+            quote(input)
+        ));
+        events.push(format!(
+            r#"{{"type":"content_block_stop","index":{index}}}"#
+        ));
+        index += 1;
+    }
+    if let Some(trail) = trail {
+        text(&mut events, index, trail);
+    }
+    events.push(
+        r#"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":5}}"#
+            .to_owned(),
+    );
+    events.push(r#"{"type":"message_stop"}"#.to_owned());
+    events
+        .iter()
+        .map(|data| {
+            let kind = Json::parse(&data.replace("{{model}}", "m"))["type"]
+                .str()
+                .to_owned();
+            format!("event: {kind}\ndata: {data}\n\n")
+        })
+        .collect()
+}
+
+/// Runs a case of `print/stream-json-tool-use-summary.json`: its files in a fresh workspace, its
+/// queue as the case's `mock` describes it, and its variables under Ryuzi's names (ADR 0004),
+/// with [`HELPER_MODEL`] as the helper Model. Other requests than the main Model's get `ok`.
+fn summary_run(case: &Json) -> Run {
+    let dirs = FreshDirs::new();
+    let Json::Object(files) = &case["files"] else {
+        panic!("no files: {case:?}")
+    };
+    for (name, content) in files {
+        fs::write(dirs.workspace.join(name), content.str()).unwrap();
+    }
+    let read = |id: &'static str, name: &str| {
+        let path = dirs.workspace.join(name).to_string_lossy().into_owned();
+        (id, "Read", format!("{{\"file_path\":{}}}", quote(&path)))
+    };
+    let both = [read("toolu_a1", "alpha.txt"), read("toolu_b2", "beta.txt")];
+    let mut scripts = match case["name"].str() {
+        "two calls in one batch, with the variable"
+        | "two calls in one batch, without the variable" => {
+            vec![batch_script("msg_batch", None, &both, None)]
+        }
+        "the batch's reply ends with text after the two calls" => vec![batch_script(
+            "msg_batch",
+            None,
+            &both,
+            Some("Checking the notes for the release."),
+        )],
+        "the batch's reply starts with text before the two calls" => vec![batch_script(
+            "msg_batch",
+            Some("Reading both notes now."),
+            &both,
+            None,
+        )],
+        "two batches in one Turn" => vec![
+            batch_script("msg_batch", None, &both, None),
+            batch_script("msg_batch2", None, &[read("toolu_c3", "alpha.txt")], None),
+        ],
+        other => panic!("no queue for {other}"),
+    };
+    scripts.push(common::mock::text_script("msg_done", "Both notes read."));
+    let mut mock = ["--target-model", MODEL, "--reply", "ok"]
+        .map(str::to_owned)
+        .to_vec();
+    for (index, script) in scripts.iter().enumerate() {
+        let path = dirs.harness().join(format!("queue-{index}.sse"));
+        fs::write(&path, script).unwrap();
+        mock.push("--queue-events".to_owned());
+        mock.push(path.to_string_lossy().into_owned());
+    }
+    let mock: Vec<&str> = mock.iter().map(String::as_str).collect();
+    let provider = MockProvider::start_with(dirs.harness(), &mock);
+    let argv = case["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let mut command = command(&dirs, &argv);
+    command
+        .env("ANTHROPIC_BASE_URL", provider.base_url())
+        .env("ANTHROPIC_SMALL_FAST_MODEL", HELPER_MODEL);
+    let Json::Object(env) = &case["env"] else {
+        panic!("no env: {case:?}")
+    };
+    for (name, value) in env {
+        command.env(name.replace("CLAUDE_CODE_", "RYUZI_"), value.str());
+    }
+    let output = feed(&mut command, "");
+    let port = provider.port();
+    let log = provider.finish_log();
+    Run {
+        stdout: String::from_utf8(output.stdout).expect("UTF-8 stdout"),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        code: output.status.code(),
+        requests: log
+            .iter()
+            .filter(|record| record["type"].str() == "request")
+            .cloned()
+            .collect(),
+        log,
+        port,
+        dirs,
+    }
+}
+
+/// The text of a request's user messages, joined.
+fn user_text(body: &Json) -> String {
+    let mut text = String::new();
+    for message in body["messages"].array() {
+        if message["role"].str() != "user" {
+            continue;
+        }
+        match &message["content"] {
+            Json::String(line) => text.push_str(line),
+            content => {
+                for block in content.array() {
+                    if let Some(Json::String(line)) = block.get("text") {
+                        text.push_str(line);
+                    }
+                }
+            }
+        }
+        text.push('\n');
+    }
+    text
+}
+
+/// The result `body` sends back for the latest call of `name` with `input`: its tool_result
+/// content as text.
+fn sent_result(body: &Json, name: &str, input: &Json) -> String {
+    let blocks: Vec<&Json> = body["messages"]
+        .array()
+        .iter()
+        .filter_map(|message| match &message["content"] {
+            Json::Array(blocks) => Some(blocks),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let call = blocks
+        .iter()
+        .rev()
+        .find(|block| {
+            block["type"].str() == "tool_use"
+                && block["name"].str() == name
+                && &block["input"] == input
+        })
+        .unwrap_or_else(|| panic!("no call of {name} with {input:?}"));
+    let result = blocks
+        .iter()
+        .find(|block| {
+            block["type"].str() == "tool_result" && block["tool_use_id"].str() == call["id"].str()
+        })
+        .expect("the call's result");
+    match &result["content"] {
+        Json::String(text) => text.clone(),
+        parts => parts
+            .array()
+            .iter()
+            .filter_map(|part| part.get("text").map(|text| text.str().to_owned()))
+            .collect(),
+    }
+}
+
+/// Checks one case of `print/stream-json-tool-use-summary.json` against Ryuzi's run: exit status,
+/// stderr and the record kinds in order; each tool_use_summary record in full, with the recorded
+/// keys in their order; the number and Models of the requests; and the facts of each helper
+/// request, not its words (ADR 0079): each call's tool name, input and the result the next main
+/// request sends back, in call order, the last assistant text when one was recorded and none
+/// otherwise, and the number of tools offered.
+fn assert_summary_case(case: &Json) {
+    let name = case["name"].str();
+    let expected = &case["expected"];
+    let run = summary_run(case);
+    assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
+    assert_eq!(
+        run.code,
+        Some(expected["exitCode"].integer() as i32),
+        "{name}"
+    );
+    let records = run.records();
+    assert_eq!(kinds(&records), expected["stdoutKinds"].strings(), "{name}");
+    let summaries: Vec<&Json> = records
+        .iter()
+        .filter(|record| record["type"].str() == "tool_use_summary")
+        .collect();
+    let templates = expected["records"].array();
+    assert_eq!(summaries.len(), templates.len(), "{name}");
+    for (record, template) in summaries.iter().zip(templates) {
+        assert_like(record, template, "", "", &no_extra);
+        assert_eq!(record["session_id"], records[0]["session_id"], "{name}");
+    }
+    let wanted = expected["requests"].array();
+    let bodies = run.bodies();
+    let models: Vec<&str> = bodies.iter().map(|body| body["model"].str()).collect();
+    let recorded: Vec<&str> = wanted
+        .iter()
+        .map(|request| request["model"].str())
+        .collect();
+    assert_eq!(models, recorded, "{name}");
+    let workspace = quote(&run.dirs.workspace.to_string_lossy());
+    let workspace = &workspace[1..workspace.len() - 1];
+    for (index, (body, request)) in bodies.iter().zip(wanted).enumerate() {
+        if request["kind"].str() != "helper" {
+            continue;
+        }
+        let next = bodies[index + 1..]
+            .iter()
+            .find(|body| body["model"].str() == MODEL)
+            .expect("a main request after the helper's");
+        let text = user_text(body);
+        let mut from = 0;
+        for tool in request["tools"].array() {
+            let input = Json::parse(&tool["input"].to_text().replace("{workspace}", workspace));
+            let output = sent_result(next, tool["name"].str(), &input);
+            for fact in [tool["name"].str().to_owned(), input.to_text(), output] {
+                let at = text[from..].find(&fact).unwrap_or_else(|| {
+                    panic!("{name}: request {index} lacks {fact:?} after byte {from}: {text:?}")
+                });
+                from += at + fact.len();
+            }
+        }
+        match &request["lastAssistantText"] {
+            Json::String(last) => assert!(text.contains(last.as_str()), "{name}: no {last:?}"),
+            _ => {
+                for other in [
+                    "Reading both notes now.",
+                    "Checking the notes for the release.",
+                ] {
+                    assert!(!text.contains(other), "{name}: {other:?} sent");
+                }
+            }
+        }
+        let offered = body.get("tools").map_or(0, |tools| tools.array().len());
+        assert_eq!(offered as i64, request["toolsOffered"].integer(), "{name}");
+    }
+}
+
+/// `print/stream-json-tool-use-summary.json` (evidence 60b6f335-d5ad-46e6-bbab-878de52b81e1), the
+/// cases with the variable: after each batch of tool calls the helper Model is asked for a summary
+/// of the batch's calls, results and last assistant text before the next main request, and its
+/// answer is written as a tool_use_summary record after the next reply's assistant records.
+#[test]
+fn tool_use_summaries_with_the_variable_as_recorded() {
+    let fixture = common::fixture("print/stream-json-tool-use-summary.json");
+    let with: Vec<&Json> = fixture["expected"]["cases"]
+        .array()
+        .iter()
+        .filter(|case| case["env"] != Json::Object(vec![]))
+        .collect();
+    assert_eq!(with.len(), 4);
+    for case in with {
+        assert_summary_case(case);
+    }
+}
+
+/// The same fixture's case without the variable: no helper request and no tool_use_summary
+/// record.
+#[test]
+fn no_tool_use_summary_without_the_variable() {
+    let fixture = common::fixture("print/stream-json-tool-use-summary.json");
+    let case = &fixture["expected"]["cases"][1];
+    assert_eq!(case["env"], Json::Object(vec![]));
+    assert_summary_case(case);
+}

@@ -124,6 +124,12 @@ pub enum Event {
     StopCapped(String),
     /// What a hook reported as it ran, as print mode writes it in stream-json.
     Hook(HookProgress),
+    /// The helper Model's summary of the batch of calls with these IDs, told after the reply
+    /// that followed the batch (fixtures/print/stream-json-tool-use-summary.json).
+    ToolUseSummary {
+        summary: String,
+        ids: Vec<String>,
+    },
     /// The Turn ended: with the Session's Actions, the Turn and the messages it added; the
     /// Turn's `Outgoing` when it launched sub-agents to run after it; whether the request
     /// itself failed; what it spent besides its reply's usage, and how it ended; and the Model
@@ -163,6 +169,10 @@ pub struct Options {
     /// Leave background ends for the tool loop or the wait after the Turn when the client
     /// writes no records during a request (print mode's text and json output).
     pub defer_background_ends: bool,
+    /// After each batch of tool calls of the conversation, ask the helper Model for a summary
+    /// of the batch before the next request, and tell its answer once that request's reply has
+    /// streamed ([`Event::ToolUseSummary`]).
+    pub tool_use_summaries: bool,
 }
 
 /// What a Session's Turns share besides their Actions: the pricing and the running total.
@@ -1259,6 +1269,25 @@ fn run<E: Effects>(
                                     }
                                 }
                             }
+                            // The comparator asks for the batch's summary right after the
+                            // batch, before the next request, and a failed or empty answer
+                            // tells nothing (chunk-7pst6nva.js, emitToolUseSummaries).
+                            let summary = options
+                                .tool_use_summaries
+                                .then(|| summary::last_batch(added))
+                                .flatten()
+                                .and_then(|batch| {
+                                    let helper =
+                                        outgoing.helper_for("tool-use-summary", &batch.prompt)?;
+                                    let reply = helper.send(&ended).ok()?;
+                                    let _ = spending().charge(
+                                        helper.recipient(),
+                                        &reply.model,
+                                        &reply.usage,
+                                    );
+                                    let summary = reply.text.trim();
+                                    (!summary.is_empty()).then(|| (summary.to_owned(), batch.ids))
+                                });
                             sent_main = true;
                             let reply = conversation(
                                 &mut outgoing,
@@ -1272,6 +1301,9 @@ fn run<E: Effects>(
                                 }
                             });
                             let reply = reply?;
+                            if let Some((summary, ids)) = summary {
+                                let _ = send.send(Event::ToolUseSummary { summary, ids });
+                            }
                             rounds.set(rounds.get() + 1);
                             let charged = spending().charge(
                                 outgoing.answering(),
@@ -2187,5 +2219,6 @@ fn interrupt(shared: &Mutex<Shared>) -> Interrupted {
     Interrupted::Saved(saved)
 }
 
+mod summary;
 #[cfg(test)]
 mod tests;

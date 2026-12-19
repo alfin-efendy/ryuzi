@@ -238,6 +238,7 @@ impl Records {
                 }
             },
             driver::Event::Fallback(model) => self.model_fallback(&original, &model),
+            driver::Event::ToolUseSummary { summary, ids } => self.tool_use_summary(&summary, &ids),
             driver::Event::CompactionStarted => compaction_started(&self.session),
             driver::Event::CompactionFinished(result) => compaction_finished(&self.session, result),
             driver::Event::Stopped(stopped) => self.stopped(&stopped),
@@ -993,6 +994,19 @@ impl Records {
                     "Switched to {fallback} due to high demand for {original}"
                 )),
             ),
+            ("session_id", string(&self.session)),
+            ("written_at", string(&now())),
+        ]));
+    }
+
+    /// Writes the helper Model's summary of the batch of calls `ids`
+    /// (fixtures/print/stream-json-tool-use-summary.json).
+    fn tool_use_summary(&self, summary: &str, ids: &[String]) {
+        write(&object(&[
+            ("type", string("tool_use_summary")),
+            ("summary", string(summary)),
+            ("preceding_tool_use_ids", json!(ids).to_string()),
+            ("uuid", string(&uuid_v4())),
             ("session_id", string(&self.session)),
             ("written_at", string(&now())),
         ]));
