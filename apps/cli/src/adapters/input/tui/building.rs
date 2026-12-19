@@ -558,7 +558,6 @@ pub(super) fn session<P: Profile>(
         saved_mode: opened.reopened.saved_mode,
         system: SystemOptions::default(),
         plugins: &loaded,
-        plugin_agents: true,
         agent_turns: None,
         discard_outputs: false,
         skills: skills.as_ref().map(|skills| assembly::Skills {
