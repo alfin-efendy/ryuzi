@@ -1103,9 +1103,11 @@ fn retries_exhausted() {
     }
     let result = &Json::parse(requests[4]["bodyUtf8"].str())["messages"][3]["content"][0];
     assert!(result["is_error"].bool());
+    // The comparator's text for a failed sub-agent request
+    // (fixtures/background/failed-subagent-request.json, comparatorPrint.agentResult).
     assert!(result["content"]
         .str()
-        .starts_with("The sub-agent ended without a final message: "));
+        .starts_with("Agent terminated early due to an API error: API Error: "));
     assert_eq!(output["subagent_stats"]["failed"].to_text(), "1");
     assert_eq!(output["result"].str(), "MAIN_DONE");
 }

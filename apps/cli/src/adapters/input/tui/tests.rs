@@ -4958,6 +4958,11 @@ fn auto_compact_marks_the_shell_boundary_automatic() {
         .map(|record| {
             assert_eq!(record["compactMetadata"]["trigger"], "auto");
             assert!(record.get("trigger").is_none());
+            // The waiting prompt counts on both sides, as the comparator records it before the
+            // compaction (f07-24-auto/print-pct): 400000 bytes at four a token.
+            for key in ["preTokens", "postTokens"] {
+                assert!(record["compactMetadata"][key].as_u64().unwrap() >= 100_000);
+            }
             record["compactMetadata"]["trigger"].clone()
         })
         .collect();
@@ -5005,6 +5010,127 @@ fn auto_compact_counts_the_last_shell_reply_and_the_pending_prompt() {
         shell.enter(prompt);
         finish_turn(&mut shell);
     }
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests
+            .iter()
+            .map(|r| r.context.compacting)
+            .collect::<Vec<_>>(),
+        [false, false, false, true, false]
+    );
+}
+
+/// A failed automatic compaction leaves no notice and sends the prompt with the conversation
+/// unchanged. The comparator reports a failed summary only for `/compact`: its
+/// "Error during compaction" line is that command's output (exhaustion-v2/shell-400), and its
+/// failure notification is skipped for an automatic compaction (chunk-apeq4vjx.js, Dyo).
+#[test]
+fn a_failed_automatic_compaction_shows_no_notice() {
+    let scratch = Scratch::new("auto-compact-failed");
+    let project = scratch.0.join(".ryuzi");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("settings.json"),
+        r#"{"autoCompactWindow":100000}"#,
+    )
+    .unwrap();
+    let mut boot = Boot::default();
+    let (mut provider, gate) = anthropic()
+        .turns(vec![text("One."), text("Two."), text("Three.")])
+        .scripted(Vec::new(), Some(answered(400, "SUMMARY-FAIL-MARKER")));
+    drop(gate);
+    provider.input_tokens = 99_990;
+    provider.output_tokens = 5;
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        Places {
+            working: vec![scratch.0.clone()],
+            home: None,
+        },
+        Vec::new(),
+        false,
+    );
+    for prompt in [
+        "First.",
+        "Second.",
+        "Third.",
+        "This prompt crosses the window.",
+    ] {
+        shell.enter(prompt);
+        finish_turn(&mut shell);
+    }
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests
+            .iter()
+            .map(|r| r.context.compacting)
+            .collect::<Vec<_>>(),
+        [false, false, false, true, false]
+    );
+    assert_eq!(requests[4].messages.len(), requests[3].messages.len());
+    assert!(
+        !shell
+            .transcript
+            .iter()
+            .any(|entry| matches!(entry, Entry::Notice(text) if text.contains("compaction"))),
+        "{:?}",
+        shell.transcript
+    );
+}
+
+#[test]
+fn auto_compact_after_rewind_recovers_the_shell_reply_anchor() {
+    let scratch = Scratch::new("auto-compact-rewind");
+    let project = scratch.0.join(".ryuzi");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("settings.json"),
+        r#"{"autoCompactWindow":100000}"#,
+    )
+    .unwrap();
+    let mut boot = Boot::default();
+    let mut provider = anthropic().replying(&[
+        "One.",
+        "Two.",
+        "Three.",
+        "<summary>Short.</summary>",
+        "Done.",
+    ]);
+    provider.input_tokens = 99_990;
+    provider.output_tokens = 5;
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        Places {
+            working: vec![scratch.0.clone()],
+            home: None,
+        },
+        Vec::new(),
+        false,
+    );
+    let writer = Writer::create(
+        scratch.0.join("session.jsonl"),
+        &scratch.0,
+        Entrypoint::Shell,
+    );
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    for prompt in ["First.", "Second.", "Third."] {
+        shell.enter(prompt);
+        finish_turn(&mut shell);
+    }
+    shell.enter("/rewind");
+    for key in [Key::Up, Key::Enter, Key::Enter, Key::Esc, Key::Esc] {
+        shell.key(key);
+    }
+    shell.enter("This prompt crosses the window.");
+    finish_turn(&mut shell);
     let requests = record.provider.requests();
     assert_eq!(
         requests

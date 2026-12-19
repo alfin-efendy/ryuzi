@@ -18,13 +18,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use super::chat::{AutoCompact, Delta, Outgoing};
+use super::chat::{AutoCompact, CompactionMetadata, Delta, Outgoing};
 use super::hooks::{self, Hook, Input, Meta, Progress, PromptHooks};
 use super::pricing::{self, Spending, Usd};
 use super::retry::Interrupt;
-use super::session::{MessageDetail, Recorder, ToolRecord};
+use super::session::{CompactionBoundary, MessageDetail, Recorder, ToolRecord};
 use super::tools::{
     self, plan, question, Actions, Answer, Background, Cancel, Effects, Notification, Question,
     Report, RunningShell, Step, TurnRequest, WaitingPrompt,
@@ -56,6 +56,8 @@ pub enum PromptFailure {
 
 /// What a Turn sends its client, in the order it happens.
 pub enum Event {
+    CompactionStarted,
+    CompactionFinished(Result<CompactionBoundary, String>),
     /// A piece of the streamed reply, a retry, or a refused account.
     Delta(Delta),
     /// Print mode writes this notice on its thread before the next target can log anything.
@@ -154,36 +156,10 @@ pub struct Options {
     pub defer_background_ends: bool,
 }
 
-/// What the driver follows of the Session's launch inputs (D9).
-/// `fail_sub_agent_calls` says how a failed sub-agent request other than an interrupt ends: as
-/// the failure of the sub-agent's call, and the Turn goes on, as in print mode, or as the
-/// Turn's error, as in the shell (D55).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Inputs {
-    pub fail_sub_agent_calls: bool,
-}
-
-/// What a Session's Turns share besides their Actions: the pricing and the running total, and
-/// the launch inputs the driver follows.
+/// What a Session's Turns share besides their Actions: the pricing and the running total.
 #[derive(Default)]
 struct SessionState {
     spending: Mutex<Spending>,
-    inputs: Mutex<Inputs>,
-}
-
-impl SessionState {
-    /// The state of a Session that follows `inputs`.
-    #[cfg(test)]
-    fn following(inputs: Inputs) -> Self {
-        Self {
-            inputs: Mutex::new(inputs),
-            ..Self::default()
-        }
-    }
-
-    fn inputs(&self) -> Inputs {
-        *self.inputs.lock().unwrap_or_else(|p| p.into_inner())
-    }
 }
 
 /// A hook's progress as print mode writes it in stream-json: the hook's event, its name (the
@@ -438,7 +414,7 @@ impl TurnLog {
                 match detail {
                     MessageDetail::Plain => {}
                     MessageDetail::Reply(usage) => self.context_anchor.observe(usage),
-                    MessageDetail::AutomaticCompaction => {
+                    MessageDetail::AutomaticCompaction | MessageDetail::Compaction(_) => {
                         self.context_anchor = ContextAnchor::default()
                     }
                 }
@@ -870,8 +846,7 @@ impl<E: Effects> Turn<E> {
 /// (ADR 0010, part 4). Every priced reply adds to the Session's running total in `session`; with
 /// a budget or a turn limit among the Turn's options, the Turn ends when one is reached, and its
 /// fallback Model takes its first request once, as print mode ends and falls back. The Turn
-/// records the prompt with the Turn's permission mode, and follows the Session's launch inputs
-/// in `session`: how a failed sub-agent request ends.
+/// records the prompt with the Turn's permission mode.
 #[allow(clippy::too_many_arguments)]
 fn run<E: Effects>(
     turn: Turn<E>,
@@ -886,7 +861,6 @@ fn run<E: Effects>(
     let ended = interrupt;
     let stop = cancel;
     let submitted = turn.submitted().map(str::to_owned);
-    let inputs = session.inputs();
     // A Turn that stops by the client's own interrupt (D57) stops its hooks by it too, and keeps
     // its results open: a call it stops records its result as any other.
     let client_interrupt = turn.interrupt.is_some();
@@ -1213,13 +1187,23 @@ fn run<E: Effects>(
                                     .lock()
                                     .unwrap_or_else(|p| p.into_inner())
                                     .context_anchor;
-                                if let Some((summary, reply)) = outgoing.round_compaction(
+                                let started = Instant::now();
+                                let compaction = outgoing.round_compaction(
                                     &compact_settings,
                                     wire,
                                     reported,
                                     summary_path.as_deref(),
                                     &ended,
-                                ) {
+                                    || {
+                                        let _ = send.send(Event::CompactionStarted);
+                                    },
+                                );
+                                if let Some(Err(error)) = &compaction {
+                                    let _ = send.send(Event::CompactionFinished(Err(
+                                        crate::domain::turn::failure::reason(error).into_owned(),
+                                    )));
+                                }
+                                if let Some(Ok((summary, reply))) = compaction {
                                     let exhausted = spending().charge(
                                         outgoing.recipient(),
                                         &reply.model,
@@ -1240,12 +1224,29 @@ fn run<E: Effects>(
                                         return Err(TurnError::Invalid(exceeded(limit)));
                                     }
                                     if let Some(summary) = summary {
-                                        save_compaction(summary.clone())?;
+                                        let metadata = CompactionMetadata::new(
+                                            wire,
+                                            reported,
+                                            &summary,
+                                            true,
+                                            started.elapsed(),
+                                            0,
+                                        );
+                                        save_compaction(summary.clone(), metadata)?;
+                                        let record = journal.as_ref().map_or_else(
+                                            || CompactionBoundary::new(metadata, None),
+                                            |journal| lock(journal).compaction_boundary(metadata),
+                                        );
+                                        let _ = send.send(Event::CompactionFinished(Ok(record)));
                                         outgoing.reset_after_compaction();
                                         let mut next = wire.to_vec();
                                         journal::compact(&mut next, summary.clone());
                                         compacted_wire = Some(next);
                                         boundary = Some(Message::Summary(summary));
+                                    } else {
+                                        let _ = send.send(Event::CompactionFinished(Err(
+                                            "No usable summary returned.".into(),
+                                        )));
                                     }
                                 }
                             }
@@ -1325,14 +1326,6 @@ fn run<E: Effects>(
                                     } = &error
                                     {
                                         *used = std::mem::take(used) + usage.as_ref().clone();
-                                    }
-                                    // As the Session says, the sub-agent's call fails, and the
-                                    // Turn goes on (D55).
-                                    if inputs.fail_sub_agent_calls
-                                        && !matches!(error, TurnError::Interrupted)
-                                    {
-                                        let reason = turn::failure::reason(&error).into_owned();
-                                        return Err(TurnError::Failed(reason));
                                     }
                                     return Err(error);
                                 }
@@ -2066,16 +2059,6 @@ impl<E: Effects + Send + 'static> Handle<E> {
     /// priced.
     pub fn cost(&self, provider: &str, model: &str, usage: &Usage) -> Option<Usd> {
         spend(&self.owner.session.spending).cost(provider, model, usage)
-    }
-
-    /// Follows the Session's launch `inputs` from the next Turn on.
-    pub fn follow(&self, inputs: Inputs) {
-        *self
-            .owner
-            .session
-            .inputs
-            .lock()
-            .unwrap_or_else(|p| p.into_inner()) = inputs;
     }
 
     /// Interrupts the current Turn ([`InterruptToken::interrupt`]).

@@ -104,6 +104,7 @@ fn sends_context_and_tools_and_reports_completed_blocks_with_request_id() {
     request.tools.push(TOOLS[0]);
     request.context = Context {
         compacting: false,
+        compaction_attempts: 0,
         system: vec![SystemBlock {
             text: "System.".into(),
             cached: false,
@@ -154,6 +155,7 @@ fn a_compacted_history_sends_the_summary_as_the_first_user_message() {
     ];
     request.context = Context {
         compacting: false,
+        compaction_attempts: 0,
         system: vec![SystemBlock {
             text: "System.".into(),
             cached: false,

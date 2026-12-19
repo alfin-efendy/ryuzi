@@ -1,5 +1,6 @@
 use super::super::{background_panel, Input};
 use super::*;
+use std::collections::HashMap;
 
 impl Conversation {
     // A Turn holds the Actions lock across Provider requests. Never wait on it from input.
@@ -176,6 +177,9 @@ pub(super) struct Agents {
     view: Option<String>,
     stopped: Vec<tools::Background>,
     pub(super) finished: Vec<tools::Background>,
+    // Failed agents remain selectable after their notification Turn. Freeze their
+    // displayed duration when the notification arrives.
+    failed_elapsed: HashMap<String, Duration>,
     send: Sender<(String, Event)>,
     events: Receiver<(String, Event)>,
     pub(super) asking: Option<String>,
@@ -193,6 +197,7 @@ impl Default for Agents {
             view: None,
             stopped: Vec::new(),
             finished: Vec::new(),
+            failed_elapsed: HashMap::new(),
             send,
             events,
             asking: None,
@@ -218,14 +223,46 @@ impl Agents {
         (count > 0).then(|| format!("✻ Waiting for {count} background {noun} to finish"))
     }
 
+    pub(super) fn finish(&mut self, task: tools::Background, elapsed: Duration) {
+        if task
+            .launched
+            .as_ref()
+            .and_then(|agent| agent.end.as_ref())
+            .is_some_and(Result::is_err)
+        {
+            self.failed_elapsed.insert(task.task.id.clone(), elapsed);
+        }
+        self.finished.push(task);
+    }
+
+    pub(super) fn reset_finished(&mut self) {
+        if self.viewing_failed() {
+            self.view = None;
+        }
+        if !self.failed_elapsed.is_empty() {
+            self.focus = None;
+        }
+        self.failed_elapsed.clear();
+        self.finished.clear();
+    }
+
+    fn viewing_failed(&self) -> bool {
+        self.view
+            .as_ref()
+            .is_some_and(|id| self.failed_elapsed.contains_key(id))
+    }
+
+    fn selected(&self) -> Option<&tools::Background> {
+        self.visible().nth(self.focus?.checked_sub(1)?)
+    }
+
     fn visible(&self) -> impl Iterator<Item = &tools::Background> {
         self.active
             .iter()
-            .chain(
-                self.finished
-                    .iter()
-                    .filter(|task| self.view.as_ref() == Some(&task.task.id)),
-            )
+            .chain(self.finished.iter().filter(|task| {
+                self.view.as_ref() == Some(&task.task.id)
+                    || self.failed_elapsed.contains_key(&task.task.id)
+            }))
             .chain(&self.stopped)
     }
 
@@ -245,11 +282,27 @@ impl Agents {
             Some(0) if viewing => "  ↑/↓ to select · enter to view".into(),
             Some(0) => "  ↑/↓ to select".into(),
             Some(_) if viewing => "  ↑/↓ to select".into(),
+            Some(_)
+                if self
+                    .selected()
+                    .is_some_and(|task| self.failed_elapsed.contains_key(&task.task.id)) =>
+            {
+                "  enter to view · x to clear".into()
+            }
             Some(_) => "  enter to view · x to stop".into(),
             None => mode.to_owned(),
         };
-        if self.focus.is_none() && empty && !busy && !viewing && self.stopped.is_empty() {
-            rows.push_str(" · ? for shortcuts");
+        if self.focus.is_none()
+            && empty
+            && (!viewing || self.viewing_failed())
+            && self.stopped.is_empty()
+            && (!busy || !self.failed_elapsed.is_empty())
+        {
+            rows.push_str(if busy {
+                " · esc to interrupt"
+            } else {
+                " · ? for shortcuts"
+            });
             if !self.managed {
                 rows.push_str(" · ← for agents");
             }
@@ -276,6 +329,9 @@ impl Agents {
             let elapsed = duration(task.shell.started.elapsed());
             let status = match &agent.end {
                 Some(Ok(report)) => format!("{elapsed} · ↑ {} tokens", report.tokens),
+                Some(Err(_)) if self.failed_elapsed.contains_key(&task.task.id) => {
+                    format!("failed · {}", duration(self.failed_elapsed[&task.task.id]))
+                }
                 _ if self.stopped.contains(task) => format!("stopped · {elapsed}"),
                 _ => elapsed,
             };
@@ -317,7 +373,7 @@ impl Conversation {
     pub(super) fn agent_input(&mut self, input: &Input, empty: bool) -> bool {
         let busy = self.busy();
         let agents = &mut self.agents;
-        if agents.active.is_empty() && agents.view.is_none() {
+        if agents.active.is_empty() && agents.failed_elapsed.is_empty() && agents.view.is_none() {
             return false;
         }
         match input {
@@ -335,14 +391,18 @@ impl Conversation {
                 agents.focus = agents.focus.and_then(|i| i.checked_sub(1));
             }
             Input::Key(Key::Esc) if agents.focus.is_some() || agents.view.is_some() => {
-                agents.view = None;
+                if !agents.viewing_failed() {
+                    agents.view = None;
+                }
                 agents.focus = None;
             }
             Input::Key(Key::Enter) if agents.focus.is_some() || agents.view.is_some() => {
                 match agents.focus {
                     Some(0) if agents.view.is_some() => {
+                        if !agents.viewing_failed() {
+                            agents.focus = None;
+                        }
                         agents.view = None;
-                        agents.focus = None;
                     }
                     Some(index) if index > 0 => {
                         let id = agents.visible().nth(index - 1).map(|a| a.task.id.clone());
@@ -353,10 +413,12 @@ impl Conversation {
             }
             Input::Key(Key::Left) if agents.view.is_some() && empty => {}
             Input::Key(Key::Char('x')) if agents.focus.is_some_and(|i| i > 0) => {
-                if let Some(task) = agents.active.get(agents.focus.unwrap() - 1) {
-                    if let Some((shared, _)) = &self.actions {
+                if let Some(id) = agents.selected().map(|task| task.task.id.clone()) {
+                    if agents.failed_elapsed.remove(&id).is_some() {
+                        agents.finished.retain(|task| task.task.id != id);
+                    } else if let Some((shared, _)) = &self.actions {
                         if let Ok(mut actions) = shared.try_lock() {
-                            actions.agents.stop(&task.task.id);
+                            actions.agents.stop(&id);
                         }
                     }
                 }

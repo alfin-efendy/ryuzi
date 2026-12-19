@@ -370,8 +370,8 @@ fn a_background_sub_agent_is_told_with_the_comparators_records_in_their_order() 
 }
 
 /// A sub-agent whose request the Provider refuses, which Ryuzi does not retry, has failed: the
-/// reason is the error of its task's change, its notification's summary and its failure's
-/// message, and the notification has no report and no usage.
+/// reason is the error of its task's change and its notification's summary, the Provider's
+/// error is its failure's message, and the notification has no report and no usage.
 #[test]
 fn a_failed_background_sub_agent_is_told_with_its_reason() {
     let mock = [
@@ -396,6 +396,16 @@ fn a_failed_background_sub_agent_is_told_with_its_reason() {
     assert_eq!(updated["patch"]["status"], "failed");
     let reason = updated["patch"]["error"].as_str().unwrap();
     assert!(reason.contains("400"), "{reason}");
+    // The comparator's task end for a failed request wraps the Provider's error, which is the
+    // failure's message (failed-subagent-request.json, comparatorPrint.taskEnd).
+    let recorded = &failed_request()["comparatorPrint"]["taskEnd"]["notification"];
+    let (wrapper, _) = recorded["summary"]
+        .as_str()
+        .unwrap()
+        .split_once("API Error:")
+        .unwrap();
+    let message = reason.strip_prefix(wrapper).expect("the comparator's text");
+    assert!(message.starts_with("API Error: 400 "), "{reason}");
     let notification = &records[7];
     assert_eq!(
         names(notification),
@@ -415,7 +425,7 @@ fn a_failed_background_sub_agent_is_told_with_its_reason() {
     assert_eq!(notification["status"], "failed");
     assert_eq!(notification["output_file"], file.as_str());
     assert_eq!(notification["summary"], reason);
-    assert_eq!(notification["failure"], json!({ "message": reason }));
+    assert_eq!(notification["failure"], json!({ "message": message }));
 
     let [first, second] = results(&records)[..] else {
         panic!("two results");
@@ -683,4 +693,111 @@ fn json_and_text_output_answer_with_the_notification_turn() {
     assert_eq!(run.bodies.len(), 4);
     assert_eq!(run.stdout(), "NOTIFIED\n");
     assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
+}
+
+/// The recording of a failed sub-agent request in both programs and both clients.
+fn failed_request() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/background/failed-subagent-request.json"
+    ))
+    .unwrap()
+}
+
+/// The comparator's foreground Agent returns an error tool_result while print mode's
+/// main Turn succeeds (fixtures/background/failed-subagent-request.json).
+#[test]
+fn a_failed_foreground_sub_agent_request_continues_the_print_turn() {
+    let fixture = failed_request();
+    let agent = &fixture["agent"];
+    let expected = &fixture["comparatorPrint"];
+    let main_reply = fixture["mainReply"].as_str().unwrap();
+    let status = fixture["provider"]["failure"]["status"].as_u64().unwrap();
+    let main_plan = format!("reply:{main_reply}");
+    let failed_plan = format!("status:{status}");
+    let queue = [tool_use_script(
+        "msg_agent54",
+        agent["id"].as_str().unwrap(),
+        agent["name"].as_str().unwrap(),
+        &agent["input"].to_string(),
+    )];
+    let mut argv = vec![
+        "-p",
+        fixture["prompt"].as_str().unwrap(),
+        "--model",
+        fixture["provider"]["model"].as_str().unwrap(),
+    ];
+    argv.extend(STREAM);
+    let run = fed(
+        FreshDirs::new(),
+        &argv,
+        "",
+        &[
+            "--respond",
+            "reply",
+            "--respond",
+            &failed_plan,
+            "--respond",
+            &main_plan,
+        ],
+        &queue,
+    );
+    let records = run.records();
+    assert_eq!(run.bodies.len(), 3);
+    let child_messages = run.bodies[1]["messages"].as_array().unwrap();
+    assert!(child_messages.iter().any(|message| {
+        message["role"] == "user"
+            && message["content"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|block| block["type"] == "text" && block["text"] == agent["input"]["prompt"])
+    }));
+    let call_result = run.bodies[2]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|message| message["content"].as_array())
+        .flatten()
+        .find(|block| block["type"] == "tool_result" && block["tool_use_id"] == agent["id"])
+        .unwrap();
+    assert_eq!(call_result["tool_use_id"], agent["id"]);
+    assert_eq!(call_result["is_error"], expected["agentResult"]["is_error"]);
+    // The comparator's text wraps the Provider's error, which Ryuzi words as for any request.
+    let recorded = expected["agentResult"]["content"].as_str().unwrap();
+    let (wrapper, _) = recorded.split_once("API Error:").unwrap();
+    let content = call_result["content"].as_str().unwrap();
+    assert!(
+        content.starts_with(&format!("{wrapper}API Error: {status} ")),
+        "{content}"
+    );
+    let result = results(&records)[0];
+    assert_eq!(result["subtype"], expected["result"]["subtype"]);
+    assert_eq!(result["is_error"], expected["result"]["is_error"]);
+    assert_eq!(result["result"], expected["result"]["result"]);
+    assert_eq!(
+        result["subagent_stats"]["failed"],
+        expected["result"]["failed"]
+    );
+    let user = records
+        .iter()
+        .find(|record| record["type"] == "user")
+        .unwrap();
+    assert_eq!(
+        user["message"]["content"][0]["is_error"],
+        expected["agentResult"]["is_error"]
+    );
+    assert_eq!(user["message"]["content"][0]["content"], content);
+    let marked = expected["toolUseResult"].as_str().unwrap();
+    let (mark, _) = marked.split_once(wrapper).unwrap();
+    assert_eq!(user["tool_use_result"], format!("{mark}{content}"));
+    // The meta names the Provider's error as the remedy, without the comparator's details.
+    let meta = &user["tool_result_meta"][0];
+    assert_eq!(names(meta), ["id", "remedy", "permission_decision"]);
+    let remedy = &expected["toolResultMetaRemedy"];
+    assert_eq!(names(&meta["remedy"]), ["kind", "message"]);
+    assert_eq!(meta["remedy"]["kind"], remedy["kind"]);
+    assert_eq!(
+        meta["remedy"]["message"],
+        content.strip_prefix(wrapper).unwrap()
+    );
 }

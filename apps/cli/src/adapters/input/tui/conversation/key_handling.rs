@@ -148,6 +148,9 @@ impl Conversation {
                                 crate::domain::rewind::cut(self.chat.history(), count),
                                 prefix,
                             );
+                            if let Some(branch) = &branch {
+                                self.chat.remember_context(branch.context_anchor);
+                            }
                         } else if let Some(branch) = &branch {
                             self.chat.restore_journal(branch);
                         }

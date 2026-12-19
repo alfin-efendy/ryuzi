@@ -25,7 +25,6 @@ use crate::adapters::output::{
 use crate::application::assembly::{self, Grants, PermissionSettings, Refusal, Selection};
 use crate::application::chat::{Chat, Provider};
 use crate::application::client::ClientCapabilities;
-use crate::application::driver;
 use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
 use crate::application::tools::web_search::Service;
@@ -578,7 +577,6 @@ pub(super) fn session<P: Profile>(
             public: public(),
         },
         journal: None,
-        fail_sub_agent_calls: false,
     };
     let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(environment, false));
     let mut server_files = assembly_files::Servers::new(Vec::new(), &loaded);
@@ -632,12 +630,8 @@ pub(super) fn session<P: Profile>(
     };
     let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
-    let inputs = driver::Inputs {
-        fail_sub_agent_calls: assembled.fail_sub_agent_calls,
-    };
     let startup_actions = assembled.actions.clone();
     let mut conversation = conversation(chat, selected, pin, save)
-        .with_session_inputs(inputs)
         .with_fallback(fallback)
         .with_effort(launch.models.effort)
         .with_actions(assembled.actions, rule_saver(&workspace))

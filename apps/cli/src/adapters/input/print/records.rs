@@ -25,6 +25,7 @@ use crate::application::chat::CredentialMask;
 use crate::application::driver::{self, HookProgress};
 use crate::application::hooks::{Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
+use crate::application::session::CompactionBoundary;
 use crate::application::tools::{
     self, agent, bash, monitor, Actions, Background, Effects, Notification, Report, Told,
 };
@@ -222,6 +223,8 @@ impl Records {
                     }
                 }
             },
+            driver::Event::CompactionStarted => compaction_started(&self.session),
+            driver::Event::CompactionFinished(result) => compaction_finished(&self.session, result),
             driver::Event::Stopped(stopped) => self.stopped(&stopped),
             driver::Event::Began(began) => self.began(&began),
             driver::Event::Ended(ended) => self.ended(&ended),
@@ -410,8 +413,8 @@ impl Records {
     /// summary, marked as a report, and its usage
     /// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent, records
     /// 12 to 14); one that failed has the reason as the error of its change, as the summary and
-    /// as its failure's message, and no usage (the comparator's failure also has details,
-    /// which Ryuzi has no source for).
+    /// as its failure's message, the Provider's error alone for a failed request, and no usage
+    /// (the comparator's failure also has details, which Ryuzi has no source for).
     fn task_ended(&self, ended: &Background, (updated, notified): (&str, &str), summary: &str) {
         let now = process::now_ms();
         let task = &ended.task.id;
@@ -436,7 +439,10 @@ impl Records {
             Some(Err(reason)) => {
                 patch["error"] = json!(reason);
                 notification["summary"] = json!(reason);
-                notification["failure"] = json!({"message":reason});
+                // A failed request's failure is the Provider's error alone
+                // (fixtures/background/failed-subagent-request.json, comparatorPrint.taskEnd).
+                let message = reason.strip_prefix(agent::TERMINATED).unwrap_or(reason);
+                notification["failure"] = json!({"message":message});
             }
             None => {
                 notification["summary"] = json!(summary);
@@ -603,6 +609,11 @@ impl Records {
                             .to_string(),
                         ),
                     ]),
+                    // A sub-agent that a failed request ended is an error
+                    // (fixtures/background/failed-subagent-request.json, comparatorPrint).
+                    None if result.content.starts_with(agent::TERMINATED) => {
+                        string(&format!("Error: {}", result.content))
+                    }
                     // A stop's result is its object, as the journal keeps it.
                     None if call.name == bash::STOP.name => {
                         bash::stop_record(&result.content, true)
@@ -633,7 +644,24 @@ impl Records {
                     }
                     grant => decision(*grant),
                 };
-                (used, entry(("permission_decision", decision)))
+                // Its meta names the Provider's error as the remedy, without the details the
+                // comparator adds, which Ryuzi has no source for.
+                let meta = match result.content.strip_prefix(agent::TERMINATED) {
+                    Some(message) if shell.is_none() => {
+                        let remedy =
+                            object(&[("kind", string("api_error")), ("message", string(message))]);
+                        format!(
+                            "[{}]",
+                            object(&[
+                                ("id", string(&call.id)),
+                                ("remedy", remedy),
+                                ("permission_decision", decision),
+                            ])
+                        )
+                    }
+                    _ => entry(("permission_decision", decision)),
+                };
+                (used, meta)
             }
             Report::Fetched { grant, .. } | Report::Searched { grant, .. } => (
                 string(&result.content),
@@ -1351,6 +1379,87 @@ fn denial_meta(session: &str, call: &ToolUse, result: &ToolResult, kind: Meta) -
 
 /// Writes one record, escaped as the comparator's writer escapes it, and LF in one write; a
 /// closed stdout is not a failure.
+pub(super) fn compaction_started(session: &str) {
+    write(&object(&[
+        ("type", string("system")),
+        ("subtype", string("status")),
+        ("status", string("compacting")),
+        ("compact_output_chars", "0".into()),
+        ("session_id", string(session)),
+        ("uuid", string(&uuid_v4())),
+        ("written_at", string(&now())),
+    ]));
+}
+
+pub(super) fn compaction_finished(session: &str, result: Result<CompactionBoundary, String>) {
+    let mut status = vec![
+        ("type", string("system")),
+        ("subtype", string("status")),
+        ("status", "null".into()),
+        (
+            "compact_result",
+            string(if result.is_ok() { "success" } else { "failed" }),
+        ),
+    ];
+    if let Err(error) = &result {
+        status.push(("compact_error", string(error)));
+    }
+    status.extend([
+        ("session_id", string(session)),
+        ("uuid", string(&uuid_v4())),
+        ("written_at", string(&now())),
+    ]);
+    write(&object(&status));
+    if let Ok(boundary) = result {
+        let metadata = boundary.metadata;
+        let mut compact_metadata = vec![
+            ("trigger", string(metadata.trigger())),
+            ("pre_tokens", metadata.pre_tokens.to_string()),
+            ("post_tokens", metadata.post_tokens.to_string()),
+            ("cumulative_dropped_tokens", "0".into()),
+            ("duration_ms", metadata.duration_ms.to_string()),
+        ];
+        if let (Some(anchor), Some(head), Some(tail)) = (
+            boundary.uuid.as_deref(),
+            boundary.preserved_uuids.first(),
+            boundary.preserved_uuids.last(),
+        ) {
+            compact_metadata.push((
+                "preserved_segment",
+                object(&[
+                    ("head_uuid", string(head)),
+                    ("anchor_uuid", string(anchor)),
+                    ("tail_uuid", string(tail)),
+                ]),
+            ));
+            let uuids =
+                serde_json::to_string(&boundary.preserved_uuids).expect("UUID strings serialize");
+            compact_metadata.push((
+                "preserved_messages",
+                object(&[
+                    ("anchor_uuid", string(anchor)),
+                    ("uuids", uuids.clone()),
+                    ("all_uuids", uuids),
+                ]),
+            ));
+        }
+        let mut members = vec![
+            ("type", string("system")),
+            ("subtype", string("compact_boundary")),
+            ("uuid", string(&boundary.uuid.unwrap_or_else(uuid_v4))),
+            ("compact_metadata", object(&compact_metadata)),
+        ];
+        if let Some(parent) = boundary.logical_parent_uuid {
+            members.push(("logical_parent_uuid", string(&parent)));
+        }
+        members.extend([
+            ("session_id", string(session)),
+            ("written_at", string(&now())),
+        ]);
+        write(&object(&members));
+    }
+}
+
 fn write(record: &str) {
     let _ = cli::answer(&json_line(record));
 }

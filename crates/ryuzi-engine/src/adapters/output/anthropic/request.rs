@@ -395,6 +395,7 @@ pub fn tool_result_json(result: &ToolResult) -> String {
 #[cfg(test)]
 static NONE: Context = Context {
     compacting: false,
+    compaction_attempts: 0,
     system: Vec::new(),
     reminders: Vec::new(),
     environment: None,
@@ -585,6 +586,7 @@ mod tests {
     fn an_earlier_typed_prompt_is_sent_as_a_string() {
         let context = Context {
             compacting: false,
+            compaction_attempts: 0,
             system: Vec::new(),
             reminders: vec!["<system-reminder>\nr\n</system-reminder>".into()],
             environment: Some("env".into()),
@@ -705,6 +707,7 @@ mod tests {
         use crate::domain::context::{Attachment, Reading, SystemBlock};
         let context = Context {
             compacting: false,
+            compaction_attempts: 0,
             system: vec![
                 SystemBlock {
                     text: "client".into(),
@@ -798,6 +801,7 @@ mod tests {
         assert!(outbound("fixture", &[Message::System("update".into())]).has_system_turn());
         let context = Context {
             compacting: false,
+            compaction_attempts: 0,
             environment: Some("workspace".into()),
             system: Vec::new(),
             reminders: Vec::new(),
@@ -843,6 +847,7 @@ mod tests {
         // with its reminders; the environment follows it carrying the cache marker.
         let context = Context {
             compacting: false,
+            compaction_attempts: 0,
             system: Vec::new(),
             reminders: vec!["A reminder.".into()],
             environment: Some("Environment.".into()),
@@ -878,6 +883,7 @@ mod tests {
         // compaction prompt, which stays a plain string (the same fixture).
         let context = Context {
             compacting: true,
+            compaction_attempts: 0,
             ..NONE.clone()
         };
         let messages = [

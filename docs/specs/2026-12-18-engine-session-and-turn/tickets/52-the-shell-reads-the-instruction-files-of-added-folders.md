@@ -2,7 +2,7 @@
 id: engine-session-and-turn/52
 type: story
 title: "The shell reads the instruction files of added folders"
-status: ready-for-agent
+status: done
 blocked_by: [51]
 covers: [R18, SC1, SC2, SC4, R21, R22]
 areas: [engine/session-assembly, shell/launch]

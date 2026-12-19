@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-18
-- Decided by: the orchestrator under owner delegation (open behavior follows the comparator, owner ruling 2026-12-14)
+- Decided by: the orchestrator under owner delegation (open behavior follows the comparator, owner ruling 2026-12-14); the shell's identity text by the owner (2026-12-19)
 - Kind: parity in structure. The text of each identity block is Ryuzi's own, as [ADR 0025](0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md) and [ADR 0079](0079-word-the-prose-sent-to-the-provider-for-each-provider.md) rule for prose sent to the Provider.
 - Deviates from reference: no
 - Spec: engine-session-and-turn/R18
@@ -26,16 +26,16 @@ Story 50 of that spec stopped for the identity block, because ADR 0044 as writte
 The identity switch of ADR 0044 applies to print mode only.
 
 - In print mode, the identity block keeps ADR 0044's rule: Ryuzi's default identity text without an append option, and Ryuzi's second identity text with `--append-system-prompt` or `--append-system-prompt-file`.
-- In the shell, the identity block is the shell's own one-line identity text in every case, with or without an append option, as the fixture records.
+- In the shell, the identity block is the Provider's identity text, the one print mode sends without an append option, in every case, with or without an append option. The comparator's shell keeps one identity text in every case, as the fixture records; Ryuzi's shell keeps one too, but not a second text of its own (owner, 2026-12-19: the identity follows the Provider and is not changed per client).
 - Each identity text is Ryuzi's own wording (ADR 0025, ADR 0079). No identity text copies the comparator's.
 - Everything else in ADR 0044 stands: the three blocks, their order, the `cache_control` placement, the joins of the replacing and append options, and the unchanged environment message and reminders.
 
-Rationale: the open behaviour follows the comparator (owner ruling of 2026-12-14). The comparator's shell keeps one identity text, so a switch in Ryuzi's shell would be a drift that no recording supports.
+Rationale: the open behaviour follows the comparator (owner ruling of 2026-12-14). The comparator's shell keeps one identity text, so a switch in Ryuzi's shell would be a drift that no recording supports. Which text that is, is Ryuzi's own prose (ADR 0079): the owner ruled on 2026-12-19 that the identity follows the Provider and is not reworded for the shell.
 
 ## Options not chosen
 
 - **Switch the identity block in both modes, as ADR 0044 reads today.** This keeps one rule for both clients, but it gives the shell a behaviour that the comparator's shell does not have.
-- **Use print mode's default identity text in the shell.** The fixture records a shell text that is not print mode's, so one shared text would not reproduce either mode.
+- **A shell identity text of its own.** The fixture records a shell text that is not print mode's, and story 50 first built one. The owner ruled against it on 2026-12-19: the identity is the Provider's and is not changed per client. The difference is in wording only, which ADR 0079 leaves to Ryuzi.
 
 ## Consequences
 

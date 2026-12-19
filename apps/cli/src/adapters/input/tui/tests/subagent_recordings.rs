@@ -956,3 +956,46 @@ fn subagent_detailed_transcript() {
         if note.contains("SUB_EXPAND done") && note.contains("toolu_ag_exp_1"))
     );
 }
+
+/// fixtures/background/failed-subagent-request.json: a failed background agent stays listed
+/// until it is cleared, and a Session reset forgets it with the finished agents. The footer
+/// lists no agent afterwards, and two Escapes open the rewind picker as in a Session that never
+/// had one, also when its view was open.
+#[test]
+fn a_session_reset_forgets_a_failed_background_agent() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/background/failed-subagent-request.json"
+    ))
+    .unwrap();
+    let failure = TurnError::Answered(Box::new(Answer {
+        status: 400,
+        message: "mock-provider: invalid request".into(),
+        ..Answer::default()
+    }));
+    let (provider, gate) = anthropic()
+        .turns(vec![
+            queued(&fixture["agent"]),
+            text(fixture["mainReply"].as_str().unwrap()),
+        ])
+        .scripted(Vec::new(), Some(failure));
+    drop(gate);
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell(&mut boot, provider);
+    shell.enter(fixture["prompt"].as_str().unwrap());
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+    let listed = |shell: &Shell| {
+        shell
+            .screen()
+            .iter()
+            .any(|row| row.contains("general-purpose  Run failing agent"))
+    };
+    assert!(listed(&shell), "{:#?}", shell.screen());
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    shell.conversation.reset_session();
+    assert!(!listed(&shell), "{:#?}", shell.screen());
+    shell.key(Key::Esc);
+    shell.key(Key::Esc);
+    assert!(shell.conversation.rewind_open(), "{:#?}", shell.screen());
+}

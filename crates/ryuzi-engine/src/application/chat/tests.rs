@@ -3896,3 +3896,25 @@ fn rewind_summary_empty_slot_is_not_a_boundary() {
         Some("workspace")
     );
 }
+
+/// The compacting status repeats while the summary request is out, and stops with it.
+#[test]
+fn the_compaction_heartbeat_beats_until_its_work_returns() {
+    let beats = std::sync::atomic::AtomicUsize::new(0);
+    let result = heartbeat(
+        std::time::Duration::from_millis(20),
+        || {
+            beats.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        },
+        || {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            7
+        },
+    );
+    assert_eq!(result, 7);
+    let counted = beats.load(std::sync::atomic::Ordering::SeqCst);
+    assert!((2..=13).contains(&counted), "{counted} beats");
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(beats.load(std::sync::atomic::Ordering::SeqCst), counted);
+    assert_eq!(COMPACTING_STATUS_EVERY, std::time::Duration::from_secs(30));
+}

@@ -15,8 +15,6 @@ use super::turn::reminder;
 const IDENTITY: &str = "You are Ryuzi, a coding agent that works in the user's terminal.";
 const IDENTITY_APPENDED: &str = "You are Ryuzi, a coding agent that works in the user's terminal, \
                                  with instructions the user added below.";
-/// The shell's identity line stays the same for every system prompt option (ADR 0081).
-const IDENTITY_SHELL: &str = "You are Ryuzi, an interactive coding agent in the user's terminal.";
 
 /// Ryuzi's main system prompt (ADR 0025: its own prose, never the comparator's bundled text).
 const MAIN_PROMPT: &str = "\
@@ -292,12 +290,11 @@ impl SystemOptions {
 }
 
 /// The system field (ADR 0044): Ryuzi's client line for `mode` with no cache breakpoint where the
-/// comparator holds its billing header, the identity line (switched by an append option in print
-/// mode only, ADR 0081), and the main prompt, replaced or added to as the options say, each with
-/// a breakpoint.
+/// comparator holds its billing header, the identity line (the Provider's identity line in both
+/// clients, switched by an append option in print mode only, ADR 0081), and the main prompt,
+/// replaced or added to as the options say, each with a breakpoint.
 pub fn system_blocks(mode: &str, options: &SystemOptions) -> Vec<SystemBlock> {
     let identity = match (mode, &options.append) {
-        ("interactive", _) => IDENTITY_SHELL,
         ("print", Some(_)) => IDENTITY_APPENDED,
         _ => IDENTITY,
     };
@@ -331,6 +328,9 @@ pub fn system_blocks(mode: &str, options: &SystemOptions) -> Vec<SystemBlock> {
 pub struct Context {
     /// The final instruction asks for a summary and is outside the reusable conversation.
     pub compacting: bool,
+    /// Immediate bad-request attempt budget of a full compaction. Partial
+    /// rewind summaries use the ordinary request retry policy.
+    pub compaction_attempts: u8,
     pub system: Vec<SystemBlock>,
     pub reminders: Vec<String>,
     pub environment: Option<String>,
@@ -356,6 +356,7 @@ impl Context {
         }
         Context {
             compacting: false,
+            compaction_attempts: 0,
             system,
             reminders,
             environment: Some(environment_text(environment)),

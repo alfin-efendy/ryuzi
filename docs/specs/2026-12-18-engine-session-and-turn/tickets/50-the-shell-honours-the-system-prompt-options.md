@@ -2,7 +2,7 @@
 id: engine-session-and-turn/50
 type: story
 title: "The shell honours the system prompt options"
-status: ready-for-agent
+status: done
 blocked_by: [44, 46, 47]
 covers: [R18, SC1, SC4, R21]
 areas: [engine/session-assembly, shell/launch, cli/arguments]
