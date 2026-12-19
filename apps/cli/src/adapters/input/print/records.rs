@@ -261,6 +261,7 @@ impl Records {
                 }
             },
             driver::Event::Fallback(model) => self.model_fallback(&original, &model),
+            driver::Event::Requesting if self.partial => requesting(&self.session),
             driver::Event::CompactionStarted => compaction_started(&self.session),
             driver::Event::CompactionFinished(result) => compaction_finished(&self.session, result),
             driver::Event::Stopped(stopped) => self.stopped(&stopped),
@@ -1707,6 +1708,24 @@ impl Hooks {
     pub(super) fn warning(&self, content: &str) {
         warning(self.output, &self.session, content);
     }
+
+    /// Writes the notification of a Stop hook that blocked or failed; only stream-json output has
+    /// it (fixtures/print/stream-json-status-and-notification.json, Stop hook error;
+    /// chunk-7pst6nva.js, S_).
+    pub(super) fn stop_hook_error(&self) {
+        if self.output == cli::OutputFormat::StreamJson {
+            write(&object(&[
+                ("type", string("system")),
+                ("subtype", string("notification")),
+                ("key", string("stop-hook-error")),
+                ("text", string("stop hook problem \u{b7} ctrl+o to see")),
+                ("priority", string("immediate")),
+                ("session_id", string(&self.session)),
+                ("uuid", string(&uuid_v4())),
+                ("written_at", string(&now())),
+            ]));
+        }
+    }
 }
 
 fn denial_meta(session: &str, call: &ToolUse, result: &ToolResult, kind: Meta) -> String {
@@ -1740,6 +1759,19 @@ fn denial_meta(session: &str, call: &ToolUse, result: &ToolResult, kind: Meta) -
             "permission_decision":{"decision":"reject","source":"config"}}])
         .to_string(),
     }
+}
+
+/// Writes the status of a request about to go out, with `--include-partial-messages`
+/// (fixtures/print/stream-json-partial-messages.json; chunk-nnhbb6n2.js, stream_request_start).
+pub(super) fn requesting(session: &str) {
+    write(&object(&[
+        ("type", string("system")),
+        ("subtype", string("status")),
+        ("status", string("requesting")),
+        ("session_id", string(session)),
+        ("uuid", string(&uuid_v4())),
+        ("written_at", string(&now())),
+    ]));
 }
 
 /// Writes one record, escaped as the comparator's writer escapes it, and LF in one write; a

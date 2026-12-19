@@ -474,6 +474,7 @@ fn main() -> ExitCode {
                                     prepare: Some(prepare),
                                     interrupt,
                                     preparation_usage: Default::default(),
+                                    requested: false,
                                 })
                             }
                         }

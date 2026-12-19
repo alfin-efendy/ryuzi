@@ -1516,8 +1516,8 @@ fn held(argv: &[String], mock: &[&str], files: &[(&str, &str)], after: &[&str]) 
 }
 
 /// As [`held`], where `after[N]` lists the kinds of the records that follow event N, in order,
-/// before the next tick. system/status records are passed over: f01-cli-and-print/15 writes
-/// them, and no comparison here counts them.
+/// before the next tick. system/status records are passed over: they come before the first
+/// event, where [`assert_partial`] compares them.
 fn held_each(
     argv: &[String],
     mock: &[&str],
@@ -1601,6 +1601,139 @@ fn partial_messages_write_a_stream_event_for_each_provider_event() {
     assert_eq!(run.code, Some(expected["exitCode"].integer() as i32));
     assert_partial(&run.stdout, &run.workspace(), &partial_records(expected));
     assert_eq!(run.requests.len(), 1);
+}
+
+/// The records of `stdout` other than stream_event records.
+fn without_events(stdout: &str) -> Vec<Json> {
+    records(stdout)
+        .into_iter()
+        .filter(|record| record["type"].str() != "stream_event")
+        .collect()
+}
+
+/// `print/stream-json-partial-messages.json`, the stream_event records left out: with
+/// `--include-partial-messages`, one system/status record with the status requesting comes after
+/// system/init and before the first Provider event's record, with the recorded members in their
+/// order (f01-cli-and-print R31). The same run without the option writes none.
+#[test]
+fn partial_messages_write_the_requesting_status_after_init() {
+    let fixture = common::fixture("print/stream-json-partial-messages.json");
+    let expected: Vec<Json> = partial_records(&fixture["expected"])
+        .into_iter()
+        .map(|(_, template)| template)
+        .collect();
+    let status = expected
+        .iter()
+        .position(|template| template["subtype"].str() == "status")
+        .expect("the recorded status");
+    let first_event = expected
+        .iter()
+        .position(|template| template["type"].str() == "stream_event")
+        .unwrap();
+    assert_eq!((status, first_event), (1, 2));
+    let mock = ["--target-model", MODEL, "--respond", "reply:Hello world."];
+    let run = Run::new(&fixture["argv"].strings(), "", &mock, &[]);
+    let records = run.records();
+    assert_eq!(kinds(&records[..2]), ["system/init", "system/status"]);
+    assert_eq!(records[2]["type"].str(), "stream_event", "{}", run.stdout);
+    assert_like(
+        &records[1],
+        &expected[status],
+        "",
+        &run.workspace(),
+        &no_extra,
+    );
+    let wanted: Vec<Json> = expected
+        .into_iter()
+        .filter(|template| template["type"].str() != "stream_event")
+        .collect();
+    assert_eq!(kinds(&without_events(&run.stdout)), kinds(&wanted));
+
+    let argv: Vec<String> = fixture["argv"]
+        .strings()
+        .into_iter()
+        .filter(|arg| arg != "--include-partial-messages")
+        .collect();
+    let run = Run::new(&argv, "", &mock, &[]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(
+        kinds(&run.records()),
+        ["system/init", "assistant", "result/success"]
+    );
+}
+
+/// `print/stream-json-status-and-notification.json`, the automatic compaction variants: three
+/// launches of one Session, the third over the compaction threshold. Each launch writes the
+/// recorded records, stream_event and user records left out, and each status record has the
+/// recorded members in their order and the recorded values (f01-cli-and-print R31).
+#[test]
+fn automatic_compaction_writes_the_recorded_status_records() {
+    let fixture = common::fixture("print/stream-json-status-and-notification.json");
+    let variants = fixture["expected"]["variants"].array();
+    let compactions: Vec<&Json> = variants
+        .iter()
+        .filter(|variant| variant["situation"].str() == "compaction")
+        .collect();
+    assert_eq!(compactions.len(), 4);
+    for variant in compactions {
+        let name = variant["name"].str();
+        let dirs = FreshDirs::new();
+        let mut plan = vec!["--respond", "reply:EARLY-REPLY", "--respond", "reply:SECOND-REPLY"];
+        if name.contains("fails") {
+            plan.extend(["--respond", "status:529"].repeat(3));
+        } else {
+            plan.extend(["--respond", "reply:<summary>SUMMARY-MARKER</summary>"]);
+        }
+        plan.extend(["--respond", "reply:AFTER-DONE"]);
+        let provider = MockProvider::start_with(dirs.harness(), &plan);
+        let port = provider.port().to_string();
+        let workspace = dirs.workspace.to_string_lossy().into_owned();
+        for (index, launch) in variant["launches"].array().iter().enumerate() {
+            let argv = launch["argv"].strings();
+            let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+            let stdin = if index == 2 {
+                "alpha ".repeat(10_000)
+            } else {
+                String::new()
+            };
+            let mut command = command(&dirs, &argv);
+            command
+                .env("ANTHROPIC_BASE_URL", provider.base_url())
+                .env("RYUZI_AUTO_COMPACT_WINDOW", "150000")
+                .env("RYUZI_AUTOCOMPACT_PCT_OVERRIDE", "1");
+            let output = feed(&mut command, &stdin);
+            let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
+            let label = format!("{name}, launch {}", index + 1);
+            assert_eq!(output.status.code(), Some(0), "{label}");
+            assert_eq!(
+                String::from_utf8_lossy(&output.stderr),
+                launch["stderrUtf8"].str(),
+                "{label}"
+            );
+            // The summary's user record after the boundary is a context change record (R35),
+            // not compared here.
+            let wanted: Vec<&Json> = launch["records"]
+                .array()
+                .iter()
+                .map(|record| (record, record["record"].str()))
+                .filter(|(_, kind)| !kind.starts_with("stream_event") && *kind != "user")
+                .map(|(record, _)| record)
+                .collect();
+            let records: Vec<Json> = without_events(&stdout)
+                .into_iter()
+                .filter(|record| record["type"].str() != "user")
+                .collect();
+            let names: Vec<&str> = wanted.iter().map(|record| record["record"].str()).collect();
+            assert_eq!(kinds(&records), names, "{label}");
+            for (record, want) in records.iter().zip(&wanted) {
+                if let Some(template) = want.get("template") {
+                    let template = Json::parse(&template.to_text().replace("{mockPort}", &port));
+                    assert_like(record, &template, "", &workspace, &no_extra);
+                }
+            }
+        }
+        provider.finish();
+    }
 }
 
 /// The same run with the mock holding each event until a tick releases it: the records of each
@@ -1693,8 +1826,11 @@ fn without_partial_messages_the_same_streams_write_no_stream_event() {
             .map(|record| record["record"].str())
             .collect();
         assert_eq!(kinds(&run.records()), wanted, "{name}");
-        // The same messages and result, without the events or the list of begun messages.
-        records.retain(|(_, template)| template["type"].str() != "stream_event");
+        // The same messages and result, without the events, the requesting status or the list of
+        // begun messages.
+        records.retain(|(name, template)| {
+            template["type"].str() != "stream_event" && name != "system/status"
+        });
         let Json::Object(result) = &mut records.last_mut().unwrap().1 else {
             panic!("missing result");
         };
@@ -1878,16 +2014,15 @@ fn partial_variant(variant: &Json, records: &[(String, Json)], argv: &[String]) 
     }
 }
 
-/// The records a partial-messages fixture expects, each with its name and template, without the
-/// system/status records, which f01-cli-and-print/15 writes; system/init's template is
-/// `print/stream-json-partial-messages.json`'s where a fixture refers to it.
+/// The records a partial-messages fixture expects, each with its name and template;
+/// system/init's template is `print/stream-json-partial-messages.json`'s where a fixture refers
+/// to it.
 fn partial_records(expected: &Json) -> Vec<(String, Json)> {
     let messages = common::fixture("print/stream-json-partial-messages.json");
     let init = &messages["expected"]["records"].array()[0]["template"];
     expected["records"]
         .array()
         .iter()
-        .filter(|record| record["record"].str() != "system/status")
         .map(|record| {
             let template = match &record["template"] {
                 Json::String(_) => init.clone(),
@@ -1918,14 +2053,11 @@ fn partial_script(records: &[(String, Json)], message: &str) -> String {
         .collect()
 }
 
-/// The records of `stdout` without system/status, compared with `expected` one by one: the same
-/// kind, the same keys in the same order and equal values, as [`assert_like`] compares them, an
-/// input_json_delta's JSON text as a literal.
+/// The records of `stdout`, compared with `expected` one by one: the same kind, the same keys in
+/// the same order and equal values, as [`assert_like`] compares them, an input_json_delta's JSON
+/// text as a literal.
 fn assert_partial(stdout: &str, workspace: &str, expected: &[(String, Json)]) {
-    let records: Vec<Json> = records(stdout)
-        .into_iter()
-        .filter(|record| kinds(std::slice::from_ref(record)) != ["system/status"])
-        .collect();
+    let records = records(stdout);
     let names: Vec<&str> = expected.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(records.len(), expected.len(), "{names:?}\n{stdout}");
     for (index, (record, (name, template))) in records.iter().zip(expected).enumerate() {

@@ -293,6 +293,7 @@ fn until_end(
 
 fn name(event: &Event) -> String {
     match event {
+        Event::Requesting => "Requesting".into(),
         Event::CompactionStarted => "CompactionStarted".into(),
         Event::CompactionFinished(_) => "CompactionFinished".into(),
         Event::Delta(_) => "Delta".into(),
@@ -317,6 +318,7 @@ fn name(event: &Event) -> String {
         Event::Fallback(model) => format!("Fallback({model})"),
         Event::StopBlock(text) => format!("StopBlock({text})"),
         Event::StopCapped(text) => format!("StopCapped({text})"),
+        Event::StopHookError => "StopHookError".into(),
         Event::Hook(hook) => format!("Hook({})", hook.name),
         Event::End { .. } => "End".into(),
     }

@@ -627,12 +627,12 @@ fn stream_records(include: bool) {
     let records = stream(&dirs, &mock, include);
     requests(mock, 2);
     let hooks = if include { 2 } else { 0 };
-    assert_eq!(records.len(), 5 + 2 * hooks);
+    assert_eq!(records.len(), 6 + 2 * hooks);
     assert_eq!(records[0]["subtype"], "init");
     assert_eq!(records[1]["message"]["content"][0]["text"], "First reply.");
     if include {
         pair(&records[2..], "Stop", "", "STOP_ETA\r\n", 2, "error");
-        pair(&records[6..], "Stop", "", "", 0, "success");
+        pair(&records[7..], "Stop", "", "", 0, "success");
     }
     let feedback = &records[2 + hooks];
     let mut expected = json!({"type":"user","message":{"role":"user","content":[{"type":"text",
@@ -643,7 +643,8 @@ fn stream_records(include: bool) {
     }
     expected["isSynthetic"] = json!(true);
     assert_eq!(feedback.to_string(), expected.to_string());
-    let second = &records[3 + hooks];
+    assert_eq!(records[3 + hooks]["subtype"], "notification");
+    let second = &records[4 + hooks];
     assert_eq!(second["type"], "assistant");
     assert_eq!(second["message"]["content"][0]["text"], "Second reply.");
     let result = records.last().unwrap();
@@ -806,7 +807,9 @@ fn same_shape(actual: &Value, expected: &Value, command: &str) {
                 .unwrap_or_else(|| panic!("{text}: {actual}"));
             match text.as_str() {
                 "{sessionId}" | "{uuid}" => assert_eq!(value.len(), 36, "{text}: {value}"),
-                "{writtenAt}" | "{timestamp}" => assert!(value.ends_with('Z'), "{text}: {value}"),
+                "{writtenAt}" | "{timestamp}" | "{isoTime}" => {
+                    assert!(value.ends_with('Z'), "{text}: {value}")
+                }
                 _ => assert!(!value.is_empty(), "{text}"),
             }
         }
@@ -854,13 +857,7 @@ fn stop_hook_stream_records_match_the_recording() {
             mock,
             recorded["providerRequests"].as_u64().unwrap() as usize,
         );
-        // The stop-hook-error notification is a status and notification record (R31).
-        let wanted: Vec<_> = recorded["records"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|record| record["subtype"] != "notification")
-            .collect();
+        let wanted: Vec<_> = recorded["records"].as_array().unwrap().iter().collect();
         let kind = |record: &Value| (record["type"].clone(), record["subtype"].clone());
         assert_eq!(
             records.iter().map(kind).collect::<Vec<_>>(),
@@ -914,5 +911,69 @@ fn stop_hook_stream_records_match_the_recording() {
         assert!(pairs.iter().all(|pair| pair[0] == pair[1]));
         assert!(pairs.windows(2).all(|two| two[0][0] != two[1][0]));
         assert_eq!(active(&inputs(&dirs, "stop")), [false, true]);
+    }
+}
+
+const STATUS_RECORDED: &str =
+    include_str!("../../../../tests/fixtures/print/stream-json-status-and-notification.json");
+
+/// stream-json-status-and-notification.json, the Stop hook variants: a Stop hook that blocks
+/// once, with and without --include-partial-messages, and one that fails without blocking. Each
+/// writes the recorded records, stream_event records left out, and its system/notification and
+/// system/status records have the recorded members in their order and the recorded values
+/// (f01-cli-and-print R31).
+#[test]
+fn a_stop_hook_error_writes_the_recorded_notification() {
+    let fixture: Value = serde_json::from_str(STATUS_RECORDED).unwrap();
+    let variants: Vec<&Value> = fixture["expected"]["variants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|variant| variant["situation"] == "Stop hook error")
+        .collect();
+    assert_eq!(variants.len(), 3);
+    for variant in variants {
+        let name = variant["name"].as_str().unwrap();
+        let dirs = FreshDirs::new();
+        let (handler, texts) = if name.contains("blocks") {
+            (blocker(&dirs, "stop", 1), &["First reply.", "Second reply."][..])
+        } else {
+            let fails = "printf 'STOP_FAIL\\n' >&2\nexit 1";
+            (handler(&dirs, "stop", ALWAYS, fails), &["First reply."][..])
+        };
+        user(&dirs, &stop(json!([handler])));
+        let mock = replies(&dirs, texts);
+        let launch = &variant["launches"][0];
+        let output = self::launch(&dirs, &mock, &argv(launch), None);
+        requests(mock, texts.len());
+        assert_eq!(output.status.code(), Some(0), "{name}");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "", "{name}");
+        let records: Vec<Value> = lines(&String::from_utf8(output.stdout).unwrap())
+            .into_iter()
+            .filter(|record| record["type"] != "stream_event")
+            .collect();
+        let wanted: Vec<&Value> = launch["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|record| !record["record"].as_str().unwrap().starts_with("stream_event"))
+            .collect();
+        let kind = |record: &Value| match record["subtype"].as_str() {
+            Some(subtype) => format!("{}/{subtype}", record["type"].as_str().unwrap()),
+            None => record["type"].as_str().unwrap().to_owned(),
+        };
+        assert_eq!(
+            records.iter().map(kind).collect::<Vec<_>>(),
+            wanted
+                .iter()
+                .map(|record| record["record"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            "{name}"
+        );
+        for (record, want) in records.iter().zip(&wanted) {
+            if let Some(template) = want.get("template") {
+                same_shape(record, template, "");
+            }
+        }
     }
 }

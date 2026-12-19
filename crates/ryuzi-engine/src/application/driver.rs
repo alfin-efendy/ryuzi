@@ -56,6 +56,9 @@ pub enum PromptFailure {
 
 /// What a Turn sends its client, in the order it happens.
 pub enum Event {
+    /// A request of the Turn's conversation is about to go out; before the compaction that goes
+    /// first, when one does, and then not again for that request.
+    Requesting,
     CompactionStarted,
     CompactionFinished(Result<CompactionBoundary, String>),
     /// A piece of the streamed reply, a retry, or a refused account.
@@ -122,6 +125,9 @@ pub enum Event {
     StopBlock(String),
     /// Stop hooks blocked too many times in a row: the warning, and the Turn ends.
     StopCapped(String),
+    /// A Stop hook blocked or failed in a Stop run that no block of the Turn started, after the
+    /// feedback of its blocks.
+    StopHookError,
     /// What a hook reported as it ran, as print mode writes it in stream-json.
     Hook(HookProgress),
     /// The Turn ended: with the Session's Actions, the Turn and the messages it added; the
@@ -697,7 +703,7 @@ impl TurnHooks {
         background: &[RunningShell],
         interrupt: &Interrupt,
         notice: &mut dyn FnMut(String),
-    ) -> Vec<String> {
+    ) -> (Vec<String>, bool) {
         let hook = Hook::Stop {
             prompt_id: &self.prompt_id,
             mode,
@@ -707,7 +713,9 @@ impl TurnHooks {
             background,
         };
         self.run(hook, interrupt, notice)
-            .map_or_else(|_| Vec::new(), |response| response.blocks)
+            .map_or_else(|_| (Vec::new(), false), |response| {
+                (response.blocks, response.stop_failed)
+            })
     }
 
     /// Runs the PreToolUse hooks of `call` and prepares the hooks for its end, until
@@ -1036,7 +1044,12 @@ fn run<E: Effects>(
             let _ = parts.send(Event::Delta(other));
         }
     };
+    // Whether the compaction before a request already told the client of the request.
+    let requested = AtomicBool::new(false);
     let mut conversation = |out: &mut Outgoing, wire: &[Message], ends: &mut tools::EndsNow<'_>| {
+        if !requested.swap(false, Ordering::Relaxed) {
+            let _ = send.send(Event::Requesting);
+        }
         // Adapters announce an empty reply's follow-up before they expose the first
         // request's usage. A metered Turn stops there, with or without Actions.
         let mut unmetered = false;
@@ -1204,6 +1217,9 @@ fn run<E: Effects>(
                                     summary_path.as_deref(),
                                     &ended,
                                     || {
+                                        if !requested.swap(true, Ordering::Relaxed) {
+                                            let _ = send.send(Event::Requesting);
+                                        }
                                         let _ = send.send(Event::CompactionStarted);
                                     },
                                 );
@@ -1717,7 +1733,8 @@ fn tool_rounds<E: Effects>(
         if let Some(previous) = total.take() {
             turn.reply = previous.followed_by(turn.reply);
         }
-        let blocks = match hooks {
+        let active = blocked.active();
+        let (blocks, failed) = match hooks {
             Some(hooks) if submitted && !turn.stopped && !cancel.stopped() => {
                 // No request is out: an end that came since the last one is taken up here, so
                 // that the hooks are told only of what still runs.
@@ -1727,19 +1744,23 @@ fn tool_rounds<E: Effects>(
                 }
                 hooks.stop(
                     actions.mode(),
-                    blocked.active(),
+                    active,
                     &turn.reply.text,
                     &actions.shells().cloned().collect::<Vec<_>>(),
                     hooks_stop,
                     notice,
                 )
             }
-            _ => Vec::new(),
+            _ => (Vec::new(), false),
         };
+        for block in &blocks {
+            let _ = events.send(Event::StopBlock(hooks::stop_feedback(block)));
+        }
+        // Told only of a Stop run that no block of the Turn started (chunk-7pst6nva.js, S_).
+        if failed && !active {
+            let _ = events.send(Event::StopHookError);
+        }
         if !blocks.is_empty() {
-            for block in &blocks {
-                let _ = events.send(Event::StopBlock(hooks::stop_feedback(block)));
-            }
             let reminder = hooks::stop_reminder(&blocks);
             if let Err(why) = record(&reminder, None) {
                 let why = TurnError::Failed(format!("the Session could not be recorded: {why}"));
