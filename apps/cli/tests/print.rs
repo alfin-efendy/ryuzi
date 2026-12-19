@@ -18,6 +18,11 @@ mod mcp_scopes;
 #[cfg(windows)]
 #[path = "print/monitor.rs"]
 mod monitor;
+#[cfg(windows)]
+#[path = "print/stdin.rs"]
+mod stdin;
+#[path = "print/structured_output.rs"]
+mod structured_output;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -1339,6 +1344,44 @@ fn temporary_root_case(fixture: &Json, case: &Json) {
     }
 }
 
+/// Test infrastructure: the profile of one print run can still hold the Session's lock file
+/// `{sessionId}.lock` beside its journal (crates/ryuzi-engine/src/adapters/output/journal.rs).
+/// Setting the journal aside sets its lock file aside with it, in `config` and in home's
+/// `.ryuzi/`, and leaves no entry over.
+#[test]
+fn without_journal_sets_the_lock_file_aside_with_the_journal() {
+    let session = "0b5e2a1c-7d4f-4e8a-9c3b-1f2e3d4c5b6a";
+    for prefix in ["", ".ryuzi/"] {
+        let mut entries = vec![
+            format!("{prefix}projects/"),
+            format!("{prefix}projects/D--work-app/"),
+            format!("{prefix}projects/D--work-app/{session}.jsonl"),
+            format!("{prefix}projects/D--work-app/{session}.lock"),
+        ];
+        if !prefix.is_empty() {
+            entries.insert(0, prefix.to_string());
+        }
+        assert!(
+            common::without_journal(&entries, prefix).is_empty(),
+            "{prefix:?}"
+        );
+    }
+}
+
+/// Test infrastructure: only the lock file of the journal's own Session is set aside with it.
+#[test]
+#[should_panic(expected = "not the journal of one Session")]
+fn without_journal_keeps_rejecting_another_sessions_lock_file() {
+    let entries = [
+        "projects/",
+        "projects/D--work-app/",
+        "projects/D--work-app/0b5e2a1c-7d4f-4e8a-9c3b-1f2e3d4c5b6a.jsonl",
+        "projects/D--work-app/9f8e7d6c-5b4a-4321-8fed-cba987654321.lock",
+    ]
+    .map(String::from);
+    common::without_journal(&entries, "");
+}
+
 /// Test infrastructure (`test-root-drive-root.json`): the root every test's fresh directories
 /// are made in is never a drive root, as `Scratch` in the profile adapter's unit tests requires.
 /// Creating a drive root that exists writes nothing.
@@ -2108,6 +2151,37 @@ fn print_invalid_formats_are_rejected_while_parsing() {
     }
 }
 
+/// `--include-partial-messages` with text output, json output, or text output and `--verbose`
+/// (`print/partial-messages-outside-stream-json.json`, evidence
+/// bf089c80-2397-401c-a5b3-9c9e77a5787d): the comparator's refusal on stderr, exit 1, no request
+/// and no entry; with `--input-format stream-json` the input-format refusal comes first.
+#[test]
+fn partial_messages_outside_stream_json_are_refused_as_recorded() {
+    let fixture = common::fixture("print/partial-messages-outside-stream-json.json");
+    let runs = [(&fixture, "text")].into_iter().chain(
+        fixture["variants"]
+            .array()
+            .iter()
+            .map(|variant| (variant, variant["variant"].str())),
+    );
+    for (case, name) in runs {
+        let expected = &case["expected"];
+        let run = Run::print(case, Some("claude-opus-5-5"));
+
+        assert_eq!(run.stderr(), expected["stderrUtf8"].str(), "{name}");
+        assert_ne!(run.stderr(), "ryuzi: unsupported invocation\n", "{name}");
+        assert_eq!(
+            run.output.status.code().map(i64::from),
+            Some(expected["exitCode"].integer()),
+            "{name}"
+        );
+        assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{name}");
+        assert_eq!(expected["providerRequests"].integer(), 0, "{name}");
+        run.assert_no_request();
+        run.assert_entries(&fixture["expected"]);
+    }
+}
+
 /// Print invocations beside the cleared entries that stay uncleared (uncleared-boundaries.json):
 /// verbose text and JSON, unimplemented options, two different output formats, a repeated input
 /// format, `--option=value`, the `--` separator, two prompt arguments, a prompt spelled like a
@@ -2147,15 +2221,13 @@ fn print_boundaries_stay_non_successful_without_a_request() {
     // tests/stream_json.rs covers the aliases and orders from print-long-name-and-repeat.json,
     // option-orders-and-repeats.json, stream-json-two-deltas.json and input-and-value-errors.json.
     let stream = &["-p", output, "stream-json", "--verbose"][..];
-    let partial = [stream, &["--include-partial-messages"]].concat();
     let safe = [stream, &["--safe-mode"]].concat();
     let mixed = [stream, &[output, "json"]].concat();
     let repeated = [stream, &[input, "text", input, "text"]].concat();
-    let lists: [(&[&str], &str); 16] = [
+    let lists: [(&[&str], &str); 15] = [
         (&["-p", "--verbose"], line),
         (&["-p", output, "text", "--verbose"], line),
         (&["-p", output, "json", "--verbose"], line),
-        (&partial, line),
         (&safe, line),
         (&mixed, line),
         (&repeated, line),
@@ -3590,7 +3662,7 @@ impl Run {
 
 /// Starts `command` with piped streams, writes `stdin` and closes it, and waits for the output.
 /// A child that exits without reading stdin leaves the write a broken pipe, which is not a failure.
-fn feed(command: &mut std::process::Command, stdin: &str) -> Output {
+fn feed(command: &mut std::process::Command, stdin: impl AsRef<[u8]>) -> Output {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -3598,7 +3670,7 @@ fn feed(command: &mut std::process::Command, stdin: &str) -> Output {
         .spawn()
         .expect("launch the packaged binary");
     let mut pipe = child.stdin.take().unwrap();
-    match pipe.write_all(stdin.as_bytes()) {
+    match pipe.write_all(stdin.as_ref()) {
         Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
             panic!("write stdin: {error}")
         }
@@ -4452,11 +4524,15 @@ fn auto_compact_print_after_tool_result() {
     )
     .unwrap();
     let input = serde_json::json!({"file_path": file}).to_string();
+    let small = dirs.workspace.join("small.txt");
+    std::fs::write(&small, "Second result.").unwrap();
+    let follow_up = serde_json::json!({"file_path": small}).to_string();
     let scripts = [
         common::mock::text_script("one", "Reply one."),
         common::mock::text_script("two", "Reply two."),
         common::mock::tool_use_script("read", "toolu_read", "Read", &input),
         common::mock::text_script("summary", "<summary>SUMMARY_MARKER</summary>"),
+        common::mock::tool_use_script("again", "toolu_again", "Read", &follow_up),
         common::mock::text_script("done", "Done."),
     ];
     let paths: Vec<_> = scripts
@@ -4509,9 +4585,30 @@ fn auto_compact_print_after_tool_result() {
     let expected = case["requests"].as_array().unwrap();
     assert_eq!(
         bodies.len(),
-        expected.len(),
-        "summary must run after the complete tool result"
+        expected.len() + 1,
+        "the recorded tool round followed by one more tool result"
     );
+    let after = &bodies[expected.len() - 1..];
+    assert!(after[1]["messages"].to_string().contains("Second result."));
+    let openings: Vec<_> = after
+        .iter()
+        .map(|body| {
+            let messages = body["messages"].as_array().unwrap();
+            assert!(messages[0]["content"]
+                .to_string()
+                .contains("SUMMARY_MARKER"));
+            messages[..3]
+                .iter()
+                .map(|message| {
+                    let content = &message["content"];
+                    let empty = content == "" || content.as_array().is_some_and(Vec::is_empty);
+                    (message["role"].as_str().unwrap(), empty)
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let opening = vec![("user", false), ("assistant", false), ("user", false)];
+    assert_eq!(openings, [opening.clone(), opening]);
     for (body, request) in bodies.iter().zip(expected) {
         let messages = body["messages"].as_array().unwrap();
         assert_eq!(
@@ -4929,6 +5026,7 @@ fn auto_compact_resume(anchor: usize) {
         common::mock::text_script("two", "Reply two."),
         common::mock::text_script("summary", "<summary>SUMMARY_MARKER</summary>"),
         common::mock::text_script("done", "Done."),
+        common::mock::text_script("resumed", "Resumed."),
     ];
     scripts[anchor] = scripts[anchor].replace(
         r#""input_tokens":12"#,
@@ -4952,7 +5050,7 @@ fn auto_compact_resume(anchor: usize) {
         .collect();
     let mock = MockProvider::start_with(dirs.harness(), &args);
     let mut session = String::new();
-    for prompt in ["One.", "Two.", "Three."] {
+    for prompt in ["One.", "Two.", "Three.", "Four."] {
         let mut command =
             dirs.command(&["-p", prompt, "--output-format", "stream-json", "--verbose"]);
         if !session.is_empty() {
@@ -4984,10 +5082,17 @@ fn auto_compact_resume(anchor: usize) {
         session = result["session_id"].as_str().unwrap().to_owned();
     }
     let requests = mock.finish();
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 5);
     assert!(requests[2]["bodyUtf8"]
         .str()
         .contains("Return a concise <summary>"));
+    let resumed: serde_json::Value = serde_json::from_str(requests[4]["bodyUtf8"].str()).unwrap();
+    let messages = &resumed["messages"];
+    assert!(messages[0]["content"]
+        .to_string()
+        .contains("SUMMARY_MARKER"));
+    assert_eq!(messages[1]["role"], "assistant");
+    assert_eq!(messages[1]["content"][0]["text"], "Reply two.");
     let records = auto_compact_records(&dirs);
     let reply = records
         .iter()

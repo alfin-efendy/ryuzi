@@ -642,8 +642,8 @@ enum Event {
 
 /// The events of the engine's Turn driver as the shell draws them: a sub-agent's reply with the
 /// rows of its calls, AskUserQuestion's questions as their dialog, and a Stop hook's feedback and
-/// warning as notices. The shell draws nothing of the stream's parts, a fallback or a hook's
-/// progress (R19 withdrawn).
+/// warning as notices. The shell draws nothing of the stream's parts, a foreground sub-agent's
+/// print records, a fallback or a hook's progress (R19 withdrawn).
 impl Event {
     pub(super) fn shown(event: driver::Event) -> Option<Self> {
         Some(match event {
@@ -651,9 +651,14 @@ impl Event {
             driver::Event::CompactionStarted
             | driver::Event::CompactionFinished(_)
             | driver::Event::Part(_)
+            | driver::Event::AgentStarted(_)
+            | driver::Event::AgentPart(_)
+            | driver::Event::AgentAnswered(..)
             | driver::Event::Fallback(_)
             | driver::Event::Hook(_) => return None,
-            driver::Event::StopBlock(text) | driver::Event::StopCapped(text) => Event::Notice(text),
+            driver::Event::StopBlock(text)
+            | driver::Event::StopCapped(text)
+            | driver::Event::Reminded(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
             driver::Event::AgentReply(text, content) => Event::AgentReply(

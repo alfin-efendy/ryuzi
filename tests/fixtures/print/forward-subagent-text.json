@@ -1,0 +1,472 @@
+{
+  "case": "forward-subagent-text",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "326313f2-fd21-4762-8356-026196e978d5",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run has a fresh home, profile, temporary directory and workspace. HOME and USERPROFILE name the run's directory, CLAUDE_CONFIG_DIR names its profile, TEMP and TMP name the run's temp directory, and the working directory is {ws}, which is trusted.",
+    "System PATH, color off, telemetry, nonessential traffic and updates disabled. HTTP_PROXY and HTTPS_PROXY point at a dead loopback proxy. No connection other than loopback was seen in any run. CLAUDE_CODE_DISABLE_CLAUDE_MDS=1.",
+    "Dummy API key, no sign-in, and the loopback mock Provider. Its queue answers the requests for claude-opus-5-5 in order: the main Model's Agent call toolu_agent_1 with input {\"description\": \"Say SUB_ALPHA\", \"prompt\": \"Say the word SUB_ALPHA.\", \"run_in_background\": false}; in the -tool runs the sub-agent's Read call toolu_child_read of {ws}\\note.txt, which holds NOTE_BODY and LF; the sub-agent's reply msg_child_1, a thinking block 'The parent wants SUB_ALPHA.' with signature c2lnbmF0dXJlLWMwNXcz and a text block CHILD_SAYS; then the main Model's text MAIN_SAYS.",
+    "Stdin is empty. argv is the member argv, followed by the run's argvAdded."
+  ],
+  "argv": [
+    "-p",
+    "Run the sub-agent.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "expected": {
+    "runs": [
+      {
+        "name": "forwarded",
+        "option": true,
+        "subagentReadsFirst": false,
+        "argvAdded": [
+          "--forward-subagent-text"
+        ],
+        "exitCode": 0,
+        "stderr": "",
+        "requests": 3,
+        "sequence": [
+          "system/init",
+          "assistant main",
+          "system/task_started",
+          "user parent toolu_agent_1",
+          "assistant parent toolu_agent_1",
+          "assistant parent toolu_agent_1",
+          "system/task_updated",
+          "system/task_notification",
+          "user main",
+          "assistant main",
+          "result/success"
+        ],
+        "forwarded": [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Say the word SUB_ALPHA."
+                }
+              ]
+            },
+            "parent_tool_use_id": "toolu_agent_1",
+            "agent_id": "{agentId}",
+            "session_id": "{sessionId}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "subagent_type": "general-purpose",
+            "task_description": "Say SUB_ALPHA"
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "id": "msg_child_1",
+              "type": "message",
+              "role": "assistant",
+              "model": "claude-opus-5-5",
+              "content": [
+                {
+                  "type": "thinking",
+                  "thinking": "The parent wants SUB_ALPHA.",
+                  "signature": "c2lnbmF0dXJlLWMwNXcz"
+                }
+              ],
+              "stop_reason": null,
+              "stop_sequence": null,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 1
+              },
+              "context_management": null
+            },
+            "parent_tool_use_id": "toolu_agent_1",
+            "agent_id": "{agentId}",
+            "session_id": "{sessionId}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "request_id": "{requestId}",
+            "subagent_type": "general-purpose",
+            "task_description": "Say SUB_ALPHA"
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "id": "msg_child_1",
+              "type": "message",
+              "role": "assistant",
+              "model": "claude-opus-5-5",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "CHILD_SAYS"
+                }
+              ],
+              "stop_reason": null,
+              "stop_sequence": null,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 1
+              },
+              "context_management": null
+            },
+            "parent_tool_use_id": "toolu_agent_1",
+            "agent_id": "{agentId}",
+            "session_id": "{sessionId}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "request_id": "{requestId}",
+            "subagent_type": "general-purpose",
+            "task_description": "Say SUB_ALPHA"
+          }
+        ]
+      },
+      {
+        "name": "plain",
+        "option": false,
+        "subagentReadsFirst": false,
+        "argvAdded": [],
+        "exitCode": 0,
+        "stderr": "",
+        "requests": 3,
+        "sequence": [
+          "system/init",
+          "assistant main",
+          "system/task_started",
+          "user parent toolu_agent_1",
+          "system/task_updated",
+          "system/task_notification",
+          "user main",
+          "assistant main",
+          "result/success"
+        ],
+        "forwarded": [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Say the word SUB_ALPHA."
+                }
+              ]
+            },
+            "parent_tool_use_id": "toolu_agent_1",
+            "agent_id": "{agentId}",
+            "session_id": "{sessionId}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "subagent_type": "general-purpose",
+            "task_description": "Say SUB_ALPHA"
+          }
+        ]
+      },
+      {
+        "name": "forwarded-tool",
+        "option": true,
+        "subagentReadsFirst": true,
+        "argvAdded": [
+          "--forward-subagent-text"
+        ],
+        "exitCode": 0,
+        "stderr": "",
+        "requests": 4,
+        "sequence": [
+          "system/init",
+          "assistant main",
+          "system/task_started",
+          "user parent toolu_agent_1",
+          "system/task_progress",
+          "assistant parent toolu_agent_1",
+          "user parent toolu_agent_1",
+          "assistant parent toolu_agent_1",
+          "assistant parent toolu_agent_1",
+          "system/task_updated",
+          "system/task_notification",
+          "user main",
+          "assistant main",
+          "result/success"
+        ],
+        "forwarded": [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Say the word SUB_ALPHA."
+                }
+              ]
+            },
+            "parent_tool_use_id": "toolu_agent_1",
+            "agent_id": "{agentId}",
+            "session_id": "{sessionId}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "subagent_type": "general-purpose",
+            "task_description": "Say SUB_ALPHA"
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "id": "msg_toolu_child_read",
+              "type": "message",
+              "role": "assistant",
+              "model": "claude-opus-5-5",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_child_read",
+                  "name": "Read",
+                  "input": {
+                    "file_path": "{ws}\\note.txt"
+                  }
+                }
+              ],
+              "stop_reason": null,
+              "stop_sequence": null,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 1
+              },
+              "context_management": null
+            },
+            "parent_tool_use_id": "toolu_agent_1",
+            "agent_id": "{agentId}",
+            "session_id": "{sessionId}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "request_id": "{requestId}",
+            "subagent_type": "general-purpose",
+            "task_description": "Say SUB_ALPHA"
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "tool_use_id": "toolu_child_read",
+                  "type": "tool_result",
+                  "content": "1\tNOTE_BODY\n2\t"
+                }
+              ]
+            },
+            "parent_tool_use_id": "toolu_agent_1",
+            "agent_id": "{agentId}",
+            "session_id": "{sessionId}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "tool_result_meta": [
+              {
+                "id": "toolu_child_read",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config",
+                  "reason_type": "mode"
+                }
+              }
+            ],
+            "subagent_type": "general-purpose",
+            "task_description": "Say SUB_ALPHA"
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "id": "msg_child_1",
+              "type": "message",
+              "role": "assistant",
+              "model": "claude-opus-5-5",
+              "content": [
+                {
+                  "type": "thinking",
+                  "thinking": "The parent wants SUB_ALPHA.",
+                  "signature": "c2lnbmF0dXJlLWMwNXcz"
+                }
+              ],
+              "stop_reason": null,
+              "stop_sequence": null,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 1
+              },
+              "context_management": null
+            },
+            "parent_tool_use_id": "toolu_agent_1",
+            "agent_id": "{agentId}",
+            "session_id": "{sessionId}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "request_id": "{requestId}",
+            "subagent_type": "general-purpose",
+            "task_description": "Say SUB_ALPHA"
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "id": "msg_child_1",
+              "type": "message",
+              "role": "assistant",
+              "model": "claude-opus-5-5",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "CHILD_SAYS"
+                }
+              ],
+              "stop_reason": null,
+              "stop_sequence": null,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 1
+              },
+              "context_management": null
+            },
+            "parent_tool_use_id": "toolu_agent_1",
+            "agent_id": "{agentId}",
+            "session_id": "{sessionId}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "request_id": "{requestId}",
+            "subagent_type": "general-purpose",
+            "task_description": "Say SUB_ALPHA"
+          }
+        ]
+      },
+      {
+        "name": "plain-tool",
+        "option": false,
+        "subagentReadsFirst": true,
+        "argvAdded": [],
+        "exitCode": 0,
+        "stderr": "",
+        "requests": 4,
+        "sequence": [
+          "system/init",
+          "assistant main",
+          "system/task_started",
+          "user parent toolu_agent_1",
+          "system/task_progress",
+          "assistant parent toolu_agent_1",
+          "user parent toolu_agent_1",
+          "system/task_updated",
+          "system/task_notification",
+          "user main",
+          "assistant main",
+          "result/success"
+        ],
+        "forwarded": [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Say the word SUB_ALPHA."
+                }
+              ]
+            },
+            "parent_tool_use_id": "toolu_agent_1",
+            "agent_id": "{agentId}",
+            "session_id": "{sessionId}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "subagent_type": "general-purpose",
+            "task_description": "Say SUB_ALPHA"
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "id": "msg_toolu_child_read",
+              "type": "message",
+              "role": "assistant",
+              "model": "claude-opus-5-5",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_child_read",
+                  "name": "Read",
+                  "input": {
+                    "file_path": "{ws}\\note.txt"
+                  }
+                }
+              ],
+              "stop_reason": null,
+              "stop_sequence": null,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 1
+              },
+              "context_management": null
+            },
+            "parent_tool_use_id": "toolu_agent_1",
+            "agent_id": "{agentId}",
+            "session_id": "{sessionId}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "request_id": "{requestId}",
+            "subagent_type": "general-purpose",
+            "task_description": "Say SUB_ALPHA"
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "tool_use_id": "toolu_child_read",
+                  "type": "tool_result",
+                  "content": "1\tNOTE_BODY\n2\t"
+                }
+              ]
+            },
+            "parent_tool_use_id": "toolu_agent_1",
+            "agent_id": "{agentId}",
+            "session_id": "{sessionId}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "tool_result_meta": [
+              {
+                "id": "toolu_child_read",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config",
+                  "reason_type": "mode"
+                }
+              }
+            ],
+            "subagent_type": "general-purpose",
+            "task_description": "Say SUB_ALPHA"
+          }
+        ]
+      }
+    ]
+  },
+  "normalizations": [
+    "sequence names every stdout record by type and subtype; an assistant or user record adds 'main' when its parent_tool_use_id is null and 'parent <id>' otherwise.",
+    "forwarded holds, in order, the records whose parent_tool_use_id is not null, as written, with these values masked: session_id {sessionId}, uuid {uuid}, timestamp {timestamp}, agent_id {agentId} (the sub-agent's ID, 'a' and 16 hex digits, the task_id of its system/task_started) and request_id {requestId}. {ws} is the run's working directory.",
+    "The text and thinking a Model writes come from the mock's script; records are compared by type, keys, key order and position."
+  ],
+  "coverage": "Four runs of a foreground sub-agent (run_in_background false), with and without --forward-subagent-text, with and without a Read call before its reply; each ran twice in separate fresh profiles and the two agreed on record kinds, keys and parent_tool_use_id. With the option the sub-agent's thinking and text blocks are assistant records with parent_tool_use_id; without it they are absent. Its prompt, its tool_use blocks and its tool results carry parent_tool_use_id with and without the option. Measured beside it, not in this fixture's runs: a sub-agent launched in the background (no run_in_background member) writes its tool_use, tool result, thinking and text records with parent_tool_use_id with and without the option, the same records in both. Not covered: the initialize control request's option, --include-partial-messages, a sub-agent that fails or is interrupted, a refused call of the sub-agent, MCP tools of a sub-agent, text or json output with the option."
+}
