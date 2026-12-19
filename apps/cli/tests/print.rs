@@ -4654,6 +4654,41 @@ fn assert_compaction_stream(stdout: &[u8], dirs: &FreshDirs) {
         metadata["post_tokens"],
         journal["compactMetadata"]["postTokens"]
     );
+    let boundary_index = saved
+        .iter()
+        .position(|record| record["uuid"] == journal["uuid"])
+        .unwrap();
+    let before = &saved[..boundary_index];
+    let assistant_index = before
+        .iter()
+        .rposition(|record| record["type"] == "assistant")
+        .unwrap();
+    let ids: Vec<_> = before[assistant_index..]
+        .iter()
+        .filter(|record| record["type"] == "assistant" || record["type"] == "user")
+        .map(|record| record["uuid"].clone())
+        .collect();
+    assert_eq!(
+        metadata["preserved_messages"]["anchor_uuid"],
+        journal["uuid"]
+    );
+    assert_eq!(
+        metadata["preserved_messages"]["uuids"],
+        serde_json::json!(ids)
+    );
+    assert_eq!(
+        metadata["preserved_messages"]["all_uuids"],
+        serde_json::json!(ids)
+    );
+    assert_eq!(metadata["preserved_segment"]["head_uuid"], ids[0]);
+    assert_eq!(
+        metadata["preserved_segment"]["anchor_uuid"],
+        journal["uuid"]
+    );
+    assert_eq!(
+        metadata["preserved_segment"]["tail_uuid"],
+        ids.last().unwrap().clone()
+    );
     assert_eq!(metadata["trigger"], "auto");
     assert!(metadata["pre_tokens"].as_u64().unwrap() >= 1500);
     assert!(metadata["post_tokens"].as_u64().unwrap() > 5);

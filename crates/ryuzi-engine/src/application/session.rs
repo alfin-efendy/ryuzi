@@ -83,6 +83,7 @@ pub struct CompactionBoundary {
     pub metadata: super::chat::CompactionMetadata,
     pub uuid: Option<String>,
     pub logical_parent_uuid: Option<String>,
+    pub preserved_uuids: Vec<String>,
 }
 
 impl CompactionBoundary {
@@ -96,6 +97,7 @@ impl CompactionBoundary {
             metadata,
             uuid,
             logical_parent_uuid,
+            preserved_uuids: Vec::new(),
         }
     }
 }
@@ -171,6 +173,10 @@ pub trait Journal: Send {
 
     fn last_record_ids(&self) -> Option<(String, Option<String>)> {
         None
+    }
+
+    fn compaction_preserved_uuids(&self) -> Vec<String> {
+        Vec::new()
     }
 
     /// The Session's folder for binary tool results, absent for transient journals.
@@ -526,7 +532,9 @@ impl Recorder {
         &self,
         metadata: super::chat::CompactionMetadata,
     ) -> CompactionBoundary {
-        CompactionBoundary::new(metadata, self.journal.last_record_ids())
+        let mut boundary = CompactionBoundary::new(metadata, self.journal.last_record_ids());
+        boundary.preserved_uuids = self.journal.compaction_preserved_uuids();
+        boundary
     }
 
     pub fn tool_results(&self) -> Option<PathBuf> {

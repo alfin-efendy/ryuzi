@@ -1367,20 +1367,42 @@ pub(super) fn compaction_finished(session: &str, result: Result<CompactionBounda
     write(&object(&status));
     if let Ok(boundary) = result {
         let metadata = boundary.metadata;
+        let mut compact_metadata = vec![
+            ("trigger", string(metadata.trigger())),
+            ("pre_tokens", metadata.pre_tokens.to_string()),
+            ("post_tokens", metadata.post_tokens.to_string()),
+            ("cumulative_dropped_tokens", "0".into()),
+            ("duration_ms", metadata.duration_ms.to_string()),
+        ];
+        if let (Some(anchor), Some(head), Some(tail)) = (
+            boundary.uuid.as_deref(),
+            boundary.preserved_uuids.first(),
+            boundary.preserved_uuids.last(),
+        ) {
+            compact_metadata.push((
+                "preserved_segment",
+                object(&[
+                    ("head_uuid", string(head)),
+                    ("anchor_uuid", string(anchor)),
+                    ("tail_uuid", string(tail)),
+                ]),
+            ));
+            let uuids =
+                serde_json::to_string(&boundary.preserved_uuids).expect("UUID strings serialize");
+            compact_metadata.push((
+                "preserved_messages",
+                object(&[
+                    ("anchor_uuid", string(anchor)),
+                    ("uuids", uuids.clone()),
+                    ("all_uuids", uuids),
+                ]),
+            ));
+        }
         let mut members = vec![
             ("type", string("system")),
             ("subtype", string("compact_boundary")),
             ("uuid", string(&boundary.uuid.unwrap_or_else(uuid_v4))),
-            (
-                "compact_metadata",
-                object(&[
-                    ("trigger", string(metadata.trigger())),
-                    ("pre_tokens", metadata.pre_tokens.to_string()),
-                    ("post_tokens", metadata.post_tokens.to_string()),
-                    ("cumulative_dropped_tokens", "0".into()),
-                    ("duration_ms", metadata.duration_ms.to_string()),
-                ]),
-            ),
+            ("compact_metadata", object(&compact_metadata)),
         ];
         if let Some(parent) = boundary.logical_parent_uuid {
             members.push(("logical_parent_uuid", string(&parent)));

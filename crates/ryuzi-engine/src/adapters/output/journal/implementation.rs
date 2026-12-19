@@ -142,6 +142,72 @@ impl Journal for Writer {
         Some((self.leaf.clone()?, self.last_parent.clone()))
     }
 
+    fn compaction_preserved_uuids(&self) -> Vec<String> {
+        let Some(parent) = self.last_parent.as_deref() else {
+            return Vec::new();
+        };
+        let Ok(bytes) = fs::read(&self.journal) else {
+            return Vec::new();
+        };
+        let mut ids = Vec::new();
+        let decoded = decode_through(
+            &bytes,
+            Some(parent),
+            |row, _, _| {
+                if record_from(&row).is_some() {
+                    if let Some(uuid) = row["uuid"].as_str() {
+                        ids.push(uuid.to_owned());
+                    }
+                }
+            },
+            record_from,
+            None,
+        );
+        let records = decoded.records;
+        let history = journal::history(&records);
+        let paired = journal::paired_tool_tail(&history).is_some();
+        if !paired
+            && !matches!(
+                history.last(),
+                Some(Message::Assistant(_) | Message::AssistantBlocks(_))
+            )
+        {
+            return Vec::new();
+        }
+        let Some(start) = records.iter().rposition(|record| match record {
+            Record::Message(Message::AssistantBlocks(blocks)) => !blocks.is_empty(),
+            Record::Message(Message::Assistant(_)) | Record::NoResponse => true,
+            _ => false,
+        }) else {
+            return Vec::new();
+        };
+        if !paired {
+            return ids.get(start).cloned().into_iter().collect();
+        }
+        records
+            .iter()
+            .zip(ids)
+            .skip(start)
+            .filter_map(|(record, id)| {
+                matches!(
+                    record,
+                    Record::Message(
+                        Message::Assistant(_)
+                            | Message::AssistantBlocks(_)
+                            | Message::UserBlocks(_)
+                            | Message::System(_)
+                    ) | Record::PlanWrite(..)
+                        | Record::PlanInterruption(_)
+                        | Record::PlanResult { .. }
+                        | Record::PlanExit { .. }
+                        | Record::InvalidResultFlags { .. }
+                        | Record::QueuedRefusal
+                )
+                .then_some(id)
+            })
+            .collect()
+    }
+
     fn tool_results(&self) -> Option<PathBuf> {
         Some(self.journal.with_extension("").join("tool-results"))
     }
