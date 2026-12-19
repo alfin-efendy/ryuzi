@@ -2768,11 +2768,10 @@ fn a_run_without_a_key_answers_with_the_recorded_error_result() {
         {
             let file = format!("queue-{}.sse", at + 1);
             // message_start's usage as the mock's default stream gives it.
-            let script = common::mock::text_script(reply["id"].str(), reply["text"].str())
-                .replace(
-                    r#""input_tokens":12,"#,
-                    r#""input_tokens":12,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"#,
-                );
+            let script = common::mock::text_script(reply["id"].str(), reply["text"].str()).replace(
+                r#""input_tokens":12,"#,
+                r#""input_tokens":12,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"#,
+            );
             let arg = mock.iter_mut().find(|arg| **arg == file).expect("its file");
             *arg = format!("{{dir}}/{file}");
             files.push((file, script));
