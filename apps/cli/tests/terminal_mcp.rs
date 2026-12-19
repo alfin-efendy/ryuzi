@@ -1988,3 +1988,120 @@ fn mcp_unsafe_title_description_input_and_result() {
         assert!(!output.contains("\x1b[777m") && !output.contains('\u{9b}'));
     }
 }
+
+fn plugin_workspace(probe: &Probe) -> PathBuf {
+    let ws = probe.dir(r"home\ws");
+    let plugin = ws.join("c10-plugin");
+    fs::create_dir_all(plugin.join(".ryuzi-plugin")).unwrap();
+    fs::write(
+        plugin.join(".ryuzi-plugin/plugin.json"),
+        json!({"name":"c10-plugin", "version":"0.0.1", "description":"C10 probe plugin"})
+            .to_string(),
+    )
+    .unwrap();
+    fs::create_dir(plugin.join("bin")).unwrap();
+    fs::copy(mcp_peer::peer(), plugin.join("bin/mcp-peer.exe")).unwrap();
+    fs::write(
+        plugin.join(".mcp.json"),
+        json!({"mcpServers":{"c10-peer":{
+            "command":"${RYUZI_PLUGIN_ROOT}/bin/mcp-peer.exe",
+            "args":["--name","c10-peer","--log","${RYUZI_PLUGIN_ROOT}/../c10-peer.jsonl"]
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    probe.seed_profile(&[&ws]);
+    ws
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn plugin_mcp_shell_replays_recording() {
+    let fixture = common::fixture("extensions/plugin-dir-mcp-shell.json");
+    let probe = Probe::new();
+    let ws = plugin_workspace(&probe);
+    let mock = scripted_provider(
+        &probe.dir("mock"),
+        &[text_script("msg_plugin", "PLUGIN-DONE")],
+        false,
+    );
+    let mut steps = vec![
+        wait_for("ready", &composer()),
+        sleep("startup", 1500),
+        text("prompt", "Reply with one line."),
+        keys("submit", &["Enter"]),
+        wait_for("done", "PLUGIN-DONE"),
+        text("mcp", "/mcp"),
+        keys("panel", &["Enter"]),
+        sleep("settled-panel", 500),
+        keys("close", &["Esc"]),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--plugin-dir", "./c10-plugin", "--model", MODEL],
+        &ws,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_eq!(cap.exit_code(), 0);
+    let server = fixture["panel"]["server"]["name"].str();
+    let tool = fixture["request"]["deferredToolsInclude"][0].str();
+    let requests = model_requests(mock);
+    assert!(
+        requests
+            .first()
+            .is_some_and(|request| request["messages"].to_string().contains(tool)),
+        "plugin tool {tool} was not offered"
+    );
+    let screen = cap.screen("settled-panel");
+    let expected = format!("  ❯ ✔ {server}   1 tool");
+    assert!(
+        (0..40).any(|i| row(screen, i).trim_end() == expected),
+        "connected plugin server missing from /mcp"
+    );
+    assert!((0..40).any(|i| row(screen, i).contains("Plugin MCPs (/plugin to manage)")));
+    let log = stopped_peer(&ws, "c10-peer.jsonl");
+    assert_eq!(log[0]["ryuziEntrypoint"], "cli");
+    assert_eq!(log.last().unwrap()["type"], "eof");
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn plugin_mcp_shell_strict_config_does_not_start_peer() {
+    let probe = Probe::new();
+    let ws = plugin_workspace(&probe);
+    let mock = scripted_provider(
+        &probe.dir("mock"),
+        &[text_script("msg_plugin", "PLUGIN-DONE")],
+        false,
+    );
+    let mut steps = vec![
+        wait_for("ready", &composer()),
+        sleep("startup", 1500),
+        text("prompt", "Reply with one line."),
+        keys("submit", &["Enter"]),
+        wait_for("done", "PLUGIN-DONE"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &[
+            "--strict-mcp-config",
+            "--plugin-dir",
+            "./c10-plugin",
+            "--model",
+            MODEL,
+        ],
+        &ws,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_eq!(cap.exit_code(), 0);
+    let requests = model_requests(mock);
+    assert!(!requests.is_empty());
+    assert!(!requests[0]
+        .to_string()
+        .contains("mcp__plugin_c10-plugin_c10-peer__echo"));
+    assert!(!ws.join("c10-peer.jsonl").exists());
+}
