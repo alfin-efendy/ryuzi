@@ -204,11 +204,14 @@ fn any_type(schema: &Map<String, Value>, data: &Value, path: &str, out: &mut Fai
     }
 }
 
+/// A bound's keyword, its sign in the words, and whether a value holds against the limit.
+type Bound = (&'static str, &'static str, fn(f64, f64) -> bool);
+
 fn numbers(schema: &Map<String, Value>, number: &Number, path: &str, out: &mut Failures) {
     let Some(value) = number.as_f64() else {
         return;
     };
-    let bounds: [(&str, &str, fn(f64, f64) -> bool); 4] = [
+    let bounds: [Bound; 4] = [
         ("maximum", "<=", |value, limit| value <= limit),
         ("minimum", ">=", |value, limit| value >= limit),
         ("exclusiveMaximum", "<", |value, limit| value < limit),
