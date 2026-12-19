@@ -291,9 +291,14 @@ impl Conversation {
                 Some(super::super::theme::Decision::Cancel) => self.panel = None,
                 Some(super::super::theme::Decision::Choose(value)) => {
                     self.panel = None;
-                    // A file that cannot be saved still sets the theme for this Session, as
-                    // /tui leaves its setting.
-                    let _ = crate::adapters::output::settings::set_user_theme(value);
+                    // The picker applies the theme for this Session even when saving fails.
+                    // Report that failure separately, as the comparator's saveFailed event does.
+                    if let Err(error) = crate::adapters::output::settings::set_user_theme(value) {
+                        debug::log(
+                            debug::Level::Error,
+                            &format!("Could not save the theme to user settings: {error}"),
+                        );
+                    }
                     self.theme.set(value);
                     let notice = format!("Theme set to {value}");
                     self.context_notice("/theme".into(), notice, transcript);

@@ -84,7 +84,29 @@ fn palette(value: &str, colorfgbg: Option<&str>) -> &'static Palette {
 }
 
 fn light_terminal(colorfgbg: Option<&str>) -> bool {
-    let background = colorfgbg.and_then(|value| value.rsplit(';').next()?.parse::<u8>().ok());
+    // The comparator converts the field with Number before checking for an integer
+    // (chunk-mh0vbgqm.js). A decimal fraction with a zero fractional part also qualifies.
+    let background = colorfgbg.and_then(|value| {
+        let field = value
+            .rsplit(';')
+            .next()?
+            .trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+        let radix = match field.as_bytes() {
+            [b'0', b'x' | b'X', ..] => 16,
+            [b'0', b'b' | b'B', ..] => 2,
+            [b'0', b'o' | b'O', ..] => 8,
+            _ => {
+                let number = field.parse::<f64>().ok()?;
+                return (number.fract() == 0.0 && (0.0..=15.0).contains(&number))
+                    .then_some(number as u8);
+            }
+        };
+        let digits = &field[2..];
+        if digits.starts_with('+') {
+            return None;
+        }
+        u8::from_str_radix(digits, radix).ok()
+    });
     matches!(background, Some(7 | 9..=15))
 }
 
@@ -341,12 +363,12 @@ impl Picker {
 
     pub fn key(&mut self, key: Key) -> Option<Decision> {
         match key {
-            Key::Up => {
-                self.highlight = self.highlight.saturating_sub(1);
+            Key::Up if self.highlight > 0 => {
+                self.highlight -= 1;
                 self.moved = true;
             }
-            Key::Down => {
-                self.highlight = (self.highlight + 1).min(THEMES.len() - 1);
+            Key::Down if self.highlight + 1 < THEMES.len() => {
+                self.highlight += 1;
                 self.moved = true;
             }
             Key::Enter => return Some(Decision::Choose(self.highlighted())),
@@ -542,7 +564,9 @@ pub(super) enum Role {
     Result,
     /// A reply's first row.
     Reply,
-    /// The rows of tool calls and their results, and the completion row.
+    /// The first row of a successful call.
+    SuccessfulCall,
+    /// Other tool call rows and their results, and the completion row.
     Calls,
     /// One of the composer's rules.
     Rule,
@@ -566,16 +590,6 @@ pub(super) fn paint(buf: &mut Buffer, area: Rect, roles: &[Role], palette: &Pale
         let cells: Vec<String> = (0..area.width)
             .map(|x| buf[(area.x + x, area.y + row)].symbol().to_owned())
             .collect();
-        let next: Option<String> = roles
-            .get(y + 1)
-            .filter(|next| **next == Role::Calls && *role == Role::Calls)
-            .and_then(|_| {
-                (u16::try_from(y + 1).ok()? < area.height).then(|| {
-                    (0..area.width)
-                        .map(|x| buf[(area.x + x, area.y + row + 1)].symbol().to_owned())
-                        .collect()
-                })
-            });
         let mut set = |from: usize, to: usize, style: Style| {
             for x in from..to.min(cells.len()) {
                 if let Ok(x) = u16::try_from(x) {
@@ -629,10 +643,10 @@ pub(super) fn paint(buf: &mut Buffer, area: Rect, roles: &[Role], palette: &Pale
                 }
             }
             Role::Reply => set(0, 1, fg(palette.text)),
-            Role::Calls => {
+            Role::SuccessfulCall | Role::Calls => {
                 if let Some(name) = call_name(&text) {
                     set(2, 2 + name, Style::new().add_modifier(Modifier::BOLD));
-                    if next.as_deref().is_some_and(succeeded) {
+                    if *role == Role::SuccessfulCall {
                         set(0, 1, fg(palette.success));
                     }
                 } else if let Some(rest) = text.strip_prefix("  ⎿ \u{a0}") {
@@ -689,15 +703,6 @@ fn call_name(text: &str) -> Option<usize> {
         .then(|| name.chars().count())
 }
 
-/// Whether a call's first result row says it ran: not an error, a refusal or an interruption.
-fn succeeded(row: &str) -> bool {
-    row.strip_prefix("  ⎿ \u{a0}").is_some_and(|rest| {
-        !["Error", "Rejected", "Interrupted", "User rejected"]
-            .iter()
-            .any(|start| rest.starts_with(start))
-    })
-}
-
 /// The cells of the count and the file of 'Wrote <count> line(s) to <file>'.
 fn wrote(rest: &str) -> Option<(usize, usize)> {
     let rest = rest.strip_prefix("Wrote ")?;
@@ -731,6 +736,11 @@ mod tests {
             (Some("0;8"), false),
             (Some("0;6"), false),
             (Some("0;9"), true),
+            (Some("0; 15 "), true),
+            (Some("0;7.0"), true),
+            (Some("0;0xf"), true),
+            (Some("0;1e1"), true),
+            (Some("0;7.5"), false),
             (Some("0;16"), false),
             (Some(""), false),
             (Some("x"), false),
@@ -741,6 +751,16 @@ mod tests {
             assert_eq!(palette("auto", value), expected, "{value:?}");
         }
         assert_eq!(palette("custom:mine", Some("0;15")), &DARK);
+    }
+
+    #[test]
+    fn up_on_the_first_row_keeps_the_custom_theme_until_the_highlight_moves() {
+        let mut picker = Picker::new("custom:mine");
+        picker.key(Key::Up);
+        assert_eq!(picker.previewed(), None);
+        picker.key(Key::Down);
+        picker.key(Key::Up);
+        assert_eq!(picker.previewed(), Some("auto"));
     }
 
     #[test]

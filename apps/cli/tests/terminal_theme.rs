@@ -401,6 +401,97 @@ fn theme_light_ansi() {
     theme_case(6);
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn quoted_rows_keep_the_colours_of_the_message() {
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &["--target-model", MODEL, "--reply", "❯ /theme"],
+    );
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "● Write(note1.txt)"),
+        keys("send", &["Enter"]),
+        wait_for("reply", "● ❯ /theme"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = launch(
+        &probe,
+        &ws,
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    let screen = capture.screen("reply");
+    let recorded = &fixture()["themes"][1]["launch"][3];
+    assert_eq!(row(screen, 6), "❯ ● Write(note1.txt)");
+    let prompt = cell_styles(screen, 6);
+    let expected = fixture_cells(recorded, 9);
+    assert_eq!(prompt[0], expected[0]);
+    assert_eq!(prompt[2], expected[2]);
+    assert!(prompt[4..20].iter().all(|cell| cell == &expected[2]));
+    assert_eq!(row(screen, 8), "● ❯ /theme");
+    assert_eq!(cell_styles(screen, 8), fixture_cells(recorded, 15));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn refused_write_does_not_show_the_success_colour() {
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    // Overwriting an unread file outside the Workspace is refused before Write can run.
+    let outside = probe.dir(r"home\outside");
+    fs::write(outside.join("note1.txt"), "unread").unwrap();
+    let mock = provider(&probe, &outside);
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    steps.extend(prompt("reply"));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = launch(
+        &probe,
+        &ws,
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    let screen = capture.screen("reply");
+    assert_eq!(row(screen, 8), r"● Write(~\outside\note1.txt)");
+    assert!(row(screen, 9).contains("Couldn't write file"));
+    let recorded = &fixture()["themes"][1]["launch"][3];
+    assert_ne!(cell_styles(screen, 8)[0], fixture_cells(recorded, 11)[0]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_failed_theme_save_is_logged_and_keeps_the_file_intact() {
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    // The settings writer refuses to replace a non-object.
+    probe.write_settings("[]");
+    let mock = MockProvider::start(&probe.dir("mock"), "DEBUG_READY");
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("debug", "/debug"),
+        keys("submit", &["Enter"]),
+        wait_for("started", "DEBUG_READY"),
+        wait_for("done", " · done "),
+    ];
+    steps.extend(open_picker());
+    steps.push(keys("choose-light", &["Down", "Enter"]));
+    steps.push(wait_for("set", "Theme set to light"));
+    steps.extend(exit_by_ctrl_c_twice());
+    launch(
+        &probe,
+        &ws,
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_eq!(probe.settings(), Json::parse("[]"));
+    let log = fs::read_to_string(probe.profile.join("debug/latest")).unwrap();
+    assert!(log.lines().any(|line| {
+        line.contains("[ERROR]") && line.contains("theme") && line.contains("not a JSON object")
+    }));
+}
+
 /// AC5: `auto` is the dark or the light theme by COLORFGBG's last number, and dark when it is
 /// unset or not a number: the first frame and the picker's preview.
 #[test]

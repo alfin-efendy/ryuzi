@@ -484,7 +484,7 @@ fn transcript(
                         if let (Some(header), Some(change)) = (call.header(), call.change.take()) {
                             let mut rows = vec![format!("● {header}")];
                             rows.extend(call.done(&change, None));
-                            entries.push(Entry::Rows(rows));
+                            entries.push(Entry::SuccessfulCall(rows));
                             continue;
                         }
                     }

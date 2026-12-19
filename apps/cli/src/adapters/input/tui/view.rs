@@ -689,6 +689,8 @@ pub enum Entry {
     Searches(usize),
     /// Rows drawn as they are, with no blank row between them.
     Rows(Vec<String>),
+    /// A successful tool call followed by its result. The outcome determines the bullet colour.
+    SuccessfulCall(Vec<String>),
     /// A foreground answer, or a launch when the agent was queued.
     Agent {
         managed: bool,
@@ -773,7 +775,7 @@ impl Entry {
             Entry::Row(row) => vec![row.clone()],
             Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
             Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
-            Entry::Rows(rows) => rows
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) => rows
                 .iter()
                 .flat_map(|row| expand_result_row(row.as_str(), width))
                 .collect(),
@@ -872,6 +874,12 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
                 *first = Role::Reply;
             }
         }
+        Entry::SuccessfulCall(_) => {
+            if let Some((first, results)) = roles.split_first_mut() {
+                *first = Role::SuccessfulCall;
+                results.fill(Role::Calls);
+            }
+        }
         Entry::Row(_) | Entry::Rows(_) | Entry::Answered { .. } => roles.fill(Role::Calls),
         _ => {}
     }
@@ -896,7 +904,9 @@ pub fn export(
             Entry::Refusal(text) => Entry::Refusal(redact(text)),
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Searches(_) => entry.clone(),
-            Entry::Rows(rows) => Entry::Rows(rows.iter().map(|row| redact(row)).collect()),
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) => {
+                Entry::Rows(rows.iter().map(|row| redact(row)).collect())
+            }
             Entry::Agent { row, result, .. } => Entry::Answered {
                 row: redact(row),
                 result: vec![redact(result.as_deref().unwrap_or("Backgrounded agent"))],
