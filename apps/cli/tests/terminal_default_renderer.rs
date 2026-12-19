@@ -786,6 +786,24 @@ fn the_header_hides_its_path_as_the_recording_does() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_trims_the_hide_setting_as_javascript_does() {
+    // The reference's boolean reader trims U+FEFF but keeps U+0085.
+    let shown = ["\u{feff}YeS\t", "on\u{85}"].map(|value| {
+        let probe = Probe::new();
+        let workspace = probe.dir(r"home\ws");
+        probe.seed_profile(&[&workspace]);
+        let mut steps = vec![composer()];
+        steps.extend(exit_steps());
+        let extra = [("RYUZI_HIDE_CWD", value.to_owned())];
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+        assert_clean_exit(&capture, value);
+        row(capture.screen("composer"), 3).contains(r"~\ws")
+    });
+    assert_eq!(shown, [false, true]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_classic_header_cuts_a_long_path() {
     // classic-header-path.json at both sizes: the path of 170 characters cut to columns - 15
     // cells, the header three rows, the same 2.5 s later; a path that fits is shown whole
