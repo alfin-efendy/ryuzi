@@ -642,19 +642,23 @@ enum Event {
 
 /// The events of the engine's Turn driver as the shell draws them: a sub-agent's reply with the
 /// rows of its calls, AskUserQuestion's questions as their dialog, and a Stop hook's feedback and
-/// warning as notices. The shell draws nothing of the stream's parts, a foreground sub-agent's
-/// print records, a fallback or a hook's progress (R19 withdrawn).
+/// warning as notices. The shell draws nothing of the stream's parts, a request's start, a
+/// foreground sub-agent's print records, a fallback, a hook's progress (R19 withdrawn) or print
+/// mode's notification of a Stop hook's error.
 impl Event {
     pub(super) fn shown(event: driver::Event) -> Option<Self> {
         Some(match event {
             // An automatic compaction's failure shows nothing (chunk-apeq4vjx.js, Dyo).
-            driver::Event::CompactionStarted
+            driver::Event::Requesting
+            | driver::Event::StopHookError
+            | driver::Event::CompactionStarted
             | driver::Event::CompactionFinished(_)
             | driver::Event::Part(_)
             | driver::Event::AgentStarted(_)
             | driver::Event::AgentPart(_)
             | driver::Event::AgentAnswered(..)
             | driver::Event::Fallback(_)
+            | driver::Event::ToolUseSummary { .. }
             | driver::Event::Hook(_) => return None,
             driver::Event::StopBlock(text)
             | driver::Event::StopCapped(text)

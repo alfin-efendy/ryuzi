@@ -142,6 +142,9 @@ pub struct Configured<P, E: Effects> {
     pub prepare: Option<P>,
     pub interrupt: Interrupt,
     pub preparation_usage: Usage,
+    /// The requesting status of the next Turn's first request is written: before the compaction
+    /// that went first.
+    pub requested: bool,
 }
 
 /// The hooks of print mode's Turns once its first prompt has started them: the Session's hooks,
@@ -264,6 +267,12 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
             if stream {
                 ready(&self.actions());
                 initialized = true;
+                // The request the compaction goes before is told first
+                // (fixtures/print/stream-json-status-and-notification.json, compaction).
+                if options.include_partial_messages {
+                    records::requesting(&session.id);
+                    self.requested = true;
+                }
                 records::compaction_started(&session.id);
             }
             let mut result = Err("No usable summary returned.".to_owned());
@@ -394,6 +403,8 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                 fallback: self.fallback.clone(),
                 destination: Some(self.model.clone()),
                 defer_background_ends: session.output != OutputFormat::StreamJson,
+                // The comparator's CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES (ADR 0004).
+                tool_use_summaries: debug::truthy(env::var("RYUZI_EMIT_TOOL_USE_SUMMARIES").ok()),
             },
             outgoing,
             prompt: user.then(|| prompt.to_owned()),
@@ -421,14 +432,16 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
     /// Reads the events of the submitted Turn `pending` on this thread until its end, and gives
     /// the Turn as print mode answers it. A refused account, what the hooks report, a Stop hook's
     /// feedback and its cap's warning are written here, for every output format as each writes
-    /// them; `event` gets the rest. The Turn's usage counts the compaction before its prompt. A
-    /// Turn stopped before its first request ends interrupted.
+    /// them; `event` gets the rest, but the first request's start when its status is already
+    /// written. The Turn's usage counts the compaction before its prompt. A Turn stopped before
+    /// its first request ends interrupted.
     fn finish(
         &mut self,
         pending: Pending,
         event: &mut dyn FnMut(driver::Event),
     ) -> Result<Printed, TurnError> {
         let preparation = std::mem::take(&mut self.preparation_usage);
+        let mut requested = std::mem::take(&mut self.requested);
         let (result, spent, model) = loop {
             let next = pending
                 .events
@@ -460,6 +473,12 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                         ctx.written.warning(&warning);
                     }
                 }
+                driver::Event::StopHookError => {
+                    if let Some(ctx) = &self.tool_context {
+                        ctx.written.stop_hook_error();
+                    }
+                }
+                driver::Event::Requesting if std::mem::take(&mut requested) => {}
                 // Print mode asks nobody.
                 driver::Event::Ask(_, _, reply)
                 | driver::Event::Collect(_, reply)

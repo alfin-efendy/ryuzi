@@ -147,7 +147,7 @@ pub fn keeps(filter: Option<&Filter>, message: &str) -> bool {
 }
 
 /// Whether a variable's value turns something on.
-fn truthy(value: Option<String>) -> bool {
+pub(super) fn truthy(value: Option<String>) -> bool {
     value.is_some_and(|value| {
         matches!(
             value.trim().to_ascii_lowercase().as_str(),

@@ -259,6 +259,7 @@ impl Records {
         notified: Option<&Notification>,
     ) -> Result<End, ExitCode> {
         let mut thinking = 0.0;
+        let mut summary_usage = Vec::new();
         let mut aborted = None;
         let original = run.model.id.clone();
         let outcome = run.finish(pending, &mut |event| match event {
@@ -282,6 +283,16 @@ impl Records {
                 }
             },
             driver::Event::Fallback(model) => self.model_fallback(&original, &model),
+            driver::Event::Requesting if self.partial => requesting(&self.session),
+            driver::Event::ToolUseSummary {
+                summary,
+                ids,
+                model,
+                usage,
+            } => {
+                self.tool_use_summary(&summary, &ids);
+                summary_usage.push((model, usage));
+            }
             driver::Event::CompactionStarted => compaction_started(&self.session),
             driver::Event::CompactionFinished(result) => compaction_finished(&self.session, result),
             driver::Event::Stopped(stopped) => self.stopped(&stopped),
@@ -389,6 +400,10 @@ impl Records {
         match &outcome {
             Ok(turn) => self.count(model, &turn.spent()),
             Err(_) => self.count(model, usage),
+        }
+        // The conversation used its Model before the first summary request.
+        for (helper, usage) in summary_usage {
+            self.count(&helper, &usage);
         }
         let turn = Turn {
             stats: actions.agents.stats.clone(),
@@ -1279,6 +1294,19 @@ impl Records {
         ]));
     }
 
+    /// Writes the helper Model's summary of the batch of calls `ids`
+    /// (fixtures/print/stream-json-tool-use-summary.json).
+    fn tool_use_summary(&self, summary: &str, ids: &[String]) {
+        write(&object(&[
+            ("type", string("tool_use_summary")),
+            ("summary", string(summary)),
+            ("preceding_tool_use_ids", json!(ids).to_string()),
+            ("uuid", string(&uuid_v4())),
+            ("session_id", string(&self.session)),
+            ("written_at", string(&now())),
+        ]));
+    }
+
     /// Writes the records of the ends taken up by now that no record told yet
     /// ([`Actions::ended_now`]), as the last records before a Turn's result.
     fn ended_now<E: Effects>(&self, actions: &mut Actions<E>) {
@@ -1888,6 +1916,24 @@ impl Hooks {
     pub(super) fn warning(&self, content: &str) {
         warning(self.output, &self.session, content);
     }
+
+    /// Writes the notification of a Stop hook that blocked or failed; only stream-json output has
+    /// it (fixtures/print/stream-json-status-and-notification.json, Stop hook error;
+    /// chunk-7pst6nva.js, S_).
+    pub(super) fn stop_hook_error(&self) {
+        if self.output == cli::OutputFormat::StreamJson {
+            write(&object(&[
+                ("type", string("system")),
+                ("subtype", string("notification")),
+                ("key", string("stop-hook-error")),
+                ("text", string("stop hook problem \u{b7} ctrl+o to see")),
+                ("priority", string("immediate")),
+                ("session_id", string(&self.session)),
+                ("uuid", string(&uuid_v4())),
+                ("written_at", string(&now())),
+            ]));
+        }
+    }
 }
 
 fn denial_meta(session: &str, call: &ToolUse, result: &ToolResult, kind: Meta) -> String {
@@ -1921,6 +1967,19 @@ fn denial_meta(session: &str, call: &ToolUse, result: &ToolResult, kind: Meta) -
             "permission_decision":{"decision":"reject","source":"config"}}])
         .to_string(),
     }
+}
+
+/// Writes the status of a request about to go out, with `--include-partial-messages`
+/// (fixtures/print/stream-json-partial-messages.json; chunk-nnhbb6n2.js, stream_request_start).
+pub(super) fn requesting(session: &str) {
+    write(&object(&[
+        ("type", string("system")),
+        ("subtype", string("status")),
+        ("status", string("requesting")),
+        ("session_id", string(session)),
+        ("uuid", string(&uuid_v4())),
+        ("written_at", string(&now())),
+    ]));
 }
 
 /// Writes one record, escaped as the comparator's writer escapes it, and LF in one write; a

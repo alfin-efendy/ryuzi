@@ -56,6 +56,9 @@ pub enum PromptFailure {
 
 /// What a Turn sends its client, in the order it happens.
 pub enum Event {
+    /// A request of the Turn's conversation is about to go out; before the compaction that goes
+    /// first, when one does, and then not again for that request.
+    Requesting,
     CompactionStarted,
     CompactionFinished(Result<CompactionBoundary, String>),
     /// A piece of the streamed reply, a retry, or a refused account.
@@ -127,11 +130,22 @@ pub enum Event {
     StopBlock(String),
     /// Stop hooks blocked too many times in a row: the warning, and the Turn ends.
     StopCapped(String),
+    /// A Stop hook blocked or failed in a Stop run that no block of the Turn started, after the
+    /// feedback of its blocks.
+    StopHookError,
     /// The Turn ended with text before its structured output, and goes on with this reminder as
     /// the user's message.
     Reminded(String),
     /// What a hook reported as it ran, as print mode writes it in stream-json.
     Hook(HookProgress),
+    /// The helper Model's summary of the batch of calls with these IDs, told after the reply
+    /// that followed the batch (fixtures/print/stream-json-tool-use-summary.json).
+    ToolUseSummary {
+        summary: String,
+        ids: Vec<String>,
+        model: ModelRef,
+        usage: Box<Usage>,
+    },
     /// The Turn ended: with the Session's Actions, the Turn and the messages it added; the
     /// Turn's `Outgoing` when it launched sub-agents to run after it; whether the request
     /// itself failed; what it spent besides its reply's usage, and how it ended; and the Model
@@ -171,6 +185,10 @@ pub struct Options {
     /// Leave background ends for the tool loop or the wait after the Turn when the client
     /// writes no records during a request (print mode's text and json output).
     pub defer_background_ends: bool,
+    /// After each batch of tool calls of the conversation, ask the helper Model for a summary
+    /// of the batch before the next request, and tell its answer once that request's reply has
+    /// streamed ([`Event::ToolUseSummary`]).
+    pub tool_use_summaries: bool,
 }
 
 /// What a Session's Turns share besides their Actions: the pricing and the running total.
@@ -730,7 +748,7 @@ impl TurnHooks {
         background: &[RunningShell],
         interrupt: &Interrupt,
         notice: &mut dyn FnMut(String),
-    ) -> Vec<String> {
+    ) -> (Vec<String>, bool) {
         let hook = Hook::Stop {
             prompt_id: &self.prompt_id,
             mode,
@@ -739,8 +757,10 @@ impl TurnHooks {
             reply,
             background,
         };
-        self.run(hook, interrupt, notice)
-            .map_or_else(|_| Vec::new(), |response| response.blocks)
+        self.run(hook, interrupt, notice).map_or_else(
+            |_| (Vec::new(), false),
+            |response| (response.blocks, response.stop_failed),
+        )
     }
 
     /// Runs the PreToolUse hooks of `call` and prepares the hooks for its end, until
@@ -1069,7 +1089,12 @@ fn run<E: Effects>(
             let _ = parts.send(Event::Delta(other));
         }
     };
+    // Whether the compaction before a request already told the client of the request.
+    let requested = AtomicBool::new(false);
     let mut conversation = |out: &mut Outgoing, wire: &[Message], ends: &mut tools::EndsNow<'_>| {
+        if !requested.swap(false, Ordering::Relaxed) {
+            let _ = send.send(Event::Requesting);
+        }
         // Adapters announce an empty reply's follow-up before they expose the first
         // request's usage. A metered Turn stops there, with or without Actions.
         let mut unmetered = false;
@@ -1274,6 +1299,9 @@ fn run<E: Effects>(
                                     summary_path.as_deref(),
                                     &ended,
                                     || {
+                                        if !requested.swap(true, Ordering::Relaxed) {
+                                            let _ = send.send(Event::Requesting);
+                                        }
                                         let _ = send.send(Event::CompactionStarted);
                                     },
                                 );
@@ -1329,6 +1357,33 @@ fn run<E: Effects>(
                                     }
                                 }
                             }
+                            // The comparator asks for the batch's summary right after the
+                            // batch, before the next request, and a failed or empty answer
+                            // tells nothing (chunk-7pst6nva.js, emitToolUseSummaries).
+                            let summary = options
+                                .tool_use_summaries
+                                .then(|| summary::last_batch(added))
+                                .flatten()
+                                .and_then(|batch| {
+                                    let helper =
+                                        outgoing.helper_for("tool-use-summary", &batch.prompt)?;
+                                    let reply = helper.send(&ended).ok()?;
+                                    let _ = spending().charge(
+                                        helper.recipient(),
+                                        &reply.model,
+                                        &reply.usage,
+                                    );
+                                    let summary = reply.text.trim();
+                                    (!summary.is_empty()).then(|| Event::ToolUseSummary {
+                                        summary: summary.to_owned(),
+                                        ids: batch.ids,
+                                        model: ModelRef {
+                                            provider: helper.recipient().to_owned(),
+                                            id: reply.model,
+                                        },
+                                        usage: Box::new(reply.usage),
+                                    })
+                                });
                             sent_main = true;
                             let reply = conversation(
                                 &mut outgoing,
@@ -1342,6 +1397,9 @@ fn run<E: Effects>(
                                 }
                             });
                             let reply = reply?;
+                            if let Some(event) = summary {
+                                let _ = send.send(event);
+                            }
                             rounds.set(rounds.get() + 1);
                             let charged = spending().charge(
                                 outgoing.answering(),
@@ -1830,7 +1888,8 @@ fn tool_rounds<E: Effects>(
             turn.denials = denials;
             return Ok((turn, ending));
         }
-        let blocks = match hooks {
+        let active = blocked.active();
+        let (blocks, failed) = match hooks {
             Some(hooks) if submitted && !turn.stopped && !cancel.stopped() => {
                 // No request is out: an end that came since the last one is taken up here, so
                 // that the hooks are told only of what still runs.
@@ -1840,19 +1899,23 @@ fn tool_rounds<E: Effects>(
                 }
                 hooks.stop(
                     actions.mode(),
-                    blocked.active(),
+                    active,
                     &turn.reply.text,
                     &actions.shells().cloned().collect::<Vec<_>>(),
                     hooks_stop,
                     notice,
                 )
             }
-            _ => Vec::new(),
+            _ => (Vec::new(), false),
         };
+        for block in &blocks {
+            let _ = events.send(Event::StopBlock(hooks::stop_feedback(block)));
+        }
+        // Told only of a Stop run that no block of the Turn started (chunk-7pst6nva.js, S_).
+        if failed && !active {
+            let _ = events.send(Event::StopHookError);
+        }
         if !blocks.is_empty() {
-            for block in &blocks {
-                let _ = events.send(Event::StopBlock(hooks::stop_feedback(block)));
-            }
             let reminder = hooks::stop_reminder(&blocks);
             if let Err(why) = record(&reminder, None) {
                 let why = TurnError::Failed(format!("the Session could not be recorded: {why}"));
@@ -2300,5 +2363,6 @@ fn interrupt(shared: &Mutex<Shared>) -> Interrupted {
     Interrupted::Saved(saved)
 }
 
+mod summary;
 #[cfg(test)]
 mod tests;
