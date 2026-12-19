@@ -64,12 +64,11 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | 1 | 23 Print writes the prompt suggestion, summary and host records | story | none | M | low | review |
 | 1 | 24 Print writes debug logs and debug lines on stderr | story | none | M | low | review |
 | 1 | 26 Write the hosted and remote records | story | none | M | low | review |
-| 1 | 27 Isolated CLI tests pass LLVM_PROFILE_FILE to the executable | task | none | XS | low | review |
 | 2 | 06 Print reads odd and held stdin as recorded | story | 05 | M | low | review |
 | 2 | 15 Print writes the status and notification records | story | 10 | S | low | review |
 | 2 | 25 The debug command turns on debug logging for the Session | story | 24 | S | low | review |
 
-2 waves; at most 24 tickets to build at the same time.
+2 waves; at most 23 tickets to build at the same time.
 
 ## Coverage
 
