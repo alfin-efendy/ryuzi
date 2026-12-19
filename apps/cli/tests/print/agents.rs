@@ -684,3 +684,87 @@ fn json_and_text_output_answer_with_the_notification_turn() {
     assert_eq!(run.stdout(), "NOTIFIED\n");
     assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
 }
+
+/// The comparator's foreground Agent returns an error tool_result while print mode's
+/// main Turn succeeds (fixtures/background/failed-subagent-request.json).
+#[test]
+fn a_failed_foreground_sub_agent_request_continues_the_print_turn() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/background/failed-subagent-request.json"
+    ))
+    .unwrap();
+    let agent = &fixture["agent"];
+    let expected = &fixture["comparatorPrint"];
+    let main_reply = fixture["mainReply"].as_str().unwrap();
+    let status = fixture["provider"]["failure"]["status"].as_u64().unwrap();
+    let main_plan = format!("reply:{main_reply}");
+    let failed_plan = format!("status:{status}");
+    let queue = [tool_use_script(
+        "msg_agent54",
+        agent["id"].as_str().unwrap(),
+        agent["name"].as_str().unwrap(),
+        &agent["input"].to_string(),
+    )];
+    let mut argv = vec![
+        "-p",
+        fixture["prompt"].as_str().unwrap(),
+        "--model",
+        fixture["provider"]["model"].as_str().unwrap(),
+    ];
+    argv.extend(STREAM);
+    let run = fed(
+        FreshDirs::new(),
+        &argv,
+        "",
+        &[
+            "--respond",
+            "reply",
+            "--respond",
+            &failed_plan,
+            "--respond",
+            &main_plan,
+        ],
+        &queue,
+    );
+    let records = run.records();
+    assert_eq!(run.bodies.len(), 3);
+    let child_messages = run.bodies[1]["messages"].as_array().unwrap();
+    assert!(child_messages.iter().any(|message| {
+        message["role"] == "user"
+            && message["content"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|block| block["type"] == "text" && block["text"] == agent["input"]["prompt"])
+    }));
+    let call_result = run.bodies[2]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|message| message["content"].as_array())
+        .flatten()
+        .find(|block| block["type"] == "tool_result" && block["tool_use_id"] == agent["id"])
+        .unwrap();
+    assert_eq!(call_result["tool_use_id"], agent["id"]);
+    assert_eq!(call_result["is_error"], expected["agentResult"]["is_error"]);
+    assert!(call_result["content"]
+        .as_str()
+        .unwrap()
+        .contains(&format!("API Error: {status}")));
+    let result = results(&records)[0];
+    assert_eq!(result["subtype"], expected["result"]["subtype"]);
+    assert_eq!(result["is_error"], expected["result"]["is_error"]);
+    assert_eq!(result["result"], expected["result"]["result"]);
+    assert_eq!(
+        result["subagent_stats"]["failed"],
+        expected["result"]["failed"]
+    );
+    let user = records
+        .iter()
+        .find(|record| record["type"] == "user")
+        .unwrap();
+    assert_eq!(
+        user["message"]["content"][0]["is_error"],
+        expected["agentResult"]["is_error"]
+    );
+}

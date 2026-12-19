@@ -253,9 +253,6 @@ pub struct Inputs<'a, A = Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 
     /// The journal the client has already opened, as print mode opens it for `-c` and
     /// `--resume`.
     pub journal: Option<Opened>,
-    /// Whether a failed sub-agent request other than an interrupt fails the sub-agent's call
-    /// and the Turn goes on, rather than ending the Turn with its error (D55).
-    pub fail_sub_agent_calls: bool,
 }
 
 /// What a Session assembly withheld, for the client to word.
@@ -303,8 +300,6 @@ pub struct Session<E: Effects> {
     /// How its tool servers start, for a background start ([`ServerStart::begin`]).
     pub tool_servers: ServerStart,
     pub journal: Option<Arc<Journal>>,
-    /// Whether the Turn driver fails a sub-agent's call for its failed request (D55).
-    pub fail_sub_agent_calls: bool,
 }
 
 impl<E: Effects> Session<E> {
@@ -397,7 +392,6 @@ pub fn open<E: Effects, A: Access>(
         tool_servers,
         provider_access,
         journal,
-        fail_sub_agent_calls,
     } = inputs;
     let mut notices = Vec::new();
     let ignored_local = sources
@@ -524,7 +518,6 @@ pub fn open<E: Effects, A: Access>(
         selection,
         tool_servers,
         journal: journal.map(|journal| Arc::new(Journal::from(journal))),
-        fail_sub_agent_calls,
     };
     Ok((session, notices))
 }

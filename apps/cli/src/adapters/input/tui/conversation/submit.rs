@@ -843,12 +843,6 @@ fn start(
     }
 }
 
-/// The launch inputs the shell's Session gives the Turn driver (D9). The Session the assembly
-/// opens sets the same ([`Conversation::with_session_inputs`]).
-pub(super) const SHELL: driver::Inputs = driver::Inputs {
-    fail_sub_agent_calls: false,
-};
-
 /// What the Turn driver reaches of the shell's adapters: the automatic compaction settings of
 /// the Workspace, the cap on Stop hook blocks, and the debug log, which writes each Turn's start
 /// and end once /debug turned it on, and no line for each request.

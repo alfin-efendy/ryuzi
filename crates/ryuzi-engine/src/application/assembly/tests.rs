@@ -182,7 +182,6 @@ fn print_inputs(trusted: bool, plugins: &Inventory) -> Inputs<'_> {
         },
         provider_access: Box::new(|| Ok(access(Vec::new()))),
         journal: None,
-        fail_sub_agent_calls: true,
     }
 }
 
@@ -787,7 +786,6 @@ fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
             None,
         ),
         journal: None,
-        fail_sub_agent_calls: false,
     }
 }
 

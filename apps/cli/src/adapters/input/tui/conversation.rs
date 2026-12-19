@@ -1589,11 +1589,7 @@ impl Conversation {
             queue_paused: false,
             running: None,
             interrupted: Vec::new(),
-            turns: {
-                let turns = driver::Handle::new(submit::TURNS);
-                turns.follow(submit::SHELL);
-                turns
-            },
+            turns: driver::Handle::new(submit::TURNS),
             panel: None,
             points: Vec::new(),
             omitted: Vec::new(),
@@ -1673,13 +1669,6 @@ impl Conversation {
 
     pub fn with_effort(mut self, effort: Effort) -> Self {
         self.effort = effort;
-        self
-    }
-
-    /// Follows the launch inputs of the Session the assembly opened: how a failed sub-agent
-    /// request ends.
-    pub fn with_session_inputs(self, inputs: driver::Inputs) -> Conversation {
-        self.turns.follow(inputs);
         self
     }
 

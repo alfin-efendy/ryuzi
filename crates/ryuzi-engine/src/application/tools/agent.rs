@@ -17,7 +17,7 @@ use crate::application::chat::{AgentTurn, Request};
 use crate::domain::agent::{normalized, tool_name, Agent, Tools};
 use crate::domain::context::{attribution_reminder, Context};
 use crate::domain::session::Entrypoint;
-use crate::domain::turn::Usage;
+use crate::domain::turn::{failure, Usage};
 
 /// subagent-run-120x40, expected.toolDefinitions.Agent. The captures
 /// give property types and enums but only lengths for prose.
@@ -715,7 +715,14 @@ fn drive<E: Effects>(
                 },
                 turn,
                 apart,
-            ))?;
+            ))
+            .map_err(|error| match error {
+                TurnError::Interrupted => error,
+                // A failed request ends the sub-agent. The foreground call returns an
+                // error result, and a background agent sends its failure notification
+                // (fixtures/background/failed-subagent-request.json).
+                _ => TurnError::Failed(failure::reason(&error).into_owned()),
+            })?;
             last = reply.usage.clone();
             Ok(reply)
         },

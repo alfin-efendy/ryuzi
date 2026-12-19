@@ -725,12 +725,8 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         .session
         .bind_recorder(fresh, options.persist, recipient.as_deref(), &Disk)
         .expect("print mode's Session has a journal");
-    // The Session's Turns run in the engine's Turn driver, which follows print mode's launch
-    // inputs and prices the Session's requests with the user's table.
+    // The Session's Turns run in the engine's Turn driver, which prices their requests with the user's table.
     let turns = Handle::new(TURNS);
-    turns.follow(driver::Inputs {
-        fail_sub_agent_calls: run.session.fail_sub_agent_calls,
-    });
     turns.price_with(prices);
     let mut session = Held::of(&journal, turns, &options);
     if let Some(name) = &options.name {

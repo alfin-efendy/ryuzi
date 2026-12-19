@@ -253,10 +253,7 @@ fn start(turn: Turn<Ran>) -> (Receiver<Event>, Receiver<Result<(), PromptFailure
     let interrupt = Interrupt::default();
     let cancel = Cancel::with_interrupt(interrupt.clone());
     thread::spawn(move || {
-        // The shell's launch inputs, which these Turns had before the Session's inputs existed.
-        let session = SessionState::following(Inputs {
-            fail_sub_agent_calls: false,
-        });
+        let session = SessionState::default();
         run(
             turn,
             interrupt,
@@ -1827,9 +1824,6 @@ fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
             }],
         }));
         let mut handle = Handle::new(environment());
-        handle.follow(Inputs {
-            fail_sub_agent_calls: !shell,
-        });
         let mut turn = recorded_in(&mut chat, "read", &prompts);
         turn.actions = Some((Arc::new(Mutex::new(actions)), None));
         let submitted = handle.submit(turn);
@@ -1892,10 +1886,7 @@ fn the_prompt_record_carries_the_mode_only_when_the_session_records_it() {
     let mut chat = signed_in(&provider);
     let prompts = Prompts::default();
     let mut handle = Handle::new(environment());
-    for (fail_sub_agent_calls, mode) in [(true, Mode::Default), (false, Mode::AcceptEdits)] {
-        handle.follow(Inputs {
-            fail_sub_agent_calls,
-        });
+    for mode in [Mode::Default, Mode::AcceptEdits] {
         let mut turn = recorded_in(&mut chat, "hello", &prompts);
         turn.mode = mode;
         let submitted = handle.submit(turn);
@@ -1908,21 +1899,16 @@ fn the_prompt_record_carries_the_mode_only_when_the_session_records_it() {
     );
 }
 
-/// A Session's Turns record the mode before and after its shell launch inputs are set, and
-/// count saved tool-server results.
+/// A Session's successive Turns record the mode and count saved tool-server results.
 #[test]
 fn a_shell_sessions_turns_record_the_mode_and_count_nothing() {
     let provider = provider(Vec::new());
     let mut chat = signed_in(&provider);
     let prompts = Prompts::default();
-    let shell = Inputs {
-        fail_sub_agent_calls: false,
-    };
     let mut handle = Handle::new(environment());
     let submitted = handle.submit(recorded_in(&mut chat, "before", &prompts));
     until_end(&submitted.events, &mut |_| None).1.unwrap();
     chat.fail();
-    handle.follow(shell);
     let submitted = handle.submit(recorded_in(&mut chat, "after", &prompts));
     until_end(&submitted.events, &mut |_| None).1.unwrap();
     assert_eq!(*prompts.0.lock().unwrap(), [Some(Mode::Default); 2]);
@@ -2679,40 +2665,27 @@ impl Provider for RefusesSubAgents {
     }
 }
 
-/// A failed sub-agent request other than an interrupt fails the Agent call and the Turn goes on
-/// when the Session says so, as print mode's does, and otherwise ends the Turn with the
-/// Provider's error, as the shell's does (D55). An interrupt interrupts the Turn either way.
+/// Both clients fail the Agent call and continue the Turn after a failed sub-agent request,
+/// as measured in fixtures/background/failed-subagent-request.json. An interrupt ends the Turn.
 #[test]
 fn a_failed_sub_agent_request_fails_its_call_or_the_turn_as_the_session_says() {
-    for fail_sub_agent_calls in [true, false] {
+    for actions_for_client in [print_actions, shell_actions] {
         let inner = provider(vec![vec![foreground_agent()], vec![text("Went on.")]]);
         let mut chat = signed_in_to(Arc::new(RefusesSubAgents {
             inner: inner.clone(),
             held: None,
         }));
         let mut handle = Handle::new(environment());
-        handle.follow(Inputs {
-            fail_sub_agent_calls,
-        });
-        let actions = print_actions(&Ran::default());
+        let actions = actions_for_client(&Ran::default());
         let (seen, result, _, _) =
             limited(&mut handle, &mut chat, "check", actions, Options::default());
-        if fail_sub_agent_calls {
-            let turn = result.unwrap().expect("a Turn with Actions");
-            assert_eq!(turn.reply.text, "Went on.", "{seen:?}");
-            let failed = "The sub-agent ended without a final message";
-            assert!(format!("{:?}", turn.messages).contains(failed), "{seen:?}");
-            assert_eq!(inner.requests().len(), 2);
-        } else {
-            assert!(
-                matches!(result, Err(TurnError::Overloaded(_))),
-                "{seen:?} {:?}",
-                result.map(|_| ())
-            );
-            assert_eq!(inner.requests().len(), 1);
-        }
+        let turn = result.unwrap().expect("a Turn with Actions");
+        assert_eq!(turn.reply.text, "Went on.", "{seen:?}");
+        let failed = "The sub-agent ended without a final message";
+        assert!(format!("{:?}", turn.messages).contains(failed), "{seen:?}");
+        assert_eq!(inner.requests().len(), 2);
     }
-    for fail_sub_agent_calls in [true, false] {
+    for actions_for_client in [print_actions, shell_actions] {
         let inner = provider(vec![vec![foreground_agent()], vec![text("Never.")]]);
         let (out, sent) = mpsc::channel();
         let mut chat = signed_in_to(Arc::new(RefusesSubAgents {
@@ -2720,10 +2693,7 @@ fn a_failed_sub_agent_request_fails_its_call_or_the_turn_as_the_session_says() {
             held: Some(Mutex::new(out)),
         }));
         let mut handle = Handle::new(environment());
-        handle.follow(Inputs {
-            fail_sub_agent_calls,
-        });
-        let actions = Some((print_actions(&Ran::default()), None));
+        let actions = Some((actions_for_client(&Ran::default()), None));
         let submitted = handle.submit(turn(&mut chat, "check", actions, &Kept::default()));
         sent.recv_timeout(WAIT).expect("the sub-agent's request");
         handle.interrupt();

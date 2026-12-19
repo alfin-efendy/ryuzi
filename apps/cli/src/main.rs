@@ -318,7 +318,6 @@ fn main() -> ExitCode {
                 },
                 provider_access: Box::new(provider_access),
                 journal,
-                fail_sub_agent_calls: true,
             };
             let effects = Local::new(|name| env::var(name).ok(), true);
             let mut tool_servers = assembly_files::Servers::new(servers, &plugins);
