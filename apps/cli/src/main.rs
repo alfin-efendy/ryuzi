@@ -7,7 +7,7 @@ use std::{env, process::ExitCode};
 
 use adapters::input::cli::{self, Invocation, Reopen};
 use adapters::input::debug::{self, Level};
-use adapters::input::session::{self, Opener};
+use adapters::input::session;
 use adapters::input::{print, selection, tui};
 use adapters::output::anthropic::Anthropic;
 use adapters::output::antigravity::Antigravity;
@@ -101,7 +101,7 @@ fn main() -> ExitCode {
                     match session::try_open_in(
                         profile::data_dir(),
                         &reopen,
-                        Opener::Shell,
+                        Entrypoint::Shell,
                         true,
                         workspace,
                         None,

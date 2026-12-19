@@ -19,7 +19,7 @@ use super::chat::{Chat, Credential, CredentialStore, Provider};
 use super::client::ClientCapabilities;
 use super::driver::SharedRecorder;
 use super::hooks::PromptHooks;
-use super::session::{Opened, Opener, Reopen};
+use super::session::{Opened, Reopen};
 use super::tools::bash::Timeouts;
 use super::tools::mcp::Mcp;
 use super::tools::{web_search, Actions, Attachments, Effects, ExpandSkill, FindSkills};
@@ -431,15 +431,11 @@ pub fn open<E: Effects, A: Access>(
         approved: &approved,
         trusted,
     };
-    let opener = match entrypoint {
-        Entrypoint::Print => Opener::Print,
-        Entrypoint::Shell => Opener::Shell,
-    };
     let mut actions = actions(
         &grants,
         &sources,
         saved_mode,
-        Opening::Launch(opener, reopen),
+        Opening::Launch(entrypoint, reopen),
         discard_outputs,
         effects,
         ports.folders,

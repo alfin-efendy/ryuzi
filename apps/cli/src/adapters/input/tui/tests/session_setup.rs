@@ -79,7 +79,7 @@ pub(super) fn shell_actions(
         &shell_grants(workspace, launch, approved),
         &settings,
         saved,
-        ModeOpening::Launch(Opener::Shell, reopen),
+        ModeOpening::Launch(Entrypoint::Shell, reopen),
         false,
         effects,
         &Disk,

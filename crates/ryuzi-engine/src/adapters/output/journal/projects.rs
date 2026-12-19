@@ -688,16 +688,16 @@ mod tests {
     /// persistence, which only reads.
     #[test]
     fn resume_and_continue_open_a_session_with_the_old_trigger() {
-        use crate::application::session::{open, Opener, Reopen};
+        use crate::application::session::{open, Reopen};
         let cases = [
-            (Reopen::Resume(OLD_TRIGGER.into()), Opener::Shell, true),
-            (Reopen::Continue, Opener::Shell, true),
-            (Reopen::Resume(OLD_TRIGGER.into()), Opener::Print, false),
+            (Reopen::Resume(OLD_TRIGGER.into()), Entrypoint::Shell, true),
+            (Reopen::Continue, Entrypoint::Shell, true),
+            (Reopen::Resume(OLD_TRIGGER.into()), Entrypoint::Print, false),
         ];
-        for (at, (reopen, opener, persist)) in cases.into_iter().enumerate() {
+        for (at, (reopen, entrypoint, persist)) in cases.into_iter().enumerate() {
             let reopened =
                 reads_the_old_trigger_alike(&format!("old-trigger-open-{at}"), |store, _| {
-                    open(Some(store), &reopen, opener, persist, || unreachable!())
+                    open(Some(store), &reopen, entrypoint, persist, || unreachable!())
                         .unwrap()
                         .reopened
                 });
@@ -711,15 +711,21 @@ mod tests {
 
     #[test]
     fn a_fork_opens_a_session_with_the_old_trigger() {
-        use crate::application::session::{open, Opener, Reopen};
+        use crate::application::session::{open, Reopen};
         let reopened = reads_the_old_trigger_alike("old-trigger-fork", |store, child| {
             let fork = Reopen::Fork {
                 source: Box::new(Reopen::Resume(OLD_TRIGGER.into())),
                 id: Some(child.into()),
             };
-            open(Some(store), &fork, Opener::Shell, true, || unreachable!())
-                .unwrap()
-                .reopened
+            open(
+                Some(store),
+                &fork,
+                Entrypoint::Shell,
+                true,
+                || unreachable!(),
+            )
+            .unwrap()
+            .reopened
         });
         assert_eq!(
             summaries(&reopened),

@@ -25,7 +25,7 @@ use super::cli::{self, OutputFormat, PrintOptions, Reopen};
 use super::debug::{self, Level};
 use super::failure;
 use super::selection;
-use super::session::{self, Opened, Opener};
+use super::session::{self, Opened};
 use crate::adapters::output::assembly::Disk;
 use crate::adapters::output::hooks::Commands;
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
@@ -45,7 +45,7 @@ use crate::domain::journal::Reopened;
 use crate::domain::model::ModelRef;
 use crate::domain::permission::SourceSettings;
 use crate::domain::plugin::{Inventory, Plugin, Scope};
-use crate::domain::session::{Denied, Message};
+use crate::domain::session::{Denied, Entrypoint, Message};
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{self, Event, Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
@@ -600,7 +600,7 @@ impl Launch {
             }
             Some(session::open(
                 &options.reopen,
-                Opener::Print,
+                Entrypoint::Print,
                 options.persist,
                 workspace,
                 None,
@@ -1340,7 +1340,7 @@ fn open<P, E: Effects>(
 ) -> Result<Opened, String> {
     let cwd = env::current_dir().unwrap_or_default();
     let recipient = configured.and_then(|run| run.recipient.clone());
-    session::open(reopen, Opener::Print, persist, &cwd, recipient)
+    session::open(reopen, Entrypoint::Print, persist, &cwd, recipient)
 }
 
 /// Create the profile binding only after a persistent launch has opened its Session.
