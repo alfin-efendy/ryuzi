@@ -22,14 +22,16 @@ impl Journal for Writer {
         let bytes = fs::read(&self.journal).ok()?;
         // A mode key after rewind compares against the retained branch.
         let mut parent_mode = None;
+        let mut context_anchor = crate::domain::session::ContextAnchor::default();
         let Decoded {
             mut records, leaf, ..
         } = decode_through(
             &bytes,
             self.leaf.as_deref(),
-            |row, last_mode| {
+            |row, last_mode, anchor| {
                 if row["uuid"].as_str() == parent.as_deref() {
                     parent_mode = last_mode;
+                    context_anchor = anchor;
                 }
             },
             record_from,
@@ -67,8 +69,12 @@ impl Journal for Writer {
         self.checkpoint_dirs.truncate(index);
         self.backups.rewind(index);
         Some(if prefixes.is_empty() {
-            journal::reopen(records)
+            let mut reopened = journal::reopen(records);
+            reopened.context_anchor = context_anchor;
+            reopened
         } else {
+            // Restored prefixes are appended as summary records on the retained
+            // chain. Reopening that chain clears the old reply's usage anchor.
             journal::restore_prefixes(records, prefixes)
         })
     }
@@ -229,6 +235,54 @@ mod tests {
         }
     }
 
+    #[test]
+    fn rewind_recovers_context_before_compaction() {
+        rewind_recovers_context(1, 100);
+    }
+
+    #[test]
+    fn rewind_recovers_context_after_compaction() {
+        rewind_recovers_context(4, 300);
+    }
+
+    fn rewind_recovers_context(index: usize, expected: u64) {
+        use crate::domain::turn::ContextUsage;
+        {
+            let scratch = Scratch::new("rewind-context");
+            let ws = &scratch.0;
+            let mut writer = Writer::create(path(ws, ws, "s1"), ws, Entrypoint::Shell);
+            for (n, tokens) in [100, 200, 300, 400].into_iter().enumerate() {
+                if n == 2 {
+                    writer
+                        .append(&Record::Message(Message::Summary("Summary.".into())))
+                        .unwrap();
+                }
+                writer
+                    .append(&Record::Prompt {
+                        message: Message::User(format!("Prompt {n}")),
+                        model: "test".into(),
+                    })
+                    .unwrap();
+                writer
+                    .append_message(
+                        &Record::Message(Message::AssistantBlocks(vec![Content::Text(format!(
+                            "Reply {n}"
+                        ))])),
+                        MessageDetail::Reply(ContextUsage {
+                            input_tokens: tokens,
+                            output_tokens: 5,
+                            ..Default::default()
+                        }),
+                    )
+                    .unwrap();
+            }
+            let reopened = writer.rewind(index).unwrap();
+            assert_eq!(
+                reopened.context_anchor.split(&reopened.history).0,
+                expected + 5
+            );
+        }
+    }
     /// rewind-files-120x40.json and rewind-both-120x40.json, next prompt's snapshot.
     #[test]
     fn rewind_files_next_snapshot_versions_the_replacements() {

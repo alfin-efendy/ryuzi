@@ -5015,6 +5015,66 @@ fn auto_compact_counts_the_last_shell_reply_and_the_pending_prompt() {
     );
 }
 
+#[test]
+fn auto_compact_after_rewind_recovers_the_shell_reply_anchor() {
+    let scratch = Scratch::new("auto-compact-rewind");
+    let project = scratch.0.join(".ryuzi");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("settings.json"),
+        r#"{"autoCompactWindow":100000}"#,
+    )
+    .unwrap();
+    let mut boot = Boot::default();
+    let mut provider = anthropic().replying(&[
+        "One.",
+        "Two.",
+        "Three.",
+        "<summary>Short.</summary>",
+        "Done.",
+    ]);
+    provider.input_tokens = 99_990;
+    provider.output_tokens = 5;
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        Places {
+            working: vec![scratch.0.clone()],
+            home: None,
+        },
+        Vec::new(),
+        false,
+    );
+    let writer = Writer::create(
+        scratch.0.join("session.jsonl"),
+        &scratch.0,
+        Entrypoint::Shell,
+    );
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    for prompt in ["First.", "Second.", "Third."] {
+        shell.enter(prompt);
+        finish_turn(&mut shell);
+    }
+    shell.enter("/rewind");
+    for key in [Key::Up, Key::Enter, Key::Enter, Key::Esc, Key::Esc] {
+        shell.key(key);
+    }
+    shell.enter("This prompt crosses the window.");
+    finish_turn(&mut shell);
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests
+            .iter()
+            .map(|r| r.context.compacting)
+            .collect::<Vec<_>>(),
+        [false, false, false, true, false]
+    );
+}
+
 fn text(reply: &str) -> Vec<Content> {
     vec![Content::Text(reply.into())]
 }
