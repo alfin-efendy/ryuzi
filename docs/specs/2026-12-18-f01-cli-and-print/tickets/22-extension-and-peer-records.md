@@ -1,8 +1,8 @@
 ---
 id: f01-cli-and-print/22
 type: story
-title: "Print writes the extension and peer records"
-status: draft              # waits for the answers under Open questions
+title: "Print reports local plugin startup in stream-json"
+status: ready-for-agent
 blocked_by: []
 covers: [R38]
 areas: [stream/extension-records]
@@ -15,56 +15,44 @@ tracker_url: ""
 pr: ""
 ---
 
-# 22: Print writes the extension and peer records
+# 22: Print reports local plugin startup in stream-json
 
 ## Outcome
 
-The ledger row of R38 says, for each of the subtypes of the row, whether the reference writes it on the stdout of a print run that the probe harness can make. Ryuzi writes exactly the ones the reference writes there. Demo path: read the new fixture, run a print Turn that finishes an MCP elicitation, and compare its stdout records with the fixture.
+A script can observe local plugin installation starting and finishing (R38). Compare a run with `RYUZI_SYNC_PLUGIN_INSTALL=1` and an empty registry with the same run without the variable.
 
 ## Why
 
-No fixture records these records, and Ryuzi writes none. Spec: f01-cli-and-print R38. The surface list also gives `system/task_list_statuses` to R38, and this ticket treats it like the others. Reading the reference shows what each subtype needs.
-
-- `elicitation_complete`: written when an MCP server confirms that a URL-mode elicitation is complete (chunk-jweyq8hm.js offset 561167). Ryuzi answers `elicitation/create` with -32601 at this ticket's base, and `f11-peer-and-control-protocols/13` builds the elicitation.
-- `control_request_progress`: answers progress of an SDK control request such as a side question (chunk-jweyq8hm.js offset 990004). The control protocol is F11's, and Ryuzi has none at this ticket's base.
-- `plugin_install`: the status of a plugin install that a print run performs, built by `Wee` (chunk-jweyq8hm.js offset 835912). The install fetches from a marketplace, which the harness cannot reach, because nothing there may leave 127.0.0.1.
-- `scheduled_task_fire`: a row that the screen appends when a scheduled task or a `/loop` wakeup fires (`u9r`, chunk-apeq4vjx.js offset 6341540, called from chunk-g2mfk55t.js offset 38113). No print writer was found.
-- `peer_message_hold`: reports a held or dropped message of a peer lane (chunk-hq1se2k2.js offset 5839, chunk-jweyq8hm.js offset 277323). The peer lanes are F11's.
-- `tool_host_result`: built from a `tool_host_result_lines` attachment that a host supplies (chunk-zm3v3y1y.js offset 22344). ADR 0076.
-- `ui_*` (`ui_toast`, `ui_status`, `ui_notify`, `ui_notify_cancel`, `ui_log`, `ui_audio`, `ui_focus`, `ui_invalidate`, `ui_panes`, `ui_placed`, `ui_scroll`): plugin screen updates that a host's `ui_message` control request starts (chunk-jweyq8hm.js offset 750544). ADR 0076.
-- `task_list_statuses`: described by the SDK schema only (chunk-ct0ywn12.js). No writer was traced.
-
-ADR 0076: host and remote capabilities wait for Ryuzi's own hosts. The harness rules say the vendor's hosted services and remote sessions do not run there.
+In chunk-jweyq8hm.js:141 `rc?.({status:"started"})` precedes the installer. The cleanup writes `rc?.({status:"completed"})`. An empty local configuration exercises the writer without fetching a marketplace. D32 distinguishes this from vendor account sync.
 
 ## Interfaces
 
-Consumes (exists at this ticket's base):
-- The print record writer in `apps/cli/src/adapters/input/print/records.rs` (existing).
-
-Produces:
-- Nothing that another ticket builds on.
+Consumes local plugin startup, the existing task list tools and `apps/cli/src/adapters/input/print/records.rs`. Use the recorded startup boundaries. This ticket produces no control request or peer interface.
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build 2.1.337 run through the probe harness, when the print runs that the harness can make are run with `--output-format stream-json --verbose` (an MCP elicitation that completes if the harness has an MCP server, and a `/loop` or scheduled wakeup), then the stdout of every run is recorded in a new fixture under `tests/fixtures/print/`, and the fixture lists each subtype of R38 as written or not written on stdout, with the reason for each that no run produced. Verify: manual: the fixture exists and `make docs-check` accepts it, and the pull request names the cases and the reference build.
-- [ ] AC2 Given that fixture, when the same runs run in Ryuzi, then stdout holds, for each subtype that the fixture lists as written, a `system` record equal in keys and order to the recorded one, and holds none of the others. Verify: a test per written subtype at the executable seam compares the fixture. If the fixture lists none as written, one test shows that no `system` record of R38 appears on stdout.
-- [ ] AC3 The ledger row of R38 in `ledger.md` names the new test as proof. Its gap names each subtype that the fixture lists as not written, with its reason. Verify: `make docs-check` prints no failure for the family folder's ledger, and the row's text names each subtype.
+- [ ] AC1 Record first in tests/fixtures/print/stream-json-plugin-install.json. Use a fresh empty plugin registry, no configured marketplace and the same mock reply. Compare `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1`, the variable unset and the variable set with `--bare`. Keep every record from process start through EOF, stderr and exit status. Check the three cases in the file.
+- [ ] AC2 In `apps/cli/tests/stream_json.rs` replay AC1 with `RYUZI_SYNC_PLUGIN_INSTALL` (ADR 0004). Compare `system/plugin_install` count and order relative to `system/init` and `result`, including `status`, optional `name` and `error`, Session id, UUID and all other recorded fields. Match each case that emits records. Where the fixture has none, assert absence. Never start a fetch to produce a notice.
+- [ ] AC3 In the same fixture record a local task creation followed by a Turn without TaskUpdate and a control with an explicit TaskUpdate. Use the calls in `apps/cli/tests/tool_loop/tasks.rs::task_changes_and_journal_replay_in_print`. Read through EOF. Compare `system/task_list_statuses` in `apps/cli/tests/stream_json.rs`. If present, match the recorded task ids, statuses and position. If absent, assert absence for those cases and leave any unobserved automatic change in the gap.
+- [ ] AC4 Run `./tools/test/test.ps1 --test stream_json` and `./tools/test/test.ps1 --test tool_loop task_changes_and_journal_replay_in_print`. Keep R38 `partial` in `../ledger.md` with fixture and tests as proof. Retain the named dependencies there and any unrecorded cases. Run `make docs-index` and `make docs-check`.
 
 ## Test seam
 
-The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr and the exit status, against the mock Provider. Record shapes are compared with the stream-json fixtures under `tests/fixtures/print/`.
+Use the executable at AS1 with a fresh profile, piped stdin, separate stdout and stderr, and the loopback mock Provider. This ticket records the comparator. Follow the stock probe harness in `TASK-HEADER.md` for Claude Code 2.1.337. Use a dummy key and no sign-in. Keep raw captures outside the repository.
+
+Use the fixture fields of `tests/fixtures/extensions/stop-hook-print.json`. Keep the build, evidence ID, conditions, argv, normalizations and coverage. Record stream-json with `-p --output-format stream-json --verbose`. Preserve record order, key order, types, values and omissions. Mask changing paths, identifiers and times consistently across records. Report the case file, command and build pin.
 
 ## Scope
 
-Owns: stream/extension-records.
-Touches shared: the stream-json record writer (at most the kinds the fixture lists as written).
-Out of scope: how extensions and peers work, which belongs to F10 and F11. The host's control requests and plugin screens (ADR 0076).
+Owns the local startup records and the task list comparison. F10 owns installation. R38 keeps these comparisons open until the named tickets land.
+
+- `elicitation_complete` needs f11-peer-and-control-protocols/13 (D30).
+- `control_request_progress` needs f11-peer-and-control-protocols/02 and f11-peer-and-control-protocols/41 (D31).
+- Compare the absence of `scheduled_task_fire` after f12-background-and-delegated-work/33 and f12-background-and-delegated-work/34 (D33).
+- `peer_message_hold` needs f12-background-and-delegated-work/10 for local Sessions (D34).
+
+D35 and D36 defer `tool_host_result` and all eleven plugin UI records. In chunk-jweyq8hm.js:84 the UI channel serves `ui_toast`, `ui_status`, `ui_log`, `ui_audio`, `ui_focus`, `ui_invalidate`, `ui_panes`, `ui_placed` and `ui_scroll`. Line 141 checks `PE()` for `ui_notify` and `ui_notify_cancel`, including cancellation without a key.
 
 ## Hints (may be stale)
 
-The comparator's source is in `D:\Documents\repo\reference\claude-code-2.1.337\modules`; search single files. The harness rules are in `D:\ryuzi-probes\orchestrator\stock\TASK-HEADER.md`. Earlier recordings of MCP servers in print mode are under `tests/fixtures/protocols/`.
-
-## Open questions
-
-- `elicitation_complete` needs the elicitation that `f11-peer-and-control-protocols/13` builds. This ticket starts after that ticket is done. The ticket set cannot hold an edge to another spec.
-- R38 lists `control_request_progress`, `plugin_install`, `peer_message_hold`, `tool_host_result` and `ui_*` as `in`. Each needs the control protocol, a peer, a host or a marketplace. The spec owner decides whether they move to a `deferred` row (ADR 0076) or to F11's rows.
+In chunk-jweyq8hm.js:100 `Wee` builds `subtype:"plugin_install",status:e.status`. Line 141 checks `U.outputFormat==="stream-json"` and `!to()`. In chunk-71qygjwr.js:10 `to` checks `CLAUDE_CODE_SIMPLE` and `--bare`. In chunk-ct0ywn12.js:6 `task_list_statuses` describes automatic changes. A schema alone supplies no evidence of output (D37).

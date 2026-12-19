@@ -1,8 +1,8 @@
 ---
 id: f01-cli-and-print/03
 type: story
-title: "The help command prints the help of a command"
-status: draft
+title: "The root treats help as a prompt"
+status: ready-for-agent
 blocked_by: []
 covers: [R3]
 areas: [cli/help-command]
@@ -15,44 +15,35 @@ tracker_url: ""
 pr: ""
 ---
 
-# 03: The help command prints the help of a command
+# 03: The root treats help as a prompt
 
 ## Outcome
 
-`ryuzi help [command]` prints the help the reference prints for it. Demo path: run `ryuzi help` and `ryuzi help mcp` and compare each with its recording.
+A script that pipes `ryuzi help nosuchcommand` to a reader gets the reply to the prompt `help`. Run it with a mock reply of `ok` and compare it with `ryuzi help` (R3).
 
 ## Why
 
-Nothing records whether the root offers `help [command]`, and Ryuzi has no `help` subcommand. Spec: f01-cli-and-print R3.
+The parser library adds `help [command]` only to a command with children and no action (D13). The root has an action. Ryuzi currently rejects multiple prompt operands in `apps/cli/src/adapters/input/cli.rs`.
 
 ## Interfaces
 
-Consumes (exists at this ticket's base):
-- The code and tests of the executable as they stand (existing).
-Produces:
-- Nothing that another ticket builds on.
+Consumes the existing root parser and print Session. The family of each command owns its `<command> --help` text. This ticket produces no interface for another ticket.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for `help`, `help <command>` for a command that exists (`mcp`) and `help <command>` for one that does not (`nosuchcommand`) is recorded as a fixture under `tests/fixtures/cli/`, from the reference build 2.1.337, run only through the stock measuring harness (print mode on loopback; its rules are in the `TASK-HEADER.md` of the stock probe folder, outside the repository). Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
-- [ ] AC2 Given the recording of `help` with no operand, when `ryuzi help` runs, then stdout equals what `ryuzi --help` prints, which is the recorded root help after the substitutions of ADR 0001 and ADR 0003 and the two `Commands:` rows that ADR 0060 adds. Stderr is empty and the exit status is as recorded. Verify: a test at the executable seam compares the fixture.
-- [ ] AC3 Given the recordings of `help <command>`, when `ryuzi help <command>` runs for each, then stdout, stderr and the exit status equal them. Verify: a test at the executable seam compares the fixtures.
-- [ ] AC4 The ledger row of R3 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC1 Record first. In tests/fixtures/cli/help-command.json record `help`, `help help`, `help nosuchcommand` and the known-command control `help mcp`. Pipe stdout, supply immediate EOF and use the same successful mock reply for each. Record argv, the prompt in the request, request count, stdout and stderr bytes and exit status. Check the four cases and the build pin in that file.
+- [ ] AC2 Run those arguments through `apps/cli/tests/cli_root.rs`. For each prompt case compare the request and both streams with AC1. Expect just `help` as the prompt, the reply on stdout, empty stderr and exit 0 on success. If a case instead exits locally, compare its exact streams and status and assert zero requests. If the recording shows root help, use the renderer with ADR 0003 and ADR 0060 substitutions. If it selects a named command, delegate to that command’s `--help` path. Implement only the route each recording shows.
+- [ ] AC3 Compare `ryuzi --help` and `ryuzi -h` with the existing root fixtures. Keep the command list unchanged. Run `./tools/test/test.ps1 --test cli_root` for AC2 and AC3.
+- [ ] AC4 In `../ledger.md` mark R3 `delivered` with the fixture and test as proof and no gap. Run `make docs-index` and `make docs-check`.
 
 ## Test seam
 
-The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr and the exit status, against the mock Provider.
+This ticket records the comparator. Use AS1 and the stock `TASK-HEADER.md` harness for Claude Code 2.1.337 with a fresh profile, dummy key, loopback mock Provider and no sign-in. Use the format of `tests/fixtures/cli/root-help.json`. Keep raw captures outside the repository. Report the case file, command and build pin.
 
 ## Scope
 
-Owns: cli/help-command.
-Touches shared: the root parser (one command entry).
-Out of scope: the `Commands:` rows of the root help, which stay as ADR 0060 sets them.
+Owns the root operand `help` and its optional second word. Leave unrelated multi-operand invocations and command-specific help alone.
 
 ## Hints (may be stale)
 
-The reference registers it as `new ekt("help").argument("[command]")` in chunk-ht86dyvc.js. That is the parser library's own help command, which prints what `<command> --help` prints.
-
-## Open questions
-
-- Where does the text of `help <command>` come from? `help mcp` prints the help of the `mcp` command, and Ryuzi prints no help for any subcommand today (no fixture records one, and no family spec lists a subcommand's `--help` text). AC3 and the demo path wait for the answer. Recommended: this ticket builds `help` with no operand, `help help` and `help <unknown>`, and `help <command>` prints whatever `<command> --help` prints, the text of each command's help being delivered by the family of that command.
+In chunk-ht86dyvc.js:19 `new ekt("help").argument("[command]")` needs `!this.#a`. Line 24 registers `.argument("[prompt]"` and `P.action(async(w,k)=>`. Line 17 defaults `this.#l=s?s.#l:!0`. Line 20 maps only registered arguments with `let E=e[v]` and calls `w(...M,this.#t,this)`. The library fallback for an unknown help target, `(k??this).#u(!k&&Boolean(_[1]))`, would write parent help to stderr and exit 1. The root skips that branch. The single-word suggestion check in chunk-8wnzpmd9.js:20 calls `ap(o,g)` on the first word. In chunk-w5hzhzjk.js:11 `maxEditDistance:s=1` rules out the commands in `tests/fixtures/cli/root-help.json`.
