@@ -480,10 +480,13 @@ pub fn completed_tool_reply(history: &[Message]) -> bool {
         return false;
     };
     let text_reply = match last {
-        Message::Assistant(_) => true,
-        Message::AssistantBlocks(blocks) => !blocks
-            .iter()
-            .any(|block| matches!(block, Content::ToolUse(_))),
+        Message::Assistant(text) => text != NO_RESPONSE,
+        Message::AssistantBlocks(blocks) => {
+            !matches!(blocks.as_slice(), [Content::Text(text)] if text == NO_RESPONSE)
+                && !blocks
+                    .iter()
+                    .any(|block| matches!(block, Content::ToolUse(_)))
+        }
         _ => false,
     };
     text_reply && paired_tool_tail(earlier).is_some()
