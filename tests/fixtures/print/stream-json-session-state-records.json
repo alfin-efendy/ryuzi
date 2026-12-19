@@ -1,0 +1,637 @@
+{
+  "case": "print-stream-json-session-state-records",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "626e71a0-f142-49e1-a7d8-f0099b143b09",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "The offline harness of the comparator: each run has its own home, trusted workspace, profile, app data and temporary directory, a dummy key, no sign-in, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, the loopback mock Provider and no user settings file. The harness reports no non-loopback endpoint and no leftover process.",
+    "The prompt is the argument; stdin is closed at once. ANTHROPIC_MODEL is claude-opus-5-5. env lists the variables a case adds to the harness's environment.",
+    "The shell cases ran on the host, outside any command sandbox: the comparator's Bash tool ran Git Bash, whose login PATH holds git. Git may use only file remotes (GIT_ALLOW_PROTOCOL=file) and never prompts. localSettings is the working folder's local settings file."
+  ],
+  "argv": [
+    "-p",
+    "{prompt}",
+    "{caseArguments}",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "expected": {
+    "cases": [
+      {
+        "name": "neither",
+        "title": "neither variable",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {},
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "emit",
+        "title": "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS set",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS": "1"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/session_state_changed",
+            "system/init",
+            "assistant",
+            "result/success",
+            "system/session_state_changed"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "session_state_changed",
+              "state": "running",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "session_state_changed",
+              "state": "idle",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "sdk",
+        "title": "CLAUDE_CODE_SDK_READS_SESSION_STATE set",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/session_state_changed",
+            "system/init",
+            "assistant",
+            "result/success",
+            "system/session_state_changed"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "session_state_changed",
+              "state": "running",
+              "sdk_host_only": true,
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "session_state_changed",
+              "state": "idle",
+              "sdk_host_only": true,
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "both",
+        "title": "both variables set",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS": "1",
+          "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/session_state_changed",
+            "system/init",
+            "assistant",
+            "result/success",
+            "system/session_state_changed"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "session_state_changed",
+              "state": "running",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "session_state_changed",
+              "state": "idle",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "emit-read",
+        "title": "the switch set, a Turn with one Read call",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS": "1"
+        },
+        "prepare": "README.md in the working folder holds 'hello'",
+        "mock": "tool_use Read {file_path: <working folder>\\README.md}, then the reply 'Done.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/session_state_changed",
+            "system/init",
+            "assistant",
+            "user",
+            "assistant",
+            "result/success",
+            "system/session_state_changed"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "session_state_changed",
+              "state": "running",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "session_state_changed",
+              "state": "idle",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2
+          }
+        }
+      },
+      {
+        "name": "name",
+        "title": "a Session name from --name",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--name",
+          "x",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {},
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/session_title_changed",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "session_title_changed",
+              "title": "x",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "name-emit",
+        "title": "a Session name and the switch",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--name",
+          "x",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS": "1"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/session_title_changed",
+            "system/session_state_changed",
+            "system/init",
+            "assistant",
+            "result/success",
+            "system/session_state_changed"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "session_title_changed",
+              "title": "x",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "session_state_changed",
+              "state": "running",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "session_state_changed",
+              "state": "idle",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "push",
+        "title": "a Bash call that pushes",
+        "argv": [
+          "-p",
+          "Run the command.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {},
+        "prepare": "The working folder is a Git repository on main (user.name and user.email set in its own configuration, no global or system configuration): commit 'first' (a.txt), branch feature with commit 'feature' (f.txt), main with commit 'main' (m.txt), and the remote origin, the bare repository ../origin.git with no branch yet.",
+        "localSettings": {
+          "permissions": {
+            "allow": [
+              "Bash"
+            ]
+          }
+        },
+        "command": "git push -u origin main",
+        "mock": "tool_use Bash {command: <command>, description: 'Run git'}, then the reply 'Done.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "system/vcs_state_changed",
+            "user",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "vcs_state_changed",
+              "kind": "push",
+              "branch": "main",
+              "cwd": "{workspace}",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2
+          }
+        }
+      },
+      {
+        "name": "merge",
+        "title": "a Bash call that merges",
+        "argv": [
+          "-p",
+          "Run the command.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {},
+        "prepare": "The working folder is a Git repository on main (user.name and user.email set in its own configuration, no global or system configuration): commit 'first' (a.txt), branch feature with commit 'feature' (f.txt), main with commit 'main' (m.txt), and the remote origin, the bare repository ../origin.git with no branch yet.",
+        "localSettings": {
+          "permissions": {
+            "allow": [
+              "Bash"
+            ]
+          }
+        },
+        "command": "git merge --no-edit feature",
+        "mock": "tool_use Bash {command: <command>, description: 'Run git'}, then the reply 'Done.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "system/vcs_state_changed",
+            "user",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "vcs_state_changed",
+              "kind": "merge",
+              "cwd": "{workspace}",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2
+          }
+        }
+      },
+      {
+        "name": "rebase",
+        "title": "a Bash call that rebases",
+        "argv": [
+          "-p",
+          "Run the command.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {},
+        "prepare": "The working folder is a Git repository on main (user.name and user.email set in its own configuration, no global or system configuration): commit 'first' (a.txt), branch feature with commit 'feature' (f.txt), main with commit 'main' (m.txt), and the remote origin, the bare repository ../origin.git with no branch yet. Then feature is checked out.",
+        "localSettings": {
+          "permissions": {
+            "allow": [
+              "Bash"
+            ]
+          }
+        },
+        "command": "git rebase main",
+        "mock": "tool_use Bash {command: <command>, description: 'Run git'}, then the reply 'Done.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "system/vcs_state_changed",
+            "user",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "vcs_state_changed",
+              "kind": "rebase",
+              "cwd": "{workspace}",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2
+          }
+        }
+      },
+      {
+        "name": "commit",
+        "title": "a Bash call that commits",
+        "argv": [
+          "-p",
+          "Run the command.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {},
+        "prepare": "The working folder is a Git repository on main (user.name and user.email set in its own configuration, no global or system configuration): commit 'first' (a.txt), branch feature with commit 'feature' (f.txt), main with commit 'main' (m.txt), and the remote origin, the bare repository ../origin.git with no branch yet.",
+        "localSettings": {
+          "permissions": {
+            "allow": [
+              "Bash"
+            ]
+          }
+        },
+        "command": "echo c > c.txt && git add c.txt && git commit -m third",
+        "mock": "tool_use Bash {command: <command>, description: 'Run git'}, then the reply 'Done.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "system/vcs_state_changed",
+            "user",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "vcs_state_changed",
+              "kind": "commit",
+              "branch": "main",
+              "cwd": "{workspace}",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2
+          }
+        }
+      }
+    ]
+  },
+  "subtypes": {
+    "session_state_changed": {
+      "stdout": "written",
+      "cases": [
+        "emit",
+        "sdk",
+        "both",
+        "emit-read",
+        "name-emit"
+      ]
+    },
+    "session_title_changed": {
+      "stdout": "written",
+      "cases": [
+        "name",
+        "name-emit"
+      ]
+    },
+    "vcs_state_changed": {
+      "stdout": "written",
+      "cases": [
+        "push",
+        "merge",
+        "rebase",
+        "commit"
+      ]
+    },
+    "session_metadata": {
+      "stdout": "not written",
+      "reason": "No case makes it. By static reading it is written for a Model change that arrives as a control request, for a goal and for artifacts (chunk-jweyq8hm.js offsets 902295 and 285878, chunk-3c7cc3zk.js offset 16475); the control request is F11's."
+    },
+    "session_writes_lost": {
+      "stdout": "not written",
+      "reason": "Written when the disk is full at exit in stream-json (chunk-jweyq8hm.js offset 239195); the harness cannot fill a disk."
+    },
+    "commands_changed": {
+      "stdout": "not written",
+      "reason": "Written in stream-json when the list of commands changes during the run (chunk-jweyq8hm.js offset 958316); no case changes it."
+    },
+    "local_command": {
+      "stdout": "not written",
+      "reason": "The output of a slash command (chunk-nnhbb6n2.js offset 89590); no case sends one, and Ryuzi's print mode handles no slash command at this base."
+    },
+    "local_command_output": {
+      "stdout": "not written",
+      "reason": "The output of a local slash command, such as /usage (chunk-ct0ywn12.js, its schema; chunk-nnhbb6n2.js offset 89590); no case sends one, and Ryuzi's print mode handles no slash command at this base."
+    },
+    "files_persisted": {
+      "stdout": "not written",
+      "reason": "Its schema (chunk-ct0ywn12.js) lists files with the file_id of a hosted file store; no case makes it and the harness has no hosted account. Its writer is not traced."
+    },
+    "shell_cwd": {
+      "stdout": "not written",
+      "reason": "Written only for a PostToolUse hook entry that carries the internal field sendsShellCwd (chunk-56csbrsp.js offset 11362); no settings file can set it."
+    },
+    "start_folder": {
+      "stdout": "not written",
+      "reason": "Written by the remote runner (chunk-2nx44caz.js offset 110292); ADR 0076."
+    },
+    "checkpoint_done": {
+      "stdout": "not written",
+      "reason": "Written by the remote client (chunk-hq1se2k2.js offset 141488); ADR 0076."
+    },
+    "rewind_stand_in": {
+      "stdout": "not written",
+      "reason": "Appended by the rewind control request (chunk-jweyq8hm.js offset 388388); the control request is F11's."
+    },
+    "placed": {
+      "stdout": "not written",
+      "reason": "A plugin screen message of a desktop host (chunk-apeq4vjx.js offset 3811111); ADR 0076."
+    },
+    "dev_intent": {
+      "stdout": "not written",
+      "reason": "A project scan for a host (chunk-pwpdgx7r.js offset 1334, chunk-zf8p56mr.js offset 6230); not traced further."
+    }
+  },
+  "normalizations": [
+    "{uuid} is a fresh UUID v4 of the run, {sessionId} the run's session id (system/init's, the same in every record) and {isoTime} the time a record was written (YYYY-MM-DDTHH:MM:SS.mmmZ). {workspace} is the run's working folder in Windows spelling (D:\\...), as the process saw it.",
+    "records lists, in stdout order, only the records of the subtypes this fixture lists under subtypes; stdoutKinds gives every record's type and subtype."
+  ],
+  "coverage": "Eleven cases, twice each in fresh profiles; the two runs agreed on exit status, stderr, the stdout record kinds and the records of the subtypes listed under subtypes after the normalizations. Recorded on stdout: session_state_changed (running before system/init, idle after the result; with sdk_host_only true after state when only CLAUDE_CODE_SDK_READS_SESSION_STATE is set; CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS wins when both are set; none with neither; a Read call adds no state), session_title_changed (first record, before the running state) and vcs_state_changed (after the assistant record of the Bash call and before its user record; kind push with the pushed branch, merge and rebase without a branch, and commit with the branch, which the commit case adds beyond the ticket's cases). Not covered: a title change during the run, a Session title from --resume, the state waiting_on_user of the remote runner (chunk-2nx44caz.js offset 83336; ADR 0076), requires_action, a failed Turn's states, stream-json input, a dry-run push, a fast-forward merge, a push with no branch line, a command run in another folder, and every subtype listed as not written, for the reason given there."
+}

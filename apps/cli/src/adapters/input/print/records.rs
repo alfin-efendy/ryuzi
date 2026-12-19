@@ -9,6 +9,7 @@
 
 use std::cell::RefCell;
 use std::env;
+use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -27,13 +28,14 @@ use crate::application::hooks::{Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
 use crate::application::session::CompactionBoundary;
 use crate::application::tools::{
-    self, agent, bash, monitor, Actions, Background, Effects, Notification, Report, Told,
+    self, agent, bash, monitor, Actions, Background, Effects, Notification, Report, ShellRun, Told,
 };
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{Grant, Mode, Source};
 use crate::domain::plugin::Inventory;
 use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, TurnError, Usage};
+use crate::domain::vcs;
 
 /// One run's records: its session, the Model ID as sent and its Provider, the permission mode,
 /// the plugins it loaded and those that failed, the results written or held so far with their
@@ -539,6 +541,12 @@ impl Records {
     /// (fixtures/print/stream-json-thinking-and-tool.json, variant tool-then-text;
     /// interrupt-during-tool-call.json).
     fn tool_result(&self, call: &ToolUse, result: &ToolResult, report: &Report, hook: Meta) {
+        if let Report::Ran {
+            shell: Some(run), ..
+        } = report
+        {
+            self.vcs_state_changed(call, run);
+        }
         let mcp = call.name.starts_with("mcp__");
         let mut block = tool_result_json(result);
         if let Report::Mcp {
@@ -726,6 +734,23 @@ impl Records {
             members.push(("tool_result_meta", meta));
         }
         write(&object(&members));
+    }
+
+    /// Writes system/vcs_state_changed for each change the Bash call `call` made to a Git
+    /// repository, as `run` printed it, before the call's user record
+    /// (fixtures/print/stream-json-session-state-records.json, the shell cases). The comparator
+    /// names the folder the command ran in; Ryuzi's Bash runs in the run's working folder.
+    fn vcs_state_changed(&self, call: &ToolUse, run: &ShellRun) {
+        let command = call.text("command").unwrap_or_default();
+        for change in vcs::changes(command, &run.output, run.code) {
+            let mut record =
+                json!({"type":"system","subtype":"vcs_state_changed","kind":change.kind});
+            if let Some(branch) = change.branch {
+                record["branch"] = json!(branch);
+            }
+            record["cwd"] = json!(self.cwd);
+            system(record, &self.session);
+        }
     }
 
     /// Writes the user record of an interruption, `text`: after an interrupted tool call, or
@@ -1201,6 +1226,51 @@ pub(super) fn missing_resume(id: &str, message: &str) {
 /// The milliseconds since the background command `shell` started.
 fn elapsed(shell: &tools::RunningShell) -> u64 {
     shell.started.elapsed().as_millis() as u64
+}
+
+/// Which system/session_state_changed records a run writes: none, each state, or each state
+/// with `sdk_host_only` when only the host reads them (chunk-3c7cc3zk.js offset 9855). The
+/// comparator's variables are named after Ryuzi (ADR 0004); a set variable is one that is not
+/// empty, and the first wins when both are set
+/// (fixtures/print/stream-json-session-state-records.json, the switch cases).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum StateEvents {
+    Off,
+    Emit,
+    HostOnly,
+}
+
+impl StateEvents {
+    /// The records the variables `var` gives set ask for.
+    pub(super) fn from(var: impl Fn(&str) -> Option<OsString>) -> StateEvents {
+        let set = |name| var(name).is_some_and(|value| !value.is_empty());
+        if set("RYUZI_EMIT_SESSION_STATE_EVENTS") {
+            StateEvents::Emit
+        } else if set("RYUZI_SDK_READS_SESSION_STATE") {
+            StateEvents::HostOnly
+        } else {
+            StateEvents::Off
+        }
+    }
+
+    /// Writes that the Session `session` is now in `state`: `running` before system/init, `idle`
+    /// after the run's last result.
+    pub(super) fn write(self, session: &str, state: &str) {
+        let mut record = json!({"type":"system","subtype":"session_state_changed","state":state});
+        match self {
+            StateEvents::Off => return,
+            StateEvents::Emit => {}
+            StateEvents::HostOnly => record["sdk_host_only"] = json!(true),
+        }
+        system(record, session);
+    }
+}
+
+/// Writes system/session_title_changed for the Session `session` titled `title`, the run's first
+/// record (fixtures/print/stream-json-session-state-records.json, the name cases).
+pub(super) fn session_title_changed(session: &str, title: &str) {
+    let record = json!({"type":"system","subtype":"session_title_changed","title":title});
+    system(record, session);
 }
 
 fn system(mut record: Value, session: &str) {

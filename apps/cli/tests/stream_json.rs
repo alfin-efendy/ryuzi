@@ -59,11 +59,23 @@ impl Run {
     /// Runs `argv` with `stdin` written at once and closed, against the mock started with `mock`
     /// (`{dir}` stands for the harness directory, where each of `files` is written first).
     fn new<S: AsRef<str>>(argv: &[S], stdin: &str, mock: &[&str], files: &[(&str, &str)]) -> Run {
-        Self::launch(argv, stdin, mock, files, None)
+        Self::launch(argv, stdin, mock, files, None, &[], &|_| {})
     }
 
     fn openai(argv: &[&str], stdin: &str, mock: &[&str], key: &str) -> Run {
-        Self::launch(argv, stdin, mock, &[], Some(key))
+        Self::launch(argv, stdin, mock, &[], Some(key), &[], &|_| {})
+    }
+
+    /// Runs as [`Run::new`] with stdin closed at once, the variables `env` added, and `prepare`
+    /// called on the run's directories before the launch.
+    fn prepared<S: AsRef<str>>(
+        argv: &[S],
+        mock: &[&str],
+        files: &[(&str, &str)],
+        env: &[(&str, &str)],
+        prepare: &dyn Fn(&FreshDirs),
+    ) -> Run {
+        Self::launch(argv, "", mock, files, None, env, prepare)
     }
 
     fn launch<S: AsRef<str>>(
@@ -72,8 +84,11 @@ impl Run {
         mock: &[&str],
         files: &[(&str, &str)],
         openai_key: Option<&str>,
+        env: &[(&str, &str)],
+        prepare: &dyn Fn(&FreshDirs),
     ) -> Run {
         let dirs = FreshDirs::new();
+        prepare(&dirs);
         for (name, content) in files {
             fs::write(dirs.harness().join(name), content).unwrap();
         }
@@ -87,6 +102,7 @@ impl Run {
         let argv: Vec<&str> = argv.iter().map(AsRef::as_ref).collect();
         let mut command = command(&dirs, &argv);
         command.env("ANTHROPIC_BASE_URL", provider.base_url());
+        command.envs(env.iter().copied());
         if let Some(key) = openai_key {
             command
                 .env("OPENAI_API_KEY", key)
@@ -3568,4 +3584,157 @@ fn assert_live_turns(records: &[Json], turns: usize, model: &str) {
     }
     assert!(rest.is_empty(), "{:?}", kinds(rest));
     assert_one_session(records);
+}
+
+/// The cases of `print/stream-json-session-state-records.json` named `names`.
+fn session_state_cases<'a>(fixture: &'a Json, names: &[&str]) -> Vec<&'a Json> {
+    let cases = fixture["expected"]["cases"].array();
+    names
+        .iter()
+        .map(|name| {
+            cases
+                .iter()
+                .find(|case| case["name"].str() == *name)
+                .unwrap_or_else(|| panic!("no case {name}"))
+        })
+        .collect()
+}
+
+/// Checks a run of the fixture's `case`: its exit status, stderr and record kinds, and each
+/// record of a subtype the fixture lists, in order, like the recorded one.
+fn assert_session_state_case(fixture: &Json, case: &Json, run: &Run) {
+    let name = case["name"].str();
+    let expected = &case["expected"];
+    assert_eq!(
+        run.code,
+        Some(expected["exitCode"].integer() as i32),
+        "{name}: {}",
+        run.stderr
+    );
+    assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
+    let records = run.records();
+    assert_eq!(kinds(&records), expected["stdoutKinds"].strings(), "{name}");
+    let listed = names(&fixture["subtypes"]);
+    let actual: Vec<&Json> = records
+        .iter()
+        .filter(|record| {
+            record
+                .get("subtype")
+                .is_some_and(|s| listed.contains(&s.str()))
+        })
+        .collect();
+    let recorded = expected["records"].array();
+    assert_eq!(actual.len(), recorded.len(), "{name}: {actual:?}");
+    let workspace = run.dirs.workspace.display().to_string();
+    for (actual, template) in actual.into_iter().zip(recorded) {
+        assert_like(actual, template, "", &workspace, &no_extra);
+    }
+    assert_one_session(&records);
+}
+
+/// The fixture's variables with Ryuzi's names (ADR 0004).
+fn ryuzi_env(case: &Json) -> Vec<(String, String)> {
+    let Json::Object(env) = &case["env"] else {
+        panic!("no env: {case:?}")
+    };
+    env.iter()
+        .map(|(name, value)| {
+            let name = name
+                .strip_prefix("CLAUDE_CODE_")
+                .unwrap_or_else(|| panic!("not a comparator variable: {name}"));
+            (format!("RYUZI_{name}"), value.str().to_owned())
+        })
+        .collect()
+}
+
+/// `print/stream-json-session-state-records.json`, the switch cases and the Session name cases:
+/// system/session_state_changed `running` before system/init and `idle` after the result when
+/// `RYUZI_EMIT_SESSION_STATE_EVENTS` is set, with `sdk_host_only` when only
+/// `RYUZI_SDK_READS_SESSION_STATE` is, none with neither; system/session_title_changed first for
+/// a Session named by `--name`.
+#[test]
+fn session_state_and_title_records_as_recorded() {
+    let fixture = common::fixture("print/stream-json-session-state-records.json");
+    let names = ["neither", "emit", "sdk", "both", "name", "name-emit"];
+    for case in session_state_cases(&fixture, &names) {
+        let env = ryuzi_env(case);
+        let env: Vec<(&str, &str)> = env.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+        let run = Run::prepared(&case["argv"].strings(), &[], &[], &env, &|_| {});
+        assert_session_state_case(&fixture, case, &run);
+    }
+}
+
+/// Seeds the fixture's repository in `dirs`' workspace with the git on `PATH`: main with three
+/// commits, feature diverging from it, and the bare remote `../origin.git`; `feature` checks it
+/// out.
+#[cfg(windows)]
+fn seed_repository(dirs: &FreshDirs, feature: bool) {
+    use std::os::windows::process::CommandExt;
+    let path = std::env::var_os("PATH").unwrap();
+    let program = std::env::split_paths(&path)
+        .map(|dir| dir.join("git.exe"))
+        .find(|git| git.is_file())
+        .expect("git on PATH");
+    let git = |args: &[&str]| {
+        let run = dirs
+            .command_of(&program, args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "NUL")
+            .creation_flags(0x08000000)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{args:?}: {run:?}");
+    };
+    let write = |name: &str, text: &str| fs::write(dirs.workspace.join(name), text).unwrap();
+    git(&["init", "-q", "--bare", "-b", "main", "../origin.git"]);
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Probe"]);
+    git(&["config", "user.email", "probe@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["remote", "add", "origin", "../origin.git"]);
+    for (branch, file, message) in [
+        (None, "a.txt", "first"),
+        (Some("-b"), "f.txt", "feature"),
+        (Some("main"), "m.txt", "main"),
+    ] {
+        match branch {
+            Some("-b") => git(&["checkout", "-q", "-b", "feature"]),
+            Some(branch) => git(&["checkout", "-q", branch]),
+            None => {}
+        }
+        write(file, &format!("{}\n", &file[..1]));
+        git(&["add", file]);
+        git(&["commit", "-q", "-m", message]);
+    }
+    if feature {
+        git(&["checkout", "-q", "feature"]);
+    }
+}
+
+/// `print/stream-json-session-state-records.json`, the shell cases: a Bash call that pushes,
+/// merges, rebases or commits writes system/vcs_state_changed after the call's assistant record
+/// and before its user record, with the recorded kind, the branch of a push or a commit, and the
+/// working folder. Bash is allowed by `--allowedTools` where the comparator's case allowed it in
+/// its local settings.
+#[cfg(windows)]
+#[test]
+fn shell_commands_that_change_the_repository_write_vcs_state_changed() {
+    let fixture = common::fixture("print/stream-json-session-state-records.json");
+    for case in session_state_cases(&fixture, &["push", "merge", "rebase", "commit"]) {
+        let name = case["name"].str();
+        let command = quote(case["command"].str());
+        let input = format!(r#"{{"command":{command},"description":"Run git"}}"#);
+        let script = common::mock::tool_use_script("msg_vcs", "toolu_vcs1", "Bash", &input);
+        let mut argv = case["argv"].strings();
+        argv.extend(["--allowedTools".to_owned(), "Bash".to_owned()]);
+        let run = Run::prepared(
+            &argv,
+            &["--queue-events", "{dir}/vcs.sse", "--respond", "reply"],
+            &[("vcs.sse", &script)],
+            &[],
+            &|dirs| seed_repository(dirs, name == "rebase"),
+        );
+        assert_session_state_case(&fixture, case, &run);
+        assert_eq!(run.dirs.ssh_log(), "", "git tried ssh");
+    }
 }
