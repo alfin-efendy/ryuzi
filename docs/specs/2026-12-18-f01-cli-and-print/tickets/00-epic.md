@@ -108,7 +108,7 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | R33 | 18 |
 | R34 | 16 |
 | R35 | 19 |
-| R36 | nothing |
+| R36 | 01 |
 | R37 | 21 |
 | R38 | 22 |
 | R39 | 26 |

@@ -4,7 +4,7 @@ type: task
 title: "Delivered before this plan"
 status: done
 blocked_by: []
-covers: [R1, R2, R6, R7, R10, R11, R12, R18, R19, R20, R28, R30, R48, SC1, SC2]
+covers: [R1, R2, R6, R7, R10, R11, R12, R18, R19, R20, R28, R30, R36, R48, SC1, SC2]
 areas: [delivered]
 size: XS
 risk: low
