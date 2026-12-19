@@ -1,0 +1,1638 @@
+{
+  "case": "spinner-settings-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "719dd457-f3aa-4c6c-89ad-675e2557aaf2",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself. Rows are the harness's screen model of conhost's output",
+  "comparator": {
+    "product": "Claude Code",
+    "version": "2.1.337",
+    "sha256": "22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a"
+  },
+  "summary": "The spinner row and the tip row of a Turn whose reply is held 40 s, interactive at 120x40, under the spinner settings: spinnerVerbs (replace, append, an empty replace list), spinnerTipsEnabled false, spinnerTipsOverride (a string tip, an object tip, excludeDefault, label, tipsFile) and CLAUDE_CODE_FORCE_TIP_ID, and with btwUseCount 1 in the global state file. A non-empty replace list is the whole list (every run showed 'Zonking'); an append list joins the comparator's default verbs (both runs showed a default verb, not 'Zonking'); an empty replace list gives the default verbs. No custom tip, string, object, file or forced, was drawn in any run: the tip row shows the /btw tip with the label 'Tip' (also with label 'Hint') or no tip row at all, which is what spinnerTipsEnabled false, excludeDefault true and btwUseCount 1 give. The comparator still records a custom tip as shown in tipsHistory and tipLifetimeShownCounts of its global state file. The tip row appears only when the Turn's rows are drawn again after 30 s: a resize at 31 s draws them here, and with no redraw no tip row shows up to the reply (explore runs).",
+  "conditions": [
+    "the reference build 2.1.337 (pin 22c67de30d21ccd5) through the measuring harness (case file driver/f02_29_spinner.py, label f02-29; fixture built by driver/f02_29_build_json.py): fresh probe directories per run, the run directory as the home directory and the workspace '<run>\\ws' below it, the workspace trusted and onboarding completed in .claude.json, no arguments, 120x40, NO_COLOR=1, WT_SESSION set, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1. ANTHROPIC_BASE_URL names a loopback mock provider; HTTPS_PROXY and HTTP_PROXY name 127.0.0.1:9, where nothing listens. Two requests per run: the title request (claude-haiku-5-5) answered 'ok' at once, and the main request (claude-opus-5-5) answered 40000 ms after it arrived with the stream message_start, content_block_start, one text delta 'Hello there.', content_block_stop, message_delta end_turn, message_stop, all at once",
+    "the profile's settings.json is {\"theme\": \"auto\"} with the variant's 'settings' added; a variant's 'env' is added to the environment, its 'seededFiles' are written under the run's home before the launch and its 'seededState' is added to .claude.json",
+    "steps: wait for the composer, 1.5 s, snapshot; type 'Say hello.', 300 ms, Enter (the time origin); then one snapshot a second ('t01' to 't39'), each after a 1000 ms sleep, without waiting for quiet output; before 't31' the screen is resized to 120x39 and, 300 ms later, back to 120x40, which makes the comparator draw the Turn's rows again (about 30.6 s after Enter); after 't39' wait for 'Hello there.', 1.5 s, snapshot 'final'; Ctrl+C twice; wait for the exit",
+    "times are milliseconds after the harness wrote Enter, as the harness recorded them; a snapshot shows the screen model when the step ran. Each run took about 49 s; no process was left and nothing but 127.0.0.1 was contacted"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "the harness's loopback mock (pymock.py, tools/mock-provider's interface), the main reply held with '@delay 40000'"
+  },
+  "variants": [
+    {
+      "variant": "verbs-replace",
+      "settings": {
+        "theme": "auto",
+        "spinnerVerbs": {
+          "mode": "replace",
+          "verbs": [
+            "Zonking"
+          ]
+        }
+      },
+      "runs": [
+        "r1",
+        "r2"
+      ],
+      "observedVerbs": {
+        "r1": [
+          "Zonking"
+        ],
+        "r2": [
+          "Zonking"
+        ]
+      },
+      "states": [
+        {
+          "rows": {
+            "34": "{frame} Zonking…"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t01",
+              "t15"
+            ],
+            "r2": [
+              "t01",
+              "t15"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              1018,
+              15155
+            ],
+            "r2": [
+              1021,
+              15175
+            ]
+          }
+        },
+        {
+          "rows": {
+            "34": "{frame} Zonking… ({s}s)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t16",
+              "t30"
+            ],
+            "r2": [
+              "t16",
+              "t30"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              16164,
+              30277
+            ],
+            "r2": [
+              16183,
+              30314
+            ]
+          }
+        },
+        {
+          "rows": {
+            "33": "{frame} Zonking… ({s}s)",
+            "34": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t31",
+              "t39"
+            ],
+            "r2": [
+              "t31",
+              "t39"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              31607,
+              39670
+            ],
+            "r2": [
+              31642,
+              39728
+            ]
+          }
+        },
+        {
+          "rows": {},
+          "snapshotLabels": {
+            "r1": [
+              "final",
+              "final"
+            ],
+            "r2": [
+              "final",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              42456,
+              42456
+            ],
+            "r2": [
+              42442,
+              42442
+            ]
+          }
+        }
+      ],
+      "globalStateAfter": {
+        "r1": {
+          "tipsHistory": {
+            "new-user-warmup": 1
+          },
+          "tipLifetimeShownCounts": {
+            "new-user-warmup": 1
+          }
+        },
+        "r2": {
+          "tipsHistory": {
+            "new-user-warmup": 1
+          },
+          "tipLifetimeShownCounts": {
+            "new-user-warmup": 1
+          }
+        }
+      }
+    },
+    {
+      "variant": "verbs-append",
+      "settings": {
+        "theme": "auto",
+        "spinnerVerbs": {
+          "mode": "append",
+          "verbs": [
+            "Zonking"
+          ]
+        }
+      },
+      "runs": [
+        "r1",
+        "r2"
+      ],
+      "observedVerbs": {
+        "r1": [
+          "Boondoggling"
+        ],
+        "r2": [
+          "Embellishing"
+        ]
+      },
+      "states": [
+        {
+          "rows": {
+            "34": "{frame} {verb}…"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t01",
+              "t15"
+            ],
+            "r2": [
+              "t01",
+              "t15"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              1013,
+              15152
+            ],
+            "r2": [
+              1014,
+              15171
+            ]
+          }
+        },
+        {
+          "rows": {
+            "34": "{frame} {verb}… ({s}s)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t16",
+              "t30"
+            ],
+            "r2": [
+              "t16",
+              "t30"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              16157,
+              30293
+            ],
+            "r2": [
+              16182,
+              30311
+            ]
+          }
+        },
+        {
+          "rows": {
+            "33": "{frame} {verb}… ({s}s)",
+            "34": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t31",
+              "t39"
+            ],
+            "r2": [
+              "t31",
+              "t39"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              31615,
+              39710
+            ],
+            "r2": [
+              31635,
+              39711
+            ]
+          }
+        },
+        {
+          "rows": {},
+          "snapshotLabels": {
+            "r1": [
+              "final",
+              "final"
+            ],
+            "r2": [
+              "final",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              42493,
+              42493
+            ],
+            "r2": [
+              42471,
+              42471
+            ]
+          }
+        }
+      ],
+      "globalStateAfter": {
+        "r1": {
+          "tipsHistory": {
+            "new-user-warmup": 1
+          },
+          "tipLifetimeShownCounts": {
+            "new-user-warmup": 1
+          }
+        },
+        "r2": {
+          "tipsHistory": {
+            "new-user-warmup": 1
+          },
+          "tipLifetimeShownCounts": {
+            "new-user-warmup": 1
+          }
+        }
+      }
+    },
+    {
+      "variant": "verbs-empty",
+      "settings": {
+        "theme": "auto",
+        "spinnerVerbs": {
+          "mode": "replace",
+          "verbs": []
+        }
+      },
+      "runs": [
+        "r1",
+        "r2"
+      ],
+      "observedVerbs": {
+        "r1": [
+          "Simmering"
+        ],
+        "r2": [
+          "Cascading"
+        ]
+      },
+      "states": [
+        {
+          "rows": {
+            "34": "{frame} {verb}…"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t01",
+              "t15"
+            ],
+            "r2": [
+              "t01",
+              "t15"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              1008,
+              15166
+            ],
+            "r2": [
+              1010,
+              15144
+            ]
+          }
+        },
+        {
+          "rows": {
+            "34": "{frame} {verb}… ({s}s)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t16",
+              "t30"
+            ],
+            "r2": [
+              "t16",
+              "t30"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              16183,
+              30333
+            ],
+            "r2": [
+              16151,
+              30303
+            ]
+          }
+        },
+        {
+          "rows": {
+            "33": "{frame} {verb}… ({s}s)",
+            "34": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t31",
+              "t39"
+            ],
+            "r2": [
+              "t31",
+              "t39"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              31660,
+              39734
+            ],
+            "r2": [
+              31627,
+              39684
+            ]
+          }
+        },
+        {
+          "rows": {},
+          "snapshotLabels": {
+            "r1": [
+              "final",
+              "final"
+            ],
+            "r2": [
+              "final",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              42450,
+              42450
+            ],
+            "r2": [
+              42435,
+              42435
+            ]
+          }
+        }
+      ],
+      "globalStateAfter": {
+        "r1": {
+          "tipsHistory": {
+            "new-user-warmup": 1
+          },
+          "tipLifetimeShownCounts": {
+            "new-user-warmup": 1
+          }
+        },
+        "r2": {
+          "tipsHistory": {
+            "new-user-warmup": 1
+          },
+          "tipLifetimeShownCounts": {
+            "new-user-warmup": 1
+          }
+        }
+      }
+    },
+    {
+      "variant": "tips-disabled",
+      "settings": {
+        "theme": "auto",
+        "spinnerTipsEnabled": false
+      },
+      "runs": [
+        "r1",
+        "r2"
+      ],
+      "observedVerbs": {
+        "r1": [
+          "Wibbling"
+        ],
+        "r2": [
+          "Spelunking"
+        ]
+      },
+      "states": [
+        {
+          "rows": {
+            "34": "{frame} {verb}…"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t01",
+              "t15"
+            ],
+            "r2": [
+              "t01",
+              "t15"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              1021,
+              15145
+            ],
+            "r2": [
+              1013,
+              15193
+            ]
+          }
+        },
+        {
+          "rows": {
+            "34": "{frame} {verb}… ({s}s)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t16",
+              "t39"
+            ],
+            "r2": [
+              "t16",
+              "t39"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              16157,
+              39666
+            ],
+            "r2": [
+              16207,
+              39759
+            ]
+          }
+        },
+        {
+          "rows": {},
+          "snapshotLabels": {
+            "r1": [
+              "final",
+              "final"
+            ],
+            "r2": [
+              "final",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              42448,
+              42448
+            ],
+            "r2": [
+              42416,
+              42416
+            ]
+          }
+        }
+      ],
+      "globalStateAfter": {
+        "r1": {
+          "tipsHistory": null,
+          "tipLifetimeShownCounts": null
+        },
+        "r2": {
+          "tipsHistory": null,
+          "tipLifetimeShownCounts": null
+        }
+      }
+    },
+    {
+      "variant": "tips-string",
+      "settings": {
+        "theme": "auto",
+        "spinnerTipsOverride": {
+          "tips": [
+            "Probe string tip for the spinner"
+          ]
+        }
+      },
+      "runs": [
+        "r1",
+        "r2"
+      ],
+      "observedVerbs": {
+        "r1": [
+          "Beboppin'"
+        ],
+        "r2": [
+          "Orchestrating"
+        ]
+      },
+      "states": [
+        {
+          "rows": {
+            "34": "{frame} {verb}…"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t01",
+              "t15"
+            ],
+            "r2": [
+              "t01",
+              "t15"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              1015,
+              15135
+            ],
+            "r2": [
+              1012,
+              15127
+            ]
+          }
+        },
+        {
+          "rows": {
+            "34": "{frame} {verb}… ({s}s)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t16",
+              "t30"
+            ],
+            "r2": [
+              "t16",
+              "t30"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              16141,
+              30276
+            ],
+            "r2": [
+              16133,
+              30251
+            ]
+          }
+        },
+        {
+          "rows": {
+            "33": "{frame} {verb}… ({s}s)",
+            "34": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t31",
+              "t39"
+            ],
+            "r2": [
+              "t31",
+              "t39"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              31599,
+              39681
+            ],
+            "r2": [
+              31575,
+              39656
+            ]
+          }
+        },
+        {
+          "rows": {},
+          "snapshotLabels": {
+            "r1": [
+              "final",
+              "final"
+            ],
+            "r2": [
+              "final",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              42455,
+              42455
+            ],
+            "r2": [
+              42431,
+              42431
+            ]
+          }
+        }
+      ],
+      "globalStateAfter": {
+        "r1": {
+          "tipsHistory": {
+            "new-user-warmup": 1
+          },
+          "tipLifetimeShownCounts": {
+            "new-user-warmup": 1
+          }
+        },
+        "r2": {
+          "tipsHistory": {
+            "new-user-warmup": 1
+          },
+          "tipLifetimeShownCounts": {
+            "new-user-warmup": 1
+          }
+        }
+      }
+    },
+    {
+      "variant": "tips-object",
+      "settings": {
+        "theme": "auto",
+        "spinnerTipsOverride": {
+          "tips": [
+            {
+              "id": "probe-tip",
+              "text": "Probe object tip for the spinner",
+              "cooldownSessions": 0,
+              "priority": 10
+            }
+          ]
+        }
+      },
+      "runs": [
+        "r1",
+        "r2"
+      ],
+      "observedVerbs": {
+        "r1": [
+          "Bootstrapping"
+        ],
+        "r2": [
+          "Topsy-turvying"
+        ]
+      },
+      "states": [
+        {
+          "rows": {
+            "34": "{frame} {verb}…"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t01",
+              "t15"
+            ],
+            "r2": [
+              "t01",
+              "t15"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              1010,
+              15169
+            ],
+            "r2": [
+              1014,
+              15149
+            ]
+          }
+        },
+        {
+          "rows": {
+            "34": "{frame} {verb}… ({s}s)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t16",
+              "t30"
+            ],
+            "r2": [
+              "t16",
+              "t30"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              16180,
+              30328
+            ],
+            "r2": [
+              16162,
+              30330
+            ]
+          }
+        },
+        {
+          "rows": {
+            "33": "{frame} {verb}… ({s}s)",
+            "34": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t31",
+              "t39"
+            ],
+            "r2": [
+              "t31",
+              "t39"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              31653,
+              39724
+            ],
+            "r2": [
+              31657,
+              39730
+            ]
+          }
+        },
+        {
+          "rows": {},
+          "snapshotLabels": {
+            "r1": [
+              "final",
+              "final"
+            ],
+            "r2": [
+              "final",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              42449,
+              42449
+            ],
+            "r2": [
+              42456,
+              42456
+            ]
+          }
+        }
+      ],
+      "globalStateAfter": {
+        "r1": {
+          "tipsHistory": {
+            "org-tip:probe-tip": 1
+          },
+          "tipLifetimeShownCounts": {
+            "org-tip:probe-tip": 1
+          }
+        },
+        "r2": {
+          "tipsHistory": {
+            "org-tip:probe-tip": 1
+          },
+          "tipLifetimeShownCounts": {
+            "org-tip:probe-tip": 1
+          }
+        }
+      }
+    },
+    {
+      "variant": "tips-exclude",
+      "settings": {
+        "theme": "auto",
+        "spinnerTipsOverride": {
+          "tips": [
+            "Probe string tip for the spinner"
+          ],
+          "excludeDefault": true
+        }
+      },
+      "runs": [
+        "r1",
+        "r2"
+      ],
+      "observedVerbs": {
+        "r1": [
+          "Bunning"
+        ],
+        "r2": [
+          "Whirring"
+        ]
+      },
+      "states": [
+        {
+          "rows": {
+            "34": "{frame} {verb}…"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t01",
+              "t15"
+            ],
+            "r2": [
+              "t01",
+              "t15"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              1012,
+              15161
+            ],
+            "r2": [
+              1009,
+              15128
+            ]
+          }
+        },
+        {
+          "rows": {
+            "34": "{frame} {verb}… ({s}s)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t16",
+              "t39"
+            ],
+            "r2": [
+              "t16",
+              "t39"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              16177,
+              39723
+            ],
+            "r2": [
+              16133,
+              39673
+            ]
+          }
+        },
+        {
+          "rows": {},
+          "snapshotLabels": {
+            "r1": [
+              "final",
+              "final"
+            ],
+            "r2": [
+              "final",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              42479,
+              42479
+            ],
+            "r2": [
+              42492,
+              42492
+            ]
+          }
+        }
+      ],
+      "globalStateAfter": {
+        "r1": {
+          "tipsHistory": {
+            "custom-tip-0": 1
+          },
+          "tipLifetimeShownCounts": {
+            "custom-tip-0": 1
+          }
+        },
+        "r2": {
+          "tipsHistory": {
+            "custom-tip-0": 1
+          },
+          "tipLifetimeShownCounts": {
+            "custom-tip-0": 1
+          }
+        }
+      }
+    },
+    {
+      "variant": "tips-label",
+      "settings": {
+        "theme": "auto",
+        "spinnerTipsOverride": {
+          "tips": [
+            "Probe string tip for the spinner"
+          ],
+          "excludeDefault": true,
+          "label": "Hint"
+        }
+      },
+      "runs": [
+        "r1",
+        "r2"
+      ],
+      "observedVerbs": {
+        "r1": [
+          "Cooking"
+        ],
+        "r2": [
+          "Perambulating"
+        ]
+      },
+      "states": [
+        {
+          "rows": {
+            "34": "{frame} {verb}…"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t01",
+              "t15"
+            ],
+            "r2": [
+              "t01",
+              "t15"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              1015,
+              15140
+            ],
+            "r2": [
+              1011,
+              15125
+            ]
+          }
+        },
+        {
+          "rows": {
+            "34": "{frame} {verb}… ({s}s)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t16",
+              "t39"
+            ],
+            "r2": [
+              "t16",
+              "t39"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              16149,
+              39674
+            ],
+            "r2": [
+              16132,
+              39717
+            ]
+          }
+        },
+        {
+          "rows": {},
+          "snapshotLabels": {
+            "r1": [
+              "final",
+              "final"
+            ],
+            "r2": [
+              "final",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              42436,
+              42436
+            ],
+            "r2": [
+              42516,
+              42516
+            ]
+          }
+        }
+      ],
+      "globalStateAfter": {
+        "r1": {
+          "tipsHistory": {
+            "custom-tip-0": 1
+          },
+          "tipLifetimeShownCounts": {
+            "custom-tip-0": 1
+          }
+        },
+        "r2": {
+          "tipsHistory": {
+            "custom-tip-0": 1
+          },
+          "tipLifetimeShownCounts": {
+            "custom-tip-0": 1
+          }
+        }
+      }
+    },
+    {
+      "variant": "tips-label-default",
+      "settings": {
+        "theme": "auto",
+        "spinnerTipsOverride": {
+          "tips": [
+            "Probe string tip for the spinner"
+          ],
+          "label": "Hint"
+        }
+      },
+      "runs": [
+        "r1",
+        "r2"
+      ],
+      "observedVerbs": {
+        "r1": [
+          "Prestidigitating"
+        ],
+        "r2": [
+          "Philosophizing"
+        ]
+      },
+      "states": [
+        {
+          "rows": {
+            "34": "{frame} {verb}…"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t01",
+              "t15"
+            ],
+            "r2": [
+              "t01",
+              "t15"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              1006,
+              15144
+            ],
+            "r2": [
+              1010,
+              15193
+            ]
+          }
+        },
+        {
+          "rows": {
+            "34": "{frame} {verb}… ({s}s)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t16",
+              "t30"
+            ],
+            "r2": [
+              "t16",
+              "t30"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              16155,
+              30300
+            ],
+            "r2": [
+              16211,
+              30417
+            ]
+          }
+        },
+        {
+          "rows": {
+            "33": "{frame} {verb}… ({s}s)",
+            "34": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t31",
+              "t39"
+            ],
+            "r2": [
+              "t31",
+              "t39"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              31626,
+              39701
+            ],
+            "r2": [
+              31748,
+              39849
+            ]
+          }
+        },
+        {
+          "rows": {},
+          "snapshotLabels": {
+            "r1": [
+              "final",
+              "final"
+            ],
+            "r2": [
+              "final",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              42447,
+              42447
+            ],
+            "r2": [
+              42482,
+              42482
+            ]
+          }
+        }
+      ],
+      "globalStateAfter": {
+        "r1": {
+          "tipsHistory": {
+            "new-user-warmup": 1
+          },
+          "tipLifetimeShownCounts": {
+            "new-user-warmup": 1
+          }
+        },
+        "r2": {
+          "tipsHistory": {
+            "new-user-warmup": 1
+          },
+          "tipLifetimeShownCounts": {
+            "new-user-warmup": 1
+          }
+        }
+      }
+    },
+    {
+      "variant": "tips-file",
+      "settings": {
+        "theme": "auto",
+        "spinnerTipsOverride": {
+          "tipsFile": "~/probe-tips.json",
+          "excludeDefault": true
+        }
+      },
+      "seededFiles": {
+        "<run>\\probe-tips.json": {
+          "tips": [
+            {
+              "id": "file-tip",
+              "text": "Probe file tip for the spinner",
+              "cooldownSessions": 0,
+              "priority": 10
+            }
+          ]
+        }
+      },
+      "runs": [
+        "r1",
+        "r3"
+      ],
+      "observedVerbs": {
+        "r1": [
+          "Deliberating"
+        ],
+        "r3": [
+          "Computing"
+        ]
+      },
+      "states": [
+        {
+          "rows": {
+            "34": "{frame} {verb}…"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t01",
+              "t15"
+            ],
+            "r3": [
+              "t01",
+              "t15"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              1015,
+              15164
+            ],
+            "r3": [
+              1011,
+              15147
+            ]
+          }
+        },
+        {
+          "rows": {
+            "34": "{frame} {verb}… ({s}s)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t16",
+              "t39"
+            ],
+            "r3": [
+              "t16",
+              "t39"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              16172,
+              39677
+            ],
+            "r3": [
+              16156,
+              39706
+            ]
+          }
+        },
+        {
+          "rows": {},
+          "snapshotLabels": {
+            "r1": [
+              "final",
+              "final"
+            ],
+            "r3": [
+              "final",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              42459,
+              42459
+            ],
+            "r3": [
+              42541,
+              42541
+            ]
+          }
+        }
+      ],
+      "globalStateAfter": {
+        "r1": {
+          "tipsHistory": {
+            "org-tip:file-tip": 1
+          },
+          "tipLifetimeShownCounts": {
+            "org-tip:file-tip": 1
+          }
+        },
+        "r3": {
+          "tipsHistory": {
+            "org-tip:file-tip": 1
+          },
+          "tipLifetimeShownCounts": {
+            "org-tip:file-tip": 1
+          }
+        }
+      }
+    },
+    {
+      "variant": "tips-btw-used",
+      "settings": {
+        "theme": "auto"
+      },
+      "seededState": {
+        "btwUseCount": 1
+      },
+      "runs": [
+        "r1",
+        "r2"
+      ],
+      "observedVerbs": {
+        "r1": [
+          "Fluttering"
+        ],
+        "r2": [
+          "Concocting"
+        ]
+      },
+      "states": [
+        {
+          "rows": {
+            "34": "{frame} {verb}…"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t01",
+              "t15"
+            ],
+            "r2": [
+              "t01",
+              "t15"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              1007,
+              15154
+            ],
+            "r2": [
+              1005,
+              15127
+            ]
+          }
+        },
+        {
+          "rows": {
+            "34": "{frame} {verb}… ({s}s)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t16",
+              "t39"
+            ],
+            "r2": [
+              "t16",
+              "t39"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              16161,
+              39696
+            ],
+            "r2": [
+              16135,
+              39659
+            ]
+          }
+        },
+        {
+          "rows": {},
+          "snapshotLabels": {
+            "r1": [
+              "final",
+              "final"
+            ],
+            "r2": [
+              "final",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              42493,
+              42493
+            ],
+            "r2": [
+              42482,
+              42482
+            ]
+          }
+        }
+      ],
+      "globalStateAfter": {
+        "r1": {
+          "tipsHistory": {
+            "new-user-warmup": 1
+          },
+          "tipLifetimeShownCounts": {
+            "new-user-warmup": 1
+          }
+        },
+        "r2": {
+          "tipsHistory": {
+            "new-user-warmup": 1
+          },
+          "tipLifetimeShownCounts": {
+            "new-user-warmup": 1
+          }
+        }
+      }
+    },
+    {
+      "variant": "tips-forced",
+      "settings": {
+        "theme": "auto",
+        "spinnerTipsOverride": {
+          "tips": [
+            "Probe string tip for the spinner",
+            {
+              "id": "probe-tip",
+              "text": "Probe object tip for the spinner",
+              "cooldownSessions": 0,
+              "priority": 10
+            }
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_FORCE_TIP_ID": "probe-tip"
+      },
+      "runs": [
+        "r1",
+        "r2"
+      ],
+      "observedVerbs": {
+        "r1": [
+          "Manifesting"
+        ],
+        "r2": [
+          "Osmosing"
+        ]
+      },
+      "states": [
+        {
+          "rows": {
+            "34": "{frame} {verb}…"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t01",
+              "t15"
+            ],
+            "r2": [
+              "t01",
+              "t15"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              1014,
+              15156
+            ],
+            "r2": [
+              1020,
+              15181
+            ]
+          }
+        },
+        {
+          "rows": {
+            "34": "{frame} {verb}… ({s}s)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t16",
+              "t30"
+            ],
+            "r2": [
+              "t16",
+              "t30"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              16167,
+              30278
+            ],
+            "r2": [
+              16195,
+              30334
+            ]
+          }
+        },
+        {
+          "rows": {
+            "33": "{frame} {verb}… ({s}s)",
+            "34": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "t31",
+              "t39"
+            ],
+            "r2": [
+              "t31",
+              "t39"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              31601,
+              39682
+            ],
+            "r2": [
+              31658,
+              39768
+            ]
+          }
+        },
+        {
+          "rows": {},
+          "snapshotLabels": {
+            "r1": [
+              "final",
+              "final"
+            ],
+            "r2": [
+              "final",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              42435,
+              42435
+            ],
+            "r2": [
+              42548,
+              42548
+            ]
+          }
+        }
+      ],
+      "globalStateAfter": {
+        "r1": {
+          "tipsHistory": {
+            "org-tip:probe-tip": 1
+          },
+          "tipLifetimeShownCounts": {
+            "org-tip:probe-tip": 1
+          }
+        },
+        "r2": {
+          "tipsHistory": {
+            "org-tip:probe-tip": 1
+          },
+          "tipLifetimeShownCounts": {
+            "org-tip:probe-tip": 1
+          }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "verbRule": "spinnerVerbs mode replace with a non-empty verbs list shows a verb of that list (every run showed 'Zonking', the only verb); mode append adds the list to the comparator's default verbs, from which the verb is picked at random (both runs showed a default verb, {verb}, and are consistent with the static reading of chunk-q7st27q0.js, TOr: the default verbs followed by the setting's); mode replace with an empty list shows a default verb ({verb})",
+    "frameAndTimer": "the spinner row reads '{frame} {verb}…' up to 16 s and '{frame} {verb}… ({s}s)' after, on row 34, as turn-spinner-row-120x40.json records it; the settings change neither",
+    "tipRow": "no tip row before 30 s; after the redraw at about 30.6 s the tip row '  ⎿  Tip: Use /btw to ask a side question without interrupting Claude' (U+23BF, a space, U+00A0) is on row 34 and the spinner row moves up to row 33, until the reply ends the Turn; without a redraw no tip row appeared up to the end of a 40 s or 90 s reply (explore runs: Enter, a typed key, the frames and the timer did not bring it)",
+    "noTip": "spinnerTipsEnabled false, spinnerTipsOverride.excludeDefault true (with or without label, with tips or tipsFile) and btwUseCount 1 draw no tip row at all, after the redraw as before it: the spinner row stays on row 34",
+    "customTips": "a custom tip, string or object, from tips or from tipsFile, and the tip that CLAUDE_CODE_FORCE_TIP_ID names, is never drawn on the spinner's tip row in these runs; without excludeDefault the /btw tip shows as without the setting, and label 'Hint' does not change its label 'Tip'. A custom tip is still recorded in the global state file as shown once: tipsHistory and tipLifetimeShownCounts {'custom-tip-0': 1} for the first string tip, {'org-tip:<id>': 1} for an object tip or a tipsFile tip, where a run without custom tips records {'new-user-warmup': 1}",
+    "end": "the reply ends the Turn: the spinner and tip rows are removed and '● Hello there.' and the completion row are drawn (the completion row is f05-turns-and-streaming's)"
+  },
+  "normalizations": [
+    "rows 30-34 of each snapshot are recorded; rows 0-29 (the header, the auto-mode notice, the echo and the reply) and 35-39 (the effort row and the composer) are not",
+    "the spinner row's glyph is {frame}; its verb is written as shown when it is a verb of the settings, and as {verb} when it is one of the comparator's random words (each run's verbs are in observedVerbs)",
+    "the suffix's numbers are {s} and {m}",
+    "consecutive snapshots with equal normalized rows are one state, with the first and last snapshot label and time of each run; 'states' gives the first run's states, which every run of the variant matched",
+    "the comparator's product name 'Claude' in the tip row is the product's name; Ryuzi shows its own (ADR 0001)",
+    "globalStateAfter: the tip members of the profile's .claude.json after the run, through the copy the harness leaves"
+  ],
+  "coverage": "120x40, conhost, the default renderer, NO_COLOR, the user settings file only (not --settings, managed settings or a project file). Two runs per variant where both ran to the end (one where 'runs' lists one). Not covered: the comparator's other default tips (none appeared; the profiles are fresh), a custom tip drawn on the tip row (none was, in any variant; the conditions that draw one are not known, so Ryuzi draws none), a tip's cooldownSessions and priority over several sessions, tipsFile from --settings or managed settings, a tipsFile path not under '~/', reduced motion, the classic renderer, a retry row with the tip row, other sizes, Windows Terminal itself"
+}

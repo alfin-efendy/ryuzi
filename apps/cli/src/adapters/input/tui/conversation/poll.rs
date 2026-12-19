@@ -135,15 +135,19 @@ impl Conversation {
                     running.received += text.chars().count();
                     running.block.push_str(&text);
                 }
-                Event::Delta(Delta::BlockEnd) => match &mut running.thinking {
-                    Some(thinking) if thinking.stopped.is_none() => {
-                        thinking.stopped = Some(now.saturating_duration_since(running.started));
+                Event::Delta(Delta::BlockEnd) => {
+                    // A block's end draws the Turn's rows again.
+                    running.redrawn = now;
+                    match &mut running.thinking {
+                        Some(thinking) if thinking.stopped.is_none() => {
+                            thinking.stopped = Some(now.saturating_duration_since(running.started));
+                        }
+                        _ => {
+                            running.collapse_call(transcript);
+                            running.end_block(transcript);
+                        }
                     }
-                    _ => {
-                        running.collapse_call(transcript);
-                        running.end_block(transcript);
-                    }
-                },
+                }
                 Event::Delta(Delta::Retry(retrying)) => {
                     running.wait = Some(Wait::new(&retrying, now));
                 }

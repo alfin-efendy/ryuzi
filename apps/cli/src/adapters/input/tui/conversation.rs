@@ -13,6 +13,7 @@ mod permission_rows;
 mod picker;
 mod poll;
 mod running;
+mod spinner;
 mod submit;
 mod summarize;
 mod usage;
@@ -2425,7 +2426,7 @@ impl Conversation {
         }
         let elapsed = now.saturating_duration_since(running.started);
         let frame = (elapsed.as_millis() / SPIN.as_millis()) as usize % SPINNER.len();
-        let mut row = format!("{} Working…", SPINNER[frame]);
+        let mut row = format!("{} {}…", SPINNER[frame], running.look.verb);
         // From a thinking block's start until the next block starts, the spinner says it is
         // thinking; then, for a moment, how long the thinking took, in whole seconds rounded.
         let note = match (&running.thinking, running.thought) {
@@ -2446,6 +2447,26 @@ impl Conversation {
             row.push_str(&format!(" ({}{note})", duration(elapsed)));
         }
         Some(row)
+    }
+
+    /// The tip row under the spinner row: the /btw tip, when the Turn's look allows it and the
+    /// Turn was older than [`spinner::TIP_AFTER`] when its rows were last drawn again, except
+    /// while a retry row takes the spinner's place.
+    pub fn tip(&self) -> Option<&'static str> {
+        if self.operation.is_some() {
+            return None;
+        }
+        let running = self.running.as_ref()?;
+        let age = running.redrawn.saturating_duration_since(running.started);
+        (running.look.tip && running.wait.is_none() && age > spinner::TIP_AFTER)
+            .then_some(spinner::BTW_TIP)
+    }
+
+    /// The screen was resized at `now`, which draws the running Turn's rows again.
+    pub fn turn_redrawn(&mut self, now: Instant) {
+        if let Some(running) = &mut self.running {
+            running.redrawn = now;
+        }
     }
 
     /// The running Turn's thinking group on a screen `width` columns wide at `now`, once its

@@ -682,6 +682,32 @@ pub fn auto_compact(workspace: Option<&Path>) -> crate::application::chat::AutoC
     }
 }
 
+/// The spinner's settings, `spinnerVerbs`, `spinnerTipsEnabled` and `spinnerTipsOverride`, each
+/// from the project settings file of `workspace` when that file sets it, else from the user
+/// settings file (ADR 0004, ADR 0005). A missing, unreadable or invalid file sets nothing.
+pub fn spinner_settings(workspace: Option<&Path>) -> Map<String, Value> {
+    spinner_settings_in(&[
+        workspace.map(|root| root.join(PROJECT_FILE)),
+        user_settings_file(),
+    ])
+}
+
+fn spinner_settings_in(files: &[Option<PathBuf>]) -> Map<String, Value> {
+    let mut found = Map::new();
+    for settings in files
+        .iter()
+        .flatten()
+        .filter_map(|file| serde_json::from_slice::<Value>(&fs::read(file).ok()?).ok())
+    {
+        for key in ["spinnerVerbs", "spinnerTipsEnabled", "spinnerTipsOverride"] {
+            if let Some(value) = settings.get(key) {
+                found.entry(key).or_insert_with(|| value.clone());
+            }
+        }
+    }
+    found
+}
+
 fn user_settings_file_in(data_dir: &Path) -> PathBuf {
     data_dir.join("settings.json")
 }
@@ -1190,6 +1216,34 @@ mod tests {
     fn a_blank_file_is_absent() {
         assert_eq!(parse(file(), b""), ProjectSettings::Absent);
         assert_eq!(parse(file(), b" \r\n"), ProjectSettings::Absent);
+    }
+
+    #[test]
+    fn the_spinner_settings_come_from_the_project_file_before_the_user_file() {
+        let scratch = profile::tests::Scratch::new("spinner-settings");
+        let project = scratch.0.join("project.json");
+        let user = scratch.0.join("user.json");
+        fs::write(
+            &project,
+            r#"{"spinnerVerbs": {"mode": "replace", "verbs": ["Zonking"]}, "model": "x"}"#,
+        )
+        .unwrap();
+        fs::write(
+            &user,
+            r#"{"spinnerVerbs": {"mode": "append", "verbs": []}, "spinnerTipsEnabled": false,
+                "spinnerTipsOverride": {"excludeDefault": true}}"#,
+        )
+        .unwrap();
+        let missing = scratch.0.join("missing.json");
+        let found = spinner_settings_in(&[Some(missing), Some(project), None, Some(user)]);
+        assert_eq!(
+            Value::Object(found),
+            serde_json::json!({
+                "spinnerVerbs": {"mode": "replace", "verbs": ["Zonking"]},
+                "spinnerTipsEnabled": false,
+                "spinnerTipsOverride": {"excludeDefault": true},
+            })
+        );
     }
 
     #[test]

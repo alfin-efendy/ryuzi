@@ -970,6 +970,8 @@ pub struct Frame<'a> {
     pub info: Option<String>,
     pub startup: Option<String>,
     pub spinner: Option<String>,
+    /// The tip row under the spinner row.
+    pub tip: Option<&'static str>,
     pub panel: Option<Vec<String>>,
     pub(super) plan: Option<super::plan::Layout<'a>>,
     /// The cursor cell the panel draws, as its row from the panel's first and its column.
@@ -1118,14 +1120,19 @@ impl Widget for &Frame<'_> {
             }
             _ => None,
         };
-        // A running Turn's spinner takes the row above the notice row. Scrolled up, the view
-        // keeps the last prompt above it on its first row and says how to go back down on its
-        // last.
+        // A running Turn's spinner takes the row above the notice row, or the row above its tip
+        // row there. Scrolled up, the view keeps the last prompt above it on its first row and
+        // says how to go back down on its last.
         let bottom = above.len().saturating_sub(room);
         let scroll = self.scroll.min(bottom);
         let skipped = bottom - scroll;
-        if let (Some(spinner), Some(row)) = (&self.spinner, top.checked_sub(3)) {
+        let tip = self.tip.filter(|_| self.spinner.is_some());
+        let above_tip = top.checked_sub(3 + usize::from(tip.is_some()));
+        if let (Some(spinner), Some(row)) = (&self.spinner, above_tip) {
             put(row, spinner);
+        }
+        if let (Some(tip), Some(row)) = (tip, top.checked_sub(3)) {
+            put(row, tip);
         }
         let end = list
             .as_ref()
@@ -1317,7 +1324,10 @@ impl Frame<'_> {
         let top = lower.checked_sub(shown)?;
         Some((
             top,
-            top.saturating_sub(2 + usize::from(self.spinner.is_some())),
+            top.saturating_sub(
+                2 + usize::from(self.spinner.is_some())
+                    + usize::from(self.spinner.is_some() && self.tip.is_some()),
+            ),
         ))
     }
 
@@ -1453,6 +1463,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     }
     if let Some(spinner) = &frame.spinner {
         rows.push(spinner.clone());
+        rows.extend(frame.tip.map(str::to_owned));
         rows.push(String::new());
     }
     rows.push(frame.draft.upper_rule(width, None));
