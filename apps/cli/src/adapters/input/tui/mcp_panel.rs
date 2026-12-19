@@ -205,6 +205,7 @@ impl Panel {
             "project" => format!("    Project MCPs ({path})"),
             "local" => format!("    Local MCPs ({path} {})", self.project()),
             "user" => format!("    User MCPs ({path})"),
+            "plugin" => "    Plugin MCPs (/plugin to manage)".into(),
             _ => "    Other MCPs".into(),
         }
     }

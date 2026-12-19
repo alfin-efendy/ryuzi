@@ -1990,24 +1990,23 @@ fn mcp_unsafe_title_description_input_and_result() {
 }
 
 fn plugin_workspace(probe: &Probe) -> PathBuf {
+    let fixture = common::fixture("extensions/plugin-dir-mcp-shell.json");
+    let contributions = &fixture["contributions"];
     let ws = probe.dir(r"home\ws");
     let plugin = ws.join("c10-plugin");
     fs::create_dir_all(plugin.join(".ryuzi-plugin")).unwrap();
     fs::write(
         plugin.join(".ryuzi-plugin/plugin.json"),
-        json!({"name":"c10-plugin", "version":"0.0.1", "description":"C10 probe plugin"})
-            .to_string(),
+        contributions["c10-plugin/.claude-plugin/plugin.json"].to_text(),
     )
     .unwrap();
     fs::create_dir(plugin.join("bin")).unwrap();
     fs::copy(mcp_peer::peer(), plugin.join("bin/mcp-peer.exe")).unwrap();
     fs::write(
         plugin.join(".mcp.json"),
-        json!({"mcpServers":{"c10-peer":{
-            "command":"${RYUZI_PLUGIN_ROOT}/bin/mcp-peer.exe",
-            "args":["--name","c10-peer","--log","${RYUZI_PLUGIN_ROOT}/../c10-peer.jsonl"]
-        }}})
-        .to_string(),
+        contributions["c10-plugin/.mcp.json"]
+            .to_text()
+            .replace("CLAUDE_PLUGIN_ROOT", "RYUZI_PLUGIN_ROOT"),
     )
     .unwrap();
     probe.seed_profile(&[&ws]);
@@ -2038,11 +2037,14 @@ fn plugin_mcp_shell_replays_recording() {
     ];
     steps.extend(exit_by_ctrl_c_twice());
     let cap = probe.launch_with(
-        &["--plugin-dir", "./c10-plugin", "--model", MODEL],
+        &["--plugin-dir", "./c10-plugin"],
         &ws,
         (120, 40),
         &steps,
-        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ],
     );
     assert_eq!(cap.exit_code(), 0);
     let server = fixture["panel"]["server"]["name"].str();
@@ -2085,17 +2087,14 @@ fn plugin_mcp_shell_strict_config_does_not_start_peer() {
     ];
     steps.extend(exit_by_ctrl_c_twice());
     let cap = probe.launch_with(
-        &[
-            "--strict-mcp-config",
-            "--plugin-dir",
-            "./c10-plugin",
-            "--model",
-            MODEL,
-        ],
+        &["--strict-mcp-config", "--plugin-dir", "./c10-plugin"],
         &ws,
         (120, 40),
         &steps,
-        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ],
     );
     assert_eq!(cap.exit_code(), 0);
     let requests = model_requests(mock);

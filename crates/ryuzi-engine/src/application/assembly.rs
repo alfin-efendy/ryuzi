@@ -51,9 +51,11 @@ pub trait Folders {
 
 /// The tool servers a launch declares, and their start.
 pub trait ToolServers {
-    /// Reads what the settings scopes declare and, with `plugins`, what installed plugins
-    /// declare, with the notices about the plugins' servers.
-    fn declare(&mut self, workspace: &Path, plugins: bool) -> Declared;
+    /// Reads what installed plugins declare, with the notices about their servers.
+    fn declare_plugins(&mut self) -> Vec<String>;
+    /// Reads what the settings scopes declare, with the names of the project's servers in
+    /// their file's order, or why they cannot be read.
+    fn declare(&mut self, workspace: &Path) -> Result<Vec<String>, String>;
     /// Starts, before it returns, the servers declared and those given on the command line, of
     /// the project's only those `project` names. None when there is no server to start;
     /// otherwise the started servers and the notices of their start.
@@ -63,14 +65,6 @@ pub trait ToolServers {
         entrypoint: Entrypoint,
         workspace: &Path,
     ) -> Option<(Box<dyn Mcp>, Vec<String>)>;
-}
-
-/// What [`ToolServers::declare`] read.
-pub struct Declared {
-    /// The notices about the servers of installed plugins.
-    pub notices: Vec<String>,
-    /// The names of the project's servers, in their file's order, or why they cannot be read.
-    pub project: Result<Vec<String>, String>,
 }
 
 /// The hooks of a Workspace's settings files and of its plugins.
@@ -163,8 +157,6 @@ impl ServerStart {
 /// The tool servers a launch asks for.
 pub struct ServerInputs {
     pub start: Start,
-    /// Whether the servers of installed plugins start.
-    pub plugins: bool,
     /// `--strict-mcp-config`: only the servers given on the command line start.
     pub strict: bool,
     /// The names of the project's servers the settings disable.
@@ -473,15 +465,23 @@ pub fn open<E: Effects, A: Access>(
     )
     .with_web_search(web_search)
     .for_client(capabilities, entrypoint);
+    if !tool_servers.strict {
+        notices.extend(
+            ports
+                .tool_servers
+                .declare_plugins()
+                .into_iter()
+                .map(Notice::ToolServer),
+        );
+    }
     if tool_servers.start == Start::Blocking {
         let declared = match tool_servers.strict {
             true => None,
-            false => Some(ports.tool_servers.declare(&workspace, tool_servers.plugins)),
+            false => Some(ports.tool_servers.declare(&workspace)),
         };
         let mut project = Vec::new();
         if let Some(declared) = declared {
-            notices.extend(declared.notices.into_iter().map(Notice::ToolServer));
-            match declared.project {
+            match declared {
                 Ok(mut names) if trusted => {
                     names.retain(|name| !tool_servers.disabled.contains(name));
                     project = names;
