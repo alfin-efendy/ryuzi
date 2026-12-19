@@ -3315,3 +3315,25 @@ fn print_records_a_plan_exit_then_the_unmarked_mode_as_the_recorder_does() {
     assert!(plan::is_exit(message));
     assert!(path.is_none());
 }
+
+#[test]
+fn a_retry_journal_failure_reaches_the_client_even_when_later_writes_succeed() {
+    struct Broken;
+    impl super::super::session::Journal for Broken {
+        fn append(&mut self, _: &Record) -> Result<(), String> {
+            Ok(())
+        }
+        fn provider_error(&mut self, _: &Retrying) -> Result<(), String> {
+            Err("cannot save retry".into())
+        }
+    }
+
+    let inner = provider(vec![vec![text("Hello.")]]);
+    let mut chat = signed_in_to(Arc::new(Retried(inner)));
+    let mut turn = turn(&mut chat, "hello", None, &Kept::default());
+    turn.journal = Some(Arc::new(Mutex::new(Recorder::new(Box::new(Broken)))));
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    let (_, result) = until_end(&submitted.events, &mut |_| None);
+    assert!(matches!(result, Err(TurnError::Failed(why)) if why == "cannot save retry"));
+}

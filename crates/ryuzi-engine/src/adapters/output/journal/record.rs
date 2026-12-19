@@ -194,7 +194,7 @@ pub(super) fn record_from(record: &Map<String, Value>) -> Option<Record> {
     Some(decoded)
 }
 
-/// The subtype of the row an error status a request is sent again after writes.
+/// The journal subtype for a retried Provider error.
 pub(super) const API_ERROR: &str = "api_error";
 
 /// Whether `record` is an `api_error` row: on the chain, but no record of the conversation.

@@ -20,7 +20,7 @@ use crate::domain::journal::{self, ModeOrigin, Record, Reopened, SavedMode, NO_R
 use crate::domain::permission::Mode;
 use crate::domain::retry::Retrying;
 use crate::domain::session::{ContextAnchor, Message};
-use crate::domain::turn::Answer;
+use crate::domain::turn::{Connection, TurnError};
 
 /// The Model a reply the reopened Session wrote itself names, as the comparator's synthetic reply
 /// does.
@@ -623,14 +623,41 @@ impl Writer {
         object.insert("version".into(), json!(crate::identity::VERSION));
     }
 
-    /// Appends the `system` `api_error` row of an error status a request is sent again after, as
-    /// the comparator writes it (fixtures/print/retry-after-http-date-529-500.json): on the chain
-    /// after the last row, but no record of the conversation, so it takes no record position.
-    pub(super) fn write_api_error(
-        &mut self,
-        answer: &Answer,
-        retrying: &Retrying,
-    ) -> io::Result<()> {
+    /// A retry links the journal chain without taking a conversation record position.
+    /// See print/retry-after-http-date-529-500.json and print/failures-json-and-stream-json.json.
+    pub(super) fn write_api_error(&mut self, retrying: &Retrying) -> io::Result<()> {
+        let (source, error) = match &retrying.error {
+            TurnError::Answered(answer) => (
+                "request_retry",
+                json!({
+                    "message": sdk_message(answer.status, &answer.body),
+                    "status": answer.status,
+                    "requestId": answer.request_id,
+                    "formatted": format!("{} {}", answer.status, answer.message),
+                    "connection": null,
+                    "isNetworkDown": false,
+                    "rateLimits": null,
+                    "noResponse": null,
+                }),
+            ),
+            TurnError::Cut | TurnError::Unreachable(Connection::Dropped) => (
+                "connection_retry",
+                json!({
+                    "message": "Connection error.",
+                    "formatted": "Connection dropped (ECONNRESET)",
+                    "connection": {
+                        "code": "ECONNRESET",
+                        "message": "ECONNRESET: The socket connection was closed unexpectedly. \
+                            For more information, pass `verbose: true` in the second argument to fetch()",
+                        "isSSLError": false,
+                    },
+                    "isNetworkDown": false,
+                    "rateLimits": null,
+                    "noResponse": null,
+                }),
+            ),
+            _ => return Ok(()),
+        };
         self.own_new()?;
         self.publish_fork()?;
         let uuid = history::new_session_id();
@@ -640,26 +667,14 @@ impl Writer {
         object.insert("type".into(), json!("system"));
         object.insert("subtype".into(), json!(API_ERROR));
         object.insert("level".into(), json!("error"));
-        object.insert(
-            "error".into(),
-            json!({
-                "message": sdk_message(answer.status, &answer.body),
-                "status": answer.status,
-                "requestId": answer.request_id,
-                "formatted": format!("{} {}", answer.status, answer.message),
-                "connection": null,
-                "isNetworkDown": false,
-                "rateLimits": null,
-                "noResponse": null,
-            }),
-        );
+        object.insert("error".into(), error);
         object.insert(
             "retryInMs".into(),
             json!(u64::try_from(retrying.delay.as_millis()).unwrap_or(u64::MAX)),
         );
         object.insert("retryAttempt".into(), json!(retrying.attempt));
         object.insert("maxRetries".into(), json!(retrying.max_retries));
-        object.insert("source".into(), json!("request_retry"));
+        object.insert("source".into(), json!(source));
         object.insert("uuid".into(), json!(uuid));
         let mut bytes = Vec::new();
         if self.open_line {

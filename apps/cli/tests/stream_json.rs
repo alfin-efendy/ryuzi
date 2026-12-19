@@ -3219,6 +3219,74 @@ fn without_envelope(row: &Json, envelope: &[&str]) -> Json {
     )
 }
 
+const ENVELOPE: [&str; 17] = [
+    "userType",
+    "entrypoint",
+    "cwd",
+    "sessionId",
+    "version",
+    "gitBranch",
+    "timestamp",
+    "isSidechain",
+    "permissionMode",
+    "promptSource",
+    "sentAtMs",
+    "rowSource",
+    "turnOrigin",
+    "turnPosition",
+    "slug",
+    "recipient",
+    "crc",
+];
+
+/// Compare the retry rows for a lost connection before and just after the status line with
+/// the reset and drop rows in print/failures-json-and-stream-json.json.
+#[test]
+fn retried_connections_write_linked_api_error_rows() {
+    let failures = common::fixture("print/failures-json-and-stream-json.json");
+    for (file, name, recorded, count) in [
+        (
+            "print/connection-reset-before-response.json",
+            "reset-twice-then-reply-sj",
+            "json-every-stream-reset",
+            2,
+        ),
+        (
+            "print/connection-reset-after-response-start.json",
+            "close-after-status-line-then-reply-sj",
+            "json-every-stream-dropped",
+            1,
+        ),
+    ] {
+        let fixture = common::fixture(file);
+        let templates = variant(&failures, recorded)["expected"]["sessionFile"]["conversation"]
+            .array()
+            .iter()
+            .filter(|row| row.get("subtype").map(Json::str) == Some("api_error"));
+        let run = run_plan(&fixture, variant(&fixture, name));
+        assert_eq!(run.code, Some(0), "{name}");
+        let rows = journal_rows(&run);
+        assert!(templates.clone().count() >= count);
+        let errors: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.get("subtype").map(Json::str) == Some("api_error"))
+            .collect();
+        assert_eq!(errors.len(), count, "{name}");
+        for ((at, row), template) in errors.into_iter().zip(templates) {
+            assert_like(
+                &without_envelope(row, &ENVELOPE),
+                template,
+                "",
+                "",
+                &no_extra,
+            );
+            assert_eq!(row["parentUuid"], rows[at - 1]["uuid"]);
+            assert_eq!(rows[at + 1]["parentUuid"], row["uuid"]);
+        }
+    }
+}
+
 /// `print/retry-after-http-date-529-500.json` and `print/x-should-retry-true-529.json` (evidence
 /// 8154651c-421f-41c1-9bf1-021eafc58799): a 529 or a 500 that is retried writes one `system`
 /// `api_error` row into the Session journal, between the user row and the assistant row of the
@@ -3226,25 +3294,6 @@ fn without_envelope(row: &Json, envelope: &[&str]) -> Json {
 /// `api_error` record.
 #[test]
 fn a_retried_error_status_writes_an_api_error_row_into_the_session_journal() {
-    const ENVELOPE: [&str; 17] = [
-        "userType",
-        "entrypoint",
-        "cwd",
-        "sessionId",
-        "version",
-        "gitBranch",
-        "timestamp",
-        "isSidechain",
-        "permissionMode",
-        "promptSource",
-        "sentAtMs",
-        "rowSource",
-        "turnOrigin",
-        "turnPosition",
-        "slug",
-        "recipient",
-        "crc",
-    ];
     let cases = [
         (
             "print/retry-after-http-date-529-500.json",

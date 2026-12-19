@@ -469,7 +469,7 @@ impl TurnLog {
 
     /// Records in `journal` the Provider error a request is sent again after, unless the log is
     /// closed. It joins none of the Turn's records.
-    pub fn provider_error(
+    fn provider_error(
         &self,
         journal: Option<&SharedRecorder>,
         retrying: &Retrying,
@@ -1051,6 +1051,7 @@ fn run<E: Effects>(
         // request's usage. A metered Turn stops there, with or without Actions.
         let mut unmetered = false;
         let mut announced = None;
+        let mut recorded = Ok(());
         (environment.request)(&destination);
         let reply = dispatch(
             out,
@@ -1061,10 +1062,9 @@ fn run<E: Effects>(
                 // A retry's first announcement records its error; a long wait announces it again.
                 announced = match &part {
                     Part::Retry(retrying) => {
-                        if announced != Some(retrying.attempt) {
+                        if announced != Some(retrying.attempt) && recorded.is_ok() {
                             let log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
-                            // A journal that cannot take the row fails the Turn's next record.
-                            let _ = log.provider_error(journal.as_ref(), retrying);
+                            recorded = log.provider_error(journal.as_ref(), retrying);
                         }
                         Some(retrying.attempt)
                     }
@@ -1089,6 +1089,7 @@ fn run<E: Effects>(
             &ended,
         )
         .inspect_err(&mut sent_error);
+        recorded.map_err(TurnError::Failed)?;
         if unmetered {
             return Err(TurnError::Invalid(pricing::UNMETERED_FOLLOW_UP.into()));
         }
