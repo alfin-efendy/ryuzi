@@ -2,7 +2,7 @@
 id: f01-cli-and-print/07
 type: task
 title: "The temporary-root tests pass beside a Session lock file"
-status: ready-for-agent
+status: in-progress
 blocked_by: []
 covers: [R17]
 areas: [print/temporary-root]

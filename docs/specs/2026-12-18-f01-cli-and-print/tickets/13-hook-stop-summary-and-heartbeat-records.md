@@ -2,7 +2,7 @@
 id: f01-cli-and-print/13
 type: story
 title: "Print writes the Stop hook summary and compares the tool heartbeat"
-status: ready-for-agent
+status: in-progress
 blocked_by: []
 covers: [R26, R40]
 areas: [stream/hook-records]

@@ -1966,6 +1966,164 @@ fn print_whitespace_only_input_sends_nothing() {
     run.assert_no_request();
 }
 
+/// fixtures/print/unicode-whitespace.json: U+00A0, U+2003 and U+FEFF, as the prompt argument with
+/// empty stdin or on stdin, get the whitespace error with JSON selected and send nothing; U+0085
+/// is not whitespace, so it is sent as the recorded prompt block and answered with the recorded
+/// JSON result. The tool names are not compared, as in
+/// `print_joins_the_argument_and_stdin_keeping_crlf_and_empty_parts`.
+#[test]
+fn print_unicode_whitespace_cases_end_as_recorded() {
+    let fixture = common::fixture("print/unicode-whitespace.json");
+    let whitespace = common::fixture("print/whitespace-only-input.json");
+    let shape = common::fixture("print/stdin-text.json");
+    let json = common::fixture("print/json-result.json");
+    let template = &json["expected"]["stdoutJsonTemplate"];
+    let model = fixture["expected"]["request"]["model"].str();
+    let reply = fixture["provider"]["reply"].str();
+    let cases = fixture["cases"].array();
+    assert_eq!(cases.len(), 8, "the fixture's cases");
+    for case in cases {
+        let name = case["name"].str();
+        let argv = case["argv"].strings();
+        let stdin = case["stdinUtf8"].str();
+        let expect = &case["expect"];
+        let run = run_queued(&argv, stdin, reply, case["queuedReply"]["id"].str());
+        assert_eq!(
+            run.requests.len() as i64,
+            expect["providerRequests"].integer(),
+            "{name}: requests"
+        );
+        if expect["exitCode"].integer() == 1 {
+            assert!(expect["stderrUtf8"]
+                .str()
+                .starts_with("fixtures/print/whitespace-only-input.json"));
+            run.assert_streams(&Json::Object(vec![
+                (
+                    "stderrUtf8".to_owned(),
+                    whitespace["expected"]["stderrUtf8"].clone(),
+                ),
+                ("exitCode".to_owned(), expect["exitCode"].clone()),
+            ]));
+            assert_eq!(run.stdout(), expect["stdoutUtf8"].str(), "{name}: stdout");
+            continue;
+        }
+        run.assert_streams(expect);
+        assert_recorded_json_result(run.stdout(), template, &expect["stdoutJson"], model);
+        let result = Json::parse(run.stdout().trim_end_matches('\n'));
+        for key in expect["stdoutJsonAbsentKeys"].strings() {
+            assert!(result.get(&key).is_none(), "{name}: {key} in the result");
+        }
+        let prompt = expect["promptBlockUtf8"].str();
+        let points: Vec<String> = prompt
+            .chars()
+            .map(|c| format!("U+{:04X}", c as u32))
+            .collect();
+        assert_eq!(points, expect["promptCodePoints"].strings(), "{name}");
+        run.assert_request_with(&shape, model, prompt);
+        let body = Json::parse(run.requests[0]["bodyUtf8"].str());
+        assert_eq!(
+            body["messages"][0]["content"][1]["text"].str(),
+            prompt,
+            "{name}: the prompt block"
+        );
+    }
+}
+
+/// fixtures/print/large-stdin.json: 10,485,761 and 100,000,000 ASCII bytes on stdin are refused
+/// with the 10MB line on stderr, exit 1, no request and no entry in the temporary directory, and
+/// the read stops at the limit, so the writer of the 100,000,000 bytes meets a closed pipe. The
+/// limit counts the decoded text's UTF-16 units: 10,485,760 ASCII bytes and 3,500,000 x U+20AC
+/// (10,500,000 bytes) are not refused by it and reach the Provider. The comparator's own
+/// pre-send estimate ("Prompt is too long") is recorded, not prescribed, so those two are
+/// compared only for not meeting this refusal.
+#[test]
+fn print_refuses_stdin_beyond_the_limit_as_recorded() {
+    const LIMIT: usize = 10_485_760;
+    let fixture = common::fixture("print/large-stdin.json");
+    let line = fixture["stdinContent"]["ascii"]
+        .str()
+        .split('\'')
+        .nth(1)
+        .expect("the quoted line")
+        .to_owned()
+        + "\n";
+    assert_eq!(line.len(), 65, "the 64-byte line and LF");
+    let ascii = |bytes: usize| -> Vec<u8> { line.bytes().cycle().take(bytes).collect() };
+    let refused = &fixture["cases"][2];
+    assert!(refused["stdin"]
+        .str()
+        .starts_with("10,485,761 ASCII bytes; 100,000,000"));
+    let expect = &refused["expect"];
+    for bytes in [LIMIT + 1, 100_000_000] {
+        let (run, written) = run_large_stdin(ascii(bytes));
+        run.assert_streams(expect);
+        assert_eq!(run.stdout(), expect["stdoutUtf8"].str(), "{bytes}: stdout");
+        assert_eq!(expect["providerRequests"].integer(), 0);
+        run.assert_no_request();
+        run.assert_effects(&expect["entriesAfterExit"]);
+        if bytes == 100_000_000 {
+            assert!(
+                (LIMIT..bytes).contains(&written),
+                "the writer wrote {written} bytes before the pipe closed"
+            );
+        }
+    }
+
+    let refusal = expect["stderrUtf8"].str();
+    let euro: String = "\u{20AC}".repeat(3_500_000);
+    assert_eq!(euro.len(), 10_500_000);
+    for (name, stdin) in [
+        ("10,485,760 ASCII", ascii(LIMIT)),
+        ("U+20AC", euro.into_bytes()),
+    ] {
+        let (run, _) = run_large_stdin(stdin);
+        assert_ne!(run.stderr(), refusal, "{name}");
+        assert_eq!(run.requests.len(), 1, "{name}: requests");
+    }
+}
+
+/// Runs `-p` with `stdin` as large-stdin.json does: a dummy key, the mock's base URL,
+/// claude-opus-5-5, and a writer thread that writes stdin in 64 KiB writes from the start and
+/// stops at a broken pipe. Returns the run and the bytes written.
+fn run_large_stdin(stdin: Vec<u8>) -> (Run, usize) {
+    let dirs = FreshDirs::new();
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    let port = mock.port();
+    let mut command = dirs.command(&["-p"]);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().expect("launch the packaged binary");
+    let mut pipe = child.stdin.take().unwrap();
+    let writer = thread::spawn(move || {
+        let mut written = 0;
+        for chunk in stdin.chunks(64 * 1024) {
+            match pipe.write_all(chunk) {
+                Ok(()) => written += chunk.len(),
+                Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => break,
+                Err(error) => panic!("write stdin: {error}"),
+            }
+        }
+        written
+    });
+    let output = child
+        .wait_with_output()
+        .expect("wait for the packaged binary");
+    let written = writer.join().unwrap();
+    let run = Run {
+        output,
+        requests: mock.finish(),
+        port,
+        dirs,
+    };
+    (run, written)
+}
+
 /// An invalid `--output-format` or `--input-format` value: the allowed choices on stderr, while
 /// parsing, so no request and no entry anywhere.
 #[test]

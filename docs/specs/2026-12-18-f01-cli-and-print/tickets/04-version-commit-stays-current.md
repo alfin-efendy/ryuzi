@@ -2,7 +2,7 @@
 id: f01-cli-and-print/04
 type: story
 title: "The version line keeps the commit of the build"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R5]
 areas: [build/commit]

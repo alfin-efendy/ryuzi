@@ -54,6 +54,11 @@ use records::Records;
 const NO_INPUT: &str =
     "Error: Input must be provided either through stdin or as a prompt argument when using --print";
 const WHITESPACE_ONLY: &str = "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print";
+/// Piped text input past `STDIN_LIMIT` (fixtures/print/large-stdin.json).
+pub(super) const STDIN_TOO_LARGE: &str =
+    "Error: piped stdin input exceeds 10MB. Pass large content as a file path in your prompt instead.";
+/// The most UTF-16 units of decoded text piped stdin may hold (the reference's 10485760).
+const STDIN_LIMIT: usize = 10_485_760;
 const STREAM_JSON_NEEDS_VERBOSE: &str =
     "Error: When using --print, --output-format=stream-json requires --verbose";
 /// What text output says of a Turn the user interrupted.
@@ -566,7 +571,7 @@ pub struct Launch {
     pub options: PrintOptions,
     /// A missing resume ID stops input reading, but is reported after server startup.
     missing_resume: Option<String>,
-    prompts: Option<Result<Vec<String>, records::Unread>>,
+    prompts: Option<Result<Vec<String>, Unread>>,
     session: Option<Result<Opened, String>>,
     /// Whether the journal `-c` or `--resume` opened went to the Session's assembly.
     given: bool,
@@ -685,11 +690,13 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     let started = Instant::now();
     let prompts = match prompts.unwrap_or_else(|| read_prompts(&options)) {
         Ok(prompts) => prompts,
-        Err(records::Unread::Malformed(message)) => {
+        Err(Unread::Records(records::Unread::Malformed(message))) => {
             temporary::create_directory();
             return cli::refuse(&message, 1);
         }
-        Err(records::Unread::Unsupported) => return cli::unsupported(),
+        Err(Unread::Records(records::Unread::Unsupported)) => return cli::unsupported(),
+        // The read stopped at the limit; nothing else happens (fixtures/print/large-stdin.json).
+        Err(Unread::Oversized(Oversized)) => return cli::refuse(STDIN_TOO_LARGE, 1),
     };
     if let Some(message) = input_error(&options, &prompts) {
         temporary::create_directory();
@@ -1628,24 +1635,106 @@ fn input_error(options: &PrintOptions, prompts: &[String]) -> Option<&'static st
     }
 }
 
-fn read_prompts(options: &PrintOptions) -> Result<Vec<String>, records::Unread> {
+/// Why print mode's input gave no prompts to answer.
+enum Unread {
+    Records(records::Unread),
+    Oversized(Oversized),
+}
+
+/// Piped stdin held more than `STDIN_LIMIT` UTF-16 units of text; the rest is left unread.
+pub struct Oversized;
+
+fn read_prompts(options: &PrintOptions) -> Result<Vec<String>, Unread> {
     match (options.records, options.verbose) {
-        (false, _) => Ok(vec![read_input(options.prompt.as_deref())]),
+        (false, _) => read_input(options.prompt.as_deref())
+            .map(|input| vec![input])
+            .map_err(Unread::Oversized),
         (true, true) if io::stdin().is_terminal() => Ok(options
             .prompt
             .iter()
             .filter(|p| !p.is_empty())
             .cloned()
             .collect()),
-        (true, true) => records::read_prompts(&read_stdin()),
+        (true, true) => records::read_prompts(&read_stdin()).map_err(Unread::Records),
         // The verbose check precedes consumption of the user-record stream (TNt).
         (true, false) => Ok(Vec::new()),
     }
 }
 
-/// The input a prompt is read from: the prompt argument and piped stdin, joined.
-pub(super) fn read_input(argument: Option<&str>) -> String {
-    join_input(argument.unwrap_or(""), &read_stdin())
+/// The input a prompt is read from: the prompt argument and piped stdin, joined, unless stdin
+/// passes the limit.
+pub(super) fn read_input(argument: Option<&str>) -> Result<String, Oversized> {
+    let stdin = io::stdin();
+    let text = match stdin.is_terminal() {
+        true => String::new(),
+        false => read_text(&mut stdin.lock(), STDIN_LIMIT)?,
+    };
+    Ok(join_input(argument.unwrap_or(""), &text))
+}
+
+/// The text of `reader` decoded as UTF-8, each invalid sequence as U+FFFD, or nothing when it
+/// cannot be read. The read stops as soon as the text would pass `limit` UTF-16 units, as the
+/// reference's reader adds each chunk (`s.length+h.length>ae`).
+fn read_text(reader: &mut impl Read, limit: usize) -> Result<String, Oversized> {
+    let mut text = String::new();
+    let mut units = 0;
+    let mut add = |part: &str, text: &mut String| {
+        units += part.encode_utf16().count();
+        text.push_str(part);
+        match units > limit {
+            true => Err(Oversized),
+            false => Ok(()),
+        }
+    };
+    let mut pending = Vec::new();
+    let mut chunk = vec![0; 64 * 1024];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => {
+                pending.extend_from_slice(&chunk[..read]);
+                add(&decode_complete(&mut pending), &mut text)?;
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return Ok(String::new()),
+        }
+    }
+    if !pending.is_empty() {
+        add("\u{FFFD}", &mut text)?;
+    }
+    Ok(text)
+}
+
+/// Takes the decoded text of `bytes`, each invalid sequence as U+FFFD, leaving in `bytes` only
+/// the start of a sequence that the next bytes may complete.
+fn decode_complete(bytes: &mut Vec<u8>) -> String {
+    let mut text = String::new();
+    let mut rest: &[u8] = bytes;
+    loop {
+        match std::str::from_utf8(rest) {
+            Ok(valid) => {
+                text.push_str(valid);
+                rest = &[];
+                break;
+            }
+            Err(error) => {
+                let (valid, after) = rest.split_at(error.valid_up_to());
+                text.push_str(std::str::from_utf8(valid).unwrap_or_default());
+                match error.error_len() {
+                    Some(len) => {
+                        text.push('\u{FFFD}');
+                        rest = &after[len..];
+                    }
+                    None => {
+                        rest = after;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    *bytes = rest.to_vec();
+    text
 }
 
 /// All of piped stdin, or nothing when stdin is a terminal or cannot be read.
@@ -2099,6 +2188,34 @@ mod tests {
     use super::*;
     use crate::application::driver::dispatch_for_test as dispatch;
     use crate::domain::turn::{Answer, Connection};
+
+    /// Reads `bytes` a few at a time, as a pipe may deliver them.
+    struct Trickle<'a>(&'a [u8], usize);
+
+    impl Read for Trickle<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let n = self.1.min(self.0.len()).min(buf.len());
+            buf[..n].copy_from_slice(&self.0[..n]);
+            self.0 = &self.0[n..];
+            Ok(n)
+        }
+    }
+
+    /// Text split inside a character across reads decodes as the whole would, invalid and
+    /// unfinished sequences included, and the limit counts UTF-16 units.
+    #[test]
+    fn piped_text_decodes_across_reads_and_stops_past_its_limit() {
+        let bytes = "a\u{20AC}\u{1F600}b".as_bytes().iter().copied();
+        let bytes: Vec<u8> = bytes.chain([0xFF, b'c', 0xE2, 0x82]).collect();
+        let whole = String::from_utf8_lossy(&bytes).into_owned();
+        for step in 1..=bytes.len() {
+            let read = read_text(&mut Trickle(&bytes, step), usize::MAX);
+            assert_eq!(read.ok(), Some(whole.clone()), "{step} bytes a read");
+        }
+        let units = whole.encode_utf16().count();
+        assert!(read_text(&mut Trickle(&bytes, 2), units).is_ok());
+        assert!(read_text(&mut Trickle(&bytes, 2), units - 1).is_err());
+    }
 
     /// The ceiling's warning names each monitor on one line, cut to 60 UTF-16 units, and by its
     /// kind alone without a description (chunk-jweyq8hm.js `Nv`, chunk-wpg1dt0m.js `Uj`).
