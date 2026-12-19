@@ -242,13 +242,20 @@ impl Theme {
     pub fn colours(&self, preview: Option<Previewed<'_>>) -> Colours {
         // Only built-in themes retain their recorded transcript diff colours at level zero.
         let custom = |theme: &Custom| (self.level != Level::None).then(|| custom_palette(theme));
-        let palette = match preview.unwrap_or(Previewed::Theme(self.setting())) {
+        let mut palette = match preview.unwrap_or(Previewed::Theme(self.setting())) {
             Previewed::Custom(theme) => custom(theme),
             Previewed::Theme(value) => match self.custom(value) {
                 Some(theme) => custom(theme),
                 None => Some(*palette(value, self.colorfgbg.as_deref())),
             },
         };
+        // The recorded transcript styles are for highlighted diffs only. The picker
+        // has its own plain diff backgrounds when highlighting is disabled.
+        if self.syntax.off() {
+            if let Some(palette) = &mut palette {
+                palette.transcript = None;
+            }
+        }
         Colours {
             palette,
             level: self.level,
