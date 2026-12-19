@@ -103,6 +103,7 @@ pub(crate) fn answered<'a>(
         status,
         account_refused: super::super::credentials::refused(status, kind.as_deref(), None),
         message: field("message").unwrap_or_else(|| body.to_owned()),
+        body: body.to_owned(),
         kind,
         request_id,
         retry_after: owned("retry-after"),
@@ -221,6 +222,7 @@ mod tests {
                 status: 401,
                 account_refused: true,
                 message: "invalid x-api-key".into(),
+                body: body.into(),
                 kind: Some("authentication_error".into()),
                 request_id: Some("req_1".into()),
                 ..Answer::default()

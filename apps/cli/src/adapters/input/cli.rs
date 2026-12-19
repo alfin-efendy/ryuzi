@@ -124,6 +124,8 @@ pub struct TurnOptions {
     pub fallback: Option<String>,
     pub effort: Option<String>,
     pub betas: Option<String>,
+    /// The schema of `--json-schema`, which StructuredOutput's input must satisfy.
+    pub json_schema: Option<Value>,
 }
 
 /// What `-p` was given besides stdin.
@@ -139,6 +141,13 @@ pub struct PrintOptions {
     /// Whether the prompts are user records on stdin (`--input-format stream-json`).
     pub records: bool,
     pub include_hook_events: bool,
+    /// `--replay-user-messages`: each Turn begun from user records writes its user record.
+    pub replay: bool,
+    /// `--include-partial-messages`: a stream_event record for each event of a reply's stream.
+    pub include_partial_messages: bool,
+    /// `--forward-subagent-text`: stream-json writes a foreground sub-agent's text and thinking
+    /// blocks as records with parent_tool_use_id.
+    pub forward_subagent_text: bool,
     pub verbose: bool,
     /// `--dangerously-skip-permissions` (`--yolo`), `--permission-mode`, `--allowedTools` and
     /// `--disallowedTools`, and the `--add-dir` directories, as given.
@@ -489,6 +498,14 @@ fn unknown_option(option: &str) -> UsageError {
 /// `--input-format stream-json` without `--output-format stream-json`, refused at start-up.
 const STREAM_JSON_INPUT: &str =
     "Error: --input-format=stream-json requires output-format=stream-json.";
+/// `--replay-user-messages` without both stream-json formats, refused at start-up
+/// (fixtures/print/replay-user-messages.json, prompt-text).
+const REPLAY_NEEDS_STREAM_JSON: &str = "Error: --replay-user-messages requires both \
+                                        --input-format=stream-json and --output-format=stream-json.";
+/// `--include-partial-messages` with another output format, refused at start-up after the
+/// input-format check (fixtures/print/partial-messages-outside-stream-json.json).
+const PARTIAL_MESSAGES_NEED_STREAM_JSON: &str =
+    "Error: --include-partial-messages requires --print and --output-format=stream-json.";
 
 /// A fresh or reopened Session, with an optional Model before or after the Session option.
 fn interactive_session(args: &[&str]) -> Option<(Reopen, Option<String>)> {
@@ -718,7 +735,10 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut models = vec![];
     let mut account = None;
     let mut verbose = false;
+    let mut forward_subagent_text = false;
     let mut include_hook_events = false;
+    let mut replay = false;
+    let mut include_partial_messages = false;
     let mut permissions = Launch::default();
     let mut system = SystemPrompt::default();
     let mut reopens = vec![];
@@ -791,6 +811,22 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                     )));
                 };
                 limits.max_budget = Some(limit);
+                continue;
+            }
+            // A schema that is not JSON is refused before anything is sent, in the runtime
+            // parser's words (fixtures/print/json-schema-structured-output.json, bad-schema).
+            "--json-schema" if limits.json_schema.is_none() => {
+                let value = words
+                    .next()
+                    .ok_or(UsageError::MissingValue("--json-schema <schema>"))?;
+                match crate::domain::plugin::json::parse(value) {
+                    Ok(schema) => limits.json_schema = Some(schema),
+                    Err(detail) => {
+                        return refused(&format!(
+                            "Error: --json-schema is not valid JSON: JSON Parse error: {detail}"
+                        ))
+                    }
+                }
                 continue;
             }
             "--fallback-model" if limits.fallback.is_none() => {
@@ -868,6 +904,18 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
             }
             "--include-hook-events" => {
                 include_hook_events = true;
+                continue;
+            }
+            "--replay-user-messages" => {
+                replay = true;
+                continue;
+            }
+            "--include-partial-messages" => {
+                include_partial_messages = true;
+                continue;
+            }
+            "--forward-subagent-text" => {
+                forward_subagent_text = true;
                 continue;
             }
             "--disable-slash-commands" => {
@@ -993,10 +1041,14 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let output = match output {
         "stream-json" => OutputFormat::StreamJson,
         _ if records => return refused(STREAM_JSON_INPUT),
+        _ if include_partial_messages => return refused(PARTIAL_MESSAGES_NEED_STREAM_JSON),
         "text" if !verbose => OutputFormat::Text,
         "json" if !verbose => OutputFormat::Json,
         _ => return Ok(Invocation::Unsupported),
     };
+    if replay && !(records && output == OutputFormat::StreamJson) {
+        return refused(REPLAY_NEEDS_STREAM_JSON);
+    }
     Ok(Invocation::Print(PrintOptions {
         slash_commands,
         limits: Box::new(limits),
@@ -1006,6 +1058,9 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         output,
         records,
         include_hook_events,
+        replay,
+        include_partial_messages,
+        forward_subagent_text,
         verbose,
         permissions,
         system,
