@@ -1231,7 +1231,8 @@ impl Shell<'_> {
             let name = self.conversation.session_title.as_deref();
             status.update(
                 name.unwrap_or(view::PRODUCT),
-                self.conversation.busy_since(),
+                self.conversation.busy(),
+                self.conversation.asking(),
                 Instant::now(),
             )?;
         }

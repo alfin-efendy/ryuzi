@@ -71,6 +71,8 @@ pub struct Status {
     shown: Option<String>,
     /// When the composer's first frame was drawn, until the first marked title follows it.
     first_frame: Option<Instant>,
+    /// When the Turn's frames started, or started again after a permission prompt's Yes.
+    animated: Option<Instant>,
     progress: Progress,
 }
 
@@ -80,22 +82,31 @@ impl Status {
         Ok(Status {
             shown: None,
             first_frame: None,
+            animated: None,
             progress: Progress::start(progress_bar)?,
         })
     }
 
-    /// Writes the progress state and the title `name`, marked with Ryuzi's glyph or, while a Turn
-    /// that started at `busy` runs, with its frame, where they changed.
-    /// The first marked title follows the composer's first frame by [`FIRST_TITLE`].
-    pub fn update(&mut self, name: &str, busy: Option<Instant>, now: Instant) -> io::Result<()> {
-        self.progress.update(busy.is_some(), now)?;
+    /// Writes the progress state of a Turn that is `busy` and the title `name`, where they
+    /// changed. The title is marked with Ryuzi's glyph, or with the Turn's frame while it runs and
+    /// is not `asking`: the comparator shows the idle title while a permission prompt waits, and
+    /// its frames start again from the first one after a Yes. The first marked title follows the
+    /// composer's first frame by [`FIRST_TITLE`].
+    pub fn update(&mut self, name: &str, busy: bool, asking: bool, now: Instant) -> io::Result<()> {
+        self.progress.update(busy, now)?;
         if self.shown.is_none() && now < *self.first_frame.get_or_insert(now) + FIRST_TITLE {
             return Ok(());
         }
-        let mark = busy.map_or(TITLE_GLYPH, |since| {
+        if !busy || asking {
+            self.animated = None;
+        }
+        let mark = if busy && !asking {
+            let since = *self.animated.get_or_insert(now);
             let frame = now.duration_since(since).as_millis() / TITLE_FRAME.as_millis();
             TITLE_FRAMES[frame as usize % TITLE_FRAMES.len()]
-        });
+        } else {
+            TITLE_GLYPH
+        };
         let wanted = format!("{mark} {}", name.replace(char::is_control, ""));
         if self.shown.as_ref() != Some(&wanted) {
             write(&title(&wanted))?;

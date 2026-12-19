@@ -2101,14 +2101,6 @@ impl Conversation {
         self.interrupted.push(worker);
     }
 
-    /// When the running Turn or background operation started.
-    pub fn busy_since(&self) -> Option<Instant> {
-        self.running
-            .as_ref()
-            .map(|running| running.started)
-            .or_else(|| self.operation.as_ref().map(|op| op.started))
-    }
-
     pub fn turn_running(&self) -> bool {
         self.running.is_some()
     }
@@ -2169,6 +2161,17 @@ impl Conversation {
             self.defer_prompt();
         }
         true
+    }
+
+    /// Whether a call's permission prompt is open, or its answer is not Yes and the Turn has not
+    /// taken it yet.
+    pub fn asking(&self) -> bool {
+        matches!(self.panel, Some(Panel::Permission(_)))
+            || self
+                .running
+                .as_ref()
+                .and_then(|running| running.call.as_ref())
+                .is_some_and(|call| call.phase == Phase::Asking)
     }
 
     pub fn rewind_open(&self) -> bool {

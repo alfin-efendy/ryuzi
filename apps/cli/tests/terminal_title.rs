@@ -12,7 +12,7 @@
 mod common;
 
 use common::json::Json;
-use common::mock::MockProvider;
+use common::mock::{tool_use_script, MockProvider};
 use common::shell::{
     keys, post, quick, sleep, text, wait_for, Capture, Probe, Step, COMMAND, PRODUCT, VERSION,
 };
@@ -26,9 +26,12 @@ const FRAMES: [char; 2] = ['◐', '◑'];
 const HOLD_MS: u64 = 12_000;
 /// A launch whose recording shows nothing that a long Turn would add holds it this long.
 const SHORT_HOLD_MS: u64 = 3_000;
-/// Every gap between two Turn frames in the recording lies in 945-983 ms; ours may also wait for
-/// the shell's next 120 ms spinner tick.
-const FRAME_GAPS_MS: std::ops::RangeInclusive<i64> = 880..=1_100;
+/// Every gap between two Turn frames in the recording lies in 945-983 ms. Ours may also wait for
+/// the shell's next 120 ms spinner tick, and the console host can pass a frame on up to about
+/// 100 ms late when it shares a paint with a redrawn screen.
+const FRAME_GAPS_MS: std::ops::RangeInclusive<i64> = 800..=1_150;
+/// The mean gap over a Turn's frames, which a single late frame barely moves.
+const FRAME_PERIOD_MS: std::ops::RangeInclusive<i64> = 930..=1_000;
 const REPLY: &str = "TITLE-TURN-DONE";
 const RENAMED: &str = "Beta name";
 
@@ -211,6 +214,11 @@ fn assert_titles(capture: &Capture, spec: &Json) {
             "{name}: a frame {gap} ms after the one before"
         );
     }
+    let period = (frames[frames.len() - 1].0 - frames[0].0) / (frames.len() as i64 - 1);
+    assert!(
+        FRAME_PERIOD_MS.contains(&period),
+        "{name}: frames {period} ms apart on average"
+    );
     let rest: Vec<&String> = changes[frames.len()..].iter().map(|(_, t)| t).collect();
     assert_eq!(rest, [&ours(turn["end"].str())], "{name}: after the Turn");
 
@@ -313,4 +321,184 @@ fn progress_follows_the_terminal_and_the_setting() {
         assert_titles(&capture, spec);
         assert_eq!(capture.exit_code(), 0, "{}", spec["name"].str());
     }
+}
+
+/// The Bash call the recording's permission questions ask about.
+fn asked_call() -> String {
+    tool_use_script(
+        "msg_title_ask",
+        "toolu_title_ask",
+        "Bash",
+        r#"{"command":"mkdir made","description":"Make a folder"}"#,
+    )
+}
+
+/// A launch of a recorded permission question: the composer, the prompt whose reply calls Bash,
+/// the question held as long as the recording held it, then `answer` and Ctrl+C twice. The mock
+/// holds every reply until a step releases it.
+fn ask(spec: &Json, answer: impl FnOnce(&str) -> Vec<Step>) -> Capture {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let call = asked_call();
+    let script = probe.dir("mock").join("ask.sse");
+    std::fs::write(&script, &call).unwrap();
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--reply",
+            REPLY,
+            "--manual-ticks",
+            "--target-model",
+            "claude-opus-5-5",
+            "--queue-events",
+            script.to_str().unwrap(),
+        ],
+    );
+    let events = call
+        .split("\n\n")
+        .filter(|event| !event.trim().is_empty())
+        .count();
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        sleep("start", 1500),
+        text("prompt", "Run it."),
+        quick(keys("send", &["Enter"])),
+        quick(post(
+            "call",
+            &format!("{}/__mock/tick?n={events}", mock.base_url()),
+        )),
+        wait_for("question", "Do you want to proceed?"),
+        sleep("asked", spec["observed"]["askedMs"].integer() as u64),
+    ];
+    steps.extend(answer(&mock.base_url()));
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let argv = spec["argv"].strings();
+    let args: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let capture = probe.launch_with(&args, &workspace, SIZE, &steps, &extra);
+    assert_eq!(capture.exit_code(), spec["exitCode"].integer());
+    assert!(capture.osc("9").is_empty());
+    capture
+}
+
+/// The title changes from `from` to before `to`, in milliseconds from start.
+fn titles_between(capture: &Capture, from: i64, to: i64) -> Vec<String> {
+    capture
+        .titles()
+        .into_iter()
+        .filter(|(at, _)| (from..to).contains(at))
+        .map(|(_, title)| title)
+        .collect()
+}
+
+fn ours_all(titles: &Json) -> Vec<String> {
+    titles.strings().iter().map(|title| ours(title)).collect()
+}
+
+/// Up to the question's answer: the launch titles, the Turn's first frame, then the idle title
+/// once the question is drawn, unchanged while it waits.
+fn assert_asked(capture: &Capture, expect: &Json) {
+    let start = capture.snapshot_time("start");
+    let sent = capture.input_times("send")[0];
+    let asked = capture.snapshot_time("question");
+    let answered = capture.input_times("answer")[0];
+    assert_eq!(
+        titles_between(capture, 0, start),
+        ours_all(&expect["launchTitles"]),
+        "launch"
+    );
+    assert_eq!(
+        titles_between(capture, sent, asked),
+        ours_all(&expect["turnTitles"]),
+        "until the question"
+    );
+    assert_eq!(
+        capture.screen("question")["title"].str(),
+        ours(expect["titleWhileAsked"].str())
+    );
+    assert_eq!(
+        titles_between(capture, asked, answered),
+        ours_all(&expect["titlesWhileAsked"]),
+        "asked"
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_title_rests_while_a_permission_prompt_waits() {
+    let fixture = fixture();
+    let spec = launch(&fixture, "a permission question");
+    let expect = &spec["expect"];
+    let capture = ask(spec, |_| {
+        vec![keys("answer", &["Esc"]), sleep("after", 1500)]
+    });
+    assert_asked(&capture, expect);
+    // Esc is No: the Turn ends without another frame.
+    let answered = capture.input_times("answer")[0];
+    let after = capture.snapshot_time("after");
+    assert_eq!(
+        titles_between(&capture, answered, after),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        capture.screen("after")["title"].str(),
+        ours(expect["titleAfterAnswer"].str())
+    );
+    assert_eq!(
+        titles_between(&capture, after, i64::MAX),
+        ours_all(&expect["exitTitles"])
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_frames_start_again_after_a_yes() {
+    let fixture = fixture();
+    let spec = launch(&fixture, "a permission question answered Yes");
+    let expect = &spec["expect"];
+    let observed = &spec["observed"];
+    let frames_seen = observed["framesAfterYes"].integer() as u64;
+    let capture = ask(spec, |base| {
+        vec![
+            quick(keys("answer", &["Enter"])),
+            // The recording held the reply after Yes until its frames had run this long.
+            sleep("frames", frames_seen * 960),
+            quick(post("reply", &format!("{base}/__mock/tick?n=100"))),
+            wait_for("done", REPLY),
+            sleep("after", 1500),
+        ]
+    });
+    assert_asked(&capture, expect);
+    let answered = capture.input_times("answer")[0];
+    let after = capture.snapshot_time("after");
+    let changes = titles_between(&capture, answered, after);
+    let again = &expect["afterYes"];
+    let (end, frames) = changes.split_last().expect("titles after Yes");
+    assert_eq!(end, &ours(again["end"].str()));
+    assert!(again["alternates"].bool());
+    let shown = ours_all(&again["frameTitles"]);
+    assert_eq!(frames[0], ours(again["firstFrame"].str()));
+    assert!(frames.len() >= 3, "frames after Yes: {frames:?}");
+    for (index, frame) in frames.iter().enumerate() {
+        assert_eq!(frame, &shown[index % 2], "frame {index} of {frames:?}");
+    }
+    let first = capture
+        .titles()
+        .into_iter()
+        .find(|(at, _)| *at >= answered)
+        .unwrap()
+        .0;
+    assert!(
+        first - answered < 500,
+        "the first frame {} ms after Yes",
+        first - answered
+    );
+    assert_eq!(
+        titles_between(&capture, after, i64::MAX),
+        ours_all(&expect["exitTitles"])
+    );
 }
