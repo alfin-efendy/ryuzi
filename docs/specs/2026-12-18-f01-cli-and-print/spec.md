@@ -4,8 +4,8 @@ spec_id: f01-cli-and-print
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: the open questions of the draft tickets settled from the comparator's source, D13 to D38)"
-approved_digest: "sha256:5b4c04fa789fa81b2fd6bc2805b6cf21e8aaa982f6988b65774d498f275a6979"
+approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: the local ui_invalidate record of a print run in simple mode stays with R38, D39; D13 to D38 as approved on 2026-12-19)"
+approved_digest: "sha256:1cf51c6046ff2f492a41ddb205aafd50c3e5ce821a72b97100259869d97fb96c"
 language: id
 published: []
 tickets: ""
