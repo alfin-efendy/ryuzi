@@ -1450,15 +1450,14 @@ fn assert_killed_mid_frame(capture: &Capture, expect: &Json, context: &str) {
     assert_eq!(expect["modesLeftSet"].array().len(), 8);
     assert_shell_modes(kill, true, context);
     assert!(kill["modes"]["win32InputMode"].bool(), "{context}: 9001");
-    // title: '{titleSpinner} {productName}', the spinner frame ◐ or ◑ drawn last.
+    // The reference shows {titleSpinner} {productName} during a Turn. Ticket 34 builds
+    // that animation and compares the fixture's title. A kill leaves our shell's title intact.
     assert!(expect["title"]
         .str()
         .starts_with("{titleSpinner} {productName}"));
     let title = kill["title"].str();
-    assert!(
-        [format!("◐ {PRODUCT}"), format!("◑ {PRODUCT}")].contains(&title.to_owned()),
-        "{context}: title {title:?}"
-    );
+    assert_eq!(title, format!("✳ {PRODUCT}"), "{context}: uncleared title");
+    assert_eq!(title, capture.screen("spinner")["title"].str(), "{context}");
     // mainScreen: the 45 shell lines once each under the alternate screen, no prompt after them.
     assert_eq!(
         capture.transcript(),
