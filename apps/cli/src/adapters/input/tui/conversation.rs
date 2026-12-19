@@ -1313,6 +1313,10 @@ impl Conversation {
                             &summary,
                             true,
                             op.started.elapsed(),
+                            crate::application::chat::pending_bytes(
+                                &pending.submission.request,
+                                &pending.mentioned.attached,
+                            ),
                         )),
                     )
                 });
@@ -1387,6 +1391,7 @@ impl Conversation {
                             &summary,
                             false,
                             op.started.elapsed(),
+                            0,
                         )),
                     ) {
                         let line = self.operation.take().unwrap().line;

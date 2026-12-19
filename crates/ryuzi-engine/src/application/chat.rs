@@ -73,6 +73,15 @@ fn context_size(messages: &[Message], anchor: ContextAnchor, pending_bytes: usiz
     tokens.saturating_add(bytes.div_ceil(4) as u64)
 }
 
+/// The bytes a submission adds that are not yet in the history: the prompt and its files.
+pub fn pending_bytes(prompt: &Message, attached: &[context::Attachment]) -> usize {
+    inspection::text(prompt).len()
+        + attached
+            .iter()
+            .map(|file| file.numbered.len())
+            .sum::<usize>()
+}
+
 /// Context sizes on the two sides of a persisted compaction boundary.
 #[derive(Clone, Copy, Debug)]
 pub struct CompactionMetadata {
@@ -83,19 +92,23 @@ pub struct CompactionMetadata {
 }
 
 impl CompactionMetadata {
+    /// `pending_bytes` is a submission that waits for the compaction before a prompt: the
+    /// comparator records that prompt first and keeps it, so both counts include it
+    /// (f07-24-auto/print-pct, preTokens 15017).
     pub fn new(
         messages: &[Message],
         anchor: ContextAnchor,
         summary: &str,
         automatic: bool,
         duration: std::time::Duration,
+        pending_bytes: usize,
     ) -> Self {
         let mut compacted = messages.to_vec();
         crate::domain::journal::compact(&mut compacted, summary.to_owned());
         Self {
             automatic,
-            pre_tokens: context_size(messages, anchor, 0),
-            post_tokens: context_size(&compacted, ContextAnchor::default(), 0),
+            pre_tokens: context_size(messages, anchor, pending_bytes),
+            post_tokens: context_size(&compacted, ContextAnchor::default(), pending_bytes),
             duration_ms: duration.as_millis().try_into().unwrap_or(u64::MAX),
         }
     }
@@ -1786,14 +1799,13 @@ impl Chat {
         let model = self.session.context_model().ok()?;
         let (provider, credential) = self.route(&model.provider).ok()?;
         let limits = provider.compaction_limits(&model.id, &credential, settings.max_context);
-        let bytes = inspection::text(prompt).len()
-            + attached
-                .iter()
-                .map(|file| file.numbered.len())
-                .sum::<usize>();
         if !settings.reached(
             limits,
-            context_size(self.history(), self.session.context_anchor, bytes),
+            context_size(
+                self.history(),
+                self.session.context_anchor,
+                pending_bytes(prompt, attached),
+            ),
         ) {
             return None;
         }
@@ -1873,12 +1885,13 @@ impl Chat {
             .clone_from(&reopened.restored_skills);
     }
 
-    /// Apply the same boundary live as a restart reads from the journal.
+    /// The context sizes of a boundary that `summary` is about to make.
     pub fn compaction_metadata(
         &self,
         summary: &str,
         automatic: bool,
         duration: std::time::Duration,
+        pending_bytes: usize,
     ) -> CompactionMetadata {
         CompactionMetadata::new(
             self.history(),
@@ -1886,9 +1899,11 @@ impl Chat {
             summary,
             automatic,
             duration,
+            pending_bytes,
         )
     }
 
+    /// Apply the same boundary live as a restart reads from the journal.
     pub fn compact(&mut self, summary: String) -> Vec<&str> {
         self.session.compact(summary);
         if let Some(inventory) = &self.inventory {

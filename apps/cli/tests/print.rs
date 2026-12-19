@@ -4475,6 +4475,74 @@ fn auto_compact_print_repeats_the_compacting_status_while_the_summary_waits() {
     assert_eq!(mock.finish().len(), 10);
 }
 
+/// f07-24-auto/print-pct and followup/print-error-empty: the comparator records the prompt
+/// before the compaction, so its boundary counts it: preTokens 15017 is the last reply's 12 + 5
+/// tokens and the 60000-byte prompt at four bytes a token. The kept prompt counts after it too.
+#[test]
+fn auto_compact_print_counts_the_pending_prompt_in_the_boundary() {
+    let dirs = FreshDirs::new();
+    let mock = MockProvider::start_with(
+        dirs.harness(),
+        &[
+            "--respond",
+            "reply:Reply one.",
+            "--respond",
+            "reply:Reply two.",
+            "--respond",
+            "reply:<summary>Short.</summary>",
+            "--respond",
+            "reply:After.",
+        ],
+    );
+    let prompt = "alpha ".repeat(10_000);
+    for (i, stdin) in ["", "", prompt.as_str()].into_iter().enumerate() {
+        let mut args = vec!["-p"];
+        if i < 2 {
+            args.push(["One.", "Two."][i]);
+        }
+        args.extend(["--output-format", "stream-json", "--verbose"]);
+        if i != 0 {
+            args.push("--continue");
+        }
+        let mut command = dirs.command(&args);
+        command
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env("RYUZI_AUTO_COMPACT_WINDOW", "150000")
+            .env("RYUZI_AUTOCOMPACT_PCT_OVERRIDE", "1");
+        let output = feed(&mut command, stdin);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if i == 2 {
+            let boundary = String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                .find(|record| record["subtype"] == "compact_boundary")
+                .unwrap();
+            assert_eq!(boundary["compact_metadata"]["pre_tokens"], 15017);
+            assert!(
+                boundary["compact_metadata"]["post_tokens"]
+                    .as_u64()
+                    .unwrap()
+                    > 15000
+            );
+        }
+    }
+    assert_eq!(mock.finish().len(), 4);
+    let saved = auto_compact_records(&dirs);
+    let journal = saved
+        .iter()
+        .find(|record| record["subtype"] == "compact_boundary")
+        .unwrap();
+    assert_eq!(journal["compactMetadata"]["preTokens"], 15017);
+    assert!(journal["compactMetadata"]["postTokens"].as_u64().unwrap() > 15000);
+}
+
 fn auto_compact_print_exhaustion(partial: bool) {
     let dirs = FreshDirs::new();
     std::fs::write(dirs.dir("config").join("settings.json"), PRICED).unwrap();

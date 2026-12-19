@@ -1263,6 +1263,7 @@ fn run<E: Effects>(
                                             &summary,
                                             true,
                                             started.elapsed(),
+                                            0,
                                         );
                                         save_compaction(summary.clone(), metadata)?;
                                         let record = journal.as_ref().map_or_else(

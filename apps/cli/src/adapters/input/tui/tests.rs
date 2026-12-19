@@ -4958,6 +4958,11 @@ fn auto_compact_marks_the_shell_boundary_automatic() {
         .map(|record| {
             assert_eq!(record["compactMetadata"]["trigger"], "auto");
             assert!(record.get("trigger").is_none());
+            // The waiting prompt counts on both sides, as the comparator records it before the
+            // compaction (f07-24-auto/print-pct): 400000 bytes at four a token.
+            for key in ["preTokens", "postTokens"] {
+                assert!(record["compactMetadata"][key].as_u64().unwrap() >= 100_000);
+            }
             record["compactMetadata"]["trigger"].clone()
         })
         .collect();

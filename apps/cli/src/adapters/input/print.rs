@@ -243,11 +243,12 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         }
         let mut initialized = false;
         let settings = crate::adapters::output::settings::auto_compact(root.as_deref());
-        if let Some(summary) = self.session.chat.automatic_compaction(
-            &settings,
-            &Message::User(prompt.to_owned()),
-            attached,
-        ) {
+        let pending = Message::User(prompt.to_owned());
+        if let Some(summary) = self
+            .session
+            .chat
+            .automatic_compaction(&settings, &pending, attached)
+        {
             let path = session.recorder().transcript_path();
             let started = Instant::now();
             let stream = output == OutputFormat::StreamJson;
@@ -293,10 +294,12 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                         path.as_deref(),
                         &summary.request.messages,
                     ) {
-                        let metadata =
-                            self.session
-                                .chat
-                                .compaction_metadata(&text, true, started.elapsed());
+                        let metadata = self.session.chat.compaction_metadata(
+                            &text,
+                            true,
+                            started.elapsed(),
+                            chat::pending_bytes(&pending, attached),
+                        );
                         let mut recorder = session.recorder();
                         recorder
                             .message_with(
