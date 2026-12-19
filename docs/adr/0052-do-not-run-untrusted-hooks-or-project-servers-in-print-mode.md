@@ -37,6 +37,8 @@ A hook's ask under PreToolUse is put to the person in the shell as the call's pe
 
 Esc while a PostToolUse hook runs stops the hook; the call it follows keeps its result. The notice when no shell program is found or a matcher cannot be tested is Ryuzi's own sentence (`Progress::not_run` in `crates/ryuzi-engine/src/application/hooks.rs`), shown as a transcript notice once per Session, and again at the first tool call after the Session identifier changes (/clear or a resume); print mode writes the same sentence to stderr. Unchanged: no shell program means no hooks run, and hooks are read once at launch.
 
+**Amended 2026-12-19 — plugin hooks in print mode.** Print mode runs a loaded plugin's command hooks when the user or managed settings enable it or the command line names it with `--plugin-dir`. When only project or local settings enable it, print mode runs its hooks after trust. Before trust, the notice for the deciding settings file counts the plugin's hook commands together with the file's own commands. The plugin stays listed in `init`. See the installed case in [enabled plugins](../../tests/fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json) and the trust checks in `apps/cli/tests/plugins.rs`.
+
 ## Options not chosen
 
 None recorded.

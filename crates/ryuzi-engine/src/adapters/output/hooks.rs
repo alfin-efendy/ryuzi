@@ -1,4 +1,4 @@
-//! The settings' and inline plugins' command hooks of print mode and the
+//! The settings' and plugins' command hooks of print mode and the
 //! interactive shell (ADRs 0046 and 0052).
 use std::env;
 use std::fs;
@@ -22,7 +22,7 @@ use crate::application::hooks::{
 use crate::application::retry::Interrupt;
 use crate::application::tools::{bash, Change, RunningShell};
 use crate::domain::action::ToolUse;
-use crate::domain::plugin::{name, Inventory};
+use crate::domain::plugin::{name, Inventory, Scope, Source as PluginSource};
 use crate::domain::session::Message;
 use crate::domain::turn::{is_blank, is_whitespace};
 
@@ -257,28 +257,43 @@ impl Source {
     }
 }
 
+fn command_count(settings: &Value) -> usize {
+    [
+        "SessionStart",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "PostToolUseFailure",
+        "Stop",
+    ]
+    .into_iter()
+    .filter_map(|event| settings["hooks"][event].as_array())
+    .flatten()
+    .flat_map(command_handlers)
+    .count()
+}
+
 impl Commands {
     pub fn for_print(
         workspace: &Path,
         trusted: bool,
         loaded: &Inventory,
     ) -> (Self, Vec<(&'static str, usize)>) {
-        Self::read(workspace, trusted, loaded)
+        Self::read(workspace, trusted, loaded, Entrypoint::Print)
     }
 
-    /// The hooks the interactive shell runs: print mode's, from the same settings and under the
-    /// same trust rule, with the shell's entrypoint in their environment
+    /// The interactive shell reads the same settings and its inline plugins, with the
+    /// shell's entrypoint in their environment
     /// (fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json, hookEnvironment).
     pub fn for_shell(workspace: &Path, trusted: bool, loaded: &Inventory) -> Self {
-        let (mut commands, _) = Self::read(workspace, trusted, loaded);
-        commands.shell = true;
-        commands
+        Self::read(workspace, trusted, loaded, Entrypoint::Shell).0
     }
 
     fn read(
         workspace: &Path,
         trusted: bool,
         loaded: &Inventory,
+        entrypoint: Entrypoint,
     ) -> (Self, Vec<(&'static str, usize)>) {
         // settings-merge-print.json records both submit hooks but no source order.
         let files = [
@@ -287,7 +302,11 @@ impl Commands {
             Source::Workspace(settings::LOCAL_FILE),
         ];
         let mut withheld = Vec::new();
-        let mut commands = Self::default();
+        let empty = || Self {
+            shell: entrypoint == Entrypoint::Shell,
+            ..Self::default()
+        };
+        let mut commands = empty();
         let mut disabled = false;
         for source in files {
             let Some(settings) = source.read(workspace) else {
@@ -295,22 +314,7 @@ impl Commands {
             };
             if !may_run_hooks(source, trusted) {
                 if let Source::Workspace(file) = source {
-                    let count = [
-                        "SessionStart",
-                        "UserPromptSubmit",
-                        "PreToolUse",
-                        "PostToolUse",
-                        "PostToolUseFailure",
-                        "Stop",
-                    ]
-                    .into_iter()
-                    .filter_map(|event| settings["hooks"][event].as_array())
-                    .flatten()
-                    .flat_map(command_handlers)
-                    .count();
-                    if count > 0 {
-                        withheld.push((file, count));
-                    }
+                    withheld.push((file, command_count(&settings)));
                 }
                 continue;
             }
@@ -321,12 +325,23 @@ impl Commands {
             }
             commands.append(&settings, None);
         }
-        if disabled {
-            return (Self::default(), withheld);
-        }
         if let Some(profile) = profile::data_dir() {
-            for (plugin, file) in plugins::inline_hooks(loaded) {
-                let folder = format!("{}-inline", plugin.name);
+            for (plugin, file) in plugins::hook_files(loaded) {
+                if !trusted && plugin.withheld() {
+                    let source = match plugin.enabled.by {
+                        Some(Scope::Local) => settings::LOCAL_FILE,
+                        _ => settings::PROJECT_FILE,
+                    };
+                    if let Some((_, count)) = withheld.iter_mut().find(|(path, _)| *path == source)
+                    {
+                        *count += command_count(&file);
+                    }
+                    continue;
+                }
+                if disabled || (commands.shell && plugin.source != PluginSource::Inline) {
+                    continue;
+                }
+                let folder = format!("{}-{}", plugin.name, plugin.source.suffix());
                 if !name::is_plain_folder(&folder) {
                     continue;
                 }
@@ -338,6 +353,10 @@ impl Commands {
                     }),
                 );
             }
+        }
+        withheld.retain(|(_, count)| *count > 0);
+        if disabled {
+            return (empty(), withheld);
         }
         commands.resolve_shell();
         (commands, withheld)
@@ -355,12 +374,12 @@ impl Commands {
             ("Stop", None, &mut self.stop),
         ] {
             for group in settings["hooks"][event].as_array().into_iter().flatten() {
-                // Inline shell hooks are registered only for SessionStart, and no inline
-                // hook for Stop.
+                // The interactive shell takes inline shell commands only for SessionStart
+                // and does not register plugin Stop handlers.
                 let mut commands = command_handlers(group)
-                    .filter(|h| match (&plugin, event) {
-                        (None, _) | (_, "SessionStart") => true,
-                        (_, "Stop") => false,
+                    .filter(|h| match (self.shell, &plugin, event) {
+                        (false, _, _) | (_, None, _) | (_, _, "SessionStart") => true,
+                        (_, _, "Stop") => false,
                         _ => h.args.is_some(),
                     })
                     .peekable();
@@ -2335,19 +2354,25 @@ exit 2
     }
 
     #[test]
-    fn stop_is_not_read_from_an_inline_plugin() {
-        let mut commands = Commands::default();
-        commands.append(
-            &json!({"hooks":{"Stop":[{"hooks":[
-                {"type":"command","command":"helper","args":[]},
-                {"type":"command","command":"helper"}
-            ]}]}}),
-            Some(PluginEnv {
-                root: "plugin".into(),
-                data: "data".into(),
-            }),
-        );
-        assert!(commands.stop.is_empty());
+    fn plugin_stop_commands_run_in_print_only() {
+        let settings = json!({"hooks":{"Stop":[{"hooks":[
+            {"type":"command","command":"helper","args":[]},
+            {"type":"command","command":"helper"}
+        ]}]}});
+        for shell in [true, false] {
+            let mut commands = Commands {
+                shell,
+                ..Default::default()
+            };
+            commands.append(
+                &settings,
+                Some(PluginEnv {
+                    root: "plugin".into(),
+                    data: "data".into(),
+                }),
+            );
+            assert_eq!(commands.stop.len(), if shell { 0 } else { 2 });
+        }
     }
 
     #[test]

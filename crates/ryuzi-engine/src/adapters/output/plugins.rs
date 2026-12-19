@@ -54,7 +54,7 @@ pub(super) fn environment<'a>(root: &'a str, data: &'a str) -> [(&'static str, &
 /// `--plugin-dir` folder that fails to load is reported unless an `enabledPlugins` false hides it
 /// (`plugin::hides_failure`). Nothing is written: the comparator makes a plugin's
 /// `data/{name}-{market}` folder only when one of its hooks runs (evidence
-/// 8460b317-c0a0-413d-bac5-98d350b3115f), which a later plugin ticket covers.
+/// 8460b317-c0a0-413d-bac5-98d350b3115f).
 pub fn load(workspace: &Path, dirs: &[String], trusted: bool) -> Inventory {
     let data_dir = profile::data_dir();
     load_with(workspace, data_dir.as_deref(), dirs, true, trusted)
@@ -63,19 +63,17 @@ pub fn load(workspace: &Path, dirs: &[String], trusted: bool) -> Inventory {
 /// The inventory counts handlers. Read their display fields only for loaded plugins.
 pub fn hooks(loaded: &Inventory) -> Vec<settings::hooks::Hook> {
     let mut records = Vec::new();
-    for plugin in loaded.plugins.iter().filter(|plugin| plugin.hooks > 0) {
-        if let Some(file) = read_json(&plugin.root.join("hooks/hooks.json")) {
-            let source = settings::hooks::Source::Plugin(plugin.name.clone());
-            settings::hooks::collect(&file, source, &mut records);
-        }
+    for (plugin, file) in hook_files(loaded) {
+        let source = settings::hooks::Source::Plugin(plugin.name.clone());
+        settings::hooks::collect(&file, source, &mut records);
     }
     records
 }
 
-/// Only plugins explicitly named on the command line supply print hooks (ADR 0052).
-pub(super) fn inline_hooks(loaded: &Inventory) -> impl Iterator<Item = (&Plugin, Value)> {
+/// Hook declarations for display, counting or execution. The caller applies ADR 0052 before running any.
+pub(super) fn hook_files(loaded: &Inventory) -> impl Iterator<Item = (&Plugin, Value)> {
     loaded.plugins.iter().filter_map(|plugin| {
-        if plugin.source != Source::Inline || plugin.hooks == 0 {
+        if plugin.hooks == 0 {
             return None;
         }
         let file = read_json(&plugin.root.join("hooks/hooks.json"))?;
