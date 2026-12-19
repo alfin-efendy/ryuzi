@@ -1687,9 +1687,8 @@ fn remedy(key: &str, state_file: &str) -> String {
     )
 }
 
-/// The lines written before the request about the hooks and MCP servers print mode withholds from
-/// the `plugins` that only an untrusted Workspace's own settings file enables (ADR 0052), one for
-/// each kind a plugin has, in the form of ADR 0005's notices.
+/// Withheld plugin servers keep their own notice. Withheld hooks are counted with the
+/// settings file that enables the plugin (ADR 0052).
 pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) -> Vec<String> {
     let remedy = remedy(key, state_file);
     let mut notices = Vec::new();
@@ -1698,18 +1697,13 @@ pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) 
             Some(Scope::Local) => LOCAL_FILE,
             _ => PROJECT_FILE,
         };
-        let kinds = [
-            (plugin.hooks, "hook", "hooks"),
-            (plugin.servers, "MCP server", "MCP servers"),
-        ];
-        for (count, one, many) in kinds {
-            if count > 0 {
-                let noun = if count == 1 { one } else { many };
-                notices.push(format!(
-                    "Ignoring {count} {noun} from plugin {}, which {file} enables: {remedy}",
-                    plugin.key()
-                ));
-            }
+        let count = plugin.servers;
+        if count > 0 {
+            let noun = if count == 1 { "server" } else { "servers" };
+            notices.push(format!(
+                "Ignoring {count} MCP {noun} from plugin {}, which {file} enables: {remedy}",
+                plugin.key()
+            ));
         }
     }
     notices
@@ -2711,7 +2705,7 @@ mod tests {
     }
 
     #[test]
-    fn withheld_plugins_name_their_hooks_servers_and_the_file_that_enables_them() {
+    fn withheld_plugin_notices_only_name_servers_after_hooks_are_counted_by_file() {
         use crate::domain::plugin::{Enabled, Source};
         let remedy = "this workspace has not been trusted. Run Ryuzi interactively here once and \
                       accept the trust dialog, or set projects[\"D:/w\"].hasTrustDialogAccepted: \
@@ -2738,19 +2732,10 @@ mod tests {
         ];
         assert_eq!(
             withheld_plugin_notices(&plugins, "D:/w", "f"),
-            [
-                format!(
-                    "Ignoring 1 hook from plugin a@m, which .ryuzi/settings.json enables: {remedy}"
-                ),
-                format!(
-                    "Ignoring 2 MCP servers from plugin a@m, which .ryuzi/settings.json enables: \
+            [format!(
+                "Ignoring 2 MCP servers from plugin a@m, which .ryuzi/settings.json enables: \
                      {remedy}"
-                ),
-                format!(
-                    "Ignoring 3 hooks from plugin b@m, which .ryuzi/settings.local.json enables: \
-                     {remedy}"
-                ),
-            ]
+            ),]
         );
     }
 
