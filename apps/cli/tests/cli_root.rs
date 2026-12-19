@@ -637,6 +637,22 @@ fn help_operand_is_a_prompt_as_its_fixture_records() {
     }
 }
 
+#[test]
+fn only_the_root_help_prompt_accepts_one_extra_operand() {
+    for argv in [
+        &["hello", "world"][..],
+        &["hello", "help"],
+        &["help", "mcp", "extra"],
+        &["-p", "hello", "world"],
+        &["-p", "help", "mcp"],
+    ] {
+        let output = common::run_in_fresh_pipe(argv);
+        assert_eq!(output.status.code(), Some(1), "{argv:?}");
+        assert_text(&output.stderr, "ryuzi: unsupported invocation\n");
+        assert_text(&output.stdout, "");
+    }
+}
+
 /// `-pc` and `-cp` with a prompt after a first run in the same working directory continue that
 /// Session: its request carries the first exchange before the new prompt, and the result names
 /// the first run's Session. With no earlier Session the same argument list starts a fresh one.
