@@ -23,14 +23,14 @@ use serde_json::{json, Value};
 
 use super::{
     cli, debug, error_result, fail, failure, failure_usage, is_unanswered, json_line, model_counts,
-    ms, object, run_id, string, subagent_stats, uuid_v4, Configured, End, Failure, Held, Pending,
-    Priced, Turn, INTERRUPTED,
+    ms, object, run_id, string, subagent_stats, uuid_v4, Configured, End, Failure, Pending, Priced,
+    Turn, INTERRUPTED,
 };
 use crate::adapters::output::anthropic::tool_result_json;
 use crate::adapters::output::{mcp, process};
 use crate::application::chat::CredentialMask;
 use crate::application::driver::{self, HookProgress};
-use crate::application::hooks::{Meta, Outcome, Progress};
+use crate::application::hooks::{Approval, Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
 use crate::application::session::CompactionBoundary;
 use crate::application::tools::{
@@ -257,7 +257,6 @@ impl Records {
         &mut self,
         run: &mut Configured<P, E>,
         pending: Pending,
-        session: &Held<'_, E>,
         started: Instant,
         notified: Option<&Notification>,
     ) -> Result<End, ExitCode> {
@@ -332,7 +331,7 @@ impl Records {
             }
             _ => {}
         });
-        let prices = &session.turns;
+        let prices = &run.session.turns;
         // The origin names the run of the task whose end started the Turn, a background
         // command's or a background sub-agent's
         // (fixtures/background/bg-start-1-print.json, resultRecords[1].origin). A sub-agent's
@@ -715,6 +714,7 @@ impl Records {
         hook: Meta,
         subagent: Option<&agent::Subagent>,
     ) {
+        let hook = reported(call, hook);
         if let Report::Ran {
             shell: Some(run), ..
         } = report
@@ -1797,7 +1797,22 @@ pub(super) fn session_title_changed(session: &str, title: &str) {
 /// is not in simple mode (`RYUZI_SIMPLE`) (fixtures/print/stream-json-plugin-install.json, the
 /// sync, sync-zero, sync-simple and sync-simple-zero cases).
 pub(super) fn installs_plugins(var: impl Fn(&str) -> Option<String>) -> bool {
-    debug::truthy(var("RYUZI_SYNC_PLUGIN_INSTALL")) && !debug::truthy(var("RYUZI_SIMPLE"))
+    debug::truthy(var("RYUZI_SYNC_PLUGIN_INSTALL")) && !simple(&var)
+}
+
+/// Whether the run is in simple mode: `RYUZI_SIMPLE` is `1`, `true`, `yes` or `on`
+/// (fixtures/print/stream-json-ui-invalidate.json, the simple cases and their controls).
+pub(super) fn simple(var: impl Fn(&str) -> Option<String>) -> bool {
+    debug::truthy(var("RYUZI_SIMPLE"))
+}
+
+/// Writes system/ui_invalidate with event `ui.render` for the Session `session`: with the hooks
+/// off, in simple mode or by disableAllHooks, once, just before the run's first system/init, with
+/// no plugin UI host (fixtures/print/stream-json-ui-invalidate.json;
+/// fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, cases 0 to 3).
+pub(super) fn ui_invalidate(session: &str) {
+    let record = json!({"type":"system","subtype":"ui_invalidate","event":"ui.render"});
+    system(record, session);
 }
 
 /// Writes system/plugin_install with `status` (`started` or `completed`) for the Session
@@ -1994,6 +2009,30 @@ impl Hooks {
                 ("written_at", string(&now())),
             ]));
         }
+    }
+}
+
+/// How print reports an approval nobody answered and no hook gave a verdict on: a
+/// system/permission_denied notice and the rejection's meta only for the cases recorded, a main
+/// Turn's Bash path approval in the Workspace or Write edit approval in default mode
+/// (print/stream-json-permission-decision.json;
+/// authorization/stream-permission-records-print.json, spr-default-none); every other one as an
+/// ordinary refusal.
+fn reported(call: &ToolUse, hook: Meta) -> Meta {
+    match hook {
+        Meta::Unasked {
+            approval,
+            mode: Mode::Default,
+            child: false,
+        } if matches!(
+            (call.name.as_str(), approval),
+            ("Bash", Approval::ShellPath) | ("Write", Approval::Edit)
+        ) =>
+        {
+            Meta::Unanswered
+        }
+        Meta::Unasked { .. } => Meta::Ordinary,
+        hook => hook,
     }
 }
 

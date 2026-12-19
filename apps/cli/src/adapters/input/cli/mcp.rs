@@ -145,7 +145,7 @@ mod serve {
 
     use crate::adapters::output::{assembly::Disk, settings, tools::Local};
     use crate::application::assembly;
-    use crate::application::session::{Opener, Reopen};
+    use crate::application::session::Reopen;
     use crate::application::tools::{Actions, TOOLS};
     use crate::domain::session::Entrypoint;
     use crate::identity;
@@ -257,7 +257,7 @@ mod serve {
             &grants,
             &settings.sources,
             None,
-            assembly::Opening::Launch(Opener::Print, &Reopen::New),
+            assembly::Opening::Launch(Entrypoint::Print, &Reopen::New),
             true,
             Local::new(var, true),
             &Disk,

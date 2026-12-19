@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/19
 type: story
 title: "A first launch shows the theme picker and the other first-run screens"
-status: ready-for-agent
+status: done
 blocked_by: [17]
 covers: [R1, R73]
 areas: [terminal/first-run]

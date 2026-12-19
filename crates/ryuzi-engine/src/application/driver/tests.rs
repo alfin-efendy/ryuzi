@@ -229,21 +229,12 @@ fn turn(
     actions: Option<(SharedActions<Ran>, Option<TurnHooks>)>,
     kept: &Kept,
 ) -> Turn<Ran> {
-    let outgoing = chat.submit(prompt).unwrap();
-    let log = Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor)));
-    Turn {
-        options: Options::default(),
-        outgoing,
-        prompt: Some(prompt.into()),
-        prompt_hooks_ran: false,
-        interrupt: None,
-        recorded: Message::User(prompt.into()),
-        mode: Mode::Default,
-        attached: Vec::new(),
+    turn_of(
+        chat,
+        prompt,
         actions,
-        journal: Some(Arc::new(Mutex::new(Recorder::new(Box::new(kept.clone()))))),
-        log,
-    }
+        Some(Arc::new(Mutex::new(Recorder::new(Box::new(kept.clone()))))),
+    )
 }
 
 /// Runs `turn` on a thread of its own: its events and whether its prompt was recorded.
@@ -679,22 +670,14 @@ fn an_interrupt_ends_the_wait_for_a_permission_answer_and_gives_the_saved_messag
 fn an_interrupt_before_the_prompt_is_recorded_is_still_stopping_until_it_is() {
     let provider = provider(vec![vec![text("never")]]);
     let mut chat = signed_in(&provider);
-    let outgoing = chat.submit("hello").unwrap();
     let (release, gate) = mpsc::channel();
     let journal = Recorder::new(Box::new(Gated(Mutex::new(Some(gate)))));
-    let turn = Turn::<Ran> {
-        options: Options::default(),
-        log: Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor))),
-        outgoing,
-        prompt: Some("hello".into()),
-        prompt_hooks_ran: false,
-        interrupt: None,
-        recorded: Message::User("hello".into()),
-        mode: Mode::Default,
-        attached: Vec::new(),
-        actions: None,
-        journal: Some(Arc::new(Mutex::new(journal))),
-    };
+    let turn = turn_of::<Ran>(
+        &mut chat,
+        "hello",
+        None,
+        Some(Arc::new(Mutex::new(journal))),
+    );
     let mut handle = Handle::new(environment());
     let submitted = handle.submit(turn);
     assert_eq!(handle.interrupt(), Interrupted::Stopping);
@@ -730,6 +713,39 @@ fn waiting_for_the_record_preserves_the_failure_for_an_interrupt() {
     let failure = handle.recorded().unwrap_err();
     assert!(matches!(failure, PromptFailure::Blocked(_)));
     assert_eq!(handle.interrupt(), Interrupted::Failed(failure));
+}
+
+#[test]
+fn queued_turns_keep_the_journal_bound_at_submit() {
+    let mut held = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["main-model"],
+        Some("main-model"),
+    );
+    let release = held.hold_prompt("first");
+    let provider = held.shared();
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::<Ran>::new(environment());
+    let first = Prompts::default();
+    let second = Prompts::default();
+    let mut submit = |chat: &mut Chat, prompt, journal| {
+        let turn = recorded_in(chat, prompt, journal);
+        handle.journal = turn.journal;
+        handle.submit_prompt(turn.input)
+    };
+    let running = submit(&mut chat, "first", &first);
+    eventually(|| provider.requests().len() == 1);
+    chat.fail();
+    let queued = submit(&mut chat, "second", &second);
+    chat.fail();
+    let last = submit(&mut chat, "third", &first);
+    release.send(vec![text("done")]).unwrap();
+    for submitted in [running, queued, last] {
+        until_end(&submitted.events, &mut |_| None).1.unwrap();
+    }
+    assert_eq!(*first.0.lock().unwrap(), [Some(Mode::Default); 2]);
+    assert_eq!(*second.0.lock().unwrap(), [Some(Mode::Default)]);
 }
 
 #[test]
@@ -996,7 +1012,7 @@ fn limited(
 ) -> Limited {
     let kept = Kept::default();
     let mut turn = turn(chat, prompt, Some((actions, None)), &kept);
-    turn.options = options;
+    turn.input.options = options;
     let submitted = handle.submit(turn);
     let mut seen = Vec::new();
     loop {
@@ -1415,7 +1431,7 @@ fn a_turn_without_actions_still_enforces_its_budget() {
     let mut handle = Handle::new(environment());
     handle.price_with(prices(false));
     let mut turn = turn(&mut chat, "hello", None, &Kept::default());
-    turn.options = budget("0.0001");
+    turn.input.options = budget("0.0001");
     let submitted = handle.submit(turn);
     loop {
         if let Event::End { result, spent, .. } = submitted.events.recv_timeout(WAIT).unwrap() {
@@ -1446,7 +1462,7 @@ fn a_turn_without_actions_refuses_an_unmetered_follow_up() {
     let mut handle = Handle::new(environment());
     handle.price_with(prices(false));
     let mut turn = turn(&mut chat, "hello", None, &Kept::default());
-    turn.options = budget("0.01");
+    turn.input.options = budget("0.01");
     let submitted = handle.submit(turn);
     let (_, result) = until_end(&submitted.events, &mut |_| None);
     assert!(matches!(result, Err(TurnError::Invalid(why)) if why == pricing::UNMETERED_FOLLOW_UP));
@@ -1655,7 +1671,7 @@ fn a_turn_without_actions_can_fall_back_after_an_overload() {
     let mut chat = signed_in_to(overloaded.clone());
     let mut handle = Handle::new(environment());
     let mut turn = turn(&mut chat, "hello", None, &Kept::default());
-    turn.options.fallback = Some("backup".into());
+    turn.input.options.fallback = Some("backup".into());
     let submitted = handle.submit(turn);
     let (seen, result) = until_end(&submitted.events, &mut |_| None);
     assert!(result.unwrap().is_none());
@@ -1913,7 +1929,7 @@ fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
         }));
         let mut handle = Handle::new(environment());
         let mut turn = recorded_in(&mut chat, "read", &prompts);
-        turn.actions = Some((Arc::new(Mutex::new(actions)), None));
+        turn.actions = Some(Arc::new(Mutex::new(actions)));
         let submitted = handle.submit(turn);
         until_end(&submitted.events, &mut |_| Some(Answer::Yes))
             .1
@@ -1949,22 +1965,14 @@ impl super::super::session::Journal for Prompts {
 
 /// A Turn of `prompt` recorded in `prompts`.
 fn recorded_in(chat: &mut Chat, prompt: &str, prompts: &Prompts) -> Turn<Ran> {
-    let outgoing = chat.submit(prompt).unwrap();
-    Turn {
-        options: Options::default(),
-        log: Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor))),
-        outgoing,
-        prompt: Some(prompt.into()),
-        prompt_hooks_ran: false,
-        interrupt: None,
-        recorded: Message::User(prompt.into()),
-        mode: Mode::Default,
-        attached: Vec::new(),
-        actions: None,
-        journal: Some(Arc::new(Mutex::new(Recorder::new(Box::new(
+    turn_of(
+        chat,
+        prompt,
+        None,
+        Some(Arc::new(Mutex::new(Recorder::new(Box::new(
             prompts.clone(),
         ))))),
-    }
+    )
 }
 
 /// The prompt's record carries the Session's mode for both clients.
@@ -1976,7 +1984,7 @@ fn the_prompt_record_carries_the_mode_only_when_the_session_records_it() {
     let mut handle = Handle::new(environment());
     for mode in [Mode::Default, Mode::AcceptEdits] {
         let mut turn = recorded_in(&mut chat, "hello", &prompts);
-        turn.mode = mode;
+        turn.input.mode = mode;
         let submitted = handle.submit(turn);
         until_end(&submitted.events, &mut |_| None).1.unwrap();
         chat.fail();
@@ -2152,16 +2160,23 @@ fn turn_of<E: Effects>(
     journal: Option<SharedRecorder>,
 ) -> Turn<E> {
     let outgoing = chat.submit(prompt).unwrap();
+    let (actions, hooks) = match actions {
+        Some((actions, hooks)) => (Some(actions), hooks),
+        None => (None, None),
+    };
     Turn {
-        options: Options::default(),
-        log: Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor))),
-        outgoing,
-        prompt: Some(prompt.into()),
-        prompt_hooks_ran: false,
-        interrupt: None,
-        recorded: Message::User(prompt.into()),
-        mode: Mode::Default,
-        attached: Vec::new(),
+        input: Submission {
+            options: Options::default(),
+            log: Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor))),
+            outgoing,
+            prompt: Some(prompt.into()),
+            prompt_hooks_ran: false,
+            interrupt: None,
+            recorded: Message::User(prompt.into()),
+            mode: Mode::Default,
+            attached: Vec::new(),
+            hooks,
+        },
         actions,
         journal,
     }
@@ -2392,7 +2407,7 @@ fn the_end_names_the_model_that_answered_after_a_fallback_or_a_combo() {
     });
     let mut chat = signed_in_to(overloaded);
     let mut fallback = turn(&mut chat, "hello", actions(), &Kept::default());
-    fallback.options.fallback = Some("backup".into());
+    fallback.input.options.fallback = Some("backup".into());
     let submitted = handle.submit(fallback);
     assert_eq!(ended_on(&submitted), model("anthropic", "backup"));
 
@@ -2613,7 +2628,7 @@ fn user_prompt_submit_run_before_the_turn_runs_once_and_its_context_follows_the_
     let turn_hooks = session.turn(transcript.clone(), "prompt-1".into(), None);
     let actions = Some((print_actions(&Ran::default()), Some(turn_hooks)));
     let mut flagged = turn(&mut chat, "hello", actions, &kept);
-    flagged.prompt_hooks_ran = true;
+    flagged.input.prompt_hooks_ran = true;
     let mut handle = Handle::new(environment());
     let ran = handle.submit(flagged);
     let (seen, result) = until_end(&ran.events, &mut |_| None);
@@ -2688,7 +2703,7 @@ fn a_notification_turn_runs_tool_hooks_without_prompt_or_stop_hooks() {
         Some(turn_hooks(hooks.clone())),
     );
     let mut notification = turn_of(&mut chat, "Task ended.", Some(actions), None);
-    notification.prompt = None;
+    notification.input.prompt = None;
     let mut handle = Handle::new(environment());
     let submitted = handle.submit(notification);
     let (_, result) = until_end(&submitted.events, &mut |_| None);
@@ -2878,7 +2893,7 @@ fn a_turn_stopped_by_the_clients_own_interrupt_keeps_its_results_open() {
     let actions = Some((bash_actions(effects, true), None));
     let mut turn = turn_of(&mut chat, "install it", actions, Some(journal));
     let client = Interrupt::default();
-    turn.interrupt = Some(client.clone());
+    turn.input.interrupt = Some(client.clone());
     let mut handle = Handle::new(environment());
     let submitted = handle.submit(turn);
     let mut seen = Vec::new();
@@ -2952,7 +2967,7 @@ fn the_clients_own_interrupt_stops_the_turns_running_hook() {
     let actions = Some((bash_actions(Ran::default(), true), Some(hooks)));
     let mut turn = turn_of(&mut chat, "install it", actions, None);
     let client = Interrupt::default();
-    turn.interrupt = Some(client.clone());
+    turn.input.interrupt = Some(client.clone());
     let mut handle = Handle::new(environment());
     let submitted = handle.submit(turn);
     loop {
@@ -3194,7 +3209,7 @@ fn print_logs_a_turn_even_when_interrupted_before_its_first_request() {
     let mut turn = turn(&mut chat, "hello", actions, &Kept::default());
     let interrupt = Interrupt::default();
     interrupt.set();
-    turn.interrupt = Some(interrupt);
+    turn.input.interrupt = Some(interrupt);
     let submitted = handle.submit(turn);
     handle.recorded().unwrap();
     let end = submitted.events.recv_timeout(WAIT);
@@ -3220,7 +3235,7 @@ fn print_reports_a_refused_account_before_the_next_target_and_the_debug_end() {
     let (mut chat, second) = refusing_combo();
     let actions = Some((print_actions(&Ran::default()), None));
     let mut turn = turn(&mut chat, "hello", actions, &Kept::default());
-    turn.interrupt = Some(Interrupt::default());
+    turn.input.interrupt = Some(Interrupt::default());
     let submitted = handle.submit(turn);
     // A slow client can leave every unacknowledged event queued until the owner finishes.
     let mut queued = Vec::new();
@@ -3266,7 +3281,7 @@ fn print_can_leave_background_ends_until_after_the_stream_for_text_and_json() {
         Some((actions.clone(), None)),
         Some(journal),
     );
-    turn.options.defer_background_ends = true;
+    turn.input.options.defer_background_ends = true;
     let mut handle = Handle::new(environment());
     let submitted = handle.submit(turn);
     let (seen, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
@@ -3306,7 +3321,8 @@ fn print_records_a_plan_exit_then_the_unmarked_mode_as_the_recorder_does() {
     let mut chat = signed_in(&provider);
     let kept = Kept::default();
     let mut turn = turn(&mut chat, "go", Some((actions, None)), &kept);
-    turn.outgoing
+    turn.input
+        .outgoing
         .request
         .messages
         .insert(0, Message::System("Plan mode is active.".into()));

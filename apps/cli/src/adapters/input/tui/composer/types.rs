@@ -75,6 +75,8 @@ pub enum Effect {
     Exit,
     /// Switches to this renderer, run by this command.
     Switch(Renderer, String),
+    /// `Yes, try it` on the fullscreen offer: the trial of the fullscreen renderer.
+    TryFullscreen,
     /// Adds this entry to the transcript.
     Transcript(Entry),
     /// Submits this prompt.
@@ -84,6 +86,8 @@ pub enum Effect {
         line: String,
     },
     Memory,
+    /// Opens the theme picker of /theme.
+    Theme,
     Help(Vec<menu::HelpCommand>, bool),
     Usage,
     Status,
@@ -95,6 +99,11 @@ pub enum Effect {
     Rewind,
     Resume(Resume),
     Rename(String, String),
+    /// /color: its line and the colour it sets.
+    Color {
+        line: String,
+        color: String,
+    },
     Redraw,
     Context {
         line: String,
@@ -133,6 +142,8 @@ pub enum Effect {
     Permissions {
         line: String,
     },
+    /// `/terminal-setup`, typed as `line`.
+    TerminalSetup(String),
     /// `/add-dir <path>`, or bare `/add-dir` with `path` empty, typed as `line`.
     AddDirectory {
         path: String,

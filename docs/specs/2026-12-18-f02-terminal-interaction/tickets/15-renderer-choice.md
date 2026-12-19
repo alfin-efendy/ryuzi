@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/15
 type: story
 title: "The renderer variables and /tui follow their recordings"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R6, R7]
 areas: [terminal/renderer-choice]

@@ -39,6 +39,7 @@ impl Conversation {
         match self.panel.as_ref()? {
             Panel::Background(panel) => Some(panel.rows(width)),
             Panel::BackgroundExit(dialog) => Some(dialog.rows(width, &self.footer_shells)),
+            Panel::Offer(offer) => Some(offer.rows(width)),
             Panel::Status {
                 picker: Some(picker),
                 plans,
@@ -73,6 +74,7 @@ impl Conversation {
             Panel::Skills(panel) => Some(panel.rows(width, height)),
             Panel::ModelPicker(picker) => Some(picker.rows(width, height)),
             Panel::Effort(panel) => Some(panel.rows(width)),
+            Panel::Theme(picker) => Some(picker.rows(width, self.palette()).0),
             Panel::Transfer {
                 destination,
                 confirm,
@@ -122,6 +124,14 @@ impl Conversation {
             Panel::Key { name, secret, .. } => Some(key_rows(name, secret, width)),
             Panel::Permissions { panel, .. } => Some(panel.rows(width, self.host())),
             Panel::AddDir { dialog, .. } => Some(dialog.rows(width)),
+        }
+    }
+
+    /// The cells the open panel draws in a style of the theme: the theme picker's.
+    pub fn panel_styles(&self, width: usize) -> Vec<super::super::theme::Span> {
+        match &self.panel {
+            Some(Panel::Theme(picker)) => picker.rows(width, self.palette()).1,
+            _ => Vec::new(),
         }
     }
 

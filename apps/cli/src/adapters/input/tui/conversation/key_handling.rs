@@ -26,6 +26,12 @@ impl Conversation {
                     self.panel = None;
                 }
             }
+            Some(Panel::Offer(offer)) => {
+                if let Some(answer) = offer.key(key) {
+                    self.panel = None;
+                    self.offer_answer = Some(answer);
+                }
+            }
             Some(Panel::Status {
                 panel,
                 first_frame,
@@ -287,6 +293,24 @@ impl Conversation {
                     None => {}
                 }
             }
+            Some(Panel::Theme(picker)) => match picker.key(key) {
+                Some(super::super::theme::Decision::Cancel) => self.panel = None,
+                Some(super::super::theme::Decision::Choose(value)) => {
+                    self.panel = None;
+                    // The picker applies the theme for this Session even when saving fails.
+                    // Report that failure separately, as the comparator's saveFailed event does.
+                    if let Err(error) = crate::adapters::output::settings::set_user_theme(value) {
+                        debug::log(
+                            debug::Level::Error,
+                            &format!("Could not save the theme to user settings: {error}"),
+                        );
+                    }
+                    self.theme.set(value);
+                    let notice = format!("Theme set to {value}");
+                    self.context_notice("/theme".into(), notice, transcript);
+                }
+                None => {}
+            },
             Some(Panel::Collect(dialog)) => {
                 if dialog.key(key, size, transcript) {
                     self.panel = None;

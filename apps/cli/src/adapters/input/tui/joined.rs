@@ -17,6 +17,11 @@
 //! and a blank written after either lands on what follows it (on the emo-short header row of
 //! header-emoji-and-combining-paths-120x40.json it erased the flag and the thumb's tone).
 //!
+//! A row of the frame below a row that shows a flag, after it showed cells, is written whole as
+//! well: the capture shows the rows under a flag that ends at the right edge shifted, and the
+//! comparator's draft row there holds none of the draft's earlier cells
+//! (fixtures/terminal/editor-hint-graphemes-120x40.json, eh-flag).
+//!
 //! A row the frame leaves blank, after it showed cells, is written whole as well. The comparator
 //! erases such a row in line, and conhost sends the erased row on as one run of spaces from its
 //! first cell, as it sends a row of blank cells written whole
@@ -25,6 +30,11 @@
 //! cell blank in both frames would otherwise keep what the shift put there, and the fixture's
 //! transcript shows none of the draft's cells after the reply's frame. With nothing left on the
 //! row, no blank can land on what follows a combining mark or a skin tone.
+//!
+//! Where the tail runs past the row's end, the comparator's hint row shows the joiner in the
+//! emoji's cell, blank cells after it and no wrap (fixtures/terminal/editor-hint-graphemes-120x40.json,
+//! eh-zwj): the sequence is sent up to its joiner, when the frame shows nothing in the joiner's
+//! cell.
 //!
 //! A space that U+FE0F joins to the next character is written as the space alone. The
 //! comparator's frame keeps the selector in the space's cell and its writer sends the space
@@ -38,13 +48,6 @@
 //! where the comparator's row shows the modifier in two
 //! (fixtures/terminal/reply-wrap-and-markdown-more-120x40.json, space-mod-1f3fb).
 //!
-//! At a row's end (fixtures/terminal/editor-hint-graphemes-120x40.json): a joined emoji is sent
-//! only as far as the console draws it within the row, so that nothing of it lands on the next
-//! row, and no blank is then written over its tail past the last cell the frame shows on the row,
-//! so that the joiner keeps the cell the comparator's row shows it in (eh-zwj). The rows a frame
-//! changes below a row that shows a flag are written whole too: written cell by cell, a row under
-//! the hint row that ends with a flag kept a cell of the draft the frame had moved (eh-flag).
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
@@ -189,11 +192,12 @@ impl<B: Backend> Backend for Joined<B> {
             self.remember(x, y, cell);
             pending.insert((y, x), cell.clone());
         }
-        whole.extend(self.showing(&rows, false));
+        let flags = self.showing(&rows, false);
+        whole.extend(&flags);
         let still = self.showing(&rows, true);
         whole.extend(rows.difference(&still));
         // The rows the frame changes below a row that shows a flag are written whole as well.
-        if let Some(first) = self.showing(&rows, false).first().copied() {
+        if let Some(first) = flags.first().copied() {
             whole.extend(rows.range(first.saturating_add(1)..));
         }
         whole.retain(|y| drawn.contains(y));
@@ -223,14 +227,21 @@ impl<B: Backend> Backend for Joined<B> {
                 continue;
             }
             let from = x.saturating_add(cells(cell.symbol()));
-            let mut to = from.saturating_add(tail(cell.symbol())).min(columns);
-            let sent_cell = within(cell.clone(), columns.saturating_sub(x));
-            if sent_cell.symbol() != cell.symbol() {
+            let end = from.saturating_add(tail(cell.symbol()));
+            let mut to = end.min(columns);
+            // With room beyond an occupied joiner cell, the console takes the full
+            // sequence before the frame restores that cell. At the last column even
+            // an occupied joiner cell needs the cut.
+            let mut sent_cell = cell;
+            if end > columns
+                && (from.saturating_add(1) >= columns || !self.shown.contains_key(&(y, from)))
+            {
+                sent_cell = within(sent_cell, columns.saturating_sub(x));
                 // Cut at the row's end: past the last cell the frame shows on the row the
                 // joiner keeps its cell.
                 to = self
                     .shown
-                    .range((y, from)..(y, columns))
+                    .range((y, from.min(columns))..(y, columns))
                     .next_back()
                     .map_or(from, |((_, column), shown)| {
                         column.saturating_add(cells(shown.symbol()).max(1))
@@ -556,5 +567,72 @@ mod tests {
         // Nothing is written over a tail past the last cell the frame shows on the row.
         let written = draw(&mut backend, &[(7, WOMAN)]);
         assert_eq!(written, cells_of(&[(7, cut)]));
+    }
+
+    #[test]
+    fn a_tail_past_the_right_edge_keeps_the_joiner_beside_the_emoji() {
+        // fixtures/terminal/editor-hint-graphemes-120x40.json, eh-zwj: the hint's woman ends two
+        // cells before the edge, and the screen shows the joiner in her cell, the two cells after
+        // her blank and no wrap; the laptop is not sent, and the blank cells are left alone.
+        let mut backend = joined(120);
+        let written = draw(&mut backend, &[(116, WOMAN)]);
+        assert_eq!(written, cells_of(&[(116, "\u{1f469}\u{200d}")]));
+        // A cell the frame shows there is written again over the joiner.
+        let mut backend = joined(120);
+        draw(&mut backend, &[(118, "z")]);
+        let written = draw(&mut backend, &[(116, WOMAN)]);
+        assert_eq!(
+            written,
+            cells_of(&[(116, WOMAN), (118, " "), (119, " "), (118, "z")])
+        );
+    }
+
+    #[test]
+    fn a_row_below_a_flag_row_of_the_same_frame_is_written_whole() {
+        // fixtures/terminal/editor-hint-graphemes-120x40.json, eh-flag: the hint's flag ends at
+        // the right edge, and the capture shows the rows under it shifted; the comparator's
+        // draft row after Ctrl+J holds none of the draft's cells. Written by its changed cells,
+        // the row kept the draft's last letter.
+        let mut backend = joined(6);
+        let cells = |list: &[(u16, u16, &str)]| -> Vec<(u16, u16, Cell)> {
+            list.iter()
+                .map(|(x, y, symbol)| {
+                    let mut cell = Cell::EMPTY;
+                    cell.set_symbol(symbol);
+                    (*x, *y, cell)
+                })
+                .collect()
+        };
+        let first = cells(&[(0, 2, "a"), (1, 2, "b"), (2, 2, "c")]);
+        backend
+            .draw(first.iter().map(|(x, y, cell)| (*x, *y, cell)))
+            .unwrap();
+        backend.inner.written.clear();
+        let second = cells(&[(4, 1, FLAG), (0, 2, "x"), (1, 2, " "), (2, 2, " ")]);
+        backend
+            .draw(second.iter().map(|(x, y, cell)| (*x, *y, cell)))
+            .unwrap();
+        let row: Vec<(u16, String)> = backend
+            .inner
+            .written
+            .iter()
+            .filter(|(_, y, _)| *y == 2)
+            .map(|(x, _, symbol)| (*x, symbol.clone()))
+            .collect();
+        assert_eq!(
+            row,
+            cells_of(&[(0, "x"), (1, " "), (2, " "), (3, " "), (4, " "), (5, " ")])
+        );
+        // Without a flag above, the row is written by its changes.
+        let mut backend = joined(6);
+        backend
+            .draw(first.iter().map(|(x, y, cell)| (*x, *y, cell)))
+            .unwrap();
+        backend.inner.written.clear();
+        let third = cells(&[(4, 1, "z"), (0, 2, "x"), (1, 2, " "), (2, 2, " ")]);
+        backend
+            .draw(third.iter().map(|(x, y, cell)| (*x, *y, cell)))
+            .unwrap();
+        assert_eq!(backend.inner.written.len(), 4);
     }
 }

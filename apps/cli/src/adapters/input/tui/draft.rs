@@ -423,6 +423,17 @@ impl Draft {
         true
     }
 
+    pub(super) fn line_start(&self) -> usize {
+        self.text[..self.cursor]
+            .iter()
+            .rposition(|&c| c == '\n')
+            .map_or(0, |i| i + 1)
+    }
+
+    pub(super) fn move_to_line_start(&mut self) {
+        self.cursor = self.line_start();
+    }
+
     /// To the start of the cursor's row, or from there to the start of the row above
     /// (fixtures/terminal/composer-keys-queued-120x40.json).
     pub fn home(&mut self, width: usize) {

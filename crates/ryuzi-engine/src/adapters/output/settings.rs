@@ -1,8 +1,8 @@
 //! A Workspace's project settings file, `.ryuzi/settings.json` (ADR 0005), read only as far as
 //! opening the Workspace needs: whether it parses and whether it sets environment variables, and
 //! in print mode its environment values and the number of its allow rules. Also the user settings
-//! file, `settings.json` in the global data directory (ADR 0004), as far as its `tui` and `model`
-//! settings, and the `model` setting of the local, project and user settings files. The plugin
+//! file, `settings.json` in the global data directory (ADR 0004), as far as its `tui`, `theme` and
+//! `model` settings, and the `model` setting of the local, project and user settings files. The plugin
 //! settings of all three: `enabledPlugins`, and the marketplaces the user declares.
 
 pub mod hooks;
@@ -31,6 +31,24 @@ pub fn user_renderer() -> Renderer {
     renderer(tui.as_deref())
 }
 
+/// Check for an explicit choice in the very object being edited. Only a successful write
+/// completes the offer (chunk-y7wnvg18.js, wOl).
+pub fn save_renderer_trial(fullscreen: bool) -> io::Result<bool> {
+    let Some(file) = user_settings_file() else {
+        return Ok(false);
+    };
+    let mut saved = false;
+    change(&file, |settings| {
+        saved =
+            crate::domain::renderer::keeps_trial(true, fullscreen, settings.contains_key("tui"));
+        if saved {
+            set_tui(settings, Renderer::Fullscreen);
+        }
+        Ok(saved)
+    })?;
+    Ok(saved)
+}
+
 fn renderer(tui: Option<&str>) -> Renderer {
     match tui {
         Some("default") => Renderer::Classic,
@@ -55,6 +73,38 @@ fn set_renderer_in(file: &Path, renderer: Renderer) -> io::Result<()> {
         let before = settings.get("tui").cloned();
         set_tui(settings, renderer);
         Ok(settings.get("tui") != before.as_ref())
+    })
+}
+
+/// The `theme` setting of the user settings file, when it is a string: a built-in theme's name
+/// or a custom theme's `custom:<slug>`, which Ryuzi keeps as it is.
+pub fn user_theme() -> Option<String> {
+    theme_in(&user_settings_file()?)
+}
+
+fn theme_in(file: &Path) -> Option<String> {
+    let settings: Value = serde_json::from_slice(&fs::read(file).ok()?).ok()?;
+    Some(settings.get("theme")?.as_str()?.to_owned())
+}
+
+/// Sets `theme` in the user settings file, as the theme picker's Enter does.
+pub fn set_user_theme(value: &str) -> io::Result<()> {
+    match user_settings_file() {
+        Some(file) => set_theme_in(&file, value),
+        None => Ok(()),
+    }
+}
+
+/// As `set_user_theme`, in the settings file `file`. The file is written even when it already
+/// names the theme, its keys in the settings schema's order as the comparator writes it after
+/// reading it through the schema (fixtures/terminal/theme-picker-120x40.json, settingsOrder).
+fn set_theme_in(file: &Path, value: &str) -> io::Result<()> {
+    change(file, |settings| {
+        settings.insert("theme".into(), value.into());
+        if read_through_schema(settings) {
+            *settings = in_schema_order(std::mem::take(settings));
+        }
+        Ok(true)
     })
 }
 
@@ -705,6 +755,37 @@ fn prose_width(value: &Value) -> Option<usize> {
         .then_some(number as usize)
 }
 
+/// The terminal title and progress settings, with the precedence of Model selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TerminalSettings {
+    /// `terminalTitleFromRename`: whether `/rename` sets the terminal title; true unless false.
+    pub title_from_rename: bool,
+    /// `terminalProgressBarEnabled`: whether progress sequences are written; true unless false.
+    pub progress_bar: bool,
+}
+
+pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
+    let values: Vec<Value> = [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|file| serde_json::from_slice(&fs::read(file).ok()?).ok())
+    .collect();
+    let flag = |key: &str| {
+        values
+            .iter()
+            .find_map(|value| value[key].as_bool())
+            .unwrap_or(true)
+    };
+    TerminalSettings {
+        title_from_rename: flag("terminalTitleFromRename"),
+        progress_bar: flag("terminalProgressBarEnabled"),
+    }
+}
+
 fn user_settings_file_in(data_dir: &Path) -> PathBuf {
     data_dir.join("settings.json")
 }
@@ -770,6 +851,23 @@ pub fn project_values(workspace: &Path) -> ProjectValues {
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
         .map(|settings| values(&settings))
         .unwrap_or_default()
+}
+
+/// Whether `prefersReducedMotion` is true in the local, project or user settings file, the first
+/// file that sets it as true or false deciding. Unset, it is false
+/// (fixtures/terminal/reduced-motion-120x40.json).
+pub fn reduced_motion(workspace: &Path) -> bool {
+    let project = workspace.join(".ryuzi");
+    [
+        Some(project.join("settings.local.json")),
+        Some(project.join("settings.json")),
+        user_settings_file(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|file| serde_json::from_slice::<Value>(&fs::read(file).ok()?).ok())
+    .find_map(|settings| settings["prefersReducedMotion"].as_bool())
+    .unwrap_or(false)
 }
 
 /// The `model` setting of the local settings file of `workspace`, `.ryuzi/settings.local.json`,
@@ -1478,6 +1576,42 @@ mod tests {
             serde_json::to_string_pretty(&settings).unwrap(),
             "{\n  \"tui\": \"fullscreen\",\n  \"theme\": \"auto\"\n}"
         );
+    }
+
+    /// The theme picker's Enter writes the file in the settings schema's key order, known keys
+    /// first and the others after them in the file's order, with a final line feed
+    /// (fixtures/terminal/theme-picker-120x40.json, settingsOrder and themes[].settingsAfter).
+    #[test]
+    fn setting_the_theme_writes_the_schema_order() {
+        let fixture: Value = serde_json::from_str(
+            &fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../tests/fixtures/terminal/theme-picker-120x40.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let scratch = profile::tests::Scratch::new("theme-order");
+        let file = scratch.0.join("settings.json");
+        let order = &fixture["settingsOrder"];
+        fs::write(&file, order["userSettings"].to_string()).unwrap();
+        set_theme_in(&file, "dark").unwrap();
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            order["settingsAfter"].as_str().unwrap()
+        );
+        assert_eq!(theme_in(&file).as_deref(), Some("dark"));
+        let seed = "{\n  \"theme\": \"auto\",\n  \"disableAutoMode\": \"disable\"\n}";
+        for case in fixture["themes"].as_array().unwrap() {
+            fs::write(&file, seed).unwrap();
+            set_theme_in(&file, case["theme"].as_str().unwrap()).unwrap();
+            assert_eq!(
+                fs::read_to_string(&file).unwrap(),
+                case["settingsAfter"].as_str().unwrap()
+            );
+        }
+        fs::write(&file, r#"{"theme": 7}"#).unwrap();
+        assert_eq!(theme_in(&file), None);
     }
 
     #[test]

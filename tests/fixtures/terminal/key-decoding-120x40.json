@@ -1,0 +1,664 @@
+{
+  "case": "key-decoding-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f02-02-key-decoding-2026-12-20",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost), with WT_SESSION set unless a launch says otherwise; not Windows Terminal itself. The keys are written to the program as the bytes shown (the harness's raw step): the inbox console host passes them through unchanged, and it never encodes a key this way by itself",
+  "conditions": [
+    "the comparator 2.1.337 at 120x40 in its default fullscreen renderer, with --model claude-opus-5-5, settings {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}, a trusted workspace and a scripted mock Provider on a loopback port; no connection to any other host",
+    "one launch per entry of expected.launches. In each case of a launch with a draft: 'hello world' typed in one write (row 37 '❯ hello world', drawn cursor at cell 13), the keys of the case written in one write each (gapMs between them where given), 0.4 s of quiet and the snapshot that is compared, then Ctrl+C, which clears the draft, and 1.2 s of quiet, so that the 800 ms exit window has run out before the next case. A case with draft '' starts on an empty composer",
+    "'ESC ' in keys stands for the byte 0x1b; the characters after it follow without a space: 'ESC [106;5u' is ESC [ 1 0 6 ; 5 u. A key without ESC is typed text or a key the harness presses (Enter, Shift+Tab)",
+    "the AltGr variable is CLAUDE_CODE_ALTGR_AS_TEXT, read by Ryuzi as RYUZI_ALTGR_AS_TEXT (ADR 0004)",
+    "the backtab launch starts in manual mode, because disableAutoMode leaves auto mode out of the cycle"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "before": {
+    "rows": {
+      "37": "❯ hello world"
+    },
+    "drawnCursor": {
+      "row": 37,
+      "column": 13
+    }
+  },
+  "expected": {
+    "rule": "The comparator reads the kitty keyboard encoding CSI <code>[:<shifted>[:<base>]][;<modifiers>]u and the modifyOtherKeys encoding CSI 27;<modifiers>;<code>~ as one key with a name and the modifiers ctrl, meta, shift and super (modifiers - 1: shift 1, meta 2, ctrl 4, super 8). Ctrl alone with [, m, i or h is escape, return, tab and backspace. A kitty sequence whose modifier field carries an event type (;<modifiers>:<event>, press, repeat or release) is no key at all. A key with ctrl and meta, no super, and a printable code is text when the AltGr variable is truthy, never when it is falsy, and otherwise, with WT_SESSION set, unless the character is an ASCII letter or digit",
+    "launches": [
+      {
+        "name": "mods",
+        "environment": "WT_SESSION set",
+        "draft": "hello world",
+        "cases": [
+          {
+            "label": "ctrl-j",
+            "keys": [
+              "ESC [106;5u"
+            ],
+            "decoded": "j ctrl",
+            "draftRows": {
+              "36": "❯ hello world",
+              "37": ""
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            },
+            "rows": {
+              "34": "{padTo93}ctrl+g to edit in Notepad"
+            }
+          },
+          {
+            "label": "ctrl-h",
+            "keys": [
+              "ESC [104;5u"
+            ],
+            "decoded": "backspace",
+            "draftRows": {
+              "37": "❯ hello worl"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 12
+            }
+          },
+          {
+            "label": "ctrl-i",
+            "keys": [
+              "ESC [105;5u"
+            ],
+            "decoded": "tab",
+            "draftRows": {
+              "37": "❯ hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 13
+            }
+          },
+          {
+            "label": "ctrl-bracket",
+            "keys": [
+              "ESC [91;5u"
+            ],
+            "decoded": "escape",
+            "draftRows": {
+              "37": "❯ hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 13
+            },
+            "rows": {
+              "35": "{padTo100}esc again to clear"
+            }
+          },
+          {
+            "label": "meta-b",
+            "keys": [
+              "ESC [98;3u"
+            ],
+            "decoded": "b meta",
+            "draftRows": {
+              "37": "❯ hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 8
+            }
+          },
+          {
+            "label": "super-k",
+            "keys": [
+              "ESC [107;9u"
+            ],
+            "decoded": "k super",
+            "draftRows": {
+              "37": "❯ hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 13
+            }
+          },
+          {
+            "label": "shift-return",
+            "keys": [
+              "ESC [13;2u"
+            ],
+            "decoded": "return shift",
+            "draftRows": {
+              "36": "❯ hello world",
+              "37": ""
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            },
+            "rows": {
+              "34": "{padTo93}ctrl+g to edit in Notepad"
+            }
+          },
+          {
+            "label": "mok-ctrl-j",
+            "keys": [
+              "ESC [27;5;106~"
+            ],
+            "decoded": "j ctrl",
+            "draftRows": {
+              "36": "❯ hello world",
+              "37": ""
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            },
+            "rows": {
+              "34": "{padTo93}ctrl+g to edit in Notepad"
+            }
+          },
+          {
+            "label": "ctrl-m",
+            "keys": [
+              "ESC [109;5u"
+            ],
+            "decoded": "return",
+            "draftRows": {
+              "37": "❯"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            }
+          }
+        ]
+      },
+      {
+        "name": "cancel",
+        "environment": "WT_SESSION set",
+        "draft": "hello world",
+        "cases": [
+          {
+            "label": "kitty-esc",
+            "keys": [
+              "ESC [27u"
+            ],
+            "decoded": "escape",
+            "draftRows": {
+              "37": "❯ hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 13
+            },
+            "rows": {
+              "35": "{padTo100}esc again to clear"
+            }
+          },
+          {
+            "label": "kitty-esc-twice",
+            "keys": [
+              "ESC [27u",
+              "ESC [27u"
+            ],
+            "gapMs": 300,
+            "decoded": "escape",
+            "draftRows": {
+              "37": "❯"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            }
+          },
+          {
+            "label": "kitty-ctrl-c",
+            "keys": [
+              "ESC [99;5u"
+            ],
+            "decoded": "c ctrl",
+            "draftRows": {
+              "37": "❯"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            },
+            "rows": {
+              "39": "  Press Ctrl-C again to exit"
+            }
+          },
+          {
+            "label": "mok-ctrl-c",
+            "keys": [
+              "ESC [27;5;99~"
+            ],
+            "decoded": "c ctrl",
+            "draftRows": {
+              "37": "❯"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            },
+            "rows": {
+              "39": "  Press Ctrl-C again to exit"
+            }
+          },
+          {
+            "label": "kitty-esc-press",
+            "keys": [
+              "ESC [27;1:1u"
+            ],
+            "decoded": null,
+            "draftRows": {
+              "37": "❯ hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 13
+            }
+          },
+          {
+            "label": "kitty-esc-release",
+            "keys": [
+              "ESC [27;1:3u"
+            ],
+            "decoded": null,
+            "draftRows": {
+              "37": "❯ hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 13
+            }
+          },
+          {
+            "label": "kitty-ctrl-c-release",
+            "keys": [
+              "ESC [99;5:3u"
+            ],
+            "decoded": null,
+            "draftRows": {
+              "37": "❯ hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 13
+            }
+          },
+          {
+            "label": "kitty-shifted-a",
+            "keys": [
+              "ESC [97:65:97;2u"
+            ],
+            "decoded": "a shift",
+            "draftRows": {
+              "37": "❯ hello worldA"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 14
+            }
+          },
+          {
+            "label": "kitty-ctrl-d",
+            "keys": [
+              "ESC [100;5u"
+            ],
+            "decoded": "d ctrl",
+            "draftRows": {
+              "37": "❯"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            },
+            "rows": {
+              "39": "  Press Ctrl-D again to exit"
+            },
+            "draft": ""
+          },
+          {
+            "label": "usage-esc",
+            "keys": [
+              "/usage",
+              "Enter",
+              "ESC [27u"
+            ],
+            "decoded": "escape",
+            "draft": "",
+            "panelRow": {
+              "3": "  Settings  Status   Config   Usage   Stats"
+            },
+            "draftRows": {
+              "37": "❯"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            }
+          },
+          {
+            "label": "exit",
+            "keys": [
+              "ESC [99;5u",
+              "ESC [99;5u"
+            ],
+            "gapMs": 300,
+            "decoded": "c ctrl",
+            "draft": "",
+            "exitCode": 0
+          }
+        ]
+      },
+      {
+        "name": "event",
+        "environment": "WT_SESSION set",
+        "draft": "hello world",
+        "cases": [
+          {
+            "label": "esc-mod-1",
+            "keys": [
+              "ESC [27;1u"
+            ],
+            "decoded": "escape",
+            "draftRows": {
+              "37": "❯ hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 13
+            },
+            "rows": {
+              "35": "{padTo100}esc again to clear"
+            }
+          },
+          {
+            "label": "esc-repeat",
+            "keys": [
+              "ESC [27;1:2u"
+            ],
+            "decoded": null,
+            "draftRows": {
+              "37": "❯ hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 13
+            }
+          },
+          {
+            "label": "ctrl-c-press",
+            "keys": [
+              "ESC [99;5:1u"
+            ],
+            "decoded": null,
+            "draftRows": {
+              "37": "❯ hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 13
+            }
+          }
+        ]
+      },
+      {
+        "name": "altgr-unset",
+        "environment": "the AltGr variable unset, WT_SESSION set",
+        "draft": "hello world",
+        "cases": [
+          {
+            "label": "altgr-at",
+            "keys": [
+              "ESC [64;7u"
+            ],
+            "decoded": "@ (text)",
+            "draftRows": {
+              "37": "❯ hello world@"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 14
+            }
+          },
+          {
+            "label": "altgr-a",
+            "keys": [
+              "ESC [97;7u"
+            ],
+            "decoded": "a ctrl meta",
+            "draftRows": {
+              "37": "❯ hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            }
+          }
+        ],
+        "demo": {
+          "draft": "",
+          "cases": [
+            {
+              "label": "demo-at",
+              "keys": [
+                "ESC [64;7u"
+              ],
+              "decoded": "@ (text)",
+              "draftRows": {
+                "37": "❯ @"
+              },
+              "drawnCursor": {
+                "row": 37,
+                "column": 3
+              }
+            },
+            {
+              "label": "demo-ctrl-j",
+              "keys": [
+                "ESC [106;5u"
+              ],
+              "decoded": "j ctrl",
+              "draftRows": {
+                "36": "❯ @",
+                "37": ""
+              },
+              "drawnCursor": {
+                "row": 37,
+                "column": 2
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "altgr-1",
+        "environment": "the AltGr variable set to 1, WT_SESSION set",
+        "draft": "hello world",
+        "cases": [
+          {
+            "label": "altgr-at",
+            "keys": [
+              "ESC [64;7u"
+            ],
+            "decoded": "@ (text)",
+            "draftRows": {
+              "37": "❯ hello world@"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 14
+            }
+          },
+          {
+            "label": "altgr-a",
+            "keys": [
+              "ESC [97;7u"
+            ],
+            "decoded": "a (text)",
+            "draftRows": {
+              "37": "❯ hello worlda"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 14
+            }
+          }
+        ]
+      },
+      {
+        "name": "altgr-0",
+        "environment": "the AltGr variable set to 0, WT_SESSION set",
+        "draft": "hello world",
+        "cases": [
+          {
+            "label": "altgr-at",
+            "keys": [
+              "ESC [64;7u"
+            ],
+            "decoded": "@ ctrl meta",
+            "draftRows": {
+              "37": "❯ hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 13
+            }
+          },
+          {
+            "label": "altgr-a",
+            "keys": [
+              "ESC [97;7u"
+            ],
+            "decoded": "a ctrl meta",
+            "draftRows": {
+              "37": "❯ hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            }
+          }
+        ]
+      },
+      {
+        "name": "altgr-no-wt",
+        "environment": "the AltGr variable and WT_SESSION unset",
+        "draft": "hello world",
+        "cases": [
+          {
+            "label": "altgr-at",
+            "keys": [
+              "ESC [64;7u"
+            ],
+            "decoded": "@ ctrl meta",
+            "draftRows": {
+              "37": "> hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 13
+            }
+          },
+          {
+            "label": "altgr-a",
+            "keys": [
+              "ESC [97;7u"
+            ],
+            "decoded": "a ctrl meta",
+            "draftRows": {
+              "37": "> hello world"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            }
+          }
+        ]
+      },
+      {
+        "name": "backtab",
+        "environment": "WT_SESSION set",
+        "draft": "",
+        "cases": [
+          {
+            "label": "start",
+            "keys": [],
+            "decoded": null,
+            "modeRow": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+            "draftRows": {
+              "37": "❯"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            }
+          },
+          {
+            "label": "key-backtab-1",
+            "keys": [
+              "ESC [9;2u"
+            ],
+            "decoded": "tab shift",
+            "modeRow": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents",
+            "draftRows": {
+              "37": "❯"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            }
+          },
+          {
+            "label": "key-backtab-2",
+            "keys": [
+              "ESC [9;2u"
+            ],
+            "decoded": "tab shift",
+            "modeRow": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents",
+            "draftRows": {
+              "37": "❯"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            }
+          },
+          {
+            "label": "key-legacy-backtab",
+            "keys": [
+              "Shift+Tab"
+            ],
+            "decoded": "tab shift",
+            "modeRow": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+            "draftRows": {
+              "37": "❯"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "staticReading": "chunk-ajg1nr7c.js: the regular expressions C=/^\\x1b\\[(\\d+)(?::(\\d*)(?::(\\d+))?)?(?:;(\\d+))?u/ (kitty) and U=/^\\x1b\\[27;(\\d+);(\\d+)~/ (modifyOtherKeys); A decodes one key: F(modifiers) gives shift, meta, ctrl and super from the bits of modifiers - 1; with ctrl and a code above 127, or meta, a code of 880 or more and a base code a-z, the base code names the key; Q gives escape, return, tab and backspace for ctrl alone with 91, 109/77, 105/73 and 104/72, and then ctrl is not set; j names the code (8 and 127 backspace, 9 tab, 13 return, 27 escape, 32 space, the keypad codes 57399-57426, 32-126 the lowercase character, 160-55295 the character). Z (with Ze and ie, Qe) decides AltGr text: ctrl and meta, no super, a code 33-126 or 160-55295; CLAUDE_CODE_ALTGR_AS_TEXT truthy forces text, falsy turns it off, otherwise WT_SESSION turns on text for any character but an ASCII letter or digit. V names the key by the character itself with only shift kept",
+  "normalizations": [
+    "The composer prompt is ❯ followed by U+00A0, compared as a space; trailing spaces are ignored. '{padToN}' stands for N spaces.",
+    "draftRows are the rows between the composer's two rules; drawnCursor is the inverse cell of the composer. rows holds the hint rows a key changed (35: the Esc hint, 39: the exit hint or the mode row, 34: the editor hint above a two-row draft). The effort notice of row 35 and the footer's shortcut items are not compared.",
+    "The snapshot compared is the one after 0.4 s of quiet that follows the keys' last write.",
+    "Without WT_SESSION the comparator draws the prompt as '>' instead of '❯'; only the text after the prompt glyph is compared there."
+  ],
+  "coverage": "One run per launch, 2026-12-20 (the backtab launch in a second session the same day), every run with stepFailures [], nothing left behind and no connection but to 127.0.0.1. Cases: every sequence of ticket f02-terminal-interaction/02 AC1, the cancel keys of the owner's defect (kitty Esc, kitty and modifyOtherKeys Ctrl+C, kitty Ctrl+D, the kitty Esc on /usage, two kitty Ctrl+C 300 ms apart), the event-type forms, the optional kitty fields (CSI 97:65:97;2u) and the kitty Shift+Tab. Not covered: Windows Terminal itself and its console host, which the harness cannot launch (the comparison terminal is conhost, ADR 0001); the classic renderer; win32-input-mode records; keypad codes, F-keys and the base-layout rule for codes above 127 (no case writes them); modifiers in combination beyond those listed; the demo of the ticket shows the @-mention list after '@', which belongs to F03 and is not compared."
+}

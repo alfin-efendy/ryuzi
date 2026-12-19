@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/28
 type: story
 title: "Messages are stamped and animations can be reduced"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R23, R25]
 areas: [screen/timestamps-and-motion]

@@ -49,11 +49,15 @@ pub struct Composer {
     editor_hint: Option<Instant>,
     effort_notice: Option<(Instant, String)>,
     bypass_notice: Option<Instant>,
+    /// The notice of the text `--prefill` put in the draft, shown until the draft is empty.
+    prefilled: Option<String>,
     /// The placeholder of the last long paste, and when it was pasted.
     paste_hint: Option<(usize, Instant)>,
     /// Last number issued this launch, including placeholders since removed or expanded.
     pastes: usize,
     catalog: Catalog,
+    /// The menu's description of `/terminal-setup` for the terminal the shell runs in.
+    terminal_setup: Option<String>,
     /// The launch configured at least one MCP server.
     mcp_configured: bool,
     /// Leave a typed resume target editable when there is no session store.
@@ -151,6 +155,20 @@ mod tests {
             later + Duration::from_millis(300),
         );
         assert_eq!(exit, [Effect::Exit]);
+    }
+
+    #[test]
+    fn ctrl_a_moves_to_the_start_of_the_current_line() {
+        let now = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "first", now);
+        press(&mut composer, Key::Newline, now);
+        typed(&mut composer, "hello world", now);
+        for _ in 0..2 {
+            press(&mut composer, Key::CtrlA, now);
+            assert_eq!(composer.draft().cursor(), 6);
+            assert_eq!(composer.draft().text(), "first\nhello world");
+        }
     }
 
     #[test]
@@ -1341,11 +1359,16 @@ mod tests {
                 Effect::Transcript(Entry::Row(COMMAND_FORM.into()))
             ]
         );
-        // /he now opens Help (fixtures/discovery/filter-and-help.json, step 9).
-        // An unimplemented command still leaves its name with the menu closed.
+        // /he now opens Help (fixtures/discovery/filter-and-help.json, step 9), and /the the
+        // theme picker. An unimplemented command still leaves its name with the menu closed.
         typed(&mut composer, "/the", start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [Effect::History("/theme".into()), Effect::Theme]
+        );
+        typed(&mut composer, "/recap", start);
         assert!(press(&mut composer, Key::Enter, start).is_empty());
-        assert_eq!(composer.draft().text(), "/theme");
+        assert_eq!(composer.draft().text(), "/recap");
         assert_eq!(composer.menu(), None);
     }
 
@@ -2205,5 +2228,76 @@ mod tests {
             ROWS,
         );
         assert_eq!(composer.draft().text(), "a    bcdefg\nh\ni");
+    }
+
+    #[test]
+    fn the_prefill_notice_counts_the_characters_past_a_thousand() {
+        // fixtures/terminal/prefill-at-launch-120x40.json, pf-short and pf-long; the comparator
+        // compares the length with 1000 and groups the count by thousands.
+        let short = "⚠ Pre-filled prompt · review before pressing Enter";
+        let long = |count: &str| {
+            format!(
+                "⚠ Pre-filled prompt ({count} chars) · scroll to review it all before pressing Enter"
+            )
+        };
+        assert_eq!(hints_paste::prefilled("hello"), short);
+        assert_eq!(hints_paste::prefilled(&"x".repeat(1000)), short);
+        assert_eq!(hints_paste::prefilled(&"x".repeat(1001)), long("1,001"));
+        let words: Vec<String> = (0..240).map(|n| format!("w{n:03}")).collect();
+        assert_eq!(hints_paste::prefilled(&words.join(" ")), long("1,199"));
+        assert_eq!(hints_paste::prefilled(&"x".repeat(12345)), long("12,345"));
+    }
+
+    #[test]
+    fn a_prefilled_draft_keeps_its_notice_until_it_is_empty() {
+        // fixtures/terminal/prefill-at-launch-120x40.json, pf-type and pf-erase.
+        let start = Instant::now();
+        let mut composer = fresh();
+        composer.prefill("hello", start);
+        assert_eq!(composer.draft().text(), "hello");
+        assert_eq!(composer.draft().cursor(), 5);
+        let notice = Some("⚠ Pre-filled prompt · review before pressing Enter");
+        assert_eq!(composer.prefill_notice(), notice);
+        assert_eq!(composer.notice(), None);
+        typed(&mut composer, " x", start);
+        press(&mut composer, Key::Left, start);
+        assert_eq!(composer.draft().cursor(), 6);
+        assert_eq!(composer.prefill_notice(), notice);
+        press(&mut composer, Key::End, start);
+        for _ in 0..7 {
+            press(&mut composer, Key::Backspace, start);
+        }
+        assert!(composer.draft().is_empty());
+        assert_eq!(composer.prefill_notice(), None);
+        typed(&mut composer, "y", start);
+        assert_eq!(composer.prefill_notice(), None);
+    }
+
+    #[test]
+    fn a_prefilled_draft_is_cleared_with_its_notice_by_ctrl_c() {
+        // pf-short, clear.
+        let start = Instant::now();
+        let mut composer = fresh();
+        composer.prefill("hello", start);
+        press(&mut composer, Key::CtrlC, start);
+        assert!(composer.draft().is_empty());
+        assert_eq!(composer.prefill_notice(), None);
+    }
+
+    #[test]
+    fn a_prefilled_second_line_shows_the_editor_hint() {
+        // pf-two-lines: the hint at start, the effort notice back after it.
+        let start = Instant::now();
+        let mut composer = fresh();
+        composer.prefill("first line\nsecond line", start);
+        assert_eq!(composer.draft().text(), "first line\nsecond line");
+        assert_eq!(composer.draft().cursor(), 22);
+        assert_eq!(
+            composer.notice(),
+            Some(format!("ctrl+g to edit in {}", editor_name()))
+        );
+        composer.expire(start + EDITOR_HINT);
+        assert_eq!(composer.notice(), None);
+        assert!(composer.prefill_notice().is_some());
     }
 }

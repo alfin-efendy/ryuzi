@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/20
 type: story
 title: "Colours follow the terminal's support and the colour variables"
-status: ready-for-agent
+status: done
 blocked_by: [17]
 covers: [R5]
 areas: [theme/colour-support]

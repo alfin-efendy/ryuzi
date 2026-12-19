@@ -156,6 +156,74 @@ pub fn check(
     (next, verdict)
 }
 
+/// The renderer variables that choose a renderer, as the process environment sets them.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Variables<'a> {
+    /// `RYUZI_DISABLE_ALTERNATE_SCREEN`.
+    pub disable_alternate_screen: Option<&'a str>,
+    /// `RYUZI_NO_FLICKER`.
+    pub no_flicker: Option<&'a str>,
+}
+
+/// Impressions of the fullscreen offer that the global state file counts, at most.
+pub const OFFER_SEEN_LIMIT: u64 = 3;
+
+/// Whether this launch offers a trial of the fullscreen renderer: only when
+/// `RYUZI_FORCE_FULLSCREEN_UPSELL` is set to a true value, whatever the renderer, the `tui` setting
+/// and the count of earlier impressions (fixtures/terminal/fullscreen-offer-120x40.json, launches
+/// (d) and (e)). Ryuzi has no hosted flag that offers it otherwise.
+pub fn offers_fullscreen(forced: Option<&str>) -> bool {
+    forced.is_some_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
+/// The count of impressions once the offer has been shown: one more, at most the limit; a count
+/// already past it stays.
+pub fn seen_after_impression(seen: u64) -> u64 {
+    if seen < OFFER_SEEN_LIMIT {
+        seen + 1
+    } else {
+        seen
+    }
+}
+
+/// Whether `RYUZI_TUI_TRIAL` starts a trial of the fullscreen renderer, as the offer's
+/// `Yes, try it` hands it to the launch it starts: only the value `fullscreen`.
+pub fn is_trial(trial: Option<&str>) -> bool {
+    trial == Some("fullscreen")
+}
+
+/// Whether a trial keeps the fullscreen renderer once it is healthy or ends cleanly: it drew in
+/// the fullscreen renderer and the user settings hold no `tui` key.
+pub fn keeps_trial(trial: bool, fullscreen: bool, tui_set: bool) -> bool {
+    trial && fullscreen && !tui_set
+}
+
+/// The renderer the variables choose, ahead of the boot check and the `tui` setting; `None`
+/// leaves the choice to those (fixtures/terminal/renderer-variables-120x40.json). The alternate
+/// screen turned off, or flicker-free rendering turned off, is the classic renderer and is checked
+/// first; flicker-free rendering turned on is the fullscreen one.
+pub fn by_environment(variables: &Variables) -> Option<Renderer> {
+    let value = |value: Option<&str>| value.map(|value| value.trim().to_ascii_lowercase());
+    let disable = value(variables.disable_alternate_screen);
+    let flicker = value(variables.no_flicker);
+    let truthy =
+        |value: &Option<String>| matches!(value.as_deref(), Some("1" | "true" | "yes" | "on"));
+    let falsy =
+        |value: &Option<String>| matches!(value.as_deref(), Some("0" | "false" | "no" | "off"));
+    if truthy(&disable) || falsy(&flicker) {
+        Some(Renderer::Classic)
+    } else if truthy(&flicker) {
+        Some(Renderer::Fullscreen)
+    } else {
+        None
+    }
+}
+
 impl BootRecord {
     /// Records a fullscreen launch that is starting.
     pub fn arm(&mut self, entry: Pending) {
@@ -373,6 +441,77 @@ mod tests {
                 disabled: None,
             }
         );
+    }
+
+    #[test]
+    fn the_variables_choose_before_the_boot_check_and_the_setting() {
+        let chosen = |disable: Option<&str>, flicker: Option<&str>| {
+            by_environment(&Variables {
+                disable_alternate_screen: disable,
+                no_flicker: flicker,
+            })
+        };
+        assert_eq!(chosen(None, None), None);
+        assert_eq!(chosen(Some("1"), None), Some(Renderer::Classic));
+        assert_eq!(chosen(Some("1"), Some("1")), Some(Renderer::Classic));
+        assert_eq!(chosen(None, Some("0")), Some(Renderer::Classic));
+        assert_eq!(chosen(None, Some("1")), Some(Renderer::Fullscreen));
+        assert_eq!(chosen(Some("0"), Some("1")), Some(Renderer::Fullscreen));
+        assert_eq!(chosen(Some("0"), None), None);
+        for value in ["true", " Yes ", "ON"] {
+            assert_eq!(
+                chosen(Some(value), None),
+                Some(Renderer::Classic),
+                "{value}"
+            );
+            assert_eq!(
+                chosen(None, Some(value)),
+                Some(Renderer::Fullscreen),
+                "{value}"
+            );
+        }
+        for value in ["false", " No ", "OFF"] {
+            assert_eq!(
+                chosen(None, Some(value)),
+                Some(Renderer::Classic),
+                "{value}"
+            );
+        }
+        for value in ["", "2", "maybe"] {
+            assert_eq!(chosen(Some(value), Some(value)), None, "{value}");
+        }
+    }
+
+    #[test]
+    fn only_the_forced_variable_offers_fullscreen() {
+        assert!(!offers_fullscreen(None));
+        for value in ["1", "true", " Yes ", "ON"] {
+            assert!(offers_fullscreen(Some(value)), "{value}");
+        }
+        for value in ["", "0", "false", "no", "off", "2"] {
+            assert!(!offers_fullscreen(Some(value)), "{value}");
+        }
+    }
+
+    #[test]
+    fn an_impression_counts_up_to_the_limit() {
+        assert_eq!(seen_after_impression(0), 1);
+        assert_eq!(seen_after_impression(2), 3);
+        assert_eq!(seen_after_impression(3), 3);
+        assert_eq!(seen_after_impression(7), 7);
+        assert_eq!(seen_after_impression(u64::MAX), u64::MAX);
+    }
+
+    #[test]
+    fn a_healthy_trial_is_kept_only_without_a_tui_key() {
+        assert!(is_trial(Some("fullscreen")));
+        for value in [None, Some("default"), Some("1"), Some("Fullscreen")] {
+            assert!(!is_trial(value), "{value:?}");
+        }
+        assert!(keeps_trial(true, true, false));
+        assert!(!keeps_trial(true, true, true));
+        assert!(!keeps_trial(true, false, false));
+        assert!(!keeps_trial(false, true, false));
     }
 
     #[test]
