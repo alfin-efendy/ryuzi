@@ -1996,9 +1996,13 @@ fn a_live_reused_process_id_with_an_old_pending_entry() {
     ]);
     let compare = |context: &str, launch: &Json| {
         let mut at_first = None;
+        let mut idle = None;
         let capture = probe.launch_observed(&[], &workspace, SIZE, &steps(), &[], |record| {
-            if record["label"].str() == "composer" {
-                at_first = Some(pending(&probe));
+            let snapshot = || (pending(&probe), strikes(&probe));
+            match record["label"].str() {
+                "composer" => at_first = Some(snapshot()),
+                "idle" => idle = Some(snapshot()),
+                _ => {}
             }
         });
         assert!(
@@ -2012,7 +2016,9 @@ fn a_live_reused_process_id_with_an_old_pending_entry() {
         assert_eq!(capture.transcript(), Vec::<String>::new(), "{context}");
         assert_eq!(capture.exit_code(), launch["exit"].integer(), "{context}");
         // fullscreenBootPending: only this launch's own entry by the first frame, none after.
-        let own = at_first.expect("the first frame's record");
+        let (own, strike) = at_first.expect("the first frame's record");
+        assert_eq!(strike, None, "{context}: a strike at the first frame");
+        assert_eq!(idle, Some((own.clone(), None)), "{context}: after 1.5 s");
         assert_eq!(own.len(), 1, "{context}: {own:?}");
         assert_ne!(own[0].0, reused, "{context}: the seeded entry was kept");
         assert!(launch["files"]["fullscreenBootStrikes"]

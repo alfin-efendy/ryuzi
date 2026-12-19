@@ -2145,6 +2145,13 @@ impl Conversation {
         self.panel = Some(Panel::Offer(Default::default()));
     }
 
+    pub(super) fn fullscreen_offer(&mut self) -> Option<&mut super::fullscreen_offer::Offer> {
+        match &mut self.panel {
+            Some(Panel::Offer(offer)) => Some(offer),
+            _ => None,
+        }
+    }
+
     pub(super) fn background_exit_open(&self) -> bool {
         matches!(self.panel, Some(Panel::BackgroundExit(_)))
     }
@@ -2358,6 +2365,11 @@ impl Conversation {
     /// When the shell next looks for a running Turn's events, or for the end of a background
     /// command that runs, or for a queued notification to start its Turn.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        if let Some(Panel::Offer(offer)) = &self.panel {
+            if let Some(until) = offer.cancel_until {
+                return Some(until.min(now + POLL));
+            }
+        }
         if let Some(Panel::Plan(dialog)) = &self.panel {
             if let Some(until) = dialog.editor_deadline().filter(|until| *until > now) {
                 return Some(until.min(now + POLL));

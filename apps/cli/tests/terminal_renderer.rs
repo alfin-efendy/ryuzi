@@ -994,8 +994,185 @@ fn modes_written_again_before_a_late_first_key() {
     }
 }
 
+fn assert_offer_frames(capture: &Capture, frames: &[Json], shown: &str, context: &str) {
+    for recorded in frames {
+        let label = recorded["label"].str();
+        let context = format!("{context}: {label}");
+        let screen = capture.screen(label);
+        let buffer = recorded["buffer"].str();
+        assert_eq!(screen["buffer"].str(), buffer, "{context}: buffer");
+        let expected = frame(&recorded["rows"], buffer, SIZE.0, shown);
+        assert_screen(screen, &expected, &context);
+        match &recorded["drawnCursor"] {
+            Json::Null => assert_eq!(
+                common::shell::inverse_cells(screen),
+                [],
+                "{context}: no drawn cursor"
+            ),
+            cursor => assert_drawn_cursor(
+                screen,
+                cursor["row"].integer() as usize,
+                cursor["column"].integer() as usize,
+                &context,
+            ),
+        }
+    }
+}
+
 /// The offer's title, which a launch waits for before its first frame.
 const OFFER: &str = "Try the new fullscreen renderer?";
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn fullscreen_offer_ctrl_c_expires_or_cancels_without_exiting() {
+    let fixture = common::fixture("terminal/fullscreen-offer-120x40.json");
+    let cancel = &fixture["expected"]["cancel"];
+    let (probe, workspace) = classic_probe();
+    probe.write_settings(&fixture["expected"]["launches"][1]["settings"].to_text());
+    let mut steps = vec![wait_for("offer", OFFER)];
+    for (press, hint, expired) in [
+        ("first", "key-c1", "c1"),
+        ("second", "key-c2", "c2"),
+        ("third", "exit-1", "exit-2"),
+    ] {
+        steps.push(quick(keys(press, &["Ctrl+C"])));
+        steps.push(quick(wait_for(hint, "Press Ctrl-C again to cancel")));
+        if expired == "exit-2" {
+            steps.push(keys("cancel", &["Ctrl+C"]));
+            steps.push(wait_for(expired, "for shortcuts"));
+        } else {
+            steps.push(wait_for(expired, "Enter to confirm"));
+        }
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &[],
+        &workspace,
+        SIZE,
+        &steps,
+        &[("RYUZI_FORCE_FULLSCREEN_UPSELL", "1".into())],
+    );
+    let shown = workspace.to_string_lossy();
+    assert_offer_frames(&capture, cancel["frames"].array(), &shown, "Ctrl+C");
+    assert_eq!(capture.exit_code(), 0);
+    assert_offer_state(&probe, &cancel["globalStateAfterExit"], "Ctrl+C");
+    assert_eq!(
+        sorted(&probe.settings()),
+        sorted(&cancel["settingsAfterExit"])
+    );
+}
+
+type TrialProbe = (
+    Probe,
+    std::path::PathBuf,
+    Vec<Step>,
+    Vec<(&'static str, String)>,
+);
+
+fn trial_probe() -> TrialProbe {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings("{}");
+    let steps = vec![
+        wait_for("offer", OFFER),
+        keys("yes", &["Enter"]),
+        wait_for("ready", "for shortcuts"),
+    ];
+    let extra = vec![
+        ("RYUZI_FORCE_FULLSCREEN_UPSELL", "1".into()),
+        ("RYUZI_NO_FLICKER", "0".into()),
+    ];
+    (probe, workspace, steps, extra)
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn fullscreen_offer_trial_respects_auto_disable() {
+    let (probe, workspace, mut steps, extra) = trial_probe();
+    let disabled = Json::parse(&format!(
+        r#"{{"version":"{VERSION}","at":{},"strikes":2}}"#,
+        now_ms()
+    ));
+    probe
+        .edit_global_state(|state| state.push(("fullscreenAutoDisabled".into(), disabled.clone())));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    let ready = capture.screen("ready");
+    assert_eq!(ready["buffer"].str(), "main");
+    common::shell::assert_shell_modes(ready, false, "declined trial");
+    assert_drawn_cursor(ready, 22, 2, "classic relaunch");
+    assert_restored(capture.screen("exit"), "declined trial");
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(probe.settings(), Json::parse("{}"));
+    assert_eq!(
+        boot_keys(&probe),
+        [("fullscreenAutoDisabled".into(), disabled)]
+    );
+    assert_eq!(
+        probe.global_state()["fullscreenUpsellSeenCount"].integer(),
+        1
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn fullscreen_offer_trial_reports_the_active_renderer() {
+    let (probe, workspace, mut steps, extra) = trial_probe();
+    steps.extend([
+        text("command", "/tui"),
+        keys("run", &["Enter"]),
+        wait_for("reported", "Current renderer:"),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    let screen = capture.screen("reported");
+    common::shell::assert_shell_modes(screen, true, "trial");
+    assert!(rows_of(screen)
+        .iter()
+        .any(|row| row.contains("Current renderer: fullscreen.")));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn fullscreen_offer_trial_child_environment() {
+    let (probe, workspace, mut steps, mut extra) = trial_probe();
+    // The editor is a child of the shell, like a hook. Echo only the names left set.
+    std::fs::write(workspace.join("edit.cmd"), concat!(
+        "@echo off\r\n",
+        "> \"%~1\" echo child-ready\r\n",
+        "for %%v in (RYUZI_TUI_TRIAL RYUZI_TUI_ASKED RYUZI_FORCE_FULLSCREEN_UPSELL RYUZI_NO_FLICKER RYUZI_DISABLE_ALTERNATE_SCREEN) do if defined %%v >> \"%~1\" echo %%v\r\n",
+    )).unwrap();
+    extra.extend([
+        ("VISUAL", "edit.cmd".into()),
+        ("RYUZI_TUI_TRIAL", "fullscreen".into()),
+        ("RYUZI_TUI_ASKED", "default".into()),
+        ("RYUZI_DISABLE_ALTERNATE_SCREEN", "1".into()),
+    ]);
+    steps.extend([keys("edit", &["Ctrl+G"]), wait_for("edited", "child-ready")]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    let rows = rows_of(capture.screen("edited"));
+    assert!(!rows.iter().any(|r| r.contains("RYUZI_")), "{rows:?}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn fullscreen_offer_unsaved_trial_does_not_mark_the_offer_complete() {
+    let (probe, workspace, mut steps, extra) = trial_probe();
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_observed(&[], &workspace, SIZE, &steps, &extra, |record| {
+        if record["label"].str() == "ready" {
+            probe.write_settings("[]");
+        }
+    });
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(probe.settings(), Json::parse("[]"));
+    assert_eq!(
+        probe.global_state()["fullscreenUpsellSeenCount"].integer(),
+        1
+    );
+}
 
 /// A comparator variable of the fullscreen offer under its Ryuzi name (ADR 0004).
 fn offer_variable(name: &str) -> &'static str {
@@ -1009,28 +1186,33 @@ fn offer_variable(name: &str) -> &'static str {
 /// `conditions` describe them, up to its `end`.
 fn offer_steps(case: &str, offered: bool, end: &str) -> Vec<Step> {
     let first = if offered { OFFER } else { "for shortcuts" };
-    let mut steps = vec![wait_for("offer", first), sleep("settled", 1500)];
+    let mut steps = vec![wait_for("offer", first)];
     let yes = || keys("yes", &["Enter"]);
     match case {
         "a" | "d" | "e" | "f" | "g" => {}
-        "a-esc" => steps.extend([keys("esc", &["Escape"]), sleep("esc-idle", 2000)]),
+        "a-esc" => steps.extend([
+            keys("escape", &["Escape"]),
+            wait_for("esc", "for shortcuts"),
+        ]),
         "b" => steps.extend([
             yes(),
             wait_for("relaunched", "for shortcuts"),
-            sleep("relaunch-settled", 1500),
+            sleep("relaunch-idle", 1500),
+            wait_for("relaunch-settled", "for shortcuts"),
         ]),
         "b-trial" => steps.extend([
             yes(),
             wait_for("relaunched", "Using flicker-free rendering"),
-            sleep("relaunch-idle", 1500),
-            sleep("healthy", 12_000),
+            sleep("past-boot-check", 12_000),
+            wait_for("healthy", "Using flicker-free rendering"),
         ]),
         "b-trial-early" | "b-trial-killed" => steps.extend([
             yes(),
             wait_for("relaunched", "Using flicker-free rendering"),
         ]),
         "c" => steps.extend([
-            keys("down", &["Down"]),
+            keys("move", &["Down"]),
+            wait_for("down", "❯ 2. Not now"),
             keys("not-now", &["Enter"]),
             wait_for("after", "for shortcuts"),
         ]),
@@ -1127,28 +1309,7 @@ fn the_forced_fullscreen_offer_and_its_answers() {
         let steps = offer_steps(case, offered, launch["end"].str());
         let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
         let shown = workspace.to_string_lossy().into_owned();
-        for recorded in frames {
-            let label = recorded["label"].str();
-            let context = format!("{context}: {label}");
-            let screen = capture.screen(label);
-            let buffer = recorded["buffer"].str();
-            assert_eq!(screen["buffer"].str(), buffer, "{context}: buffer");
-            let expected = frame(&recorded["rows"], buffer, SIZE.0, &shown);
-            assert_screen(screen, &expected, &context);
-            match &recorded["drawnCursor"] {
-                Json::Null => assert_eq!(
-                    common::shell::inverse_cells(screen),
-                    [],
-                    "{context}: no drawn cursor"
-                ),
-                cursor => assert_drawn_cursor(
-                    screen,
-                    cursor["row"].integer() as usize,
-                    cursor["column"].integer() as usize,
-                    &context,
-                ),
-            }
-        }
+        assert_offer_frames(&capture, frames, &shown, &context);
         assert_eq!(
             capture.exit_code(),
             launch["exitCode"].integer(),

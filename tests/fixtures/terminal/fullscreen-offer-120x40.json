@@ -718,12 +718,133 @@
         },
         "runs": 2
       }
-    ]
+    ],
+    "cancel": {
+      "recordedAs": "ma-ctrlc",
+      "steps": "Run 1, same launch as a-esc. Ctrl+C twice outside the 800 ms window (key-c1, expiry at c1, key-c2, expiry at c2), then twice inside it (exit-1, exit-2). The harness eventually stopped the process waiting at the composer. Compare through dismissal and the files, excluding the harness timeout.",
+      "frames": [
+        {
+          "label": "key-c1",
+          "buffer": "main",
+          "rows": {
+            "0": "{logo} {productName} v{version}",
+            "1": "{logo} {activeModelLabel} · {billingLabel}",
+            "2": "{logo} {workspace}",
+            "5": "{ruleFullWidth}",
+            "6": "  Try the new fullscreen renderer?",
+            "8": "  · Flicker-free output",
+            "9": "  · Mouse support: click to move your cursor or expand results",
+            "10": "  · Selected text auto-copies to your clipboard",
+            "12": "  ❯ 1. Yes, try it",
+            "13": "    2. Not now",
+            "15": "  Press Ctrl-C again to cancel"
+          },
+          "drawnCursor": null
+        },
+        {
+          "label": "c1",
+          "buffer": "main",
+          "rows": {
+            "0": "{logo} {productName} v{version}",
+            "1": "{logo} {activeModelLabel} · {billingLabel}",
+            "2": "{logo} {workspace}",
+            "5": "{ruleFullWidth}",
+            "6": "  Try the new fullscreen renderer?",
+            "8": "  · Flicker-free output",
+            "9": "  · Mouse support: click to move your cursor or expand results",
+            "10": "  · Selected text auto-copies to your clipboard",
+            "12": "  ❯ 1. Yes, try it",
+            "13": "    2. Not now",
+            "15": "  Enter to confirm · Esc to cancel"
+          },
+          "drawnCursor": null
+        },
+        {
+          "label": "key-c2",
+          "buffer": "main",
+          "rows": {
+            "0": "{logo} {productName} v{version}",
+            "1": "{logo} {activeModelLabel} · {billingLabel}",
+            "2": "{logo} {workspace}",
+            "5": "{ruleFullWidth}",
+            "6": "  Try the new fullscreen renderer?",
+            "8": "  · Flicker-free output",
+            "9": "  · Mouse support: click to move your cursor or expand results",
+            "10": "  · Selected text auto-copies to your clipboard",
+            "12": "  ❯ 1. Yes, try it",
+            "13": "    2. Not now",
+            "15": "  Press Ctrl-C again to cancel"
+          },
+          "drawnCursor": null
+        },
+        {
+          "label": "c2",
+          "buffer": "main",
+          "rows": {
+            "0": "{logo} {productName} v{version}",
+            "1": "{logo} {activeModelLabel} · {billingLabel}",
+            "2": "{logo} {workspace}",
+            "5": "{ruleFullWidth}",
+            "6": "  Try the new fullscreen renderer?",
+            "8": "  · Flicker-free output",
+            "9": "  · Mouse support: click to move your cursor or expand results",
+            "10": "  · Selected text auto-copies to your clipboard",
+            "12": "  ❯ 1. Yes, try it",
+            "13": "    2. Not now",
+            "15": "  Enter to confirm · Esc to cancel"
+          },
+          "drawnCursor": null
+        },
+        {
+          "label": "exit-1",
+          "buffer": "main",
+          "rows": {
+            "0": "{logo} {productName} v{version}",
+            "1": "{logo} {activeModelLabel} · {billingLabel}",
+            "2": "{logo} {workspace}",
+            "5": "{ruleFullWidth}",
+            "6": "  Try the new fullscreen renderer?",
+            "8": "  · Flicker-free output",
+            "9": "  · Mouse support: click to move your cursor or expand results",
+            "10": "  · Selected text auto-copies to your clipboard",
+            "12": "  ❯ 1. Yes, try it",
+            "13": "    2. Not now",
+            "15": "  Press Ctrl-C again to cancel"
+          },
+          "drawnCursor": null
+        },
+        {
+          "label": "exit-2",
+          "buffer": "main",
+          "rows": {
+            "0": "{logo} {productName} v{version}",
+            "1": "{logo} {activeModelLabel} · {billingLabel}",
+            "2": "{logo} {workspace}",
+            "5": "{ruleFullWidth}",
+            "6": "❯ ",
+            "7": "{ruleFullWidth}",
+            "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "drawnCursor": {
+            "row": 6,
+            "column": 2
+          }
+        }
+      ],
+      "globalStateAfterExit": {
+        "fullscreenUpsellSeenCount": 3
+      },
+      "settingsAfterExit": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      }
+    }
   },
   "normalizations": [
     "Placeholders as in fixtures/terminal/first-run-120x40.json: {logo} is the mark with its gap (columns 0-9), {productName}, {version}, {activeModelLabel}, {billingLabel}, {ruleFullWidth}; {workspace} is the workspace as the reference shows it, home-relative ('~\\ws'); {padTo100} pads with spaces so that the text after it starts at cell 100. Rows not listed are blank; trailing spaces are dropped. The composer prompt is ❯ followed by U+00A0, written \\u00a0",
     "globalStateAfterExit: {pid}, {time} and {host} are the killed launch's process id, start time and host name; the version is the reference's own",
     "The terminal cursor is hidden in every frame and is not a member; it varied between runs in the relaunched fullscreen frame. Times and bytes are not compared"
   ],
-  "coverage": "Two runs of every launch agreed on every member (driver/f02_16_build_json.py). Observed, not compared: Ctrl+C on the offer first turns its hint row into '  Press Ctrl-C again to cancel' and a second Ctrl+C in the window dismisses it (the count becomes 3) without exiting, but in one of three runs the first pair of presses showed no change; the first pass of the cases, with the reference's default auto mode, drew the same offer below the auto-mode notice, and its relaunch carried the auto permission mode, so the relaunched frame drew the auto-mode entry warning; the resume hint the reference prints below the main screen after a fullscreen trial exits. Not covered: digits on the offer, CLAUDE_CODE_TUI_ASKED (the answer the /tui relaunch carries, not the offer's), the hosted flag that offers the trial without the forced variable, a trial with a tui key written during the trial, other sizes, Windows Terminal itself"
+  "coverage": "Two runs of each case in launches agreed on every member (driver/f02_16_build_json.py). The additional cancel frames are from ma-ctrlc run 1. Both this run and a-ctrlc run 3 showed the hint on each widely spaced press and restored it before the next press. Only the last pair fell inside 800 ms and cancelled. The presses came more than 2 s after the offer appeared. The relaunch is compared through the frame, renderer and persistent profile fields. Process identity and transient files are outside this comparison (ADR 0015). Observed separately, the first pass of the cases, with the reference's default auto mode, drew the same offer below the auto-mode notice, and its relaunch carried the auto permission mode, so the relaunched frame drew the auto-mode entry warning; the resume hint the reference prints below the main screen after a fullscreen trial exits. Not covered: digits on the offer, CLAUDE_CODE_TUI_ASKED (the answer the /tui relaunch carries, not the offer's), the hosted flag that offers the trial without the forced variable, a trial with a tui key written during the trial, other sizes, Windows Terminal itself"
 }

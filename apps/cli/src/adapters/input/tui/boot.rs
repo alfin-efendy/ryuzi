@@ -9,6 +9,7 @@ use std::time::Instant;
 use super::building::session;
 use super::terminal::{Console, Event};
 use super::{cli, view};
+use crate::adapters::input::debug::{self, Level};
 use crate::adapters::input::session::Opened;
 use crate::adapters::output::{mcp, process, profile, settings, temporary};
 use crate::application::chat::{Chat, Credential};
@@ -73,10 +74,16 @@ fn start_renderer() -> (Renderer, Boot) {
     // this launch starts (chunk-2h7h8xbz.js, latchFromEnv).
     let trial = renderer::is_trial(env::var("RYUZI_TUI_TRIAL").ok().as_deref());
     env::remove_var("RYUZI_TUI_TRIAL");
+    // /tui's answer also belongs only to the launch that received it.
+    env::remove_var("RYUZI_TUI_ASKED");
     let chosen = renderer::by_environment(&Variables {
         disable_alternate_screen: disable_alternate_screen.as_deref(),
         no_flicker: no_flicker.as_deref(),
     });
+    checked_renderer(chosen, trial)
+}
+
+fn checked_renderer(chosen: Option<Renderer>, trial: bool) -> (Renderer, Boot) {
     if chosen == Some(Renderer::Fullscreen) {
         let boot = Boot::unrecorded();
         boot.trial.set(trial);
@@ -112,7 +119,7 @@ fn start_renderer() -> (Renderer, Boot) {
         false => Renderer::Fullscreen,
     };
     let boot = Boot::default();
-    boot.trial.set(trial);
+    boot.trial.set(trial && renderer == Renderer::Fullscreen);
     (renderer, boot)
 }
 
@@ -186,20 +193,50 @@ impl Boot {
             let pid = std::process::id();
             let _ = profile::change_boot_record(|record| record.disarm(pid));
         }
-        let fullscreen = armed || self.unrecorded;
-        if renderer::keeps_trial(
-            self.trial.replace(false),
-            fullscreen,
-            settings::user_renderer_set(),
-        ) {
-            let _ = settings::set_user_renderer(Renderer::Fullscreen);
-            let _ = profile::change_offer_seen(|seen| seen.max(renderer::OFFER_SEEN_LIMIT));
+        if self.trial.replace(false) {
+            match settings::save_renderer_trial(armed || self.unrecorded) {
+                Ok(true) => count_offer(|seen| seen.max(renderer::OFFER_SEEN_LIMIT)),
+                Ok(false) => {}
+                Err(error) => {
+                    debug::try_log(Level::Error, &format!("Saving fullscreen trial: {error}"))
+                }
+            }
         }
     }
 
-    /// The offer's `Yes, try it`: the fullscreen renderer that this launch opens next is a trial.
-    pub(super) fn try_fullscreen(&self) {
-        self.trial.set(true);
+    /// The relaunch drops the overrides before checking for failed starts (kCr and OWl).
+    pub(super) fn start_trial(&mut self) -> Renderer {
+        env::remove_var("RYUZI_NO_FLICKER");
+        env::remove_var("RYUZI_DISABLE_ALTERNATE_SCREEN");
+        env::remove_var("RYUZI_FORCE_FULLSCREEN_UPSELL");
+        let (renderer, boot) = checked_renderer(None, true);
+        *self = boot;
+        renderer
+    }
+
+    /// A failed handoff is neither a healthy start nor a dead process.
+    pub(super) fn cancel_trial(&self) {
+        self.trial.set(false);
+        if self.armed.replace(false) {
+            let pid = std::process::id();
+            if let Err(error) = profile::change_boot_record(|record| {
+                record.pending.retain(|entry| entry.pid != pid);
+            }) {
+                debug::try_log(
+                    Level::Error,
+                    &format!("Removing failed fullscreen trial: {error}"),
+                );
+            }
+        }
+    }
+}
+
+pub(super) fn count_offer(change: impl FnOnce(u64) -> u64) {
+    if let Err(error) = profile::change_offer_seen(change) {
+        debug::try_log(
+            Level::Error,
+            &format!("Saving fullscreen offer count: {error}"),
+        );
     }
 }
 

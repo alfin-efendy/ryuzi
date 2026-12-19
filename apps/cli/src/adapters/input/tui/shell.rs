@@ -9,7 +9,7 @@ use std::time::Instant;
 use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::Terminal;
 
-use super::boot::Boot;
+use super::boot::{count_offer, Boot};
 use super::building::Housekeeping;
 use super::composer::{Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
@@ -198,6 +198,14 @@ impl Shell<'_> {
     ) -> Vec<Effect> {
         let mut input = input;
         let panel = self.export.is_some() || self.conversation.panel_open();
+        if input == Input::Key(Key::CtrlC) {
+            if let Some(offer) = self.conversation.fullscreen_offer() {
+                if !offer.interrupt(now) {
+                    return Vec::new();
+                }
+                input = Input::Key(Key::Esc);
+            }
+        }
         if input == Input::Key(Key::CtrlC) && !self.conversation.background_exit_open() {
             let modal = panel || self.conversation.detailed();
             let switching = self.conversation.switch_interrupt(now);
@@ -307,8 +315,7 @@ impl Shell<'_> {
                     Some(fullscreen_offer::Answer::Try) => return vec![Effect::TryFullscreen],
                     // Esc and `Not now` count the offer as seen for good.
                     Some(fullscreen_offer::Answer::NotNow) => {
-                        let _ =
-                            profile::change_offer_seen(|seen| seen.max(renderer::OFFER_SEEN_LIMIT));
+                        count_offer(|seen| seen.max(renderer::OFFER_SEEN_LIMIT));
                     }
                     None => {}
                 }
@@ -1315,7 +1322,7 @@ impl Shell<'_> {
         // Its impression is counted as it opens.
         let forced = std::env::var("RYUZI_FORCE_FULLSCREEN_UPSELL").ok();
         if renderer::offers_fullscreen(forced.as_deref()) {
-            let _ = profile::change_offer_seen(renderer::seen_after_impression);
+            count_offer(renderer::seen_after_impression);
             self.conversation.offer_fullscreen();
         }
         let mut drawing = self.open(console, renderer, None)?;
@@ -1544,32 +1551,77 @@ impl Shell<'_> {
 
     /// `Yes, try it` on the fullscreen offer. The comparator relaunches itself with the trial
     /// (`RYUZI_TUI_TRIAL` under Ryuzi's name): the offer stays on the main screen, the input modes
-    /// are reset and set again below it, and the renderer the `tui` setting names, the fullscreen
-    /// one when it names none, draws from the row below the offer: the classic header and
+    /// are reset and set again below it, and the renderer chosen after the new boot check
+    /// draws from the row below the offer: the classic header and
     /// composer, or the fullscreen renderer with the switch message, as a trial
     /// (fixtures/terminal/fullscreen-offer-120x40.json, launches b and b-trial).
     fn try_fullscreen(&mut self, console: &mut Console, drawing: Drawing) -> io::Result<Drawing> {
-        let target = settings::user_renderer();
-        match drawing.screen {
-            Screen::Classic(_) => {
-                console.reset_modes()?;
-                console.set_modes()?;
-                if target == Renderer::Fullscreen {
-                    self.boot.try_fullscreen();
-                    return self.open(console, target, Some(view::FULLSCREEN_ON));
-                }
-                self.open(console, target, None)
-            }
-            // Already in the fullscreen renderer: the trial goes on in it.
-            screen => {
-                self.boot.try_fullscreen();
-                Ok(Drawing {
-                    screen,
-                    shown: None,
-                    ..drawing
-                })
-            }
+        // The forced offer can also appear in fullscreen. Retire our own pending entry
+        // before checking again with the same process id.
+        if matches!(drawing.screen, Screen::Fullscreen(_)) {
+            self.boot.cancel_trial();
         }
+        let target = self.boot.start_trial();
+        if let Screen::Fullscreen(terminal) = drawing.screen {
+            if target == Renderer::Fullscreen {
+                self.boot.arm();
+                return Ok(Drawing {
+                    screen: Screen::Fullscreen(terminal),
+                    shown: None,
+                    message: Some(view::FULLSCREEN_ON),
+                    ..drawing
+                });
+            }
+            drop(terminal);
+            console.leave_alternate()?;
+            self.composer.set_renderer(target);
+            self.conversation.renderer_changed();
+            return self.open(console, target, None);
+        }
+        let opened = console
+            .reset_modes()
+            .and_then(|()| console.set_modes())
+            .and_then(|()| {
+                let message = (target == Renderer::Fullscreen).then_some(view::FULLSCREEN_ON);
+                self.open(console, target, message)
+            });
+        if let Err(error) = &opened {
+            // On a failed restart the reference saves the choice for next time (dco).
+            let notice = if target == Renderer::Fullscreen
+                && settings::set_user_renderer(target).is_ok()
+            {
+                count_offer(|seen| seen.max(renderer::OFFER_SEEN_LIMIT));
+                format!("Couldn't switch renderers — {error}. The setting was saved; restart {} to apply it.", view::PRODUCT)
+            } else {
+                format!("Couldn't switch renderers — {error}.")
+            };
+            self.transcript.push(Entry::Notice(notice));
+        }
+        self.finish_trial(console, drawing, opened)
+    }
+
+    fn finish_trial(
+        &mut self,
+        console: &mut Console,
+        mut previous: Drawing,
+        opened: io::Result<Drawing>,
+    ) -> io::Result<Drawing> {
+        if let Ok(drawing) = opened {
+            if matches!(drawing.screen, Screen::Fullscreen(_)) {
+                self.composer.set_renderer(Renderer::Fullscreen);
+                self.conversation.renderer_changed();
+            }
+            return Ok(drawing);
+        }
+        self.boot.cancel_trial();
+        if console.alternate {
+            console.leave_alternate()?;
+        }
+        console.reset_modes()?;
+        console.set_modes()?;
+        console.start_inline()?;
+        previous.shown = None;
+        Ok(previous)
     }
 
     /// What the composer shows on a screen `width` columns wide and `height` rows high, and its
@@ -1895,4 +1947,30 @@ pub(super) fn size() -> io::Result<(usize, usize)> {
 /// The console's backend, which clears what the console draws of a joined emoji past its cells.
 pub(super) fn backend() -> Joined<CrosstermBackend<Stdout>> {
     Joined::new(CrosstermBackend::new(io::stdout()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_trial_returns_to_the_classic_composer() {
+        let mut boot = Boot::default();
+        let (mut shell, _) = super::super::tests::history_shell(&mut boot, false);
+        shell.composer.set_renderer(Renderer::Classic);
+        let mut console = terminal::scripted("");
+        console.alternate = true;
+        let previous = Drawing {
+            screen: Screen::Classic(12),
+            message: None,
+            shown: None,
+            printed: 0,
+        };
+        let failed = Err(io::Error::other("alternate screen unavailable"));
+        let drawing = shell.finish_trial(&mut console, previous, failed).unwrap();
+        assert!(!console.alternate);
+        assert!(matches!(drawing.screen, Screen::Classic(12)));
+        assert!(drawing.shown.is_none());
+        assert!(shell.composer.classic);
+    }
 }

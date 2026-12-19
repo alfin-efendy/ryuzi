@@ -184,7 +184,11 @@ pub fn offers_fullscreen(forced: Option<&str>) -> bool {
 /// The count of impressions once the offer has been shown: one more, at most the limit; a count
 /// already past it stays.
 pub fn seen_after_impression(seen: u64) -> u64 {
-    seen.max((seen + 1).min(OFFER_SEEN_LIMIT))
+    if seen < OFFER_SEEN_LIMIT {
+        seen + 1
+    } else {
+        seen
+    }
 }
 
 /// Whether `RYUZI_TUI_TRIAL` starts a trial of the fullscreen renderer, as the offer's
@@ -495,6 +499,7 @@ mod tests {
         assert_eq!(seen_after_impression(2), 3);
         assert_eq!(seen_after_impression(3), 3);
         assert_eq!(seen_after_impression(7), 7);
+        assert_eq!(seen_after_impression(u64::MAX), u64::MAX);
     }
 
     #[test]
