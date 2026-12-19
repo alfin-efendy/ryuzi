@@ -900,6 +900,8 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
             }
             "--output-format" => (&mut outputs, help::OUTPUT_FORMAT, OUTPUT_FORMATS),
             "--input-format" => (&mut inputs, help::INPUT_FORMAT, INPUT_FORMATS),
+            // Refused before stdin is read (fixtures/print/argv-refusals-with-held-stdin.json).
+            _ if is_unknown_option(word) => return Err(unknown_option(word)),
             _ if word.starts_with('-') => return Ok(Invocation::Unsupported),
             prompt => {
                 prompts.push(prompt);

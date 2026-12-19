@@ -18,6 +18,9 @@ mod mcp_scopes;
 #[cfg(windows)]
 #[path = "print/monitor.rs"]
 mod monitor;
+#[cfg(windows)]
+#[path = "print/stdin.rs"]
+mod stdin;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -3587,7 +3590,7 @@ impl Run {
 
 /// Starts `command` with piped streams, writes `stdin` and closes it, and waits for the output.
 /// A child that exits without reading stdin leaves the write a broken pipe, which is not a failure.
-fn feed(command: &mut std::process::Command, stdin: &str) -> Output {
+fn feed(command: &mut std::process::Command, stdin: impl AsRef<[u8]>) -> Output {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -3595,7 +3598,7 @@ fn feed(command: &mut std::process::Command, stdin: &str) -> Output {
         .spawn()
         .expect("launch the packaged binary");
     let mut pipe = child.stdin.take().unwrap();
-    match pipe.write_all(stdin.as_bytes()) {
+    match pipe.write_all(stdin.as_ref()) {
         Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
             panic!("write stdin: {error}")
         }
