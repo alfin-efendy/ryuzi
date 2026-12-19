@@ -2,7 +2,7 @@
 id: engine-session-and-turn/51
 type: story
 title: "The shell ignores --betas and honours --fallback-model"
-status: ready-for-agent
+status: done
 blocked_by: [50]
 covers: [R18, SC1, SC4, R21]
 areas: [engine/session-assembly, engine/turn-driver/fallback, shell/launch, cli/arguments]
