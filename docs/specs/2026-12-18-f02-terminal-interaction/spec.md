@@ -210,6 +210,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D11 | `--ax-screen-reader`, `--prefill`, `--prefill-b64` and `--brief` are root options and F01's items; R40, R51 and R19 own the screen and draft behaviour they start (the orchestrator's ruling under the owner's delegation); replaced by D13 | F01; F02 | F01 | agent's call |
 | D12 | The screen diagnostic variables (R66) are `in`, because each has an effect a user can observe (a log file, a recording, an early exit) | in; not-copied under product-parity/D23 | in | agent's call |
 | D13 | The root options `--ax-screen-reader`, `--prefill`, `--prefill-b64` and `--brief` are F02's items under R40, R51 and R19, because product-parity R6 and D47 give a root option to the family of its effect (the final review of the docs-restructure-parity-audit plan); this replaces D11 | F02; F01 | F02 | agent's call |
+| D14 | Omit `$schema` and `$docs` from the keybindings template until Ryuzi has addresses of its own (ADR 0003). Accept and ignore both on read. An empty schema breaks editor lookup and an empty documentation link tells the reader nothing. | omit both or write empty strings | omit both | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 
 ## Left to the builder
 
