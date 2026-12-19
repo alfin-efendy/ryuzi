@@ -73,6 +73,42 @@ fn context_size(messages: &[Message], anchor: ContextAnchor, pending_bytes: usiz
     tokens.saturating_add(bytes.div_ceil(4) as u64)
 }
 
+/// Context sizes on the two sides of a persisted compaction boundary.
+#[derive(Clone, Copy, Debug)]
+pub struct CompactionMetadata {
+    pub automatic: bool,
+    pub pre_tokens: u64,
+    pub post_tokens: u64,
+    pub duration_ms: u64,
+}
+
+impl CompactionMetadata {
+    pub fn new(
+        messages: &[Message],
+        anchor: ContextAnchor,
+        summary: &str,
+        automatic: bool,
+        duration: std::time::Duration,
+    ) -> Self {
+        let mut compacted = messages.to_vec();
+        crate::domain::journal::compact(&mut compacted, summary.to_owned());
+        Self {
+            automatic,
+            pre_tokens: context_size(messages, anchor, 0),
+            post_tokens: context_size(&compacted, ContextAnchor::default(), 0),
+            duration_ms: duration.as_millis().try_into().unwrap_or(u64::MAX),
+        }
+    }
+
+    pub fn trigger(self) -> &'static str {
+        if self.automatic {
+            "auto"
+        } else {
+            "manual"
+        }
+    }
+}
+
 fn enough_history(messages: &[Message]) -> bool {
     messages
         .iter()
@@ -724,7 +760,8 @@ impl Outgoing {
         reported: ContextAnchor,
         transcript: Option<&Path>,
         interrupt: &Interrupt,
-    ) -> Option<(Option<String>, Reply)> {
+        started: impl FnOnce(),
+    ) -> Option<Result<(Option<String>, Reply), TurnError>> {
         if settings.disabled
             || !enough_history(messages)
             || crate::domain::journal::paired_tool_tail(messages).is_none()
@@ -747,17 +784,21 @@ impl Outgoing {
             request.tools = inventory.offered(model);
         }
         Arc::make_mut(&mut request.context).compacting = true;
-        let reply = dispatch(
-            provider,
-            credential,
-            &mut request,
-            &mut |_| {},
-            &mut |_| {},
-            &interrupt.for_turn(self.helper_turn("compaction")),
+        started();
+        Some(
+            dispatch(
+                provider,
+                credential,
+                &mut request,
+                &mut |_| {},
+                &mut |_| {},
+                &interrupt.for_turn(self.helper_turn("compaction")),
+            )
+            .map(|reply| {
+                let summary = context::summary_message(&reply.text, transcript, messages);
+                (summary, reply)
+            }),
         )
-        .ok()?;
-        let summary = context::summary_message(&reply.text, transcript, messages);
-        Some((summary, reply))
     }
 
     /// A persisted boundary makes deferred tool discovery start afresh.
@@ -1797,6 +1838,21 @@ impl Chat {
     }
 
     /// Apply the same boundary live as a restart reads from the journal.
+    pub fn compaction_metadata(
+        &self,
+        summary: &str,
+        automatic: bool,
+        duration: std::time::Duration,
+    ) -> CompactionMetadata {
+        CompactionMetadata::new(
+            self.history(),
+            self.session.context_anchor,
+            summary,
+            automatic,
+            duration,
+        )
+    }
+
     pub fn compact(&mut self, summary: String) -> Vec<&str> {
         self.session.compact(summary);
         if let Some(inventory) = &self.inventory {

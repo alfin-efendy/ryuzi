@@ -241,6 +241,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         if self.interrupt.is_set() {
             return Err(cli::answer(EXECUTION_ERROR));
         }
+        let mut initialized = false;
         let settings = crate::adapters::output::settings::auto_compact(root.as_deref());
         if let Some(summary) = self.session.chat.automatic_compaction(
             &settings,
@@ -248,38 +249,57 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
             attached,
         ) {
             let path = session.recorder().transcript_path();
-            if let Ok(reply) = summary.run(&mut |_| {}, &self.interrupt) {
-                // The Session's running total counts the compaction, as a Turn's request.
-                let exhausted = session
-                    .turns
-                    .charge(
-                        summary.recipient(),
-                        &reply.model,
-                        &reply.usage,
-                        session.budget,
-                    )
-                    .map_err(|error| cli::refuse(&failure::reason(&error), 1))?;
-                self.preparation_usage = reply.usage.clone();
-                if let Some(limit) = exhausted {
-                    return Err(cli::refuse(
-                        &format!("Error: Exceeded USD budget ({limit})"),
-                        1,
-                    ));
-                }
-                if let Some(text) = crate::domain::context::summary_message(
-                    &reply.text,
-                    path.as_deref(),
-                    &summary.request.messages,
-                ) {
-                    session
-                        .recorder()
-                        .message_with(
-                            &Message::Summary(text.clone()),
-                            MessageDetail::AutomaticCompaction,
+            let started = Instant::now();
+            let stream = output == OutputFormat::StreamJson;
+            if stream {
+                ready(&self.actions());
+                initialized = true;
+                records::compaction_started(&session.id);
+            }
+            let mut result = Err("No usable summary returned.".to_owned());
+            match summary.run(&mut |_| {}, &self.interrupt) {
+                Ok(reply) => {
+                    // The Session's running total counts the compaction, as a Turn's request.
+                    let exhausted = session
+                        .turns
+                        .charge(
+                            summary.recipient(),
+                            &reply.model,
+                            &reply.usage,
+                            session.budget,
                         )
-                        .map_err(record_failure)?;
-                    self.session.chat.compact(text);
+                        .map_err(|error| cli::refuse(&failure::reason(&error), 1))?;
+                    self.preparation_usage = reply.usage.clone();
+                    if let Some(limit) = exhausted {
+                        return Err(cli::refuse(
+                            &format!("Error: Exceeded USD budget ({limit})"),
+                            1,
+                        ));
+                    }
+                    if let Some(text) = crate::domain::context::summary_message(
+                        &reply.text,
+                        path.as_deref(),
+                        &summary.request.messages,
+                    ) {
+                        let metadata =
+                            self.session
+                                .chat
+                                .compaction_metadata(&text, true, started.elapsed());
+                        let mut recorder = session.recorder();
+                        recorder
+                            .message_with(
+                                &Message::Summary(text.clone()),
+                                MessageDetail::Compaction(metadata),
+                            )
+                            .map_err(record_failure)?;
+                        self.session.chat.compact(text);
+                        result = Ok(recorder.compaction_boundary(metadata));
+                    }
                 }
+                Err(error) => result = Err(failure::reason(&error).into_owned()),
+            }
+            if stream {
+                records::compaction_finished(&session.id, result);
             }
             if self.interrupt.is_set() {
                 return Err(cli::answer(EXECUTION_ERROR));
@@ -291,7 +311,17 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         let outgoing = self
             .submit(prompt, attached.to_vec())
             .map_err(|denied| refused(&denied, output))?;
-        self.start_turn(session, outgoing, (prompt, true), attached.to_vec(), ready)
+        self.start_turn(
+            session,
+            outgoing,
+            (prompt, true),
+            attached.to_vec(),
+            &mut |actions| {
+                if !initialized {
+                    ready(actions);
+                }
+            },
+        )
     }
 
     /// Submits `prompt` through the chat's dispatch check, which starts its Turn and builds the

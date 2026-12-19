@@ -4313,7 +4313,7 @@ fn auto_compact_print_after_tool_result() {
         .collect();
     let mock = MockProvider::start_with(dirs.harness(), &args);
     for (i, prompt) in ["One.", "Two.", "Read large.txt."].into_iter().enumerate() {
-        let mut args = vec!["-p", prompt, "--output-format", "json"];
+        let mut args = vec!["-p", prompt, "--output-format", "stream-json", "--verbose"];
         if i != 0 {
             args.push("--continue");
         }
@@ -4325,7 +4325,11 @@ fn auto_compact_print_after_tool_result() {
             .env("ANTHROPIC_BASE_URL", mock.base_url())
             .env("RYUZI_AUTO_COMPACT_WINDOW", "150000")
             .env("RYUZI_AUTOCOMPACT_PCT_OVERRIDE", "1");
-        assert!(feed(&mut command, "").status.success());
+        let output = feed(&mut command, "");
+        assert!(output.status.success());
+        if i == 2 {
+            assert_compaction_stream(&output.stdout, &dirs);
+        }
     }
     let received = mock.finish();
     let bodies: Vec<serde_json::Value> = received
@@ -4339,6 +4343,8 @@ fn auto_compact_print_after_tool_result() {
         .unwrap();
     assert_eq!(boundary["compactMetadata"]["trigger"], "auto");
     assert!(boundary.get("trigger").is_none());
+    assert!(boundary["compactMetadata"]["preTokens"].as_u64().unwrap() >= 1500);
+    assert!(boundary["compactMetadata"]["postTokens"].as_u64().unwrap() > 5);
     let expected = case["requests"].as_array().unwrap();
     assert_eq!(
         bodies.len(),
@@ -4554,7 +4560,8 @@ fn auto_compact_resume(anchor: usize) {
     let mock = MockProvider::start_with(dirs.harness(), &args);
     let mut session = String::new();
     for prompt in ["One.", "Two.", "Three."] {
-        let mut command = dirs.command(&["-p", prompt, "--output-format", "json"]);
+        let mut command =
+            dirs.command(&["-p", prompt, "--output-format", "stream-json", "--verbose"]);
         if !session.is_empty() {
             command.args(["--resume", &session]);
         }
@@ -4573,7 +4580,14 @@ fn auto_compact_resume(anchor: usize) {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        if prompt == "Three." {
+            assert_compaction_stream(&output.stdout, &dirs);
+        }
+        let result = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .find(|record| record["type"] == "result")
+            .unwrap();
         session = result["session_id"].as_str().unwrap().to_owned();
     }
     let requests = mock.finish();
@@ -4600,4 +4614,54 @@ fn auto_compact_resume(anchor: usize) {
         .unwrap();
     assert_eq!(boundary["compactMetadata"]["trigger"], "auto");
     assert!(boundary.get("trigger").is_none());
+    assert!(boundary["compactMetadata"]["preTokens"].as_u64().unwrap() >= 1500);
+    assert!(boundary["compactMetadata"]["postTokens"].as_u64().unwrap() > 5);
+}
+
+fn assert_compaction_stream(stdout: &[u8], dirs: &FreshDirs) {
+    let records: Vec<serde_json::Value> = String::from_utf8_lossy(stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let compact: Vec<_> = records
+        .iter()
+        .filter(|record| record["subtype"] == "status" || record["subtype"] == "compact_boundary")
+        .collect();
+    assert_eq!(
+        compact.len(),
+        3,
+        "compaction emits start, completion and boundary"
+    );
+    assert_eq!(compact[0]["status"], "compacting");
+    assert_eq!(compact[0]["compact_output_chars"], 0);
+    assert!(compact[1]["status"].is_null());
+    assert_eq!(compact[1]["compact_result"], "success");
+    assert_eq!(compact[2]["subtype"], "compact_boundary");
+    assert_eq!(records[0]["subtype"], "init");
+    let saved = auto_compact_records(dirs);
+    let journal = saved
+        .iter()
+        .find(|record| record["subtype"] == "compact_boundary")
+        .unwrap();
+    assert_eq!(compact[2]["uuid"], journal["uuid"]);
+    assert_eq!(compact[2]["logical_parent_uuid"], journal["parentUuid"]);
+    let metadata = &compact[2]["compact_metadata"];
+    assert_eq!(
+        metadata["pre_tokens"],
+        journal["compactMetadata"]["preTokens"]
+    );
+    assert_eq!(
+        metadata["post_tokens"],
+        journal["compactMetadata"]["postTokens"]
+    );
+    assert_eq!(metadata["trigger"], "auto");
+    assert!(metadata["pre_tokens"].as_u64().unwrap() >= 1500);
+    assert!(metadata["post_tokens"].as_u64().unwrap() > 5);
+    assert_eq!(metadata["cumulative_dropped_tokens"], 0);
+    assert!(metadata["duration_ms"].is_u64());
+    for record in compact {
+        assert!(record["uuid"].is_string());
+        assert!(record["session_id"].is_string());
+        assert!(record["written_at"].is_string());
+    }
 }

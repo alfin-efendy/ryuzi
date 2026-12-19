@@ -99,6 +99,7 @@ pub struct Writer {
     pub(super) rewound: bool,
     /// The uuid of the last record, the next record's parent.
     pub(super) leaf: Option<String>,
+    pub(super) last_parent: Option<String>,
     /// Whether the journal ends inside a line, which the next record ends first.
     open_line: bool,
     /// The parent's copied records, published together at the child's first write.
@@ -144,6 +145,7 @@ impl Writer {
             checkpoint_dirs: Vec::new(),
             rewound: false,
             leaf: None,
+            last_parent: None,
             open_line: false,
             fork: None,
             prompt_id: None,
@@ -423,15 +425,23 @@ impl Writer {
                 }
                 match value {
                     Message::Summary(summary) => {
-                        let automatic = matches!(detail, Some(MessageDetail::AutomaticCompaction));
+                        let metadata = match detail {
+                            Some(MessageDetail::Compaction(metadata)) => json!({
+                                "trigger": metadata.trigger(),
+                                "preTokens": metadata.pre_tokens,
+                                "postTokens": metadata.post_tokens,
+                                "cumulativeDroppedTokens": 0,
+                                "durationMs": metadata.duration_ms,
+                            }),
+                            _ => {
+                                json!({"trigger": if matches!(detail, Some(MessageDetail::AutomaticCompaction)) { "auto" } else { "manual" }})
+                            }
+                        };
                         (
                             "system",
                             vec![
                                 ("subtype", json!("compact_boundary")),
-                                (
-                                    "compactMetadata",
-                                    json!({"trigger": if automatic { "auto" } else { "manual" }}),
-                                ),
+                                ("compactMetadata", metadata),
                                 ("summary", json!(summary)),
                             ],
                         )
@@ -748,7 +758,7 @@ impl Writer {
         }
         self.attached = matches!(record, Record::Message(Message::Attached(_)));
         self.ids.push(uuid.clone());
-        self.leaf = Some(uuid);
+        self.last_parent = self.leaf.replace(uuid);
         if matches!(record, Record::Prompt { .. }) {
             self.prompt_id = None;
         }

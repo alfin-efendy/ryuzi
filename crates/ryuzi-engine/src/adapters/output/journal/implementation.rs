@@ -132,6 +132,10 @@ impl Journal for Writer {
         Some(self.journal.clone())
     }
 
+    fn last_record_ids(&self) -> Option<(String, Option<String>)> {
+        Some((self.leaf.clone()?, self.last_parent.clone()))
+    }
+
     fn tool_results(&self) -> Option<PathBuf> {
         Some(self.journal.with_extension("").join("tool-results"))
     }

@@ -224,6 +224,7 @@ pub struct Conversation {
 /// Background provider work that can be dismissed without saving a late result.
 struct Operation {
     worker: thread::JoinHandle<()>,
+    started: Instant,
     line: String,
     status: String,
     interrupt: Interrupt,
@@ -644,9 +645,11 @@ enum Event {
 impl Event {
     pub(super) fn shown(event: driver::Event) -> Option<Self> {
         Some(match event {
-            driver::Event::Part(_) | driver::Event::Fallback(_) | driver::Event::Hook(_) => {
-                return None
-            }
+            driver::Event::CompactionStarted
+            | driver::Event::CompactionFinished(_)
+            | driver::Event::Part(_)
+            | driver::Event::Fallback(_)
+            | driver::Event::Hook(_) => return None,
             driver::Event::StopBlock(text) | driver::Event::StopCapped(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
@@ -971,6 +974,7 @@ fn a_disconnected_count_worker_leaves_a_local_notice_and_no_turn() {
     drop(tx);
     conversation.operation = Some(Operation {
         worker: thread::spawn(|| {}),
+        started: Instant::now(),
         line: "/context".into(),
         status: String::new(),
         interrupt: Interrupt::default(),
@@ -1244,6 +1248,7 @@ impl Conversation {
         });
         self.operation = Some(Operation {
             worker,
+            started: Instant::now(),
             line,
             status,
             interrupt,
@@ -1285,14 +1290,19 @@ impl Conversation {
             Ok(response) => response,
         };
         if op.automatic.is_some() {
-            let pending = self.operation.take().unwrap().automatic.unwrap();
+            let op = self.operation.take().unwrap();
+            let pending = op.automatic.unwrap();
             if let Ok(OperationResult::Compacted(summary)) = response {
                 let saved = self.journal.as_ref().map_or(Ok(()), |journal| {
                     let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());
                     recorder.protect(self.credential_mask());
                     recorder.message_with(
                         &Message::Summary(summary.clone()),
-                        MessageDetail::AutomaticCompaction,
+                        MessageDetail::Compaction(self.chat.compaction_metadata(
+                            &summary,
+                            true,
+                            op.started.elapsed(),
+                        )),
                     )
                 });
                 match saved {
@@ -1360,7 +1370,14 @@ impl Conversation {
                     .map(|j| j.lock().unwrap_or_else(|p| p.into_inner()));
                 if let Some(recorder) = &mut journal {
                     recorder.protect(self.credential_mask());
-                    if let Err(why) = recorder.message(&Message::Summary(summary.clone())) {
+                    if let Err(why) = recorder.message_with(
+                        &Message::Summary(summary.clone()),
+                        MessageDetail::Compaction(self.chat.compaction_metadata(
+                            &summary,
+                            false,
+                            op.started.elapsed(),
+                        )),
+                    ) {
                         let line = self.operation.take().unwrap().line;
                         transcript.push(Entry::Submitted {
                             line,

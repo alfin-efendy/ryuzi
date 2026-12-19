@@ -18,13 +18,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use super::chat::{AutoCompact, Delta, Outgoing};
+use super::chat::{AutoCompact, CompactionMetadata, Delta, Outgoing};
 use super::hooks::{self, Hook, Input, Meta, Progress, PromptHooks};
 use super::pricing::{self, Spending, Usd};
 use super::retry::Interrupt;
-use super::session::{MessageDetail, Recorder, ToolRecord};
+use super::session::{CompactionBoundary, MessageDetail, Recorder, ToolRecord};
 use super::tools::{
     self, plan, question, Actions, Answer, Background, Cancel, Effects, Notification, Question,
     Report, RunningShell, Step, TurnRequest, WaitingPrompt,
@@ -56,6 +56,8 @@ pub enum PromptFailure {
 
 /// What a Turn sends its client, in the order it happens.
 pub enum Event {
+    CompactionStarted,
+    CompactionFinished(Result<CompactionBoundary, String>),
     /// A piece of the streamed reply, a retry, or a refused account.
     Delta(Delta),
     /// Print mode writes this notice on its thread before the next target can log anything.
@@ -442,7 +444,7 @@ impl TurnLog {
                 match detail {
                     MessageDetail::Plain => {}
                     MessageDetail::Reply(usage) => self.context_anchor.observe(usage),
-                    MessageDetail::AutomaticCompaction => {
+                    MessageDetail::AutomaticCompaction | MessageDetail::Compaction(_) => {
                         self.context_anchor = ContextAnchor::default()
                     }
                 }
@@ -1218,13 +1220,23 @@ fn run<E: Effects>(
                                     .lock()
                                     .unwrap_or_else(|p| p.into_inner())
                                     .context_anchor;
-                                if let Some((summary, reply)) = outgoing.round_compaction(
+                                let started = Instant::now();
+                                let compaction = outgoing.round_compaction(
                                     &compact_settings,
                                     wire,
                                     reported,
                                     summary_path.as_deref(),
                                     &ended,
-                                ) {
+                                    || {
+                                        let _ = send.send(Event::CompactionStarted);
+                                    },
+                                );
+                                if let Some(Err(error)) = &compaction {
+                                    let _ = send.send(Event::CompactionFinished(Err(
+                                        crate::domain::turn::failure::reason(error).into_owned(),
+                                    )));
+                                }
+                                if let Some(Ok((summary, reply))) = compaction {
                                     let exhausted = spending().charge(
                                         outgoing.recipient(),
                                         &reply.model,
@@ -1245,12 +1257,28 @@ fn run<E: Effects>(
                                         return Err(TurnError::Invalid(exceeded(limit)));
                                     }
                                     if let Some(summary) = summary {
-                                        save_compaction(summary.clone())?;
+                                        let metadata = CompactionMetadata::new(
+                                            wire,
+                                            reported,
+                                            &summary,
+                                            true,
+                                            started.elapsed(),
+                                        );
+                                        save_compaction(summary.clone(), metadata)?;
+                                        let record = journal.as_ref().map_or_else(
+                                            || CompactionBoundary::new(metadata, None),
+                                            |journal| lock(journal).compaction_boundary(metadata),
+                                        );
+                                        let _ = send.send(Event::CompactionFinished(Ok(record)));
                                         outgoing.reset_after_compaction();
                                         let mut next = wire.to_vec();
                                         journal::compact(&mut next, summary.clone());
                                         compacted_wire = Some(next);
                                         boundary = Some(Message::Summary(summary));
+                                    } else {
+                                        let _ = send.send(Event::CompactionFinished(Err(
+                                            "No usable summary returned.".into(),
+                                        )));
                                     }
                                 }
                             }
