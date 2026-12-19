@@ -592,6 +592,17 @@ pub struct Launch {
 
 impl Launch {
     pub fn new(options: PrintOptions, workspace: &std::path::Path) -> Result<Self, ExitCode> {
+        if let Some(schema) = &options.limits.json_schema {
+            let warnings = crate::domain::json_schema::check_types(schema).map_err(|detail| {
+                cli::refuse(
+                    &format!("Error: --json-schema is not a valid JSON Schema: {detail}"),
+                    1,
+                )
+            })?;
+            for warning in warnings {
+                cli::report(warning);
+            }
+        }
         if let Err(refusal) = session::check_print_ids(&options.reopen, workspace) {
             if let session::Refusal::NoSuchId(id) = refusal {
                 return Ok(Self {

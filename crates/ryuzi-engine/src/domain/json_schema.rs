@@ -93,6 +93,107 @@ const OBJECT: &[&str] = &[
 /// Each failure's path and words, in order.
 type Failures = Vec<(String, String)>;
 
+/// Check type declarations before the first request. Missing types on numeric constraints
+/// produce warnings, while invalid declarations prevent the run (schema-bad-type-json and
+/// words-c-json in the structured output fixture).
+pub fn check_types(schema: &Value) -> Result<Vec<String>, String> {
+    let mut warnings = Vec::new();
+    inspect(schema, "", false, &mut warnings)?;
+    Ok(warnings)
+}
+
+fn inspect(
+    schema: &Value,
+    path: &str,
+    numeric: bool,
+    warnings: &mut Vec<String>,
+) -> Result<(), String> {
+    let Some(schema) = schema.as_object() else {
+        return Ok(());
+    };
+    let declared = types(schema.get("type"));
+    if let Some(kind) = schema.get("type") {
+        let allowed = |name: &str| {
+            matches!(
+                name,
+                "object" | "array" | "number" | "integer" | "boolean" | "string" | "null"
+            )
+        };
+        let at = format!("data{path}/type");
+        match kind {
+            Value::Array(names) => {
+                if names.is_empty() {
+                    return Err(format!("{at} must NOT have fewer than 1 items"));
+                }
+                for (i, name) in names.iter().enumerate() {
+                    if !name.as_str().is_some_and(allowed) {
+                        return Err(format!(
+                            "{at}/{i} must be equal to one of the allowed values"
+                        ));
+                    }
+                }
+            }
+            Value::String(name) if allowed(name) => {}
+            _ => {
+                return Err(format!(
+                    "{at} must be equal to one of the allowed values, {at} must be array, \
+                     {at} must match a schema in anyOf"
+                ))
+            }
+        }
+    }
+    let numeric = numeric || declared.contains(&"number") || declared.contains(&"integer");
+    if !numeric {
+        for &keyword in NUMBER {
+            if schema.contains_key(keyword) {
+                warnings.push(format!(
+                    r##"strict mode: missing type "number" for keyword "{keyword}" at "#{path}" (strictTypes)"##
+                ));
+            }
+        }
+    }
+    // Alternatives constrain the same value. Property and item schemas start a new value.
+    // Never interpret "type" inside a literal (for example, an enum member) as a declaration.
+    for (key, child) in schema {
+        match (key.as_str(), child) {
+            (
+                "properties" | "patternProperties" | "definitions" | "$defs",
+                Value::Object(properties),
+            ) => {
+                for (name, sub) in properties {
+                    inspect(
+                        sub,
+                        &pointer(&format!("{path}/{key}"), name),
+                        false,
+                        warnings,
+                    )?;
+                }
+            }
+            ("allOf" | "anyOf" | "oneOf" | "items", Value::Array(branches)) => {
+                for (i, sub) in branches.iter().enumerate() {
+                    inspect(
+                        sub,
+                        &format!("{path}/{key}/{i}"),
+                        key != "items" && numeric,
+                        warnings,
+                    )?;
+                }
+            }
+            (
+                "items" | "additionalProperties" | "additionalItems" | "contains" | "propertyNames",
+                _,
+            ) => {
+                inspect(child, &format!("{path}/{key}"), false, warnings)?;
+            }
+            ("not" | "if" | "then" | "else", _) => {
+                inspect(child, &format!("{path}/{key}"), numeric, warnings)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn check(schema: &Value, data: &Value, path: &str, out: &mut Failures) {
     let schema = match schema {
         Value::Object(schema) => schema,

@@ -65,6 +65,7 @@ fn queue(name: &str) -> Vec<String> {
             replies
         }
         "bad-schema" => vec![text("msg_never", "Never.")],
+        "schema-bad-type" => vec![call("toolu_t1", r#"{"x":1}"#), after()],
         "words-a" => vec![
             call("toolu_w1", "{}"),
             call("toolu_w2", r#"{"name":1,"age":-1}"#),
@@ -109,6 +110,10 @@ fn queue(name: &str) -> Vec<String> {
 /// Runs the recorded case as the comparator ran it: its argv, empty stdin, a dummy key and the
 /// mock queued with its replies, which answers `ok` once the queue is empty.
 fn run(case: &Json) -> Run {
+    run_with(case, &case["argv"].strings())
+}
+
+fn run_with(case: &Json, argv: &[String]) -> Run {
     let dirs = FreshDirs::new();
     let mut args = vec!["--reply", "ok", "--target-model", "claude-opus-5-5"];
     let paths: Vec<String> = queue(case["name"].str())
@@ -124,7 +129,7 @@ fn run(case: &Json) -> Run {
         args.extend(["--queue-events", path.as_str()]);
     }
     let mock = MockProvider::start_with(dirs.harness(), &args);
-    let mut command = dirs.command(&case["argv"].strings());
+    let mut command = dirs.command(argv);
     command
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
@@ -212,11 +217,8 @@ fn assert_result(result: &Json, expected: &Json, name: &str) {
     let Json::Object(members) = result else {
         panic!("{name}: not an object: {result:?}")
     };
-    let mut keys: Vec<_> = members.iter().map(|(key, _)| key.clone()).collect();
-    keys.retain(|key| !matches!(key.as_str(), "model_usage_since_last_result" | "written_at"));
-    let mut recorded = expected["keysInOrder"].strings();
-    recorded.retain(|key| !matches!(key.as_str(), "model_usage_since_last_result" | "written_at"));
-    assert_eq!(keys, recorded, "{name}: keys");
+    let keys: Vec<_> = members.iter().map(|(key, _)| key.clone()).collect();
+    assert_eq!(keys, expected["keysInOrder"].strings(), "{name}: keys");
     let Json::Object(picked) = expected else {
         unreachable!()
     };
@@ -365,9 +367,38 @@ fn print_json_schema_refuses_a_schema_that_is_not_json() {
     }
 }
 
+#[test]
+fn print_json_schema_refuses_an_invalid_schema_before_the_first_request() {
+    let case = case("schema-bad-type-json");
+    let run = run(&case);
+    run.assert_streams(&case["expect"]);
+    assert_eq!(run.stdout(), "");
+    run.assert_no_request();
+}
+
+#[test]
+fn print_json_schema_warns_once_for_a_missing_type_and_still_runs() {
+    compare(&["words-c-json"]);
+}
+
+#[test]
+fn without_json_schema_a_structured_output_call_is_an_unknown_tool() {
+    let case = case("valid-stream");
+    let mut argv = case["argv"].strings();
+    let at = argv.iter().position(|arg| arg == "--json-schema").unwrap();
+    argv.drain(at..at + 2);
+    let run = run_with(&case, &argv);
+    let records: Vec<_> = run.stdout().lines().map(Json::parse).collect();
+    let user = records.iter().find(|r| r["type"].str() == "user").unwrap();
+    assert_eq!(
+        user["tool_result_meta"],
+        Json::parse(r#"[{"id":"toolu_ok1","non_execution_kind":"tool-error"}]"#)
+    );
+    assert_eq!(run.requests.len(), 2);
+    assert_eq!(records.last().unwrap()["result"].str(), "Done.");
+}
+
 /// The words of each failed keyword and the conversion of numbers and booleans before the check.
-/// words-c-json's strict-mode warning on stderr is the comparator's validator's own and is not
-/// compared.
 #[test]
 fn print_json_schema_words_each_failure_as_recorded() {
     compare(&[
@@ -377,13 +408,4 @@ fn print_json_schema_words_each_failure_as_recorded() {
         "coerce-json",
         "schema-string-json",
     ]);
-    let case = case("words-c-json");
-    let run = run(&case);
-    assert_eq!(run.output.status.code(), Some(0));
-    assert_requests(&run, &case);
-    assert_result(
-        &Json::parse(run.stdout()),
-        &case["expect"]["stdoutJson"],
-        "words-c-json",
-    );
 }

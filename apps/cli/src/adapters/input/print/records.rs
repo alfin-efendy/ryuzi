@@ -542,9 +542,6 @@ impl Records {
     /// (fixtures/print/stream-json-thinking-and-tool.json, variant tool-then-text;
     /// interrupt-during-tool-call.json).
     fn tool_result(&self, call: &ToolUse, result: &ToolResult, report: &Report, hook: Meta) {
-        if call.name == structured_output::NAME {
-            return self.structured_result(call, result);
-        }
         let mcp = call.name.starts_with("mcp__");
         let mut block = tool_result_json(result);
         if let Report::Mcp {
@@ -597,6 +594,17 @@ impl Records {
                     .and_then(|s| s.strip_suffix("</tool_use_error>"))
                     .unwrap_or(&result.content);
                 (string(text), String::new())
+            }
+            // Only a call that ran has the configuration's acceptance, even when its input
+            // failed validation. Without --json-schema this is an ordinary unknown tool.
+            Report::Ran { .. } if call.name == structured_output::NAME => {
+                let used = match result.outcome {
+                    crate::domain::action::Outcome::Ran(_) => string(&result.content),
+                    _ => string(&format!("Error: {}", result.content)),
+                };
+                let decision =
+                    object(&[("decision", string("accept")), ("source", string("config"))]);
+                (used, entry(("permission_decision", decision)))
             }
             Report::Ran { grant, shell, .. } => {
                 let used = match shell {
@@ -732,33 +740,6 @@ impl Records {
             members.push(("tool_result_meta", meta));
         }
         write(&object(&members));
-    }
-
-    /// Writes the user record of a StructuredOutput call's `result`: its text, after 'Error: '
-    /// when the input failed the schema, and the configuration's acceptance, which names no
-    /// reason (fixtures/print/json-schema-structured-output.json, the stream-json cases).
-    fn structured_result(&self, call: &ToolUse, result: &ToolResult) {
-        let block = tool_result_json(result);
-        let message = object(&[("role", string("user")), ("content", format!("[{block}]"))]);
-        let used = match result.outcome {
-            crate::domain::action::Outcome::Ran(_) => string(&result.content),
-            _ => string(&format!("Error: {}", result.content)),
-        };
-        let decision = object(&[("decision", string("accept")), ("source", string("config"))]);
-        let meta = format!(
-            "[{}]",
-            object(&[("id", string(&call.id)), ("permission_decision", decision)])
-        );
-        write(&object(&[
-            ("type", string("user")),
-            ("message", message),
-            ("parent_tool_use_id", "null".to_owned()),
-            ("session_id", string(&self.session)),
-            ("uuid", string(&uuid_v4())),
-            ("timestamp", string(&now())),
-            ("tool_use_result", used),
-            ("tool_result_meta", meta),
-        ]));
     }
 
     /// Writes the user record of an interruption, `text`: after an interrupted tool call, or
