@@ -10,7 +10,7 @@
     "The offline harness of the comparator, run on the host: each run has its own home, trusted workspace, profile, app data and temporary directory, a dummy key, no sign-in, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, the loopback mock Provider and no settings file or permission rule. The harness reports no non-loopback endpoint and no leftover process.",
     "The print cases replay authorization/bash-default-deny-print.json and authorization/bash-allowed-tools-print.json in stream-json: the prompt is the argument, stdin is closed at once, no --permission-mode is given.",
     "The mock answers the main Model's first request with one tool_use block (id toolu_c08_000001, name Bash, input {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}, stop_reason tool_use) and the second with the streamed text 'Mock reply.'. Any other request gets the streamed reply 'ok'.",
-    "The terminal cases start the comparator with --permission-mode default and the same mock script; the person types the prompt, answers the question, then types /permissions."
+    "The terminal cases start the comparator with --permission-mode default. The mock queues the same Bash call followed by two 'AFTER-DONE' replies. The person types the prompt, answers the question, then types /permissions."
   ],
   "comparatorEnvironment": {
     "ANTHROPIC_API_KEY": "{dummyKey}",
@@ -125,13 +125,15 @@
         "argv": ["--permission-mode", "default"],
         "steps": [
           "type 'Create the marker directory.' and Enter; wait for 'Do you want'",
-          "answer the question: Escape in one run, the key 4 (No) in the other",
-          "type '/permissions' and Enter; Left to the Recently blocked tab; the keys r and Enter there; Escape; Ctrl+C twice"
+          "tty-panel uses Escape. tty-no uses the key 4 (No).",
+          "In both runs type '/permissions' and Enter, then Left to the Recently blocked tab.",
+          "tty-panel continues with Left and three Right presses. tty-no tries r and Enter on Recently blocked.",
+          "In both runs press Escape, then Ctrl+C twice."
         ],
         "expected": {
           "exitCode": 0,
           "question": [" Do you want to proceed?", " ❯ 1. Yes", "   2. Yes, and always allow access to {ws} from this", "      project", "   3. Yes, and switch to auto mode · auto mode handles these prompts for you", "   4. No"],
-          "screenAfterDenial": ["  Did not run 1 call", "  ⎿  $ mkdir marker", "  ⎿  Interrupted · What should Claude do instead?"],
+          "screenAfterDenial": ["  Did not run 1 call", "  ⎿ \u00a0$ mkdir marker", "  ⎿ \u00a0Interrupted · What should Claude do instead?"],
           "panelTabs": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
           "panelOpensOn": "Allow",
           "recentlyBlocked": ["  No recent blocks. Commands auto mode blocks will appear here.", "  ←/→ to switch · Esc to close"],
@@ -144,7 +146,7 @@
               "toolDenialKind": "user-rejected",
               "toolDenialBeforeRun": true
             },
-            "next": "a user entry with the text '[Request interrupted by user for tool use]'",
+            "next": "a prompt_snapshot attachment followed by a user entry with the text '[Request interrupted by user for tool use]'",
             "systemSubtypes": [],
             "permissionRetryEntry": null
           }

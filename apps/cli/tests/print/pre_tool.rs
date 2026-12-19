@@ -1045,6 +1045,49 @@ fn permission_decision_allowed_control() {
     decision_case(1)
 }
 
+fn assert_plain_denial(replay: &Replay) {
+    assert_eq!(replay.tool()["is_error"], true);
+    assert_eq!(replay.result()["permission_denials"][0]["tool_use_id"], ID);
+    assert!(!replay
+        .records
+        .iter()
+        .any(|r| r["subtype"] == "permission_denied"));
+    assert_eq!(
+        replay.record("user")["tool_result_meta"],
+        json!([{"id":ID,"non_execution_kind":"permission-denied"}])
+    );
+}
+
+#[test]
+fn permission_decision_ask_rule_keeps_its_plain_denial() {
+    let dirs = FreshDirs::new();
+    let settings = json!({"permissions":{"ask":["Bash(mkdir marker)"]}});
+    assert_plain_denial(&run(&dirs, &settings, &[]));
+}
+
+#[test]
+fn permission_decision_quiet_hook_keeps_its_plain_denial() {
+    let dirs = FreshDirs::new();
+    assert_plain_denial(&run(&dirs, &config(&dirs, ""), &[]));
+}
+
+#[test]
+fn permission_decision_other_modes_keep_their_plain_denials() {
+    for mode in ["dontAsk", "plan"] {
+        let dirs = FreshDirs::new();
+        assert_plain_denial(&run(&dirs, &json!({}), &["--permission-mode", mode]));
+    }
+}
+
+#[test]
+fn permission_decision_outside_read_keeps_its_plain_denial() {
+    let dirs = FreshDirs::new();
+    let path = dirs.harness().join("note.txt");
+    fs::write(&path, "outside").unwrap();
+    let read = ("Read", ID, json!({"file_path":path}));
+    assert_plain_denial(&execute(&dirs, &json!({}), &[read], &[], "stream"));
+}
+
 #[test]
 fn permission_decision_journal_keeps_the_refusal() {
     let dirs = FreshDirs::new();

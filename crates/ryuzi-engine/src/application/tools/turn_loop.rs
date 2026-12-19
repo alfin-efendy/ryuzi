@@ -637,13 +637,17 @@ pub fn run_with_hooks<E: Effects>(
                                 ),
                                 _ => unanswered_text(&call.name, ask),
                             };
-                            // Print reports the question nobody could answer as a refusal
-                            // (fixtures/print/stream-json-permission-decision.json, no hook);
-                            // an MCP call keeps its own record.
-                            if verdict.is_none()
-                                && matches!(meta, Meta::Ordinary)
+                            // Only these default-mode approvals have a recorded print notice
+                            // (print/stream-json-permission-decision.json and
+                            // authorization/stream-permission-records-print.json, spr-default-none).
+                            if mode == Mode::Default
+                                && verdict.is_none()
                                 && !child
-                                && !call.name.starts_with("mcp__")
+                                && matches!(
+                                    (call.name.as_str(), ask),
+                                    ("Bash", Ask::ShellPath { .. }) | ("Write", Ask::Edit(_))
+                                )
+                                && actions.judged().entrypoint == Entrypoint::Print
                             {
                                 meta = Meta::Unanswered;
                             }
