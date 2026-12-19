@@ -1,0 +1,313 @@
+{
+  "case": "pretooluse-escape-after-write-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "7c41ba0c-308a-4570-9c76-8737f37a5d65",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run used a fresh home, profile, app data, temporary directory and workspace. Run 1 was inside a command sandbox. Run 2 was outside it with the same offline harness.",
+    "The backup of {profileDir}\\.claude.json records hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the final 20 characters of the dummy key in customApiKeyResponses.approved and hasTrustDialogAccepted true for the workspace. User settings are in {profileDir}\\settings.json.",
+    "PATH contains System32, Windows, Wbem and WindowsPowerShell. The mock Provider is on loopback. Both proxies point to a dead loopback port.",
+    "Keys use win32-input-mode. After the composer wait and 1500 ms idle, the start snapshot precedes HOOK_START and Enter. The optional wait for Running, PreToolUse, hook or esc to interrupt uses 15000 ms and checks screen text. It does not wait for a child log entry.",
+    "After that wait, 1500 ms precedes hook-running. Escape precedes a 1200 ms idle and hook-stopped. HOOK_NEXT and Enter precede an optional 20000 ms wait for HOOK_DONE, already on screen. After 1500 ms idle comes next, then 7500 ms idle and two Ctrl+C presses.",
+    "Title requests receive ok without advancing the queue. The reply after the queue is exhausted is also ok.",
+    "Provider args describe replay of the captured six-event streams. The original mock command line is absent."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ],
+    "scripts": "queue-1 (msg_hi-write) Write tool_use hi-write {\"file_path\": \"{ws}\\\\interrupted.txt\", \"content\": \"HOOK_WRITE\"}. queue-2 (msg_hi_done) text 'HOOK_DONE'"
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "contributions": {
+    "{home}/hook_interrupt.py": "Reads JSON stdin and starts hook_child.py with -I and {home} as its argument. Logs HOOK_HELD with the event, tool-use ID and both PIDs to {home}/hook-interrupt.jsonl. After 7 seconds it prints the typed allow and logs HOOK_EMITTED.",
+    "{home}/hook_child.py": "Logs HOOK_CHILD_START to {home}/hook-child-ticks.jsonl, sleeps 250 ms between checks and logs HOOK_CHILD_TICK with its PID, tick number and elapsed time until elapsed exceeds 8.1 seconds.",
+    "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"theme\": \"auto\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_interrupt.py {homeFwd}\"\n          }\n        ],\n        \"matcher\": \"Write\"\n      }\n    ]\n  }\n}"
+  },
+  "launches": [
+    {
+      "name": "hook-interrupt",
+      "steps": [
+        {
+          "input": [],
+          "rows": {
+            "rowRange": [
+              0,
+              39
+            ]
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "rowsFrom": "All rows as in fixtures/extensions/pretooluse-refusal-and-hooks-panel-120x40.json launches[0].steps[0].rows.",
+          "note": "start at 3992 ms. Before the first text input."
+        },
+        {
+          "input": {
+            "text": "HOOK_START",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ HOOK_START",
+            "8": "● Write(interrupted.txt)",
+            "34": "· Transmogrifying… (running PreToolUse hook · 3s · ↓ 5 tokens)",
+            "rowRange": [
+              0,
+              39
+            ]
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "rowsFrom": "Rows 1–3 and 35–38 as in fixtures/extensions/pretooluse-refusal-and-hooks-panel-120x40.json launches[0].steps[0].rows. Row 39 as in fixtures/terminal/todo-write-list-120x40.json variants[0].states[0].rows[39].",
+          "note": "submit-start at 8497 ms. This step reached its maximum settle time. The spinner follows fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json interactive.whileHooksRun.row34."
+        },
+        {
+          "input": [],
+          "rows": {
+            "9": "  ⎿  Wrote 1 line to interrupted.txt",
+            "10": "      1 HOOK_WRITE",
+            "12": "● HOOK_DONE",
+            "14": "✻ Baked for 7s · done {time}",
+            "rowRange": [
+              0,
+              39
+            ]
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "rowsFrom": "Rows 1–3, 6, 8 and 36–38 as in step 1. Row 39 as in fixtures/extensions/pretooluse-refusal-and-hooks-panel-120x40.json launches[0].steps[3].rows[39].",
+          "note": "hook-running at 14294 ms. The wait-running screen at 12366 ms already showed this completed write. Rows 34 and 35 are blank."
+        },
+        {
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              0,
+              39
+            ]
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "rowsFrom": "All rows as in step 2.",
+          "note": "hook-stopped at 16391 ms. Escape was sent at 14295 ms. No interruption row appeared."
+        },
+        {
+          "input": {
+            "text": "HOOK_NEXT",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "16": "❯ HOOK_NEXT",
+            "rowRange": [
+              0,
+              39
+            ]
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "rowsFrom": "Step 3 with row 18 from fixtures/terminal/composer-editing-classic-120x40.json steps[14].transcriptRows[18] and row 20 from fixtures/terminal/draft-escape-120x40.json variants[0].steps[10].rows[14].",
+          "note": "next at 19646 ms. The reply at row 18 follows the exhausted queue."
+        }
+      ],
+      "hookRuns": [
+        {
+          "event": "PreToolUse",
+          "tool_use_id": "hi-write",
+          "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "allow",
+            "permissionDecisionReason": "HOOK_ALLOW_7S"
+          },
+          "exitCode": 0
+        }
+      ],
+      "hookLog": {
+        "events": [
+          {
+            "event": "HOOK_HELD",
+            "tool_use_id": "hi-write",
+            "hook_event_name": "PreToolUse",
+            "pid": "{hookPid}",
+            "child_pid": "{childPid}"
+          },
+          {
+            "event": "HOOK_EMITTED",
+            "pid": "{hookPid}",
+            "child_pid": "{childPid}"
+          }
+        ],
+        "observedMs": {
+          "heldToEmitted": 7000.8,
+          "hookDuration": 7144
+        },
+        "child": {
+          "event": "HOOK_CHILD_START",
+          "pid": "{childPid}",
+          "ticks": 32,
+          "firstTickElapsed": 0.25,
+          "lastTickElapsed": 8.022
+        },
+        "note": "The child logged 32 HOOK_CHILD_TICK entries under the same PID, 10 within its first 2.6 seconds. The process trace shows the two interpreters at 4.75–11.78 s and 4.81–13.14 s after launch. Both ended before Escape. No leftover process was reported."
+      },
+      "providerRequests": 5,
+      "requests": "Requests 1 and 4 are titles. Request 2 receives queue-1. Request 3 replays hi-write in assistant messages[2].content[0] with HOOK_WRITE in input.content and receives queue-2. Request 5 repeats that call and its result, replays HOOK_DONE at assistant messages[4].content[0].text and adds HOOK_NEXT at user messages[5].content[0].text with ephemeral cache_control. The journal and row 18 show ok for request 5.",
+      "exit": "Ctrl+C, Ctrl+C. Capture and process exit status 0, no step failures and no harness termination."
+    }
+  ],
+  "expected": {
+    "request": {
+      "title": "Requests 1 and 4 as in fixtures/extensions/pretooluse-refusal-and-hooks-panel-120x40.json launches[0].requests[0] with HOOK_START at messages[0].content[0].text in the session block. system[0..2].text lengths 70, 57, 3059. User messages[0].content[0].text has 211 characters in each.",
+      "main": "Requests 2, 3 and 5 use claude-opus-5-5. system[0..2].text lengths 70, 57, 7382. User messages[0].content[0].text is the 580-character attribution reminder and block 1 is HOOK_START. The 10365-character environment is in system messages[1].content[0].text with cache_control in request 2 and messages[1].content as a string in requests 3 and 5.",
+      "toolsOffered": "fixtures/extensions/pretooluse-ask-with-allow-rule-120x40.json expected.request for the tool order, description lengths and input schema in the main requests."
+    },
+    "thirdRequestToolResult": {
+      "tool_use_id": "hi-write",
+      "type": "tool_result",
+      "content": "File created successfully at: {ws}\\interrupted.txt",
+      "cache_control": {
+        "type": "ephemeral"
+      }
+    },
+    "toolResultForm": "In requests 3 and 5, user messages[3].content[0].content has 179 characters, 120 with the run directory replaced by <run>. A space and 65 characters of guidance follow the confirmation shown above. Neither result has is_error. Request 5 omits cache_control. No HOOK_ALLOW_7S reaches the Provider.",
+    "journal": {
+      "order": "Line 28 records hook_success for PreToolUse:Write with toolUseID hi-write. Line 29 records the creation. Line 32 has HOOK_DONE and line 42 has ok.",
+      "attachmentKeys": "As in fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json cases[3].expect.journalAttachment.attachmentKeys.",
+      "keys": [
+        "parentUuid",
+        "isSidechain",
+        "attachment",
+        "type",
+        "uuid",
+        "timestamp",
+        "session_id",
+        "userType",
+        "entrypoint",
+        "cwd",
+        "sessionId",
+        "version",
+        "gitBranch"
+      ],
+      "userKeys": [
+        "parentUuid",
+        "isSidechain",
+        "promptId",
+        "type",
+        "message",
+        "uuid",
+        "timestamp",
+        "toolUseResult",
+        "sourceToolAssistantUUID",
+        "toolResultScreened",
+        "permissionDecision",
+        "session_id",
+        "userType",
+        "entrypoint",
+        "cwd",
+        "sessionId",
+        "version",
+        "gitBranch"
+      ],
+      "permissionDecision": {
+        "decision": "accept",
+        "source": "hook",
+        "reasonType": "hook"
+      }
+    },
+    "workspaceGains": {
+      "interrupted.txt": "HOOK_WRITE"
+    }
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the comparator version and header row 1. Header row 2 names Opus 5.5 as in fixtures/extensions/pretooluse-refusal-and-hooks-panel-120x40.json launches[0].steps[0].rows.",
+      "paths": "The .claude.json profile file and CLAUDE_* variables follow ADR 0004."
+    },
+    "parity": "Hook event names, matchers, stdin members and output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {homeFwd} its forward-slash form, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {python} is the forward-slash path of the helper interpreter.",
+    "{dummyKey} masks the API key, {mockPort} and {proxyPort} mask the loopback ports and {sshStub} replaces the git SSH command. {wtSession} masks WT_SESSION.",
+    "Requests and journal lines count from 1. Message, block, record and character indices start at 0. Lengths count Unicode characters before path substitution unless stated otherwise. Tool and input descriptions use the referenced character counts.",
+    "Rows, columns and steps count from 0. Unlisted rows in rowRange are blank unless referenced. Trailing ASCII spaces are ignored and U+00A0 is retained. Each inverse span gives row, start column and exclusive end column. {time} replaces the local completion time on rows 14 and 20. Row 20 uses {time} for the referenced fixture's {clock}.",
+    "{ruleFullWidth} is 120 '─' characters on rows 36 and 38.",
+    "{hookPid} and {childPid} replace distinct logged process IDs. heldToEmitted measures the interval between hook log entries. hookDuration is the journal's durationMs. Child elapsed seconds start at HOOK_CHILD_START. Screen and input offsets are capture milliseconds. Times are observations only.",
+    "<run> in the alternate result length stands for {home}. The file content is UTF-8 without a final newline."
+  ],
+  "coverage": "Two runs of hook-interrupt. Run 1 inside a command sandbox and run 2 outside it agreed on argv, settings, queue, input steps, exit status 0, no step failures, no non-loopback endpoint and no leftover process. Run 1 had four requests and run 2 had five. Only run 2 supplies the hook, screen, request and file observations. Escape followed completion. Interruption of a running hook, its effect on the child and direct PID or tick samples 1 and 8 seconds after Escape are not covered."
+}

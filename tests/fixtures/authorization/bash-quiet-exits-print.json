@@ -1,0 +1,472 @@
+{
+  "case": "bash-quiet-exits-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "efd8254a-b215-4818-b81d-731f6279ed83",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Run 1 was inside a command sandbox. Run 2 used the same offline harness outside it. Each launch has a fresh home, profile, AppData, temporary directory and trusted workspace.",
+    "{profile}\\.claude.json starts with only projects. The workspace entry sets hasTrustDialogAccepted true. {profile}\\settings.json contains {\"disableAutoMode\":\"disable\"}.",
+    "PATH contains Windows system directories, Wbem and Windows PowerShell. The mock and dead HTTP_PROXY and HTTPS_PROXY are on loopback. NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "Seed {ws} with left.txt \"LEFT_LINE\\n\", right.txt \"RIGHT_LINE\\n\" and ABSENT \"ABSENT\\n\". Initialize .probe-git with {ws} as its work tree and commit only left.txt with message seed.",
+    "Each queue starts with the Bash calls in the order listed in its case, one reply per call. The text replies follow in order.",
+    "For quiet-exits, requests 1 to 13 get msg_toolu_qe_01, msg_toolu_qe_02, msg_toolu_qe_03, msg_toolu_qe_04, msg_toolu_qe_05, msg_toolu_qe_06, msg_toolu_qe_07, msg_toolu_qe_08, msg_toolu_qe_09, msg_toolu_qe_10, msg_toolu_qe_11, msg_toolu_qe_12, msg_toolu_qe_13 in order. Request 14 gets msg_qe_done (\"QUIET_DONE\")."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse",
+      "--queue-events",
+      "queue-6.sse",
+      "--queue-events",
+      "queue-7.sse",
+      "--queue-events",
+      "queue-8.sse",
+      "--queue-events",
+      "queue-9.sse",
+      "--queue-events",
+      "queue-10.sse",
+      "--queue-events",
+      "queue-11.sse",
+      "--queue-events",
+      "queue-12.sse",
+      "--queue-events",
+      "queue-13.sse",
+      "--queue-events",
+      "queue-14.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": [
+    "-p",
+    "PROCESS_PROBE",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json",
+    "--allowedTools",
+    "Bash"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "quiet-exits",
+      "argv": [
+        "-p",
+        "PROCESS_PROBE",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json",
+        "--allowedTools",
+        "Bash"
+      ],
+      "calls": [
+        {
+          "id": "toolu_qe_01",
+          "input": {
+            "command": "grep ABSENT left.txt",
+            "description": "QUIET_EXIT"
+          }
+        },
+        {
+          "id": "toolu_qe_02",
+          "input": {
+            "command": "rg ABSENT left.txt",
+            "description": "QUIET_EXIT"
+          }
+        },
+        {
+          "id": "toolu_qe_03",
+          "input": {
+            "command": "egrep ABSENT left.txt",
+            "description": "QUIET_EXIT"
+          }
+        },
+        {
+          "id": "toolu_qe_04",
+          "input": {
+            "command": "fgrep ABSENT left.txt",
+            "description": "QUIET_EXIT"
+          }
+        },
+        {
+          "id": "toolu_qe_05",
+          "input": {
+            "command": "find . -name ABSENT -exec false {} +",
+            "description": "QUIET_EXIT"
+          }
+        },
+        {
+          "id": "toolu_qe_06",
+          "input": {
+            "command": "diff left.txt right.txt",
+            "description": "QUIET_EXIT"
+          }
+        },
+        {
+          "id": "toolu_qe_07",
+          "input": {
+            "command": "test -f absent.txt",
+            "description": "QUIET_EXIT"
+          }
+        },
+        {
+          "id": "toolu_qe_08",
+          "input": {
+            "command": "[ -f absent.txt ]",
+            "description": "QUIET_EXIT"
+          }
+        },
+        {
+          "id": "toolu_qe_09",
+          "input": {
+            "command": "git diff --no-index left.txt right.txt",
+            "description": "QUIET_EXIT"
+          }
+        },
+        {
+          "id": "toolu_qe_10",
+          "input": {
+            "command": "git --git-dir=.probe-git grep --no-index ABSENT left.txt",
+            "description": "QUIET_EXIT"
+          }
+        },
+        {
+          "id": "toolu_qe_11",
+          "input": {
+            "command": "LC_ALL=C grep ABSENT left.txt",
+            "description": "QUIET_EXIT"
+          }
+        },
+        {
+          "id": "toolu_qe_12",
+          "input": {
+            "command": "grep ABSENT left.txt; echo END_COMMAND",
+            "description": "QUIET_EXIT"
+          }
+        },
+        {
+          "id": "toolu_qe_13",
+          "input": {
+            "command": "grep ABSENT missing.txt",
+            "description": "QUIET_EXIT"
+          }
+        }
+      ],
+      "expect": {
+        "providerRequests": 14,
+        "requestElapsedMs": [
+          0,
+          584,
+          736,
+          870,
+          995,
+          1171,
+          1398,
+          1480,
+          1573,
+          1713,
+          1835,
+          1939,
+          2051,
+          2159
+        ],
+        "textLengths": {
+          "allMainRequests": {
+            "system": [
+              74,
+              62,
+              7117
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in request 1, messages[1].content thereafter": 9262
+          }
+        },
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_qe_01",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json $.expected.secondRequestToolResult.content",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_qe_02",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json $.expected.secondRequestToolResult.content",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_qe_03",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json $.expected.secondRequestToolResult.content",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_qe_04",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json $.expected.secondRequestToolResult.content",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_qe_05",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json $.expected.secondRequestToolResult.content",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_qe_06",
+            "type": "tool_result",
+            "content": "1c1\n< LEFT_LINE\n---\n> RIGHT_LINE",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_qe_07",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json $.expected.secondRequestToolResult.content",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_qe_08",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json $.expected.secondRequestToolResult.content",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_qe_09",
+            "type": "tool_result",
+            "content": "warning: in the working copy of 'left.txt', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'right.txt', LF will be replaced by CRLF the next time Git touches it\ndiff --git a/left.txt b/right.txt\nindex e5a6505..a6ead93 100644\n--- a/left.txt\n+++ b/right.txt\n@@ -1 +1 @@\n-LEFT_LINE\n+RIGHT_LINE",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_qe_10",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json $.expected.secondRequestToolResult.content",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_qe_11",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json $.expected.secondRequestToolResult.content",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_qe_12",
+            "type": "tool_result",
+            "content": "END_COMMAND",
+            "is_error": false
+          },
+          {
+            "type": "tool_result",
+            "content": "Exit code 2\ngrep: missing.txt: No such file or directory",
+            "is_error": true,
+            "tool_use_id": "toolu_qe_13"
+          }
+        ],
+        "toolResultPositions": [
+          {
+            "request": 2,
+            "message": 3,
+            "characters": 31,
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          },
+          {
+            "request": 3,
+            "message": 5,
+            "characters": 31,
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          },
+          {
+            "request": 4,
+            "message": 7,
+            "characters": 31,
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          },
+          {
+            "request": 5,
+            "message": 9,
+            "characters": 31,
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          },
+          {
+            "request": 6,
+            "message": 11,
+            "characters": 31
+          },
+          {
+            "request": 7,
+            "message": 14,
+            "characters": 32,
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          },
+          {
+            "request": 8,
+            "message": 16,
+            "characters": 31,
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          },
+          {
+            "request": 9,
+            "message": 18,
+            "characters": 31,
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          },
+          {
+            "request": 10,
+            "message": 20,
+            "characters": 332,
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          },
+          {
+            "request": 11,
+            "message": 22,
+            "characters": 31
+          },
+          {
+            "request": 12,
+            "message": 25,
+            "characters": 31,
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          },
+          {
+            "request": 13,
+            "message": 27,
+            "characters": 11,
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          },
+          {
+            "request": 14,
+            "message": 29,
+            "characters": 56,
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          }
+        ],
+        "nudges": [
+          {
+            "request": 6,
+            "message": 12,
+            "block": 0,
+            "characters": 139,
+            "reference": "fixtures/context/tool-search-select-print.json $.cases[0].observed.launches[0].requests[5].newMessages[3]",
+            "after": "toolu_qe_05",
+            "laterRequests": "Same message as string content without cache_control through request 14."
+          },
+          {
+            "request": 11,
+            "message": 23,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 139,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "after": "toolu_qe_10",
+            "laterRequests": "Same message as string content without cache_control through request 14."
+          }
+        ],
+        "returnCodeInterpretation": {
+          "toolu_qe_01": "No matches found",
+          "toolu_qe_02": "No matches found",
+          "toolu_qe_03": "No matches found",
+          "toolu_qe_04": "No matches found",
+          "toolu_qe_05": "Some directories were inaccessible",
+          "toolu_qe_06": "Files differ",
+          "toolu_qe_07": "Condition is false",
+          "toolu_qe_08": "Condition is false",
+          "toolu_qe_09": "Files differ",
+          "toolu_qe_10": "No matches found",
+          "toolu_qe_11": "No matches found"
+        },
+        "note": "returnCodeInterpretation comes from the journal user record’s toolUseResult. Only toolu_qe_13 has an Exit code line. Only toolu_qe_12 contains END_COMMAND.",
+        "stdoutRecordOrder": [
+          "result/success"
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 14,
+          "result": "QUIET_DONE",
+          "result_index": 0,
+          "permission_denials": []
+        },
+        "originAbsent": true,
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "elapsedSeconds": 2.77,
+        "processesLeft": [],
+        "workspaceAfterExit": [
+          ".probe-git/",
+          "ABSENT",
+          "left.txt",
+          "right.txt"
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Only the last grep returned an error. The two diffs returned their output, and the command ending with echo returned END_COMMAND. No result reported an unavailable utility.",
+    "timings": "elapsedSeconds is the captured launch duration through process exit.",
+    "request": "Main request 1 has the prompt at messages[0].content[1]. For each toolResultPositions entry the user tool_result is block 0. The preceding assistant message replays the previous reply at block 0. Positions and toolResults correspond in order. An omitted cache_control means no marker on that result.",
+    "toolsOffered": "fixtures/authorization/bash-default-deny-print.json $.expected.toolsOffered",
+    "inputTypes": "fixtures/sessions/print-create-record-layouts.json $.expected.requestTools.inputs and otherInputs.",
+    "descriptionLengths": "fixtures/authorization/subagent-bash-permissions-print.json $.expected.descriptionLengths for tools[i].description and the descriptions under tools[i].input_schema.properties in all main requests."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, the model identifiers, .claude.json and the provider environment names identify the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. {dummyKey} is the disposable credential, {mockPort} the loopback mock port and {sshStub} the Git shell command for the local SSH stub.",
+    "Provider arguments describe replay. Each queue starts at queue-1.sse. Request numbers start at 1 and count only main requests. Message, block and character offsets start at 0. A marker offset of -1 means absent. Lengths count Unicode characters before substitutions. The system arrays give system[i].text lengths.",
+    "requestElapsedMs measures arrivals from the first main request. Elapsed times and text lengths are observations only. Compare only listed fields."
+  ],
+  "coverage": "Two runs. Run 1 inside a command sandbox and run 2 outside it agreed on arguments, first prompt, queued replies and exit code. Only run 2 supplies shell outcomes. Both runs placed progress reminders after calls 5 and 10. The results do not establish numeric process exit codes where no code was reported."
+}

@@ -1,0 +1,525 @@
+{
+  "case": "bash-fold-and-shell-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "efd8254a-b215-4818-b81d-731f6279ed83",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Runs 1 and 2 were inside a command sandbox. Run 3 used the same offline harness outside it. Each launch has a fresh home, profile, AppData, temporary directory and trusted workspace.",
+    "{profile}\\.claude.json sets hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and customApiKeyResponses.approved for the dummy key suffix. The workspace entry sets hasTrustDialogAccepted true. {profile}\\settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "PATH contains Windows system directories, Wbem and Windows PowerShell. The mock and dead HTTP_PROXY and HTTPS_PROXY are on loopback. NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CONFIG_DIR={profile}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub} and WT_SESSION={dummyGuid}.",
+    "Wait up to 90000 ms for the composer and pause 1500 ms. All waitFor steps matched. The start snapshot matches fixtures/terminal/composer-shell-mode-120x40.json $.expected.before for rows 35 to 38 and fixtures/terminal/model-origin-display.json $.cases[0].composer.rows[39] for the footer.",
+    "{ws}\\.claude\\settings.local.json contains {\"permissions\":{\"allow\":[\"Bash(head -n 1 note.txt)\",\"Bash(cat note.txt)\",\"Bash(echo FOLD_ECHO)\",\"Bash(grep ABSENT missing.txt)\",\"Bash(echo AFTER_TEXT)\"]}}.",
+    "Seed {ws}\\note.txt with \"FOLD_READ\\n\". The workspace path has 67 characters. Reply 6 holds text followed by tool_use in one message."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse",
+      "--queue-events",
+      "queue-6.sse",
+      "--queue-events",
+      "queue-7.sse",
+      "--queue-events",
+      "queue-8.sse",
+      "--queue-events",
+      "queue-9.sse",
+      "--queue-events",
+      "queue-10.sse"
+    ]
+  },
+  "queues": {
+    "fold-and-shell": [
+      {
+        "id": "toolu_fs_1",
+        "tool": "Bash",
+        "input": {
+          "command": "head -n 1 note.txt",
+          "description": "head -n 1 note.txt"
+        },
+        "messageId": "msg_toolu_fs_1",
+        "request": 1
+      },
+      {
+        "id": "toolu_fs_2",
+        "tool": "Bash",
+        "input": {
+          "command": "cat note.txt",
+          "description": "cat note.txt"
+        },
+        "messageId": "msg_toolu_fs_2",
+        "request": 2
+      },
+      {
+        "id": "toolu_fs_3",
+        "tool": "Bash",
+        "input": {
+          "command": "echo FOLD_ECHO",
+          "description": "echo FOLD_ECHO"
+        },
+        "messageId": "msg_toolu_fs_3",
+        "request": 3
+      },
+      {
+        "id": "toolu_fs_4",
+        "tool": "Bash",
+        "input": {
+          "command": "grep ABSENT missing.txt",
+          "description": "grep ABSENT missing.txt"
+        },
+        "messageId": "msg_toolu_fs_4",
+        "request": 4
+      },
+      {
+        "id": "toolu_fs_5",
+        "tool": "Read",
+        "input": {
+          "file_path": "{ws}\\note.txt"
+        },
+        "messageId": "msg_toolu_fs_5",
+        "request": 5
+      },
+      {
+        "text": "FOLD_BREAK",
+        "id": "toolu_fs_6",
+        "tool": "Bash",
+        "input": {
+          "command": "echo AFTER_TEXT",
+          "description": "echo AFTER_TEXT"
+        },
+        "messageId": "msg_fs_6",
+        "request": 6
+      },
+      {
+        "id": "toolu_fs_7",
+        "tool": "Bash",
+        "input": {
+          "command": "mkdir refused",
+          "description": "mkdir refused"
+        },
+        "messageId": "msg_toolu_fs_7",
+        "request": 7
+      },
+      {
+        "text": "FOLD_DONE",
+        "messageId": "msg_fs_done",
+        "request": 8
+      },
+      {
+        "text": "SHELL_READ_DONE",
+        "messageId": "msg_fs_sread",
+        "request": 9
+      },
+      {
+        "text": "SHELL_WRITE_DONE",
+        "messageId": "msg_fs_swrite",
+        "request": 10
+      }
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "SHOW_FOLD",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "Do you want",
+          "mkdir refused"
+        ],
+        "timeoutMs": 30000,
+        "sleepMs": 500
+      },
+      "rows": {
+        "6": "❯ SHOW_FOLD",
+        "8": "  Searched for 1 pattern, read 2 files, ran 1 shell command · 1 failed",
+        "10": "● FOLD_BREAK",
+        "12": "  Running 2 shell commands…",
+        "13": "  ⎿  $ mkdir refused",
+        "27": " mkdir refused",
+        "30": " mkdir refused"
+      },
+      "note": "FOLD_ASK. Rows 25, 26, 29, 31, 33, 34, 37 and 39 match fixtures/authorization/bash-shapes-follow-ups-120x40.json $.cases[3].question. The wrapped folder choice on rows 35 and 36 matches fixtures/authorization/bash-shapes-follow-ups-120x40.json $.cases[0].question rows 35 and 36."
+    },
+    {
+      "input": {
+        "keys": [
+          "3"
+        ],
+        "sleepMs": 1500
+      },
+      "rows": {
+        "12": "  Ran 1 shell command, did not run 1 other call",
+        "13": "  ⎿  $ mkdir refused",
+        "14": "  ⎿  Interrupted · What should Claude do instead?"
+      },
+      "note": "decline-mkdir. The No choice leaves rows 6, 8 and 10 in place. At idle-decline after 1500 ms, row 35 is blank and row 39 ends at ? for shortcuts as in fixtures/authorization/bash-failures-120x40.json $.steps[6].rows[39]."
+    },
+    {
+      "input": {
+        "text": "FOLD_NEXT",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "FOLD_DONE",
+        "timeoutMs": 20000,
+        "sleepMs": 1500
+      },
+      "rows": {
+        "16": "❯ FOLD_NEXT",
+        "18": "● FOLD_DONE",
+        "20": "✻ {pastVerb} for 0s · done {clock}"
+      },
+      "note": "FOLD_END. Rows 6, 8 and 10 still match FOLD_ASK. Rows 12 to 14 match decline-mkdir. The footer matches fixtures/authorization/bash-failures-120x40.json $.steps[6].rows for rows 35 and 39 and fixtures/terminal/composer-shell-mode-120x40.json $.expected.before.rows for rows 36 to 38."
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+O"
+        ],
+        "sleepMs": 1500
+      },
+      "rows": {
+        "4": "❯ SHOW_FOLD",
+        "6": "● Bash(head -n 1 note.txt)",
+        "7": "  ⎿  FOLD_READ",
+        "9": "● Bash(cat note.txt)",
+        "10": "  ⎿  FOLD_READ",
+        "12": "● Bash(echo FOLD_ECHO)",
+        "13": "  ⎿  FOLD_ECHO",
+        "15": "● Bash(grep ABSENT missing.txt)",
+        "16": "  ⎿  Error: Exit code 2",
+        "17": "     grep: missing.txt: No such file or directory",
+        "19": "● Read({ws}\\note.txt)",
+        "20": "  ⎿  Read 1 line",
+        "22": "                                                                                               {clock} claude-opus-5-5",
+        "23": "● FOLD_BREAK",
+        "25": "● Bash(echo AFTER_TEXT)",
+        "26": "  ⎿  AFTER_TEXT",
+        "28": "● Bash(mkdir refused)",
+        "31": "❯ FOLD_NEXT",
+        "33": "                                                                                               {clock} claude-opus-5-5",
+        "34": "● FOLD_DONE",
+        "36": "✻ {pastVerb} for 0s · done {clock}",
+        "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      },
+      "note": "FOLD_DETAIL. Row 29 matches decline-mkdir row 14. Row 38 is the rule in fixtures/terminal/composer-shell-mode-120x40.json $.expected.before.rows[38]."
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+O"
+        ],
+        "sleepMs": 1000
+      },
+      "rows": {
+        "8": "  Searched for 1 pattern, read 1 file, ran 1 shell command · 1 failed"
+      },
+      "note": "close-detail. The collapsed transcript returns to FOLD_END except for this count."
+    },
+    {
+      "input": {
+        "text": "!",
+        "sleepMs": 400
+      },
+      "note": "Rows 37 and 39 match fixtures/terminal/composer-shell-mode-120x40.json $.expected.cases.cx-bang.steps[0].rows."
+    },
+    {
+      "input": {
+        "text": "head -n 1 note.txt",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "SHELL_READ_DONE",
+        "timeoutMs": 20000,
+        "sleepMs": 1500
+      },
+      "rows": {
+        "22": "! head -n 1 note.txt",
+        "23": "  ⎿  FOLD_READ",
+        "25": "● SHELL_READ_DONE",
+        "27": "✻ {pastVerb} for 0s · done {clock}"
+      },
+      "note": "SHELL_READ. No permission question is visible in the captured steps between entry and reply. Row 8 still matches close-detail. The footer matches FOLD_END."
+    },
+    {
+      "input": {
+        "text": "!",
+        "sleepMs": 400
+      },
+      "note": "Rows 37 and 39 match fixtures/terminal/composer-shell-mode-120x40.json $.expected.cases.cx-bang.steps[0].rows."
+    },
+    {
+      "input": {
+        "text": "touch shell-created.txt",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "SHELL_WRITE_DONE",
+        "timeoutMs": 20000,
+        "sleepMs": 1500
+      },
+      "rows": {
+        "29": "! touch shell-created.txt",
+        "30": "  ⎿  (Bash completed with no output)",
+        "32": "● SHELL_WRITE_DONE",
+        "34": "✻ {pastVerb} for 0s · done {clock}"
+      },
+      "note": "SHELL_WRITE. No permission question is visible in the captured steps between entry and reply. Row 8 still matches close-detail. The footer matches FOLD_END."
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0
+    }
+  ],
+  "expected": {
+    "rule": "The first group spans four Bash calls and Read. FOLD_BREAK starts a separate group for echo and the declined mkdir. Closing the detailed transcript changed the first summary from two files to one before either shell entry. Each shell Enter sent a request directly.",
+    "providerRequests": 10,
+    "titleRequest": "No title request in this capture.",
+    "requestElapsedMs": [
+      0,
+      617,
+      773,
+      881,
+      1009,
+      1124,
+      1241,
+      6823,
+      14892,
+      19070
+    ],
+    "textLengths": {
+      "allMainRequests": {
+        "system": [
+          70,
+          57,
+          7382
+        ],
+        "messages[0].content[0].text": 580,
+        "messages[1].content[0].text in request 1, messages[1].content thereafter": 10365
+      }
+    },
+    "toolResults": [
+      {
+        "tool_use_id": "toolu_fs_1",
+        "type": "tool_result",
+        "content": "FOLD_READ",
+        "is_error": false
+      },
+      {
+        "tool_use_id": "toolu_fs_2",
+        "type": "tool_result",
+        "content": "FOLD_READ",
+        "is_error": false
+      },
+      {
+        "tool_use_id": "toolu_fs_3",
+        "type": "tool_result",
+        "content": "FOLD_ECHO",
+        "is_error": false
+      },
+      {
+        "type": "tool_result",
+        "content": "Exit code 2\ngrep: missing.txt: No such file or directory",
+        "is_error": true,
+        "tool_use_id": "toolu_fs_4"
+      },
+      {
+        "tool_use_id": "toolu_fs_5",
+        "type": "tool_result",
+        "content": "1\tFOLD_READ\n2\t"
+      },
+      {
+        "tool_use_id": "toolu_fs_6",
+        "type": "tool_result",
+        "content": "AFTER_TEXT",
+        "is_error": false
+      },
+      {
+        "type": "tool_result",
+        "content": "Rejection only, the first 151 characters of fixtures/authorization/bash-failures-120x40.json $.expected.toolResults[3].content.",
+        "is_error": true,
+        "tool_use_id": "toolu_fs_7"
+      }
+    ],
+    "toolResultPositions": [
+      {
+        "request": 2,
+        "message": 3,
+        "characters": 9,
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      },
+      {
+        "request": 3,
+        "message": 5,
+        "characters": 9,
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      },
+      {
+        "request": 4,
+        "message": 7,
+        "characters": 9,
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      },
+      {
+        "request": 5,
+        "message": 9,
+        "characters": 56,
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      },
+      {
+        "request": 6,
+        "message": 11,
+        "characters": 14
+      },
+      {
+        "request": 7,
+        "message": 14,
+        "characters": 10,
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      },
+      {
+        "request": 8,
+        "message": 16,
+        "characters": 225,
+        "guidanceOffset": 152,
+        "guidanceCharacters": 73
+      }
+    ],
+    "replay": "Request 9 replays FOLD_DONE at messages[17].content[0]. Request 10 replays SHELL_READ_DONE at messages[19].content[0].",
+    "nudges": [
+      {
+        "request": 6,
+        "message": 12,
+        "block": 0,
+        "characters": 139,
+        "reference": "fixtures/context/tool-search-select-print.json $.cases[0].observed.launches[0].requests[5].newMessages[3]",
+        "after": "toolu_fs_5",
+        "laterRequests": "Same message as string content without cache_control through request 10."
+      }
+    ],
+    "shellRequests": [
+      {
+        "request": 9,
+        "message": 18,
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "<bash-input>head -n 1 note.txt</bash-input>\n"
+          },
+          {
+            "type": "text",
+            "text": "<bash-stdout>FOLD_READ</bash-stdout><bash-stderr></bash-stderr>",
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          }
+        ],
+        "tagOffsets": {
+          "bash-input": 0,
+          "bash-stdout": 0,
+          "bash-stderr": 36
+        }
+      },
+      {
+        "request": 10,
+        "message": 20,
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "<bash-input>touch shell-created.txt</bash-input>\n"
+          },
+          {
+            "type": "text",
+            "text": "<bash-stdout>(Bash completed with no output)</bash-stdout><bash-stderr></bash-stderr>",
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          }
+        ],
+        "tagOffsets": {
+          "bash-input": 0,
+          "bash-stdout": 0,
+          "bash-stderr": 58
+        }
+      }
+    ],
+    "interruption": "Request 8 has the rejection in messages[16].content[0], the interruption marker of fixtures/authorization/bash-failures-120x40.json $.expected.toolResultsNote in block 1 and FOLD_NEXT with ephemeral cache_control in block 2. The Read result in request 6 omits is_error.",
+    "shellHistory": "Input is block 0, output and empty stderr share block 1. Request 10 also retains message 18 without cache_control. The tag layout matches fixtures/terminal/composer-shell-mode-120x40.json $.expected.cases.cx-bang.requests[0].history[0].text[1] and [2].",
+    "files": {
+      "workspace": [
+        ".claude/settings.local.json",
+        "note.txt",
+        "shell-created.txt"
+      ],
+      "localSettings": "Unchanged permissions.allow.",
+      "note": "note.txt still holds FOLD_READ with a final LF. shell-created.txt is empty. No refused directory exists."
+    },
+    "processesLeft": [],
+    "request": "Main request 1 has the prompt at messages[0].content[1]. For each toolResultPositions entry the user tool_result is block 0. The preceding assistant message replays the previous reply at block 0 except in request 7, where messages[13] has FOLD_BREAK at block 0 and toolu_fs_6 at block 1. Positions and toolResults correspond in order. An omitted cache_control means no marker on that result.",
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json $.provider.tools",
+    "inputTypes": "fixtures/terminal/composer-shell-mode-120x40.json $.expected.tools in offered order.",
+    "descriptionLengths": "fixtures/authorization/subagent-bash-prompt-120x40.json $.expected.descriptionLengths for tools[i].description and the descriptions under tools[i].input_schema.properties in all main requests.",
+    "providerRequestsNote": "providerRequests counts main requests only."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, the model identifiers, .claude.json and the provider environment names identify the measured launch.",
+      "settingsPath": ".claude/settings.local.json is the local permission file.",
+      "transcript": "Claude in the interruption row and claude-opus-5-5 on the detailed transcript are the captured names."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. {dummyKey} is the disposable credential, {mockPort} the loopback mock port and {sshStub} the Git shell command for the local SSH stub. {dummyGuid} stands for WT_SESSION.",
+    "Provider arguments describe replay. Each queue starts at queue-1.sse. Request numbers start at 1 and count only main requests. A queue entry names the request it answers. Message, block and character offsets start at 0. A marker offset of -1 means absent. Lengths count Unicode characters before substitutions. The system arrays give system[i].text lengths.",
+    "requestElapsedMs measures arrivals from the first main request. Elapsed times and text lengths are observations only. Compare only listed fields.",
+    "Rows are zero-based and settled. Only listed and referenced rows are compared. Retain U+00A0 inside rows and ignore trailing spaces. {pastVerb} is the activity verb and {clock} the displayed time. Elapsed counters are observed values. Rewrap the folder label after path substitution.",
+    "Referenced full-width rules use 120 copies of ─ or ╌. The effort notice starts after 100 spaces."
+  ],
+  "coverage": "Three runs. Run 1 inside a command sandbox included extra prompts after the two shell entries. Run 2 inside and run 3 outside it agreed on arguments, first prompt and normalized queue. Only run 3 supplies shell outcomes. Runs 2 and 3 both reached ten main requests and showed the No choice. These grouped rows do not isolate a classification for each individual command."
+}

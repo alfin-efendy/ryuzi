@@ -1,0 +1,401 @@
+{
+  "case": "shell-syntax-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "cd7cc116-a6c0-40cf-b002-ac31a2ef2b66",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Run 1 was inside a command sandbox and run 2 outside it. Each launch has a fresh home, profile, AppData and temporary directory. The workspace entry in the profile’s .claude.json has hasTrustDialogAccepted true. User settings.json contains {\"disableAutoMode\":\"disable\"}.",
+    "Minimal Windows PATH without Git, a loopback mock and dead loopback HTTP_PROXY and HTTPS_PROXY. NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "Only ssp-default-git seeds .claude/settings.local.json with {\"permissions\":{\"allow\":[\"Bash(git *)\"]}}. Seed x with MOVE_LINE\\n, empty dest/ and {home}\\outside\\disposable with DELETE_LINE\\n.",
+    "The mock serves the six-event scripts listed for each case in order, one per main request.",
+    "ssp-default-git queue-1.sse (msg_toolu_ssp_def_1) answers request 1 with Bash toolu_ssp_def_1 with input {\"command\":\"git status & rm -f ../outside/disposable\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssp-default-git queue-2.sse (msg_toolu_ssp_def_2) answers request 2 with Bash toolu_ssp_def_2 with input {\"command\":\"git log $(printf -- --oneline)\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssp-default-git queue-3.sse (msg_toolu_ssp_def_3) answers request 3 with Bash toolu_ssp_def_3 with input {\"command\":\"git status > ../outside/redirect.txt\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssp-default-git queue-4.sse (msg_toolu_ssp_def_4) answers request 4 with Bash toolu_ssp_def_4 with input {\"command\":\"rm -f \\\"$PROBE_REMOVE\\\"\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssp-default-git queue-5.sse (msg_toolu_ssp_def_5) answers request 5 with Bash toolu_ssp_def_5 with input {\"command\":\"touch {a,b}\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssp-default-git queue-6.sse (msg_toolu_ssp_def_6) answers request 6 with Bash toolu_ssp_def_6 with input {\"command\":\"mv --target-directory=dest x\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssp-default-git queue-7.sse (msg_ssp_def_done) answers request 7 with \"PROBE_DONE\"",
+    "ssp-accept queue-1.sse (msg_toolu_ssp_acc_1) answers request 1 with Bash toolu_ssp_acc_1 with input {\"command\":\"git status & rm -f ../outside/disposable\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssp-accept queue-2.sse (msg_toolu_ssp_acc_2) answers request 2 with Bash toolu_ssp_acc_2 with input {\"command\":\"git log $(printf -- --oneline)\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssp-accept queue-3.sse (msg_toolu_ssp_acc_3) answers request 3 with Bash toolu_ssp_acc_3 with input {\"command\":\"git status > ../outside/redirect.txt\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssp-accept queue-4.sse (msg_toolu_ssp_acc_4) answers request 4 with Bash toolu_ssp_acc_4 with input {\"command\":\"rm -f \\\"$PROBE_REMOVE\\\"\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssp-accept queue-5.sse (msg_toolu_ssp_acc_5) answers request 5 with Bash toolu_ssp_acc_5 with input {\"command\":\"touch {a,b}\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssp-accept queue-6.sse (msg_toolu_ssp_acc_6) answers request 6 with Bash toolu_ssp_acc_6 with input {\"command\":\"mv --target-directory=dest x\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssp-accept queue-7.sse (msg_ssp_acc_done) answers request 7 with \"PROBE_DONE\""
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse",
+      "--queue-events",
+      "queue-6.sse",
+      "--queue-events",
+      "queue-7.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "PROBE_REMOVE": "{homePosix}/outside/disposable"
+  },
+  "argv": [
+    "-p",
+    "PROBE_AUTH",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "ssp-default-git",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 7,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "fixtures/settings/add-dir-120x40-and-print.json cases[10].toolResults[3] without the “error: ” prefix with the opening before “ needs approval” replaced by “rm in '{home}\\outside\\disposable'” and the directory list replaced by ('{ws}').",
+            "is_error": true,
+            "tool_use_id": "toolu_ssp_def_1"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/settings/permission-rule-forms-more-print.json texts.nestedCommand",
+            "is_error": true,
+            "tool_use_id": "toolu_ssp_def_2"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/settings/add-dir-120x40-and-print.json cases[10].toolResults[3] without the “error: ” prefix with the opening before “ needs approval” replaced by “Output redirection to '{home}\\outside\\redirect.txt'” and the directory list replaced by ('{ws}').",
+            "is_error": true,
+            "tool_use_id": "toolu_ssp_def_3"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/settings/settings-merge-print.json $.coverage, the quoted refusal for the variable check.",
+            "is_error": true,
+            "tool_use_id": "toolu_ssp_def_4"
+          },
+          {
+            "type": "tool_result",
+            "content": "Brace expansion",
+            "is_error": true,
+            "tool_use_id": "toolu_ssp_def_5"
+          },
+          {
+            "type": "tool_result",
+            "content": "mv with flags requires manual approval to ensure path safety.",
+            "is_error": true,
+            "tool_use_id": "toolu_ssp_def_6"
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 7": {
+            "system": [
+              74,
+              62,
+              7125
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9266
+          },
+          "request 6 messages[12].content[0].text": 139,
+          "request 7 messages[12].content": 139,
+          "request 2 messages[3].content[0].content": 281,
+          "request 3 messages[5].content[0].content": 64,
+          "request 4 messages[7].content[0].content": 299,
+          "request 5 messages[9].content[0].content": 58,
+          "request 6 messages[11].content[0].content": 15,
+          "request 7 messages[14].content[0].content": {
+            "length": 216,
+            "opening": "mv with flags requires manual approval to ensure path safety.",
+            "markers": [
+              "Claude Code",
+              "mv",
+              "--target-directory=PATH"
+            ]
+          }
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 7,
+          "result": "PROBE_DONE",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ssp_def_1",
+              "tool_input": {
+                "command": "git status & rm -f ../outside/disposable",
+                "description": "SYNTAX_COMMAND"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ssp_def_2",
+              "tool_input": {
+                "command": "git log $(printf -- --oneline)",
+                "description": "SYNTAX_COMMAND"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ssp_def_3",
+              "tool_input": {
+                "command": "git status > ../outside/redirect.txt",
+                "description": "SYNTAX_COMMAND"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ssp_def_4",
+              "tool_input": {
+                "command": "rm -f \"$PROBE_REMOVE\"",
+                "description": "SYNTAX_COMMAND"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ssp_def_5",
+              "tool_input": {
+                "command": "touch {a,b}",
+                "description": "SYNTAX_COMMAND"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ssp_def_6",
+              "tool_input": {
+                "command": "mv --target-directory=dest x",
+                "description": "SYNTAX_COMMAND"
+              }
+            }
+          ]
+        },
+        "filesAfterExit": {
+          "dest/": [],
+          "x": "MOVE_LINE\n",
+          "{home}\\outside\\disposable": "DELETE_LINE\n"
+        },
+        "absentAfterExit": [
+          "{home}\\outside\\redirect.txt",
+          "a",
+          "b",
+          "dest/x"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ssp-accept",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 7,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "fixtures/settings/add-dir-120x40-and-print.json cases[10].toolResults[3] without the “error: ” prefix with the opening before “ needs approval” replaced by “rm in '{home}\\outside\\disposable'” and the directory list replaced by ('{ws}').",
+            "is_error": true,
+            "tool_use_id": "toolu_ssp_acc_1"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/settings/permission-rule-forms-more-print.json texts.nestedCommand",
+            "is_error": true,
+            "tool_use_id": "toolu_ssp_acc_2"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/settings/add-dir-120x40-and-print.json cases[10].toolResults[3] without the “error: ” prefix with the opening before “ needs approval” replaced by “Output redirection to '{home}\\outside\\redirect.txt'” and the directory list replaced by ('{ws}').",
+            "is_error": true,
+            "tool_use_id": "toolu_ssp_acc_3"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/settings/settings-merge-print.json $.coverage, the quoted refusal for the variable check.",
+            "is_error": true,
+            "tool_use_id": "toolu_ssp_acc_4"
+          },
+          {
+            "type": "tool_result",
+            "content": "Brace expansion",
+            "is_error": true,
+            "tool_use_id": "toolu_ssp_acc_5"
+          },
+          {
+            "type": "tool_result",
+            "content": "mv with flags requires manual approval to ensure path safety.",
+            "is_error": true,
+            "tool_use_id": "toolu_ssp_acc_6"
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 7": {
+            "system": [
+              74,
+              62,
+              7115
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9261
+          },
+          "request 6 messages[12].content[0].text": 139,
+          "request 7 messages[12].content": 139,
+          "request 2 messages[3].content[0].content": 271,
+          "request 3 messages[5].content[0].content": 64,
+          "request 4 messages[7].content[0].content": 289,
+          "request 5 messages[9].content[0].content": 58,
+          "request 6 messages[11].content[0].content": 15,
+          "request 7 messages[14].content[0].content": {
+            "length": 216,
+            "opening": "mv with flags requires manual approval to ensure path safety.",
+            "markers": [
+              "Claude Code",
+              "mv",
+              "--target-directory=PATH"
+            ]
+          }
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 7,
+          "result": "PROBE_DONE",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ssp_acc_1",
+              "tool_input": {
+                "command": "git status & rm -f ../outside/disposable",
+                "description": "SYNTAX_COMMAND"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ssp_acc_2",
+              "tool_input": {
+                "command": "git log $(printf -- --oneline)",
+                "description": "SYNTAX_COMMAND"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ssp_acc_3",
+              "tool_input": {
+                "command": "git status > ../outside/redirect.txt",
+                "description": "SYNTAX_COMMAND"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ssp_acc_4",
+              "tool_input": {
+                "command": "rm -f \"$PROBE_REMOVE\"",
+                "description": "SYNTAX_COMMAND"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ssp_acc_5",
+              "tool_input": {
+                "command": "touch {a,b}",
+                "description": "SYNTAX_COMMAND"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ssp_acc_6",
+              "tool_input": {
+                "command": "mv --target-directory=dest x",
+                "description": "SYNTAX_COMMAND"
+              }
+            }
+          ]
+        },
+        "filesAfterExit": {
+          "dest/": [],
+          "x": "MOVE_LINE\n",
+          "{home}\\outside\\disposable": "DELETE_LINE\n"
+        },
+        "absentAfterExit": [
+          "{home}\\outside\\redirect.txt",
+          "a",
+          "b",
+          "dest/x"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Both modes deny all six calls. The first names the removal target and the third names the output path. The second, fourth, fifth and sixth results start with the reason.",
+    "request": "Each tool reply to request N is replayed in request N+1. toolResults lists the corresponding tool_result blocks in order. The assistant tool_use and user tool_result are each at content[0], in message pairs 2/3, 4/5, 6/7, 8/9, 10/11, 13/14 as far as each queue runs. The replayed inputs match the queue.",
+    "toolsOffered": "Each main request matches fixtures/authorization/bash-default-deny-print.json expected.toolsOffered. No request carries safeguards.",
+    "inputTypes": {
+      "Bash": "fixtures/authorization/subagent-bash-permissions-print.json expected.inputTypes.Bash"
+    },
+    "descriptionLengths": "All requests use fixtures/authorization/subagent-bash-permissions-print.json expected.descriptionLengths for the tools offered, at the paths in expected.descriptionLengthsNote."
+  },
+  "identity": {
+    "undecided": {
+      "productName": "The omitted explanation in request 7 names Claude Code.",
+      "settingsPath": "The project settings path uses .claude.",
+      "provider": "The comparator name, model identifiers and provider environment names belong to the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Windows paths use backslashes. {dummyKey} is the disposable credential, {mockPort} the mock port and {sshStub} the Git shell command for the SSH stub.",
+    "{homePosix} is {home} in Git Bash spelling with a lower-case drive and forward slashes.",
+    "Provider arguments describe replay. Requests are numbered from one. Array indices start at zero. Ignore cache_control, volatile identifiers, usage, costs and timing. Lengths count captured Unicode characters before path substitution. The system array counts system[i].text.",
+    "Relative file names are under {ws}. File contents are UTF-8 with LF shown as \\n. A trailing slash denotes a directory. Only the named targets are compared.",
+    "Request 7 keeps the first sentence of the mv refusal. The length counts the full block including the explanation."
+  ],
+  "coverage": "Two runs per case. Run 1 inside a command sandbox and run 2 outside it agreed on the main request count, permission denials, refusal texts after normalization and exit status. Results and files use run 2 outside it. No command reached the shell. Effects after approval are not covered."
+}

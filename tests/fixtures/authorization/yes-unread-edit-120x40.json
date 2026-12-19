@@ -1,0 +1,123 @@
+{
+  "case": "yes-unread-edit-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "abd9cf84-5d33-4946-b1c3-9432bdaf59f4",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, profile, app data and temporary directories per run. Trusted workspace, dummy key, loopback mock, dead HTTP and HTTPS proxy, telemetry off, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, file-only Git protocol and an SSH stub. All runs were inside a command sandbox.",
+    "Onboarding completed, WT_SESSION set and automatic marketplace installation disabled. Wait for the composer before typing. Exit with Ctrl+C twice.",
+    "The profile settings.json contains {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Seed {ws}\\edit.txt with UNREAD_LINE\\n. The first call is Edit, with no preceding Read. No permission rules.",
+    "The mock arguments reproduce the recorded queue. The mock command line was not captured. Title requests get ok without consuming a script, as in settings/webfetch-read-ask-prompt-120x40.json titleRequest.rule.",
+    "yue has a home path of 53 characters."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "scripts": [
+      {
+        "tool": "Edit",
+        "id": "toolu_yue_1",
+        "input": {"file_path": "{ws}\\edit.txt", "old_string": "UNREAD_LINE", "new_string": "UNREAD_CHANGED"},
+        "request": 2,
+        "replayedIn": {"request": 3, "message": 2}
+      },
+      {"text": "UNREAD_EDIT_DONE", "request": 3}
+    ]
+  },
+  "steps": [
+    {
+      "label": "UNREAD_EDIT_ASK",
+      "input": {"text": "UNREAD_EDIT", "keys": ["Enter"]},
+      "rows": {
+        "6": "❯ UNREAD_EDIT",
+        "8": "● Update(edit.txt)",
+        "27": " edit.txt",
+        "29": "{dashedRuleFullWidth}",
+        "30": " 1 -UNREAD_LINE",
+        "31": " 1 +UNREAD_CHANGED",
+        "32": "{dashedRuleFullWidth}",
+        "34": " Do you want to make this edit to edit.txt?"
+      },
+      "cursor": {"row": 39, "col": 119, "visible": false},
+      "drawnCursor": null,
+      "note": "Rows 25, 26, 35, 36, 37, 39 as in authorization/edit-write-remaining-120x40.json steps[6].rows."
+    },
+    {
+      "label": "UNREAD_EDIT_ANSWER",
+      "input": {"keys": ["Enter"]},
+      "rows": {
+        "9": "  ⎿  Added 1 line, removed 1 line",
+        "10": "      1 -UNREAD_LINE",
+        "11": "      1 +UNREAD_CHANGED",
+        "13": "● UNREAD_EDIT_DONE",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "cursor": {"row": 39, "col": 119, "visible": false},
+      "drawnCursor": {"row": 37, "column": 2}
+    }
+  ],
+  "expected": {
+    "rule": "Plain Yes applies the unread edit once and keeps default mode. The result ends at the success sentence without a file-state note.",
+    "toolsOffered": "authorization/plan-mode-questions-120x40.json provider.tools",
+    "echoedInput": "The assistant Edit replay adds replace_all false first, as in authorization/write-over-and-edit-failures-print.json expected.echoedInput.",
+    "title": "✳ Claude Code",
+    "requests": 3,
+    "titleRequests": [{"request": 1, "characters": 212, "markers": ["UNREAD_EDIT"]}],
+    "prose": {"system": [70, 57, 7360], "environment": 10354},
+    "toolResults": [
+      {
+        "request": 3,
+        "message": 3,
+        "role": "user",
+        "block": 0,
+        "tool_use_id": "toolu_yue_1",
+        "type": "tool_result",
+        "content": "{updatedWithoutRead}",
+        "cache_control": {"type": "ephemeral"},
+        "characters": 105,
+        "fileStateNote": false
+      }
+    ],
+    "transcript": [
+      {"line": 1, "type": "permission-mode", "permissionMode": "default"},
+      {"line": 5, "type": "user", "permissionMode": "default"},
+      {"line": 23, "type": "permission-mode", "permissionMode": "default"},
+      {
+        "line": 27,
+        "type": "user",
+        "tool_use_id": "toolu_yue_1",
+        "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "unknown"}
+      },
+      {"line": 34, "type": "permission-mode", "permissionMode": "default"}
+    ],
+    "filesAfterExit": {"edit.txt": "UNREAD_CHANGED\n"},
+    "exitCode": 0,
+    "texts": {
+      "updatedWithoutRead": "authorization/edit-write-remaining-print.json cases[1].expect.toolResults[1].content with the queued file_path"
+    }
+  },
+  "identity": {
+    "substitutions": [],
+    "undecided": {"title": "Claude Code in the window title."},
+    "prose": {
+      "main": "For each main request, prose.system counts characters of system[].text in order. messages[0].content[0].text is a 580-character attribution reminder. prose.environment counts messages[1].content[0].text on the first main request and messages[1].content as a string thereafter. No case markers in these texts or tool descriptions.",
+      "toolDescriptionCharacters": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+      "title": "titleRequests gives lengths and markers of messages[0].content[0].text. Title requests offer no tools. Their system blocks hold no case markers.",
+      "titleSystemCharacters": [70, 57, 3059]
+    }
+  },
+  "normalizations": [
+    "{home} is the absolute run directory (HOME and USERPROFILE). {ws} is {home}\\ws. Files without a directory are in {ws}. File strings give the exact UTF-8 contents.",
+    "Selected settled rows and cursors are zero-based. Nonbreaking spaces are spaces. The inverse cell is drawnCursor. Omit unchanged rows, the header and timed completion lines. Full-width rules and the agents suffix follow authorization/bash-prompt-amend-120x40.json normalizations. Rewrap folder labels for the actual path length.",
+    "Count requests from 1, including titles. Each script names the request it answers. The next main request replays that reply, if there is a next request. Message, block and transcript line indices start at 0. toolResults and followingBlocks give the first appearance. Omitted is_error and cache_control members are absent on that block.",
+    "Lengths count Unicode code points before path replacement. Braced result and text references use expected.texts. Fixture paths are relative to fixtures/. Tool description lengths follow the order of expected.toolsOffered."
+  ],
+  "coverage": "One run of yue. No session grant or second Edit."
+}

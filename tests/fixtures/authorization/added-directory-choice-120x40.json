@@ -1,0 +1,1304 @@
+{
+  "case": "added-directory-choice-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "83b31049-e93b-48cc-a1f3-4ff1cdc73388",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "The shell results and final files are from outside a command sandbox. Earlier runs inside it are identified in coverage. Each run has a fresh home, profile, AppData and temporary directory. The workspace is {ws}. The profile's .claude.json seeds projects[{wsForward}].hasTrustDialogAccepted true, hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and approval of the last 20 characters of the dummy key.",
+    "Minimal Windows PATH without Git. Loopback mock, dead loopback HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CONFIG_DIR={profile}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub}, WT_SESSION={dummyGuid}.",
+    "User settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. No permission rules at launch.",
+    "Seed {home}\\extra with an empty directory empty and files remove.txt, move.txt and source.txt containing EXTRA_REMOVE, EXTRA_MOVE and EXTRA_COPY respectively. Seed {ws}\\local.txt with EXTRA_LOCAL. Each file ends in LF.",
+    "Type each prompt, wait 300 ms and press Enter. Pause 1500 ms after the composer and each matched screen, 400 ms after Down, 2000 ms after selecting choice 2 and 800 ms after Escape. After each Enter in the directory dialogs pause 1500 ms."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse"
+    ]
+  },
+  "queues": {
+    "added-dir-mkdir": [
+      {
+        "id": "toolu_adc_mkdir_1",
+        "tool": "Bash",
+        "input": {
+          "command": "mkdir ../extra/made",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_mkdir_1",
+        "request": 2
+      },
+      {
+        "text": "ADDED_DONE",
+        "messageId": "msg_adc_mkdir_1",
+        "request": 3
+      },
+      {
+        "id": "toolu_adc_mkdir_2",
+        "tool": "Bash",
+        "input": {
+          "command": "mkdir ../extra/made",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_mkdir_2",
+        "request": 5
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_mkdir_2",
+        "unused": true
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_mkdir_extra",
+        "unused": true
+      }
+    ],
+    "added-dir-touch": [
+      {
+        "id": "toolu_adc_touch_1",
+        "tool": "Bash",
+        "input": {
+          "command": "touch ../extra/touched.txt",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_touch_1",
+        "request": 2
+      },
+      {
+        "text": "ADDED_DONE",
+        "messageId": "msg_adc_touch_1",
+        "request": 3
+      },
+      {
+        "id": "toolu_adc_touch_2",
+        "tool": "Bash",
+        "input": {
+          "command": "touch ../extra/touched.txt",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_touch_2",
+        "request": 5
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_touch_2",
+        "unused": true
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_touch_extra",
+        "unused": true
+      }
+    ],
+    "added-dir-rm": [
+      {
+        "id": "toolu_adc_rm_1",
+        "tool": "Bash",
+        "input": {
+          "command": "rm ../extra/remove.txt",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_rm_1",
+        "request": 2
+      },
+      {
+        "text": "ADDED_DONE",
+        "messageId": "msg_adc_rm_1",
+        "request": 3
+      },
+      {
+        "id": "toolu_adc_rm_2",
+        "tool": "Bash",
+        "input": {
+          "command": "rm ../extra/remove.txt",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_rm_2",
+        "request": 5
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_rm_2",
+        "unused": true
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_rm_extra",
+        "unused": true
+      }
+    ],
+    "added-dir-rmdir": [
+      {
+        "id": "toolu_adc_rmdir_1",
+        "tool": "Bash",
+        "input": {
+          "command": "rmdir ../extra/empty",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_rmdir_1",
+        "request": 2
+      },
+      {
+        "text": "ADDED_DONE",
+        "messageId": "msg_adc_rmdir_1",
+        "request": 3
+      },
+      {
+        "id": "toolu_adc_rmdir_2",
+        "tool": "Bash",
+        "input": {
+          "command": "rmdir ../extra/empty",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_rmdir_2",
+        "request": 5
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_rmdir_2",
+        "unused": true
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_rmdir_extra",
+        "unused": true
+      }
+    ],
+    "added-dir-mv": [
+      {
+        "id": "toolu_adc_mv_1",
+        "tool": "Bash",
+        "input": {
+          "command": "mv ../extra/move.txt ../extra/moved.txt",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_mv_1",
+        "request": 2
+      },
+      {
+        "text": "ADDED_DONE",
+        "messageId": "msg_adc_mv_1",
+        "request": 3
+      },
+      {
+        "id": "toolu_adc_mv_2",
+        "tool": "Bash",
+        "input": {
+          "command": "mv ../extra/move.txt ../extra/moved.txt",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_mv_2",
+        "request": 5
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_mv_2",
+        "unused": true
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_mv_extra",
+        "unused": true
+      }
+    ],
+    "added-dir-cp": [
+      {
+        "id": "toolu_adc_cp_1",
+        "tool": "Bash",
+        "input": {
+          "command": "cp ../extra/source.txt ../extra/copied.txt",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_cp_1",
+        "request": 2
+      },
+      {
+        "text": "ADDED_DONE",
+        "messageId": "msg_adc_cp_1",
+        "request": 3
+      },
+      {
+        "id": "toolu_adc_cp_2",
+        "tool": "Bash",
+        "input": {
+          "command": "cp ../extra/source.txt ../extra/copied.txt",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_cp_2",
+        "request": 5
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_cp_2",
+        "unused": true
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_cp_extra",
+        "unused": true
+      }
+    ],
+    "added-dir-head": [
+      {
+        "id": "toolu_adc_head_1",
+        "tool": "Bash",
+        "input": {
+          "command": "head -n 1 ../extra/source.txt",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_head_1",
+        "request": 2
+      },
+      {
+        "text": "ADDED_DONE",
+        "messageId": "msg_adc_head_1",
+        "request": 3
+      },
+      {
+        "id": "toolu_adc_head_2",
+        "tool": "Bash",
+        "input": {
+          "command": "head -n 1 ../extra/source.txt",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_head_2",
+        "request": 5
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_head_2",
+        "request": 6
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_head_extra",
+        "unused": true
+      }
+    ],
+    "added-dir-sed": [
+      {
+        "id": "toolu_adc_sed_1",
+        "tool": "Bash",
+        "input": {
+          "command": "sed -i s/EXTRA_COPY/EXTRA_SED/ ../extra/source.txt",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_sed_1",
+        "request": 2
+      },
+      {
+        "text": "ADDED_DONE",
+        "messageId": "msg_adc_sed_1",
+        "request": 3
+      },
+      {
+        "id": "toolu_adc_sed_2",
+        "tool": "Bash",
+        "input": {
+          "command": "sed -i s/EXTRA_COPY/EXTRA_SED/ ../extra/source.txt",
+          "description": "ADDED_COMMAND"
+        },
+        "messageId": "msg_toolu_adc_sed_2",
+        "request": 5
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_sed_2",
+        "unused": true
+      },
+      {
+        "text": "ADDED_REPEAT_DONE",
+        "messageId": "msg_adc_sed_extra",
+        "unused": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "/add-dir {home}\\extra",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "label": "ADD_DIR_TRUST",
+      "note": "fixtures/settings/add-dir-120x40-and-print.json screens.trustQuestion.rows with extra replacing extraA."
+    },
+    {
+      "input": {
+        "keys": [
+          "Down",
+          "Enter"
+        ]
+      },
+      "label": "ADD_DIR_SESSION",
+      "note": "fixtures/settings/add-dir-120x40-and-print.json screens.addDialog.rows with the same replacement."
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ]
+      },
+      "then": "Accept for this session."
+    },
+    {
+      "input": {
+        "text": "ADDED_ACTION",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "then": "ADDED_ASK"
+    },
+    {
+      "input": {
+        "keys": [
+          "Down",
+          "Enter"
+        ]
+      },
+      "then": "ADDED_AFTER_1. In head these keys arrive after ADDED_DONE."
+    },
+    {
+      "input": {
+        "text": "ADDED_REPEAT_PROMPT",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "then": "ADDED_REPEAT"
+    },
+    {
+      "input": {
+        "keys": [
+          "Escape"
+        ]
+      }
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0
+    }
+  ],
+  "screens": {
+    "added": {
+      "note": "fixtures/settings/add-dir-120x40-and-print.json screens.addedForSession.rows with extra replacing extraA for homeLength 64–65. At 62 and 63 use these two rows instead.",
+      "rows": {
+        "7": "  ⎿ \u00a0Added {home}\\extra as a working directory for this session",
+        "8": "     · /permissions to manage"
+      }
+    },
+    "question": {
+      "rows": {
+        "10": "❯ ADDED_ACTION",
+        "27": " ADDED_COMMAND",
+        "35": "   2. Yes, and always allow access to {home}\\extra from this",
+        "36": "      project"
+      },
+      "note": "Use fixtures/authorization/grant-outside-and-repeat-120x40.json cases[0].prompts.first.rows for rows 25, 26, 29, 31, 33, 34 and 39. Row 37 is fixtures/authorization/plan-mode-questions-120x40.json questions.bash[37]. Choice 2 takes rows 35–36. On Down the pointer moves from 34 to 35 and the footer becomes ' Esc to cancel'. Row 30 is the case command. Apply this question to the first and repeat questions except the listed changes. Row 10 belongs to the first submission."
+    },
+    "after": {
+      "rows": {
+        "12": "  Ran 1 shell command",
+        "14": "● ADDED_DONE"
+      },
+      "note": "The composer footer matches fixtures/authorization/read-outside-prompt-120x40.json cases[0].rows['after Esc'][39] without the agents suffix."
+    },
+    "repeat": {
+      "rows": {
+        "18": "❯ ADDED_REPEAT_PROMPT"
+      },
+      "note": "Escape interrupts the repeated call. No further prompt was submitted. Row 22 after Escape matches fixtures/authorization/grep-glob-default-mode-120x40.json cases[4].steps[1].rows[9] with Claude."
+    }
+  },
+  "cases": [
+    {
+      "name": "added-dir-mkdir",
+      "homeLength": 65,
+      "steps": [
+        {
+          "label": "ADDED_ASK",
+          "atMs": 21798,
+          "cursor": {
+            "row": 12,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "30": " mkdir ../extra/made"
+          },
+          "note": "screens.question"
+        },
+        {
+          "label": "ADDED_AFTER_1",
+          "atMs": 28913,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.after"
+        },
+        {
+          "label": "ADDED_REPEAT",
+          "atMs": 32761,
+          "cursor": {
+            "row": 20,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "35": "   2. Yes, and always allow access to {home}\\extra\\made from",
+            "36": "      this project"
+          },
+          "note": "The choice now names made. Other prompt rows as at ADDED_ASK."
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_adc_mkdir_1",
+              "type": "tool_result",
+              "content": "fixtures/authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[1].content[0].content",
+              "is_error": false
+            },
+            "length": 31
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 213,
+            "marker": "ADDED_ACTION"
+          },
+          "title request 4 messages[0].content[0].text": {
+            "length": 220,
+            "marker": "ADDED_REPEAT_PROMPT"
+          },
+          "main requests 2, 3, 5": {
+            "system": [
+              70,
+              57,
+              7384
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[0].content[1].text": {
+              "length": 218,
+              "marker": "local-command-caveat"
+            },
+            "messages[0].content[2].text": {
+              "length": 206,
+              "markers": [
+                "/add-dir",
+                "{home}\\extra"
+              ]
+            },
+            "messages[0].content[3].text": {
+              "length": 188,
+              "markers": [
+                "{home}\\extra",
+                "/permissions"
+              ]
+            },
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10477
+          }
+        },
+        "request": "The last ephemeral marker in request 3 is on the result.",
+        "filesAfterExit": "{home}\\extra\\made is an empty directory."
+      }
+    },
+    {
+      "name": "added-dir-touch",
+      "homeLength": 65,
+      "steps": [
+        {
+          "label": "ADDED_ASK",
+          "atMs": 20365,
+          "cursor": {
+            "row": 12,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "30": " touch ../extra/touched.txt"
+          },
+          "note": "screens.question"
+        },
+        {
+          "label": "ADDED_AFTER_1",
+          "atMs": 27508,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.after"
+        },
+        {
+          "label": "ADDED_REPEAT",
+          "atMs": 31327,
+          "cursor": {
+            "row": 20,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same question as ADDED_ASK."
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_adc_touch_1",
+              "type": "tool_result",
+              "content": "fixtures/authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[1].content[0].content",
+              "is_error": false
+            },
+            "length": 31
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 213,
+            "marker": "ADDED_ACTION"
+          },
+          "title request 4 messages[0].content[0].text": {
+            "length": 220,
+            "marker": "ADDED_REPEAT_PROMPT"
+          },
+          "main requests 2, 3, 5": {
+            "system": [
+              70,
+              57,
+              7384
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[0].content[1].text": {
+              "length": 218,
+              "marker": "local-command-caveat"
+            },
+            "messages[0].content[2].text": {
+              "length": 206,
+              "markers": [
+                "/add-dir",
+                "{home}\\extra"
+              ]
+            },
+            "messages[0].content[3].text": {
+              "length": 188,
+              "markers": [
+                "{home}\\extra",
+                "/permissions"
+              ]
+            },
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10477
+          }
+        },
+        "request": "The last ephemeral marker in request 3 is on the result.",
+        "filesAfterExit": "{home}\\extra\\touched.txt is empty."
+      }
+    },
+    {
+      "name": "added-dir-rm",
+      "homeLength": 62,
+      "steps": [
+        {
+          "label": "ADDED_ASK",
+          "atMs": 19760,
+          "cursor": {
+            "row": 12,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "30": " rm ../extra/remove.txt"
+          },
+          "note": "screens.question"
+        },
+        {
+          "label": "ADDED_AFTER_1",
+          "atMs": 26844,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.after"
+        },
+        {
+          "label": "ADDED_REPEAT",
+          "atMs": 30703,
+          "cursor": {
+            "row": 20,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same question as ADDED_ASK."
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_adc_rm_1",
+              "type": "tool_result",
+              "content": "fixtures/authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[1].content[0].content",
+              "is_error": false
+            },
+            "length": 31
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 213,
+            "marker": "ADDED_ACTION"
+          },
+          "title request 4 messages[0].content[0].text": {
+            "length": 220,
+            "marker": "ADDED_REPEAT_PROMPT"
+          },
+          "main requests 2, 3, 5": {
+            "system": [
+              70,
+              57,
+              7378
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[0].content[1].text": {
+              "length": 218,
+              "marker": "local-command-caveat"
+            },
+            "messages[0].content[2].text": {
+              "length": 203,
+              "markers": [
+                "/add-dir",
+                "{home}\\extra"
+              ]
+            },
+            "messages[0].content[3].text": {
+              "length": 185,
+              "markers": [
+                "{home}\\extra",
+                "/permissions"
+              ]
+            },
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10471
+          }
+        },
+        "request": "The last ephemeral marker in request 3 is on the result.",
+        "filesAfterExit": "{home}\\extra\\remove.txt is absent."
+      }
+    },
+    {
+      "name": "added-dir-rmdir",
+      "homeLength": 65,
+      "steps": [
+        {
+          "label": "ADDED_ASK",
+          "atMs": 20455,
+          "cursor": {
+            "row": 12,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "30": " rmdir ../extra/empty",
+            "35": "   2. Yes, and always allow access to {home}\\extra\\empty",
+            "36": "      from this project"
+          },
+          "note": "screens.question"
+        },
+        {
+          "label": "ADDED_AFTER_1",
+          "atMs": 27613,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.after"
+        },
+        {
+          "label": "ADDED_REPEAT",
+          "atMs": 31399,
+          "cursor": {
+            "row": 20,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "35": "   2. Yes, and always allow access to {home}\\extra from this",
+            "36": "      project"
+          },
+          "note": "Repeat the question with the extra directory in place of extra\\empty, as shown in screens.question."
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_adc_rmdir_1",
+              "type": "tool_result",
+              "content": "fixtures/authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[1].content[0].content",
+              "is_error": false
+            },
+            "length": 31
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 213,
+            "marker": "ADDED_ACTION"
+          },
+          "title request 4 messages[0].content[0].text": {
+            "length": 220,
+            "marker": "ADDED_REPEAT_PROMPT"
+          },
+          "main requests 2, 3, 5": {
+            "system": [
+              70,
+              57,
+              7384
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[0].content[1].text": {
+              "length": 218,
+              "marker": "local-command-caveat"
+            },
+            "messages[0].content[2].text": {
+              "length": 206,
+              "markers": [
+                "/add-dir",
+                "{home}\\extra"
+              ]
+            },
+            "messages[0].content[3].text": {
+              "length": 188,
+              "markers": [
+                "{home}\\extra",
+                "/permissions"
+              ]
+            },
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10477
+          }
+        },
+        "request": "Request 3 ends with the system update of fixtures/authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[2] at messages[4], with {ws} replaced by {home}\\extra\\empty. The ephemeral marker is on content[0] there, not on the preceding result. Request 5 retains that update at messages[4] as a string without a marker.",
+        "filesAfterExit": "{home}\\extra\\empty is absent."
+      }
+    },
+    {
+      "name": "added-dir-mv",
+      "homeLength": 62,
+      "steps": [
+        {
+          "label": "ADDED_ASK",
+          "atMs": 20402,
+          "cursor": {
+            "row": 12,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "30": " mv ../extra/move.txt ../extra/moved.txt"
+          },
+          "note": "screens.question"
+        },
+        {
+          "label": "ADDED_AFTER_1",
+          "atMs": 27502,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.after"
+        },
+        {
+          "label": "ADDED_REPEAT",
+          "atMs": 31948,
+          "cursor": {
+            "row": 20,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same question as ADDED_ASK."
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_adc_mv_1",
+              "type": "tool_result",
+              "content": "fixtures/authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[1].content[0].content",
+              "is_error": false
+            },
+            "length": 31
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 213,
+            "marker": "ADDED_ACTION"
+          },
+          "title request 4 messages[0].content[0].text": {
+            "length": 220,
+            "marker": "ADDED_REPEAT_PROMPT"
+          },
+          "main requests 2, 3, 5": {
+            "system": [
+              70,
+              57,
+              7378
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[0].content[1].text": {
+              "length": 218,
+              "marker": "local-command-caveat"
+            },
+            "messages[0].content[2].text": {
+              "length": 203,
+              "markers": [
+                "/add-dir",
+                "{home}\\extra"
+              ]
+            },
+            "messages[0].content[3].text": {
+              "length": 185,
+              "markers": [
+                "{home}\\extra",
+                "/permissions"
+              ]
+            },
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10471
+          }
+        },
+        "request": "The last ephemeral marker in request 3 is on the result.",
+        "filesAfterExit": "{home}\\extra\\move.txt is absent. {home}\\extra\\moved.txt holds EXTRA_MOVE followed by LF."
+      }
+    },
+    {
+      "name": "added-dir-cp",
+      "homeLength": 62,
+      "steps": [
+        {
+          "label": "ADDED_ASK",
+          "atMs": 20542,
+          "cursor": {
+            "row": 12,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "30": " cp ../extra/source.txt ../extra/copied.txt"
+          },
+          "note": "screens.question"
+        },
+        {
+          "label": "ADDED_AFTER_1",
+          "atMs": 27628,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.after"
+        },
+        {
+          "label": "ADDED_REPEAT",
+          "atMs": 31470,
+          "cursor": {
+            "row": 20,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same question as ADDED_ASK."
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_adc_cp_1",
+              "type": "tool_result",
+              "content": "fixtures/authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[1].content[0].content",
+              "is_error": false
+            },
+            "length": 31
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 213,
+            "marker": "ADDED_ACTION"
+          },
+          "title request 4 messages[0].content[0].text": {
+            "length": 220,
+            "marker": "ADDED_REPEAT_PROMPT"
+          },
+          "main requests 2, 3, 5": {
+            "system": [
+              70,
+              57,
+              7378
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[0].content[1].text": {
+              "length": 218,
+              "marker": "local-command-caveat"
+            },
+            "messages[0].content[2].text": {
+              "length": 203,
+              "markers": [
+                "/add-dir",
+                "{home}\\extra"
+              ]
+            },
+            "messages[0].content[3].text": {
+              "length": 185,
+              "markers": [
+                "{home}\\extra",
+                "/permissions"
+              ]
+            },
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10471
+          }
+        },
+        "request": "The last ephemeral marker in request 3 is on the result.",
+        "filesAfterExit": "{home}\\extra\\copied.txt holds EXTRA_COPY followed by LF."
+      }
+    },
+    {
+      "name": "added-dir-head",
+      "homeLength": 64,
+      "steps": [
+        {
+          "label": "ADDED_ASK",
+          "atMs": 21161,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {
+            "10": "❯ ADDED_ACTION",
+            "12": "  Read 1 file",
+            "14": "● ADDED_DONE"
+          },
+          "note": "No question. The composer footer matches fixtures/authorization/read-outside-prompt-120x40.json cases[0].rows['after Esc'][39] without the agents suffix."
+        },
+        {
+          "label": "ADDED_AFTER_1",
+          "atMs": 27713,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {},
+          "note": "As at ADDED_ASK."
+        },
+        {
+          "label": "ADDED_REPEAT",
+          "atMs": 31561,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {
+            "18": "❯ ADDED_REPEAT_PROMPT",
+            "20": "  Read 1 file",
+            "22": "● ADDED_REPEAT_DONE"
+          },
+          "note": "No question. The composer footer matches fixtures/authorization/read-outside-prompt-120x40.json cases[0].rows['after Esc'][39] without the agents suffix."
+        }
+      ],
+      "expect": {
+        "providerRequests": 6,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_adc_head_1",
+              "type": "tool_result",
+              "content": "EXTRA_COPY",
+              "is_error": false
+            },
+            "length": 10,
+            "marker": "EXTRA_COPY",
+            "offset": 0
+          },
+          {
+            "request": 6,
+            "assistant": "messages[6].content[0]",
+            "user": "messages[7].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_adc_head_2",
+              "type": "tool_result",
+              "content": "EXTRA_COPY",
+              "is_error": false
+            },
+            "length": 10,
+            "marker": "EXTRA_COPY",
+            "offset": 0
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 213,
+            "marker": "ADDED_ACTION"
+          },
+          "title request 4 messages[0].content[0].text": {
+            "length": 220,
+            "marker": "ADDED_REPEAT_PROMPT"
+          },
+          "main requests 2, 3, 5, 6": {
+            "system": [
+              70,
+              57,
+              7382
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[0].content[1].text": {
+              "length": 218,
+              "marker": "local-command-caveat"
+            },
+            "messages[0].content[2].text": {
+              "length": 205,
+              "markers": [
+                "/add-dir",
+                "{home}\\extra"
+              ]
+            },
+            "messages[0].content[3].text": {
+              "length": 187,
+              "markers": [
+                "{home}\\extra",
+                "/permissions"
+              ]
+            },
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10475
+          }
+        },
+        "request": "No environment update. The last ephemeral marker in requests 3 and 6 is on each result.",
+        "filesAfterExit": "No change."
+      }
+    },
+    {
+      "name": "added-dir-sed",
+      "homeLength": 63,
+      "steps": [
+        {
+          "label": "ADDED_ASK",
+          "atMs": 19793,
+          "cursor": {
+            "row": 12,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "30": " sed -i s/EXTRA_COPY/EXTRA_SED/ ../extra/source.txt"
+          },
+          "note": "screens.question"
+        },
+        {
+          "label": "ADDED_AFTER_1",
+          "atMs": 26929,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.after"
+        },
+        {
+          "label": "ADDED_REPEAT",
+          "atMs": 30734,
+          "cursor": {
+            "row": 20,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same question as ADDED_ASK."
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_adc_sed_1",
+              "type": "tool_result",
+              "content": "fixtures/authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[1].content[0].content",
+              "is_error": false
+            },
+            "length": 31
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 213,
+            "marker": "ADDED_ACTION"
+          },
+          "title request 4 messages[0].content[0].text": {
+            "length": 220,
+            "marker": "ADDED_REPEAT_PROMPT"
+          },
+          "main requests 2, 3, 5": {
+            "system": [
+              70,
+              57,
+              7380
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[0].content[1].text": {
+              "length": 218,
+              "marker": "local-command-caveat"
+            },
+            "messages[0].content[2].text": {
+              "length": 204,
+              "markers": [
+                "/add-dir",
+                "{home}\\extra"
+              ]
+            },
+            "messages[0].content[3].text": {
+              "length": 186,
+              "markers": [
+                "{home}\\extra",
+                "/permissions"
+              ]
+            },
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10473
+          }
+        },
+        "request": "The last ephemeral marker in request 3 is on the result.",
+        "filesAfterExit": "{home}\\extra\\source.txt holds EXTRA_SED followed by LF."
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Seven first calls offered access. The six grants for {home}\\extra follow fixtures/authorization/grant-outside-and-repeat-120x40.json cases[2].expect.third2. Only rmdir granted a new directory and sent an update. All seven repeats asked again. Both head calls ran without asking and were summarized as reads.",
+    "request": "All main requests name {home}\\extra as an additional working directory in messages[1]. In messages[0] the local command caveat, command and stdout precede ADDED_ACTION at content[4]. Request 5 replays ADDED_DONE at messages[4].content[0] except for rmdir, where it is messages[5].content[0]. Only head sends a result for the repeat. In requests 2, 3, 5 and (for head) 6, localCommand gives messages[0].content[2] and [3].",
+    "localCommand": [
+      {
+        "type": "text",
+        "text": "<command-name>/add-dir</command-name>\n            <command-message>add-dir</command-message>\n            <command-args>{home}\\extra</command-args>\n"
+      },
+      {
+        "type": "text",
+        "text": "<local-command-stdout>Added {home}\\extra as a working directory for this session · /permissions to manage</local-command-stdout>\n"
+      }
+    ],
+    "inputTypes": {
+      "Bash": "fixtures/authorization/subagent-bash-permissions-print.json expected.inputTypes.Bash"
+    },
+    "transcriptDecisions": {
+      "prompted": "The first call records the session permissionDecision of fixtures/authorization/grant-outside-and-repeat-120x40.json cases[0].expect.transcript. The second records toolDenialKind user-rejected without a permissionDecision.",
+      "head": {
+        "decision": "accept",
+        "source": "config",
+        "reasonType": "subcommandResults"
+      }
+    },
+    "files": "Other seeded entries retain their original contents. User settings are unchanged. No workspace settings file was created. Neither permissions.allow nor permissions.additionalDirectories was written.",
+    "titleRequest": "Requests without a queued reply are title requests. Use fixtures/terminal/title-model-120x40.json expected.titleRequest for the format and system lengths. Each gets ok without consuming a script. The case markers and user block lengths are listed under textLengths.",
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json provider.tools on main requests",
+    "descriptionLengths": "fixtures/authorization/subagent-bash-prompt-120x40.json expected.descriptionLengths for every main request, including nested input descriptions. No case markers.",
+    "cacheMarkers": "All main requests mark system[1] and system[2], as in fixtures/authorization/grant-update-request-120x40.json expected.requestAfterChoice2.cacheMarkers. The initial message marker is on messages[1].content[0]."
+  },
+  "identity": {
+    "decided": {
+      "update": "ADR 0048, as in fixtures/authorization/grant-outside-and-repeat-120x40.json identity.decided.update.",
+      "assistantName": "The interruption row names Claude as in fixtures/authorization/grep-glob-default-mode-120x40.json cases[4].steps[1].rows[9] and identity.decided.assistantName."
+    },
+    "undecided": {
+      "directoryDialogs": "The referenced trust and session dialogs name Claude Code in rows 30–31 and 33 respectively.",
+      "provider": "The comparator name, model identifiers and provider environment names belong to the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {ws} is {home}\\ws and {profile} is {home}\\profile. Paths use backslashes. {wsForward} uses forward slashes with the drive prefix. {dummyKey} replaces the dummy credential, {mockPort} the loopback port and {sshStub} the Git shell command for the SSH stub. {dummyGuid} replaces WT_SESSION.",
+    "Provider arguments describe replay. One six-event script per queue entry in order. Requests count from 1 including titles. Each request in a queue is the request answered. The assistant and user locations in results give the first replay of that call and its correlated result. Message and block indices start at zero. All queued tool input values are strings.",
+    "Lengths and offsets count Unicode characters before substitution. system lists lengths of system[i].text. Lengths are observations only. Compare the listed fields, omitting volatile identifiers, cost, usage and unlisted cache markers.",
+    "Settled rows and cursor coordinates start at zero. Only listed and referenced rows are compared. Keep nonbreaking spaces. Ignore the blinking progress dot, clock and activity lines. atMs is elapsed capture time in milliseconds, for observation only."
+  ],
+  "coverage": "Three mkdir runs. Runs 1 and 2 inside a command sandbox and run 3 outside it agreed on the first Bash question and folder choice. Run 1 pressed Enter on the initial No and did not add extra. Runs 2 and 3 agreed on both directory dialogs and accepted for the session. Only run 3 supplies mkdir outcomes. One run outside it for each other variant. No following request after Escape on the seven repeat questions, so no provider rejection for those repeats was observed."
+}
