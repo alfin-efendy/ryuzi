@@ -165,7 +165,7 @@ pub struct Launched {
     /// An unknown ID is reported after workspace trust (tty-resume-unknown-id).
     pub opened: Result<Option<Opened>, String>,
     pub plugin_dirs: Vec<String>,
-    pub servers: Vec<(String, mcp::StdioConfig)>,
+    pub servers: Vec<(String, mcp::ShellConfig)>,
     pub strict_mcp_config: bool,
     pub resume_flags: String,
 }

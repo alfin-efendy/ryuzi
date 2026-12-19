@@ -15,22 +15,21 @@ impl Conversation {
         queue: &mut super::super::shell::Queue,
         input_pending: bool,
     ) -> bool {
-        if let Some((client, notices)) = self
-            .mcp_startup
-            .as_mut()
-            .and_then(|(startup, _)| startup.poll())
-        {
-            let (_, records) = self.mcp_startup.take().unwrap();
-            self.started_servers = client.started_servers();
+        // A remote server may finish starting while a Turn owns Actions. Take up
+        // the startup only when the owner has released them; never block the shell.
+        if let Some((startup, _)) = &mut self.mcp_startup {
             let (actions, _) = self.actions.as_ref().expect("shell actions");
-            let mut shared = actions.lock().unwrap();
-            let notices = servers_started(&mut shared, client, notices, &records);
-            self.mcp = McpTool::inventory(shared.servers(), &shared.places());
-            transcript.extend(
-                notices
-                    .into_iter()
-                    .map(|notice| Entry::Notice(web_permission_text(&notice, false).into_owned())),
-            );
+            if let Ok(mut shared) = actions.try_lock() {
+                if let Some((client, notices)) = startup.poll() {
+                    let (_, records) = self.mcp_startup.take().unwrap();
+                    self.started_servers = client.started_servers();
+                    let notices = servers_started(&mut shared, client, notices, &records);
+                    self.mcp = McpTool::inventory(shared.servers(), &shared.places());
+                    transcript.extend(notices.into_iter().map(|notice| {
+                        Entry::Notice(web_permission_text(&notice, false).into_owned())
+                    }));
+                }
+            }
         }
         if let Some(Panel::Mcp(panel)) = &mut self.panel {
             if let Some(message) = panel.poll(&mut self.started_servers) {

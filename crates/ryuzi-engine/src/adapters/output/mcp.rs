@@ -47,7 +47,7 @@ pub enum Config {
     InvalidHttp(&'static str),
 }
 
-// The shell accepts only stdio. The caller's inventory type selects its parser.
+// The caller's inventory type selects the transports it accepts.
 pub trait Entry: Sized {
     fn dynamic(name: &str, entry: &Value) -> Result<Self, String> {
         Self::parse(name, entry)
@@ -62,6 +62,24 @@ impl Entry for StdioConfig {
     }
     fn transport(self) -> Config {
         Config::Stdio(self, None)
+    }
+}
+
+/// The launch's explicit shell declarations. Saved and plugin declarations still
+/// select stdio through their existing paths.
+pub struct ShellConfig(Config);
+
+impl Entry for ShellConfig {
+    fn parse(name: &str, entry: &Value) -> Result<Self, String> {
+        if entry["type"] == "http" {
+            Config::parse(name, entry).map(Self)
+        } else {
+            StdioConfig::parse(name, entry).map(|config| Self(config.transport()))
+        }
+    }
+
+    fn transport(self) -> Config {
+        self.0
     }
 }
 
@@ -465,7 +483,7 @@ impl Drop for Shutdown {
 pub struct StartupServer {
     name: String,
     source: &'static str,
-    config: StdioConfig,
+    config: ShellConfig,
     shadowed_user: Option<String>,
     plugin: Option<Plugin>,
 }
@@ -543,7 +561,7 @@ impl From<(String, StdioConfig)> for StartupServer {
         Self {
             name,
             source: "dynamic",
-            config,
+            config: ShellConfig(config.transport()),
             shadowed_user: None,
             plugin: None,
         }
@@ -552,6 +570,7 @@ impl From<(String, StdioConfig)> for StartupServer {
 
 struct Pending {
     name: String,
+    remote: bool,
     source: &'static str,
     slot: Slot,
     worker: io::Result<thread::JoinHandle<Connection>>,
@@ -576,6 +595,24 @@ impl Startup {
         project: Vec<(String, StdioConfig)>,
         local: Map<String, Value>,
         dynamic: Vec<(String, StdioConfig)>,
+    ) -> Vec<StartupServer> {
+        Self::shell_servers(
+            user,
+            project,
+            local,
+            dynamic
+                .into_iter()
+                .map(|(name, config)| (name, ShellConfig(config.transport())))
+                .collect(),
+        )
+    }
+
+    /// The same selection, including explicit HTTP declarations at launch.
+    pub fn shell_servers(
+        user: Map<String, Value>,
+        project: Vec<(String, StdioConfig)>,
+        local: Map<String, Value>,
+        dynamic: Vec<(String, ShellConfig)>,
     ) -> Vec<StartupServer> {
         let saved = |entries: Map<String, Value>| -> Vec<(String, Option<StdioConfig>)> {
             let read = |(name, entry): (String, Value)| {
@@ -604,12 +641,18 @@ impl Startup {
                     .filter(|user| source == "local" && *user != config.command_line()),
                 name,
                 source,
-                config,
+                config: ShellConfig(config.transport()),
                 plugin: None,
             })
         });
         scopes
-            .chain(dynamic.into_iter().map(StartupServer::from))
+            .chain(dynamic.into_iter().map(|(name, config)| StartupServer {
+                name,
+                source: "dynamic",
+                config,
+                shadowed_user: None,
+                plugin: None,
+            }))
             .collect()
     }
 
@@ -627,12 +670,25 @@ impl Startup {
                     Some(StartupServer {
                         name: format!("plugin:{}:{name}", plugin.name),
                         source: "plugin",
-                        config,
+                        config: ShellConfig(config.transport()),
                         shadowed_user: None,
                         plugin: Some(plugin.clone()),
                     })
                 })
             })
+            .collect()
+    }
+
+    /// Stdio launch prompts retain their existing wait for the inventory.
+    pub fn waits_for_inventory(&self) -> bool {
+        self.pending.iter().any(|pending| !pending.remote)
+    }
+
+    pub fn remote_names(&self) -> Vec<String> {
+        self.pending
+            .iter()
+            .filter(|pending| pending.remote)
+            .map(|pending| pending.name.clone())
             .collect()
     }
 
@@ -664,7 +720,7 @@ impl Startup {
             let StartupServer {
                 name,
                 source,
-                mut config,
+                config,
                 shadowed_user,
                 plugin,
             } = server.into();
@@ -673,8 +729,19 @@ impl Startup {
             shutdown.slots.push(slot.clone());
             let process_slot = slot.clone();
             let sender = sender.clone();
+            let remote = !matches!(&config.0, Config::Stdio(..));
+            let remote_name = name.clone();
             let worker = thread::Builder::new().spawn(move || {
                 let _until_finished = sender;
+                let mut config = match config.0 {
+                    Config::Http(config) => {
+                        return http::connect(remote_name, config, &mut Refused::new());
+                    }
+                    Config::InvalidHttp(field) => {
+                        return Err(Error::Http(http::Fault::InvalidCharacter(field)));
+                    }
+                    Config::Stdio(config, _) => config,
+                };
                 session_names(&mut config.env, &workspace, "cli");
                 let (peer, tools) = Peer::connect_in_slot(
                     &config,
@@ -698,6 +765,7 @@ impl Startup {
             });
             pending.push(Pending {
                 name,
+                remote,
                 source,
                 slot,
                 worker,
@@ -744,6 +812,7 @@ impl Startup {
         let entries = self.pending.drain(..).map(
             |Pending {
                  name,
+                 remote,
                  source,
                  slot,
                  worker,
@@ -757,6 +826,11 @@ impl Startup {
                         .take()
                     {
                         return Err(error);
+                    }
+                    // An HTTP worker has no process to terminate on expiry. Do not
+                    // join it on the shell thread while its bounded request winds down.
+                    if remote && !worker.is_finished() {
+                        return Err(Error::Timeout);
                     }
                     worker
                         .join()
@@ -2265,7 +2339,12 @@ mod tests {
     }
 
     fn started(servers: Vec<StartupServer>) -> Vec<(String, &'static str, String)> {
-        let kept = |server: StartupServer| (server.name, server.source, server.config.command);
+        let kept = |server: StartupServer| {
+            let Config::Stdio(config, _) = server.config.0 else {
+                panic!("expected stdio")
+            };
+            (server.name, server.source, config.command)
+        };
         servers.into_iter().map(kept).collect()
     }
 
@@ -2366,7 +2445,12 @@ mod tests {
             unreachable!()
         };
         let servers = Startup::servers(user, Vec::new(), Map::new(), Vec::new());
-        let args = |server: &StartupServer| (server.name.clone(), server.config.args.clone());
+        let args = |server: &StartupServer| {
+            let Config::Stdio(config, _) = &server.config.0 else {
+                panic!("expected stdio")
+            };
+            (server.name.clone(), config.args.clone())
+        };
         assert_eq!(
             servers.iter().map(args).collect::<Vec<_>>(),
             [("bare".to_owned(), vec![]), ("typed".to_owned(), vec![])]

@@ -530,6 +530,11 @@ pub fn open<E: Effects, A: Access>(
     Ok((session, notices))
 }
 
+/// Name the remote servers while their background startup is in progress.
+pub fn servers_starting<E: Effects>(actions: &mut Actions<E>, names: Vec<String>) {
+    super::tools::judged(&actions.judgement()).mcp_pending = names;
+}
+
 /// The Session step once a background start of its tool servers has completed: sets the started
 /// `client` on the Session's `actions`, restores the tools of the reopened `records` when there
 /// are any, and gives back the `notices` of the start, which the client shows.

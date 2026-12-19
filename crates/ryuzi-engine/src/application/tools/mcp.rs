@@ -109,9 +109,33 @@ fn spec(server: &Server, tool: &Tool) -> ToolSpec {
 pub(super) struct Definition {
     pub spec: ToolSpec,
     pub server: McpServer<'static>,
+    pub sign_in: bool,
 }
 
-fn definitions(servers: &[Server], added: Option<&[String]>) -> Vec<Definition> {
+fn sign_in_tools() -> [Tool; 2] {
+    [
+        Tool {
+            name: "authenticate".into(),
+            title: None,
+            description: Some("Begin signing in to this MCP server and obtain the authorization address.".into()),
+            input_schema: json!({"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{},"additionalProperties":false}),
+        },
+        Tool {
+            name: "complete_authentication".into(),
+            title: None,
+            description: Some("Finish the MCP server sign-in using the address returned by the browser after authorization.".into()),
+            input_schema: json!({"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{
+                "callback_url":{"description":"The full callback URL from the browser address bar after authorizing, e.g. http://localhost:<port>/callback?code=...&state=...","type":"string"}
+            },"required":["callback_url"],"additionalProperties":false}),
+        },
+    ]
+}
+
+fn definitions(
+    servers: &[Server],
+    added: Option<&[String]>,
+    needs_auth: &[String],
+) -> Vec<Definition> {
     // Even a server skipped at startup reserves its normalized name.
     let mut counts = BTreeMap::new();
     for server in servers {
@@ -121,7 +145,14 @@ fn definitions(servers: &[Server], added: Option<&[String]>) -> Vec<Definition> 
     for server in servers {
         let normalized = server.normalized_name();
         let unique = counts[&normalized] == 1;
-        for tool in &server.tools {
+        let sign_in = needs_auth.contains(&server.name);
+        let auth = sign_in.then(sign_in_tools);
+        let tools = server
+            .tools
+            .iter()
+            .map(|tool| (tool, false))
+            .chain(auth.iter().flatten().map(|tool| (tool, true)));
+        for (tool, sign_in) in tools {
             if added.is_some_and(|names| !names.contains(&server.full_name(tool))) {
                 continue;
             }
@@ -134,7 +165,11 @@ fn definitions(servers: &[Server], added: Option<&[String]>) -> Vec<Definition> 
             } else {
                 McpServer::Ambiguous(owner)
             };
-            definitions.push(Definition { spec, server });
+            definitions.push(Definition {
+                spec,
+                server,
+                sign_in,
+            });
         }
     }
     definitions
@@ -236,7 +271,9 @@ impl<E: Effects> Actions<E> {
     pub(in crate::application) fn set_boxed_mcp(&mut self, client: Box<dyn Mcp>) {
         // ToolSpec borrows static strings. A launch has a single,
         // fixed inventory. Intern its definitions once, never per request.
-        let specs = definitions(client.servers(), None);
+        let shell = self.judged().entrypoint() == crate::domain::session::Entrypoint::Shell;
+        let needs_auth = if shell { client.needs_auth() } else { &[] };
+        let specs = definitions(client.servers(), None, needs_auth);
         let mut instructions = Vec::new();
         for server in client.servers() {
             if let Some(text) = server
@@ -256,6 +293,15 @@ impl<E: Effects> Actions<E> {
         }
         {
             let mut judged = self.judged();
+            if !judged.mcp_connecting.is_empty() {
+                let sign_in = specs
+                    .iter()
+                    .filter(|definition| definition.sign_in)
+                    .map(|definition| definition.spec.name);
+                judged.mcp_added.extend(sign_in.clone());
+                judged.mcp_unannounced.extend(sign_in);
+            }
+            judged.mcp_pending.clear();
             judged.mcp_tools = specs;
             judged.mcp_instructions = instructions.join("\n\n");
         }
@@ -265,7 +311,7 @@ impl<E: Effects> Actions<E> {
     /// Interns the tools a list change added, and returns the announcement of those `model`, the
     /// Model of the running Turn, can find with ToolSearch.
     fn add_mcp_tools(&mut self, added: &[String], model: &str) -> Option<String> {
-        let specs = definitions(self.servers(), Some(added));
+        let specs = definitions(self.servers(), Some(added), &[]);
         self.judged().add_mcp_tools(specs, model)
     }
 
@@ -282,6 +328,15 @@ impl<E: Effects> Actions<E> {
         call: &ToolUse,
         cancel: &Cancel,
     ) -> Result<(CallResult, bool, Option<Image>), String> {
+        // The F11 sign-in exchange is a prerequisite for executing these definitions.
+        if self
+            .judged()
+            .mcp_tools
+            .iter()
+            .any(|definition| definition.sign_in && definition.spec.name == call.name)
+        {
+            return Err("MCP server sign-in is not yet available in Ryuzi".into());
+        }
         let client = self.mcp.as_mut().expect("checked MCP inventory");
         // Resolve against the advertised names. A name can itself contain "__".
         let mut matches = client.servers().iter().flat_map(|server| {

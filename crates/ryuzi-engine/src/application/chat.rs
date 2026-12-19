@@ -921,10 +921,17 @@ impl Chat {
 
     /// Follow the Session's available tools as policy and loaded definitions change.
     pub fn offer<E: tools::Effects>(&mut self, actions: &tools::Actions<E>) {
+        let judgement = actions.judgement();
+        let print =
+            tools::judged(&judgement).entrypoint() == crate::domain::session::Entrypoint::Print;
         self.inventory = Some(Inventory {
-            judgement: actions.judgement(),
+            judgement,
             shell: actions.has_shell(),
-            mcp_needs_auth: actions.mcp_needs_auth().to_vec(),
+            mcp_needs_auth: if print {
+                actions.mcp_needs_auth().to_vec()
+            } else {
+                Vec::new()
+            },
         });
     }
 
@@ -955,6 +962,12 @@ impl Chat {
                 self.session.restored_skills.prepend_to(environment);
                 if let Some(judgement) = &judgement {
                     judgement.append_listings(environment, announcement.as_deref());
+                    if !judgement.mcp_connecting.is_empty() {
+                        environment.push_str(&format!(
+                            "\n\nThese MCP servers are still connecting; their tools will be available after startup:\n{}",
+                            judgement.mcp_connecting.join("\n")
+                        ));
+                    }
                 }
             }
         }
@@ -1625,6 +1638,19 @@ impl Chat {
             let (p, c) = self.route(&recipient)?;
             (p, c, None)
         };
+        if let Some(inventory) = &self.inventory {
+            let mut judgement = tools::judged(&inventory.judgement);
+            if self.session.is_empty() {
+                judgement.mcp_connecting = judgement.mcp_pending.clone();
+            }
+            let model = model_id
+                .as_deref()
+                .or_else(|| self.model_id())
+                .unwrap_or_default();
+            if let Some(announcement) = judgement.announce_sign_in(model) {
+                self.session.note(Message::System(announcement));
+            }
+        }
         let mut messages = self.session.history().to_vec();
         let attached = mentioned.attached.clone();
         let model = self

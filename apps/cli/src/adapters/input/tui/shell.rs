@@ -492,7 +492,10 @@ impl Shell<'_> {
     }
 
     fn can_drain(&self) -> bool {
-        self.conversation.mcp_startup.is_none()
+        self.conversation
+            .mcp_startup
+            .as_ref()
+            .is_none_or(|(startup, _)| !startup.waits_for_inventory())
             && !self.conversation.queue_paused
             && !self.conversation.busy()
             && !self.conversation.modal()

@@ -635,6 +635,7 @@ pub(super) fn session<P: Profile>(
     let inputs = driver::Inputs {
         fail_sub_agent_calls: assembled.fail_sub_agent_calls,
     };
+    let startup_actions = assembled.actions.clone();
     let mut conversation = conversation(chat, selected, pin, save)
         .with_session_inputs(inputs)
         .with_fallback(fallback)
@@ -677,11 +678,18 @@ pub(super) fn session<P: Profile>(
         peers::saved(&workspace)
     };
     // They start in the background through the Session, which gives the startup to poll.
-    let servers = mcp::Startup::servers(saved.user, project_servers, saved.local, launch.servers);
+    let servers =
+        mcp::Startup::shell_servers(saved.user, project_servers, saved.local, launch.servers);
     let servers = server_files.background(servers);
     let has_mcp = !servers.is_empty();
     if let Some((startup, shutdown)) = tool_servers.begin(servers) {
         _shutdown = shutdown;
+        assembly::servers_starting(
+            &mut startup_actions
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+            startup.remote_names(),
+        );
         conversation.mcp_state = profile::state_file();
         conversation.mcp_startup = Some((startup, opened.reopened.records));
     }

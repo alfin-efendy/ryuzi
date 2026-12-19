@@ -63,7 +63,10 @@ pub struct Judgement {
     pub(super) mcp_added: std::collections::BTreeSet<&'static str>,
     /// The added server tools not announced yet, as when their Turn's Model had no tool search:
     /// none is callable until a Turn on a Model with tool search announces it.
-    mcp_unannounced: std::collections::BTreeSet<&'static str>,
+    pub(super) mcp_unannounced: std::collections::BTreeSet<&'static str>,
+    /// HTTP declarations still starting and the names advertised in the initial context.
+    pub(crate) mcp_pending: Vec<String>,
+    pub(crate) mcp_connecting: Vec<String>,
     pub(crate) mcp_instructions: String,
     pub(super) skills: Option<(Arc<Catalog>, String)>,
     pub mode_revision: u64,
@@ -372,6 +375,26 @@ impl Judgement {
     /// ToolSearch finds for `model`, the Model of the running Turn; from then they are callable.
     /// None when the Model has no tool search or finds none of them: no empty announcement.
     pub(super) fn announce_added(&mut self, model: &str) -> Option<String> {
+        self.take_announcement(model, false)
+            .map(|names| format!("{}{}", tool_search::NOW_AVAILABLE, names))
+    }
+
+    /// The first prompt after background startup names newly discoverable sign-in tools.
+    pub(crate) fn announce_sign_in(&mut self, model: &str) -> Option<String> {
+        self.take_announcement(model, true).map(|names| format!(
+            "These MCP sign-in tools are now available through ToolSearch. Load their schemas before calling them:\n{names}"
+        ))
+    }
+
+    pub(crate) fn sign_in_names(&self) -> Vec<&'static str> {
+        self.mcp_tools
+            .iter()
+            .filter(|definition| definition.sign_in)
+            .map(|definition| definition.spec.name)
+            .collect()
+    }
+
+    fn take_announcement(&mut self, model: &str, sign_in_only: bool) -> Option<String> {
         if self.mcp_unannounced.is_empty() || !self.searching(model) {
             return None;
         }
@@ -380,6 +403,13 @@ impl Judgement {
             .into_iter()
             .map(|tool| tool.name)
             .filter(|name| self.mcp_unannounced.contains(name))
+            .filter(|name| {
+                !sign_in_only
+                    || self
+                        .mcp_tools
+                        .iter()
+                        .any(|definition| definition.sign_in && definition.spec.name == *name)
+            })
             .collect::<Vec<_>>();
         if found.is_empty() {
             return None;
@@ -387,11 +417,7 @@ impl Judgement {
         for name in &found {
             self.mcp_unannounced.remove(name);
         }
-        Some(format!(
-            "{}{}",
-            tool_search::NOW_AVAILABLE,
-            found.join("\n")
-        ))
+        Some(found.join("\n"))
     }
 }
 
@@ -518,6 +544,8 @@ impl<E: Effects> Actions<E> {
                 mcp_tools: Vec::new(),
                 mcp_added: Default::default(),
                 mcp_unannounced: Default::default(),
+                mcp_pending: Vec::new(),
+                mcp_connecting: Vec::new(),
                 mcp_instructions: String::new(),
                 skills: None,
                 capabilities: ClientCapabilities::none(),
@@ -714,7 +742,15 @@ impl<E: Effects> Actions<E> {
     /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
     pub fn clear_session(&mut self) {
         // Unmeasured: /clear starts a new Session with no loaded definitions.
-        self.judged().discovery.clear();
+        {
+            let mut judged = self.judged();
+            judged.discovery.clear();
+            judged.mcp_connecting.clear();
+            for name in judged.sign_in_names() {
+                judged.mcp_added.remove(name);
+                judged.mcp_unannounced.remove(name);
+            }
+        }
         self.judged().task_list = Default::default();
         self.judged().plan.clear();
         if let Some((catalog, _)) = &mut self.judged().skills {
