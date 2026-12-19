@@ -30,7 +30,7 @@ use crate::adapters::output::anthropic::tool_result_json;
 use crate::adapters::output::{mcp, process};
 use crate::application::chat::CredentialMask;
 use crate::application::driver::{self, HookProgress};
-use crate::application::hooks::{Meta, Outcome, Progress};
+use crate::application::hooks::{Approval, Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
 use crate::application::session::CompactionBoundary;
 use crate::application::tools::{
@@ -715,6 +715,7 @@ impl Records {
         hook: Meta,
         subagent: Option<&agent::Subagent>,
     ) {
+        let hook = reported(call, hook);
         if let Report::Ran {
             shell: Some(run), ..
         } = report
@@ -1806,9 +1807,10 @@ pub(super) fn simple(var: impl Fn(&str) -> Option<String>) -> bool {
     debug::truthy(var("RYUZI_SIMPLE"))
 }
 
-/// Writes system/ui_invalidate with event `ui.render` for the Session `session`: in simple mode,
-/// once, just before the run's first system/init, with no plugin UI host
-/// (fixtures/print/stream-json-ui-invalidate.json).
+/// Writes system/ui_invalidate with event `ui.render` for the Session `session`: with the hooks
+/// off, in simple mode or by disableAllHooks, once, just before the run's first system/init, with
+/// no plugin UI host (fixtures/print/stream-json-ui-invalidate.json;
+/// fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, cases 0 to 3).
 pub(super) fn ui_invalidate(session: &str) {
     let record = json!({"type":"system","subtype":"ui_invalidate","event":"ui.render"});
     system(record, session);
@@ -2008,6 +2010,30 @@ impl Hooks {
                 ("written_at", string(&now())),
             ]));
         }
+    }
+}
+
+/// How print reports an approval nobody answered and no hook gave a verdict on: a
+/// system/permission_denied notice and the rejection's meta only for the cases recorded, a main
+/// Turn's Bash path approval in the Workspace or Write edit approval in default mode
+/// (print/stream-json-permission-decision.json;
+/// authorization/stream-permission-records-print.json, spr-default-none); every other one as an
+/// ordinary refusal.
+fn reported(call: &ToolUse, hook: Meta) -> Meta {
+    match hook {
+        Meta::Unasked {
+            approval,
+            mode: Mode::Default,
+            child: false,
+        } if matches!(
+            (call.name.as_str(), approval),
+            ("Bash", Approval::ShellPath) | ("Write", Approval::Edit)
+        ) =>
+        {
+            Meta::Unanswered
+        }
+        Meta::Unasked { .. } => Meta::Ordinary,
+        hook => hook,
     }
 }
 

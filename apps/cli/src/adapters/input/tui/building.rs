@@ -4,6 +4,7 @@
 use std::io;
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::sync::{Arc, PoisonError};
+use std::time::Instant;
 
 use super::composer::{Composer, Paths};
 use super::conversation::{self, Conversation, Pin, Save, SaveRule};
@@ -11,6 +12,7 @@ use super::dialogs::{ask, fix_prompt, Answer, Dialog};
 use super::shell::Shell;
 use super::skills::Skills;
 use super::terminal::Console;
+use super::theme::Theme;
 use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
 use super::{memory, permissions, quit, resume, terminal, Boot, Ending, EnvironmentKey, Launched};
@@ -525,6 +527,7 @@ pub(super) fn session<P: Profile>(
     let mut conversation = conversation(chat, selected, pin, save)
         .with_fallback(fallback)
         .with_effort(launch.models.effort)
+        .with_reduced_motion(settings::reduced_motion(&workspace))
         .with_actions(assembled.actions, rule_saver(&workspace))
         .with_attach(Box::new(move |prompt| {
             files::attachments(prompt, &mentioned)
@@ -589,6 +592,9 @@ pub(super) fn session<P: Profile>(
     }
     composer.set_mcp_configured(has_mcp);
     composer.set_renderer(renderer);
+    if let Some(text) = &launch.prefill {
+        composer.prefill(text, Instant::now());
+    }
     let mut shell = Shell {
         first_composer: true,
         session_data: profile::data_dir(),
@@ -651,7 +657,8 @@ fn conversation(chat: Chat, selected: Selection, pin: Option<Pin>, save: Save) -
     });
     let conversation = Conversation::new(chat, pin, save)
         .with_launch_error(error)
-        .with_model_sources(selected.sources);
+        .with_model_sources(selected.sources)
+        .with_theme(Theme::from_environment(settings::user_theme()));
     match selected.origin {
         Some(Origin::ProjectSettings) => conversation.with_origin(&project_file("settings.json")),
         _ => conversation,

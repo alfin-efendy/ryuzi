@@ -32,6 +32,35 @@ pub enum Meta {
     },
     AskedByRule,
     Unanswered,
+    /// An approval nobody could answer on a call no hook gave a verdict on, as the engine
+    /// reports it to every client: what the call needed approval for, the mode it was judged
+    /// under and whether it is a sub-agent's call. The client decides what its report of the
+    /// refusal says.
+    Unasked {
+        approval: Approval,
+        mode: Mode,
+        child: bool,
+    },
+}
+
+/// What an unanswered call needed approval for, as far as a client tells it apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Approval {
+    /// A command that changes files in the working directories ([`Ask::ShellPath`]).
+    ShellPath,
+    /// A change to a file ([`Ask::Edit`]).
+    Edit,
+    Other,
+}
+
+impl Approval {
+    pub fn of(ask: &Ask) -> Approval {
+        match ask {
+            Ask::ShellPath { .. } => Approval::ShellPath,
+            Ask::Edit(_) => Approval::Edit,
+            _ => Approval::Other,
+        }
+    }
 }
 
 /// Evaluate permission lazily, on the effective call. The bool requests a
@@ -294,6 +323,11 @@ pub type AfterTool =
     Box<dyn FnOnce(&ToolUse, Completion<'_>, Duration, PostProgress) -> Vec<Message> + Send>;
 
 pub trait PromptHooks {
+    /// Whether the settings turned every hook off for the Session (`disableAllHooks`).
+    fn all_off(&self) -> bool {
+        false
+    }
+
     fn run(
         &mut self,
         input: &Input<'_>,
@@ -304,6 +338,10 @@ pub trait PromptHooks {
 
 /// The hooks a Session assembly read, behind the box it hands them over in.
 impl<H: PromptHooks + ?Sized> PromptHooks for Box<H> {
+    fn all_off(&self) -> bool {
+        (**self).all_off()
+    }
+
     fn run(
         &mut self,
         input: &Input<'_>,

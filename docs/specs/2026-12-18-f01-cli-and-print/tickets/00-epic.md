@@ -3,10 +3,10 @@ id: f01-cli-and-print/00
 type: epic
 title: "Cut the open work of F01 CLI and print into tickets"
 status: in-progress
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: ticket 27 for the local ui_invalidate record, D39)"
+approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: the spec's wording after the final review, R26, R38, D39, D40; the tickets are unchanged)"
 approved_digest: "sha256:8b8f337fb64d96a4c2e85b9212f07af905c4a2cb52f51a3c0aa6a5f989e53fb0"
 spec: docs/specs/2026-12-18-f01-cli-and-print/spec.md
-spec_digest: "sha256:1cf51c6046ff2f492a41ddb205aafd50c3e5ce821a72b97100259869d97fb96c"
+spec_digest: "sha256:1b48e8f1f81767082b02ea02f741d085e1146c06639a1356cadf7544faff3ee8"
 method: flow
 tracker: local
 tracker_container: ""

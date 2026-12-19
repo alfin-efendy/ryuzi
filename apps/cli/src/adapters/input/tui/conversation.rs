@@ -38,6 +38,7 @@ use super::question::Dialog;
 use super::rewind::{Decision, Picker, Point};
 use super::skills::Invocation;
 use super::status::{self, Tab};
+use super::theme::{Palette, Picker as ThemePicker, Theme};
 use super::tool_hooks::{self, ToolHooks};
 use super::view::{self, Entry};
 use super::wrap;
@@ -123,6 +124,19 @@ const POLL: Duration = Duration::from_millis(40);
 /// 133a55e3-7f2b-4e4f-b50d-34051c932a2f).
 const THOUGHT_NOTE: Duration = Duration::from_millis(2_000);
 const BLINK: Duration = Duration::from_millis(500);
+/// The spinner's glyph under `prefersReducedMotion`, which also holds a running group's first
+/// cells still (fixtures/terminal/reduced-motion-120x40.json).
+const STILL: char = '●';
+
+/// A running group's first two cells, `shown` after it was first drawn: blinking between '● '
+/// and two spaces every [`BLINK`], or held at '● ' when `still`.
+fn bullet(shown: Duration, still: bool) -> &'static str {
+    if still || (shown.as_millis() / BLINK.as_millis()).is_multiple_of(2) {
+        "● "
+    } else {
+        "  "
+    }
+}
 /// The composer's placeholder after a key the Provider refused, and after a server error or a
 /// connection that failed (fixtures/terminal/error-401-120x40.json, connection-error-120x40.json).
 const FIX_KEY: &str = "Once fixed, resend your message";
@@ -190,6 +204,8 @@ pub struct Conversation {
     pin: Option<Pin>,
     save: Save,
     detailed: bool,
+    /// `prefersReducedMotion`: the spinner's glyph and a running group's first cells stay still.
+    reduced_motion: bool,
     /// The composer's placeholder after the last Turn failed, until the next prompt.
     placeholder: Option<&'static str>,
     /// The Actions Turns run, with what saves a prompt's lasting rule; none when the shell
@@ -221,6 +237,8 @@ pub struct Conversation {
     /// The Session's policy and working directories as the /permissions panel and /add-dir show
     /// and change them, with the settings files they save changes in; none without Actions.
     policy: Option<Editor>,
+    /// The theme the frame is drawn in, and the setting /theme saves.
+    theme: Theme,
 }
 
 /// Background provider work that can be dismissed without saving a late result.
@@ -481,7 +499,7 @@ fn transcript(
                         if let (Some(header), Some(change)) = (call.header(), call.change.take()) {
                             let mut rows = vec![format!("● {header}")];
                             rows.extend(call.done(&change, None));
-                            entries.push(Entry::Rows(rows));
+                            entries.push(Entry::SuccessfulCall(rows));
                             continue;
                         }
                     }
@@ -1068,6 +1086,7 @@ enum Panel {
     Skills(super::skill_panel::Panel),
     ModelPicker(super::model_picker::Picker),
     Effort(effort_panel::Panel),
+    Theme(super::theme::Picker),
     Hooks(hooks_panel::Panel),
     Mcp(mcp_panel::Panel),
     Transfer {
@@ -1655,6 +1674,7 @@ impl Conversation {
             pin,
             save,
             detailed: false,
+            reduced_motion: false,
             placeholder: None,
             actions: None,
             hooks: None,
@@ -1672,6 +1692,7 @@ impl Conversation {
             attach: None,
             judgement: Default::default(),
             policy: None,
+            theme: Theme::default(),
         }
     }
 
@@ -2023,6 +2044,12 @@ impl Conversation {
         Some(hooks.turn(transcript, effort))
     }
 
+    /// Draws the spinner and running groups without motion (`prefersReducedMotion`).
+    pub fn with_reduced_motion(mut self, reduced: bool) -> Conversation {
+        self.reduced_motion = reduced;
+        self
+    }
+
     /// Shows and changes the Actions' policy and working directories in the /permissions panel
     /// and /add-dir, saving the changes in `files`, which also tell what a typed folder is. It
     /// takes the Actions [`Conversation::with_actions`] gave.
@@ -2050,6 +2077,29 @@ impl Conversation {
             (id.to_owned(), text)
         });
         self
+    }
+
+    /// Draws the frame in `theme`.
+    pub fn with_theme(mut self, theme: Theme) -> Conversation {
+        self.theme = theme;
+        self
+    }
+
+    /// The colours the frame is drawn in: the previewed theme's while the theme picker is open,
+    /// else the saved theme's; none without colours.
+    pub fn palette(&self) -> Option<&'static Palette> {
+        match &self.panel {
+            Some(Panel::Theme(picker)) => match picker.previewed() {
+                Some(value) => self.theme.preview(value),
+                None => self.theme.palette(),
+            },
+            _ => self.theme.palette(),
+        }
+    }
+
+    /// /theme: the theme picker over the composer.
+    pub fn show_theme(&mut self) {
+        self.panel = Some(Panel::Theme(ThemePicker::new(self.theme.setting())));
     }
 
     /// Keeps `error`, why the launch's configured Model named no Model, for the prompts submitted
@@ -2425,7 +2475,11 @@ impl Conversation {
         }
         let elapsed = now.saturating_duration_since(running.started);
         let frame = (elapsed.as_millis() / SPIN.as_millis()) as usize % SPINNER.len();
-        let mut row = format!("{} Working…", SPINNER[frame]);
+        let glyph = match self.reduced_motion {
+            true => STILL,
+            false => SPINNER[frame],
+        };
+        let mut row = format!("{glyph} Working…");
         // From a thinking block's start until the next block starts, the spinner says it is
         // thinking; then, for a moment, how long the thinking took, in whole seconds rounded.
         let note = match (&running.thinking, running.thought) {
@@ -2479,13 +2533,14 @@ impl Conversation {
                         (call.phase, call.tool.as_str()),
                         (Phase::Asking, "Write") | (Phase::Running, "Bash")
                     ) && writes.peek().is_some();
-                    let mut rows = call.rows(now, &running.cancel, width, batch);
+                    let still = self.reduced_motion;
+                    let mut rows = call.rows(now, &running.cancel, width, batch, still);
                     if batch {
                         // The move shortcut belongs below the whole group.
                         let hint = rows.pop_if(|row| row == MOVE_HINT);
                         for next in writes {
                             rows.push(String::new());
-                            rows.extend(next.rows(now, &running.cancel, width, false));
+                            rows.extend(next.rows(now, &running.cancel, width, false, still));
                         }
                         rows.extend(hint);
                     }
@@ -2494,10 +2549,7 @@ impl Conversation {
         };
         let stopped = thinking.stopped?;
         let shown = now.saturating_duration_since(running.started + stopped);
-        let blink = match (shown.as_millis() / BLINK.as_millis()) % 2 {
-            0 => "● ",
-            _ => "  ",
-        };
+        let blink = bullet(shown, self.reduced_motion);
         let mut rows = vec![format!("{blink}Thinking for {}…", duration(stopped))];
         let text = wrap::words(&thinking.text, width.saturating_sub(5).max(1));
         rows.extend(
@@ -3279,7 +3331,7 @@ mod tests {
         call.phase = Phase::Asking;
         let row = |call: &Call, seconds| {
             let now = start + Duration::from_secs(seconds);
-            call.rows(now, &Cancel::default(), 120, false)[0].replacen('●', " ", 1)
+            call.rows(now, &Cancel::default(), 120, false, false)[0].replacen('●', " ", 1)
         };
         assert_eq!(row(&call, 1), "  Calling probe…");
         assert_eq!(row(&call, 12), "  Calling probe…");

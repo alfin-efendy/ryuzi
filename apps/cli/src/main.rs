@@ -73,6 +73,7 @@ fn main() -> ExitCode {
             plugin_dirs,
             mcp_config,
             strict_mcp_config,
+            prefill,
         }) => match open_workspace() {
             Some(opening) => {
                 let system = match system_options(&system, Entrypoint::Shell) {
@@ -175,6 +176,7 @@ fn main() -> ExitCode {
                     servers,
                     strict_mcp_config,
                     resume_flags: cli::resume_flags(&args),
+                    prefill,
                 };
                 tui::run(opening, launched)
             }

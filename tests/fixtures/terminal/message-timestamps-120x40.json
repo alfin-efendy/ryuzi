@@ -1,0 +1,1002 @@
+{
+  "case": "message-timestamps-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "d99271c4-2944-4a4b-b250-6dc8be4d5705",
+  "platform": "Windows",
+  "host": "conpty-capture with WT_SESSION set, on the inbox Windows pseudo console (conhost). Rows come from the capture's screen model.",
+  "comparator": {
+    "product": "Claude Code",
+    "version": "2.1.337",
+    "sha256": "22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "Two prompts and two text replies at 120x40, then Ctrl+O into the detailed transcript and Ctrl+O back, with showMessageTimestamps unset, false and true, timeFormat auto, 12-hour, 24-hour, 24-hour-utc, %H:%M, %Y-%m-%d %H:%M and nonsense, and timeZone UTC, Asia/Jakarta and Nowhere/Land. In every variant the main screen shows no stamp: only the completion row's clock ('done {clock}') follows timeFormat and timeZone. The detailed transcript draws, above each reply, a row with the reply's stamp and the Model id, its last cell in column 118, in every variant, showMessageTimestamps unset and false included. The stamp follows timeFormat and timeZone. showMessageTimestamps changed no recorded row, in the default and in the classic renderer.",
+  "conditions": [
+    "Pin 22c67de30d21ccd5. One interactive launch per variant with a fresh home, profile, app data and temporary directory, under the harness of the comparator's probe folder. The profile is onboarded, the dummy key approved and {ws} trusted. The loopback mock (driver/pymock.py) receives the requests; both proxy variables name a dead loopback port. No inherited environment: the Windows system variables, a PATH limited to the system folders, HOME and USERPROFILE at {home}, CLAUDE_CONFIG_DIR={profile}, ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 and WT_SESSION={wtSession}. TZ is not set.",
+    "{profile}\\settings.json holds each variant's userSettings. The default renderer (alternate screen) unless userSettings names tui default, the classic renderer.",
+    "The host's system time zone was UTC+07:00 (no daylight saving) for every run.",
+    "Steps: wait up to 90000 ms for 'for shortcuts', '/effort' or 'shift+tab to cycle', 1500 ms, snapshot 'start'. Type 'Say hi.', Enter, wait for TS-ONE-DONE, 1500 ms, snapshot 'first'. Type 'Say more.', Enter, wait for TS-TWO-DONE, 1500 ms, snapshot 'second'. Ctrl+O, 2000 ms, snapshot 'transcript'. Ctrl+O, 2000 ms, snapshot 'transcript-close'. Ctrl+C twice and wait up to 20000 ms for the exit.",
+    "The reference's clock cannot be fixed: each stamp is kept as its pattern, and each run took less than a minute, and a stamp is the minute its reply arrived: the two stamps of one run may differ by a minute (format-auto)."
+  ],
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "driver/pymock.py",
+    "args": "The queue for claude-opus-5-5 holds TS-ONE-DONE and TS-TWO-DONE, one text reply each; requests of other kinds get ok."
+  },
+  "patterns": {
+    "{hh12}": "the hour of the 12-hour clock, two digits (01-12)",
+    "{h12}": "the hour of the 12-hour clock, no padding (1-12)",
+    "{HH}": "the hour of the 24-hour clock, two digits",
+    "{mm}": "the minute, two digits",
+    "{AMPM}": "AM or PM",
+    "{HHutc}": "the UTC hour, two digits",
+    "{mmutc}": "the UTC minute, two digits",
+    "{YYYY}-{MM}-{DD}": "the date",
+    "{stamp}": "the variant's stamp pattern; the clock is the zone's local time unless the pattern says UTC",
+    "{clock}": "the completion row's clock, in the variant's completionClocks pattern",
+    "{pastVerb}": "the completion row's verb, an individual observation"
+  },
+  "variants": [
+    {
+      "variant": "unset",
+      "runs": [
+        "ts-unset/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto"
+      },
+      "note": "showMessageTimestamps unset.",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "completionClocks": {
+          "pattern": "{h12}:{mm} {AMPM}",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "                                                                                               {stamp} claude-opus-5-5",
+          "13": "● TS-ONE-DONE",
+          "15": "✻ {pastVerb} for 0s · done {clock}",
+          "17": "❯ Say more.",
+          "19": "                                                                                               {stamp} claude-opus-5-5",
+          "20": "● TS-TWO-DONE",
+          "22": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "stampRows": [
+          12,
+          19
+        ],
+        "stamp": {
+          "pattern": "{hh12}:{mm} {AMPM}",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        }
+      }
+    },
+    {
+      "variant": "false",
+      "runs": [
+        "ts-false/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "showMessageTimestamps": false
+      },
+      "note": "showMessageTimestamps false: the same rows as unset and true.",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "completionClocks": {
+          "pattern": "{h12}:{mm} {AMPM}",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "                                                                                               {stamp} claude-opus-5-5",
+          "13": "● TS-ONE-DONE",
+          "15": "✻ {pastVerb} for 0s · done {clock}",
+          "17": "❯ Say more.",
+          "19": "                                                                                               {stamp} claude-opus-5-5",
+          "20": "● TS-TWO-DONE",
+          "22": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "stampRows": [
+          12,
+          19
+        ],
+        "stamp": {
+          "pattern": "{hh12}:{mm} {AMPM}",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        }
+      }
+    },
+    {
+      "variant": "true",
+      "runs": [
+        "ts-true/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "showMessageTimestamps": true
+      },
+      "note": "showMessageTimestamps true with no timeFormat or timeZone: no stamp on the main screen; the detailed transcript draws the same stamp row as with the setting false or unset.",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "completionClocks": {
+          "pattern": "{h12}:{mm} {AMPM}",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "                                                                                               {stamp} claude-opus-5-5",
+          "13": "● TS-ONE-DONE",
+          "15": "✻ {pastVerb} for 0s · done {clock}",
+          "17": "❯ Say more.",
+          "19": "                                                                                               {stamp} claude-opus-5-5",
+          "20": "● TS-TWO-DONE",
+          "22": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "stampRows": [
+          12,
+          19
+        ],
+        "stamp": {
+          "pattern": "{hh12}:{mm} {AMPM}",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        }
+      }
+    },
+    {
+      "variant": "format-auto",
+      "runs": [
+        "ts-auto/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "showMessageTimestamps": true,
+        "timeFormat": "auto"
+      },
+      "note": "auto on this host: the 12-hour form.",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "completionClocks": {
+          "pattern": "{h12}:{mm} {AMPM}",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "                                                                                               {stamp} claude-opus-5-5",
+          "13": "● TS-ONE-DONE",
+          "15": "✻ {pastVerb} for 0s · done {clock}",
+          "17": "❯ Say more.",
+          "19": "                                                                                               {stamp} claude-opus-5-5",
+          "20": "● TS-TWO-DONE",
+          "22": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "stampRows": [
+          12,
+          19
+        ],
+        "stamp": {
+          "pattern": "{hh12}:{mm} {AMPM}",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        }
+      }
+    },
+    {
+      "variant": "format-12-hour",
+      "runs": [
+        "ts-12h/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "showMessageTimestamps": true,
+        "timeFormat": "12-hour"
+      },
+      "note": "12-hour.",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "completionClocks": {
+          "pattern": "{h12}:{mm} {AMPM}",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "                                                                                               {stamp} claude-opus-5-5",
+          "13": "● TS-ONE-DONE",
+          "15": "✻ {pastVerb} for 0s · done {clock}",
+          "17": "❯ Say more.",
+          "19": "                                                                                               {stamp} claude-opus-5-5",
+          "20": "● TS-TWO-DONE",
+          "22": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "stampRows": [
+          12,
+          19
+        ],
+        "stamp": {
+          "pattern": "{hh12}:{mm} {AMPM}",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        }
+      }
+    },
+    {
+      "variant": "format-24-hour",
+      "runs": [
+        "ts-24h/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "showMessageTimestamps": true,
+        "timeFormat": "24-hour"
+      },
+      "note": "24-hour: the hour zero-padded in both places.",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "completionClocks": {
+          "pattern": "{HH}:{mm}",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "                                                                                                  {stamp} claude-opus-5-5",
+          "13": "● TS-ONE-DONE",
+          "15": "✻ {pastVerb} for 0s · done {clock}",
+          "17": "❯ Say more.",
+          "19": "                                                                                                  {stamp} claude-opus-5-5",
+          "20": "● TS-TWO-DONE",
+          "22": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "stampRows": [
+          12,
+          19
+        ],
+        "stamp": {
+          "pattern": "{HH}:{mm}",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        }
+      }
+    },
+    {
+      "variant": "format-24-hour-utc",
+      "runs": [
+        "ts-24h-utc/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "showMessageTimestamps": true,
+        "timeFormat": "24-hour-utc"
+      },
+      "note": "24-hour-utc: the UTC time and a Z.",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "completionClocks": {
+          "pattern": "{HHutc}:{mmutc}Z",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "                                                                                                 {stamp} claude-opus-5-5",
+          "13": "● TS-ONE-DONE",
+          "15": "✻ {pastVerb} for 0s · done {clock}",
+          "17": "❯ Say more.",
+          "19": "                                                                                                 {stamp} claude-opus-5-5",
+          "20": "● TS-TWO-DONE",
+          "22": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "stampRows": [
+          12,
+          19
+        ],
+        "stamp": {
+          "pattern": "{HHutc}:{mmutc}Z",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        }
+      }
+    },
+    {
+      "variant": "format-pattern-hm",
+      "runs": [
+        "ts-pattern-hm/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "showMessageTimestamps": true,
+        "timeFormat": "%H:%M"
+      },
+      "note": "The strftime pattern %H:%M.",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "completionClocks": {
+          "pattern": "{HH}:{mm}",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "                                                                                                  {stamp} claude-opus-5-5",
+          "13": "● TS-ONE-DONE",
+          "15": "✻ {pastVerb} for 0s · done {clock}",
+          "17": "❯ Say more.",
+          "19": "                                                                                                  {stamp} claude-opus-5-5",
+          "20": "● TS-TWO-DONE",
+          "22": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "stampRows": [
+          12,
+          19
+        ],
+        "stamp": {
+          "pattern": "{HH}:{mm}",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        }
+      }
+    },
+    {
+      "variant": "format-pattern-date",
+      "runs": [
+        "ts-pattern-date/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "showMessageTimestamps": true,
+        "timeFormat": "%Y-%m-%d %H:%M"
+      },
+      "note": "The strftime pattern %Y-%m-%d %H:%M: the date is shown because the pattern holds it.",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "completionClocks": {
+          "pattern": "{YYYY}-{MM}-{DD} {HH}:{mm}",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "                                                                                       {stamp} claude-opus-5-5",
+          "13": "● TS-ONE-DONE",
+          "15": "✻ {pastVerb} for 0s · done {clock}",
+          "17": "❯ Say more.",
+          "19": "                                                                                       {stamp} claude-opus-5-5",
+          "20": "● TS-TWO-DONE",
+          "22": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "stampRows": [
+          12,
+          19
+        ],
+        "stamp": {
+          "pattern": "{YYYY}-{MM}-{DD} {HH}:{mm}",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        }
+      }
+    },
+    {
+      "variant": "format-nonsense",
+      "runs": [
+        "ts-nonsense/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "showMessageTimestamps": true,
+        "timeFormat": "nonsense"
+      },
+      "note": "An unknown value reads as auto.",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "completionClocks": {
+          "pattern": "{h12}:{mm} {AMPM}",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "                                                                                               {stamp} claude-opus-5-5",
+          "13": "● TS-ONE-DONE",
+          "15": "✻ {pastVerb} for 0s · done {clock}",
+          "17": "❯ Say more.",
+          "19": "                                                                                               {stamp} claude-opus-5-5",
+          "20": "● TS-TWO-DONE",
+          "22": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "stampRows": [
+          12,
+          19
+        ],
+        "stamp": {
+          "pattern": "{hh12}:{mm} {AMPM}",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        }
+      }
+    },
+    {
+      "variant": "zone-utc",
+      "runs": [
+        "ts-zone-utc/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "showMessageTimestamps": true,
+        "timeZone": "UTC"
+      },
+      "note": "timeZone UTC: the stamp and the completion clock in UTC (7 hours behind the host's zone).",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "completionClocks": {
+          "pattern": "{h12}:{mm} {AMPM}",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "                                                                                               {stamp} claude-opus-5-5",
+          "13": "● TS-ONE-DONE",
+          "15": "✻ {pastVerb} for 0s · done {clock}",
+          "17": "❯ Say more.",
+          "19": "                                                                                               {stamp} claude-opus-5-5",
+          "20": "● TS-TWO-DONE",
+          "22": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "stampRows": [
+          12,
+          19
+        ],
+        "stamp": {
+          "pattern": "{hh12}:{mm} {AMPM}",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        }
+      }
+    },
+    {
+      "variant": "zone-asia-jakarta",
+      "runs": [
+        "ts-zone-jakarta/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "showMessageTimestamps": true,
+        "timeZone": "Asia/Jakarta"
+      },
+      "note": "timeZone Asia/Jakarta: UTC+07:00, which is also the host's zone, so this run cannot tell it from the fallback.",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "completionClocks": {
+          "pattern": "{h12}:{mm} {AMPM}",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "                                                                                               {stamp} claude-opus-5-5",
+          "13": "● TS-ONE-DONE",
+          "15": "✻ {pastVerb} for 0s · done {clock}",
+          "17": "❯ Say more.",
+          "19": "                                                                                               {stamp} claude-opus-5-5",
+          "20": "● TS-TWO-DONE",
+          "22": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "stampRows": [
+          12,
+          19
+        ],
+        "stamp": {
+          "pattern": "{hh12}:{mm} {AMPM}",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        }
+      }
+    },
+    {
+      "variant": "zone-unknown",
+      "runs": [
+        "ts-zone-unknown/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "showMessageTimestamps": true,
+        "timeZone": "Nowhere/Land"
+      },
+      "note": "An unknown zone: the host's system zone (UTC+07:00).",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "completionClocks": {
+          "pattern": "{h12}:{mm} {AMPM}",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "                                                                                               {stamp} claude-opus-5-5",
+          "13": "● TS-ONE-DONE",
+          "15": "✻ {pastVerb} for 0s · done {clock}",
+          "17": "❯ Say more.",
+          "19": "                                                                                               {stamp} claude-opus-5-5",
+          "20": "● TS-TWO-DONE",
+          "22": "✻ {pastVerb} for 0s · done {clock}"
+        },
+        "stampRows": [
+          12,
+          19
+        ],
+        "stamp": {
+          "pattern": "{hh12}:{mm} {AMPM}",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "10": "❯ Say hi.",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "● TS-TWO-DONE",
+          "20": "✻ {pastVerb} for 0s · done {clock}"
+        }
+      }
+    },
+    {
+      "variant": "classic-true",
+      "runs": [
+        "ts-classic-true/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "showMessageTimestamps": true,
+        "tui": "default"
+      },
+      "note": "The classic renderer with showMessageTimestamps true: rows start one row higher; no stamp on the main screen; the detailed transcript draws the stamp row.",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "9": "❯ Say hi.",
+          "11": "● TS-ONE-DONE",
+          "13": "✻ {pastVerb} for 0s · done {clock}",
+          "15": "❯ Say more.",
+          "17": "● TS-TWO-DONE",
+          "19": "✻ {pastVerb} for 0s · done {clock}",
+          "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "22": "❯ ",
+          "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "24": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents                                               ◐ medium · /effort"
+        },
+        "completionClocks": {
+          "pattern": "{h12}:{mm} {AMPM}",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "9": "❯ Say hi.",
+          "11": "                                                                                               {stamp} claude-opus-5-5",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "                                                                                               {stamp} claude-opus-5-5",
+          "19": "● TS-TWO-DONE",
+          "21": "✻ {pastVerb} for 0s · done {clock}",
+          "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "24": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+        },
+        "stampRows": [
+          11,
+          18
+        ],
+        "stamp": {
+          "pattern": "{hh12}:{mm} {AMPM}",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": ""
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "9": "❯ Say hi.",
+          "11": "● TS-ONE-DONE",
+          "13": "✻ {pastVerb} for 0s · done {clock}",
+          "15": "❯ Say more.",
+          "17": "● TS-TWO-DONE",
+          "19": "✻ {pastVerb} for 0s · done {clock}",
+          "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "22": "❯ ",
+          "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "24": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        }
+      }
+    },
+    {
+      "variant": "classic-false",
+      "runs": [
+        "ts-classic-false/run-1"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "showMessageTimestamps": false,
+        "tui": "default"
+      },
+      "note": "The classic renderer with showMessageTimestamps false: the same rows as classic-true.",
+      "main": {
+        "snapshot": "second",
+        "rows": {
+          "9": "❯ Say hi.",
+          "11": "● TS-ONE-DONE",
+          "13": "✻ {pastVerb} for 0s · done {clock}",
+          "15": "❯ Say more.",
+          "17": "● TS-TWO-DONE",
+          "19": "✻ {pastVerb} for 0s · done {clock}",
+          "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "22": "❯ ",
+          "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "24": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents                                               ◐ medium · /effort"
+        },
+        "completionClocks": {
+          "pattern": "{h12}:{mm} {AMPM}",
+          "observed": 2
+        }
+      },
+      "detailedTranscript": {
+        "snapshot": "transcript",
+        "keys": "Ctrl+O",
+        "rows": {
+          "9": "❯ Say hi.",
+          "11": "                                                                                               {stamp} claude-opus-5-5",
+          "12": "● TS-ONE-DONE",
+          "14": "✻ {pastVerb} for 0s · done {clock}",
+          "16": "❯ Say more.",
+          "18": "                                                                                               {stamp} claude-opus-5-5",
+          "19": "● TS-TWO-DONE",
+          "21": "✻ {pastVerb} for 0s · done {clock}",
+          "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "24": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+        },
+        "stampRows": [
+          11,
+          18
+        ],
+        "stamp": {
+          "pattern": "{hh12}:{mm} {AMPM}",
+          "observed": 2,
+          "rightEdgeColumn": 118
+        },
+        "footerRow39": ""
+      },
+      "afterClose": {
+        "snapshot": "transcript-close",
+        "rows": {
+          "9": "❯ Say hi.",
+          "11": "● TS-ONE-DONE",
+          "13": "✻ {pastVerb} for 0s · done {clock}",
+          "15": "❯ Say more.",
+          "17": "● TS-TWO-DONE",
+          "19": "✻ {pastVerb} for 0s · done {clock}",
+          "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "22": "❯ ",
+          "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "24": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "stepFailures": []
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory and {profile} its profile subdirectory. {dummyKey} replaces the dummy API key, {mockPort} the loopback port and {wtSession} the WT_SESSION value.",
+    "Rows are zero-based; only rows that are not blank are listed. The screen's styles list held no style on these rows (NO_COLOR=1)."
+  ],
+  "coverage": "One run per variant, fifteen launches, all exited 0 with no step failure, no leftover process and no non-loopback connection. The host's zone is UTC+07:00, the offset of Asia/Jakarta, so the Asia/Jakarta variant and the fallback for Nowhere/Land cannot be told apart from the host's zone here. A locale whose auto form is the 24-hour clock, the profile's global state file holding showMessageTimestamps, a tool call's rows, a resumed Session and 80x24 are not covered: the harness launches at 120x40 under one locale only."
+}
