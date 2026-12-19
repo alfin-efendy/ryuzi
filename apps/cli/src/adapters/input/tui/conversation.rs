@@ -1676,8 +1676,8 @@ impl Conversation {
         self
     }
 
-    /// Follows the launch inputs of the Session the assembly opened: whether a prompt's record
-    /// carries the mode, and how a failed sub-agent request ends.
+    /// Follows the launch inputs of the Session the assembly opened: how a failed sub-agent
+    /// request ends.
     pub fn with_session_inputs(self, inputs: driver::Inputs) -> Conversation {
         self.turns.follow(inputs);
         self

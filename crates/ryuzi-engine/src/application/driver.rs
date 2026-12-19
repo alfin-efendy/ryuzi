@@ -870,8 +870,8 @@ impl<E: Effects> Turn<E> {
 /// (ADR 0010, part 4). Every priced reply adds to the Session's running total in `session`; with
 /// a budget or a turn limit among the Turn's options, the Turn ends when one is reached, and its
 /// fallback Model takes its first request once, as print mode ends and falls back. The Turn
-/// follows the Session's launch inputs in `session`: whether the prompt's record carries the
-/// mode, and how a failed sub-agent request ends.
+/// records the prompt with the Turn's permission mode, and follows the Session's launch inputs
+/// in `session`: how a failed sub-agent request ends.
 #[allow(clippy::too_many_arguments)]
 fn run<E: Effects>(
     turn: Turn<E>,
