@@ -2,7 +2,7 @@
 id: f01-cli-and-print/10
 type: story
 title: "Print writes stream_event records for partial messages"
-status: ready-for-agent
+status: in-progress
 blocked_by: []
 covers: [R24]
 areas: [print/partial-messages]
