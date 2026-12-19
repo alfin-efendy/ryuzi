@@ -2,7 +2,7 @@
 id: engine-session-and-turn/43
 type: story
 title: "The shell starts the tool servers of installed plugins"
-status: ready-for-agent
+status: done
 blocked_by: [42]
 covers: [R14, SC1, SC2, SC4, R21, R22]
 areas: [engine/session-assembly, shell/launch]
