@@ -4521,11 +4521,15 @@ fn auto_compact_print_after_tool_result() {
     )
     .unwrap();
     let input = serde_json::json!({"file_path": file}).to_string();
+    let small = dirs.workspace.join("small.txt");
+    std::fs::write(&small, "Second result.").unwrap();
+    let follow_up = serde_json::json!({"file_path": small}).to_string();
     let scripts = [
         common::mock::text_script("one", "Reply one."),
         common::mock::text_script("two", "Reply two."),
         common::mock::tool_use_script("read", "toolu_read", "Read", &input),
         common::mock::text_script("summary", "<summary>SUMMARY_MARKER</summary>"),
+        common::mock::tool_use_script("again", "toolu_again", "Read", &follow_up),
         common::mock::text_script("done", "Done."),
     ];
     let paths: Vec<_> = scripts
@@ -4578,9 +4582,30 @@ fn auto_compact_print_after_tool_result() {
     let expected = case["requests"].as_array().unwrap();
     assert_eq!(
         bodies.len(),
-        expected.len(),
-        "summary must run after the complete tool result"
+        expected.len() + 1,
+        "the recorded tool round followed by one more tool result"
     );
+    let after = &bodies[expected.len() - 1..];
+    assert!(after[1]["messages"].to_string().contains("Second result."));
+    let openings: Vec<_> = after
+        .iter()
+        .map(|body| {
+            let messages = body["messages"].as_array().unwrap();
+            assert!(messages[0]["content"]
+                .to_string()
+                .contains("SUMMARY_MARKER"));
+            messages[..3]
+                .iter()
+                .map(|message| {
+                    let content = &message["content"];
+                    let empty = content == "" || content.as_array().is_some_and(Vec::is_empty);
+                    (message["role"].as_str().unwrap(), empty)
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let opening = vec![("user", false), ("assistant", false), ("user", false)];
+    assert_eq!(openings, [opening.clone(), opening]);
     for (body, request) in bodies.iter().zip(expected) {
         let messages = body["messages"].as_array().unwrap();
         assert_eq!(
@@ -4998,6 +5023,7 @@ fn auto_compact_resume(anchor: usize) {
         common::mock::text_script("two", "Reply two."),
         common::mock::text_script("summary", "<summary>SUMMARY_MARKER</summary>"),
         common::mock::text_script("done", "Done."),
+        common::mock::text_script("resumed", "Resumed."),
     ];
     scripts[anchor] = scripts[anchor].replace(
         r#""input_tokens":12"#,
@@ -5021,7 +5047,7 @@ fn auto_compact_resume(anchor: usize) {
         .collect();
     let mock = MockProvider::start_with(dirs.harness(), &args);
     let mut session = String::new();
-    for prompt in ["One.", "Two.", "Three."] {
+    for prompt in ["One.", "Two.", "Three.", "Four."] {
         let mut command =
             dirs.command(&["-p", prompt, "--output-format", "stream-json", "--verbose"]);
         if !session.is_empty() {
@@ -5053,10 +5079,17 @@ fn auto_compact_resume(anchor: usize) {
         session = result["session_id"].as_str().unwrap().to_owned();
     }
     let requests = mock.finish();
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 5);
     assert!(requests[2]["bodyUtf8"]
         .str()
         .contains("Return a concise <summary>"));
+    let resumed: serde_json::Value = serde_json::from_str(requests[4]["bodyUtf8"].str()).unwrap();
+    let messages = &resumed["messages"];
+    assert!(messages[0]["content"]
+        .to_string()
+        .contains("SUMMARY_MARKER"));
+    assert_eq!(messages[1]["role"], "assistant");
+    assert_eq!(messages[1]["content"][0]["text"], "Reply two.");
     let records = auto_compact_records(&dirs);
     let reply = records
         .iter()
