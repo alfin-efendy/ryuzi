@@ -645,14 +645,12 @@ enum Event {
 impl Event {
     pub(super) fn shown(event: driver::Event) -> Option<Self> {
         Some(match event {
+            // An automatic compaction's failure shows nothing (chunk-apeq4vjx.js, Dyo).
             driver::Event::CompactionStarted
-            | driver::Event::CompactionFinished(Ok(_))
+            | driver::Event::CompactionFinished(_)
             | driver::Event::Part(_)
             | driver::Event::Fallback(_)
             | driver::Event::Hook(_) => return None,
-            driver::Event::CompactionFinished(Err(error)) => {
-                Event::Notice(format!("Error during compaction: {error}"))
-            }
             driver::Event::StopBlock(text) | driver::Event::StopCapped(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
@@ -960,6 +958,16 @@ fn resume_waits_for_cancelled_operation() {
     }
     conversation.poll_operation(&mut transcript);
     assert_eq!(transcript.len(), 1);
+}
+
+/// A compaction between a Turn's rounds is automatic: its failure shows nothing in the shell
+/// (chunk-apeq4vjx.js, Dyo is skipped for an automatic compaction).
+#[test]
+fn a_failed_compaction_between_rounds_shows_no_notice() {
+    assert!(Event::shown(driver::Event::CompactionFinished(Err(
+        "API Error: 400 SUMMARY-FAIL-MARKER".into()
+    )))
+    .is_none());
 }
 
 #[test]
@@ -1295,9 +1303,6 @@ impl Conversation {
         if op.automatic.is_some() {
             let op = self.operation.take().unwrap();
             let pending = op.automatic.unwrap();
-            if let Err(error) = &response {
-                transcript.push(Entry::Notice(error.clone()));
-            }
             if let Ok(OperationResult::Compacted(summary)) = response {
                 let saved = self.journal.as_ref().map_or(Ok(()), |journal| {
                     let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());

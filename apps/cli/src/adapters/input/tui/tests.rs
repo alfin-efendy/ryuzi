@@ -5015,6 +5015,67 @@ fn auto_compact_counts_the_last_shell_reply_and_the_pending_prompt() {
     );
 }
 
+/// A failed automatic compaction leaves no notice and sends the prompt with the conversation
+/// unchanged. The comparator reports a failed summary only for `/compact`: its
+/// "Error during compaction" line is that command's output (exhaustion-v2/shell-400), and its
+/// failure notification is skipped for an automatic compaction (chunk-apeq4vjx.js, Dyo).
+#[test]
+fn a_failed_automatic_compaction_shows_no_notice() {
+    let scratch = Scratch::new("auto-compact-failed");
+    let project = scratch.0.join(".ryuzi");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("settings.json"),
+        r#"{"autoCompactWindow":100000}"#,
+    )
+    .unwrap();
+    let mut boot = Boot::default();
+    let (mut provider, gate) = anthropic()
+        .turns(vec![text("One."), text("Two."), text("Three.")])
+        .scripted(Vec::new(), Some(answered(400, "SUMMARY-FAIL-MARKER")));
+    drop(gate);
+    provider.input_tokens = 99_990;
+    provider.output_tokens = 5;
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        Places {
+            working: vec![scratch.0.clone()],
+            home: None,
+        },
+        Vec::new(),
+        false,
+    );
+    for prompt in [
+        "First.",
+        "Second.",
+        "Third.",
+        "This prompt crosses the window.",
+    ] {
+        shell.enter(prompt);
+        finish_turn(&mut shell);
+    }
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests
+            .iter()
+            .map(|r| r.context.compacting)
+            .collect::<Vec<_>>(),
+        [false, false, false, true, false]
+    );
+    assert_eq!(requests[4].messages.len(), requests[3].messages.len());
+    assert!(
+        !shell
+            .transcript
+            .iter()
+            .any(|entry| matches!(entry, Entry::Notice(text) if text.contains("compaction"))),
+        "{:?}",
+        shell.transcript
+    );
+}
+
 #[test]
 fn auto_compact_after_rewind_recovers_the_shell_reply_anchor() {
     let scratch = Scratch::new("auto-compact-rewind");
