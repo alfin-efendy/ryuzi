@@ -2,7 +2,7 @@
 id: engine-session-and-turn/42
 type: task
 title: "Print mode drives its Turns through the Turn driver"
-status: ready-for-agent
+status: done
 blocked_by: [53]
 covers: [R11, R12, R13, SC1, SC2, SC3, SC4, R21, R22]
 areas: [engine/turn-driver, print/turn]
