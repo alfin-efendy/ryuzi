@@ -3,8 +3,8 @@ id: f10-extensions-and-hooks/00
 type: epic
 title: "Cut the open work of F10 Extensions and hooks into tickets"
 status: approved
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:e5421503bb39e458d04618e2a6b4929a4d49cda44c6986d734fb9c1dc4eb401e"
+approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: follow-ups from the old clones, owner 2026-12-19)"
+approved_digest: "sha256:5657c95254987b089ab8f8150a047b3f2a2090848f7b1af4e48aeb68ea82b565"
 spec: docs/specs/2026-12-18-f10-extensions-and-hooks/spec.md
 spec_digest: "sha256:a6924a67840b037471370448ecdfdd1f9860a07ffd8099fa525c636b73097ca8"
 method: flow
