@@ -1859,7 +1859,7 @@ impl Conversation {
     pub fn reset_session(&mut self) {
         self.session_name = None;
         self.session_title = None;
-        self.agents.finished.clear();
+        self.agents.reset_finished();
         self.agents.managed = false;
         if let Some((_, records)) = &mut self.mcp_startup {
             records.clear();

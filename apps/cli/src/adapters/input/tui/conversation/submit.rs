@@ -244,11 +244,11 @@ impl Conversation {
         for ended in &batch {
             let mut summary = format!("● {}", web_permission_text(&ended.summary, false));
             if ended.ended.launched.is_some() && self.agents.enabled() {
-                summary.push_str(&format!(
-                    " · {}",
-                    duration(ended.ended.shell.started.elapsed())
-                ));
-                self.agents.finished.push(ended.ended.clone());
+                let elapsed = ended.ended.shell.started.elapsed();
+                if ended.code == 0 {
+                    summary.push_str(&format!(" · {}", duration(elapsed)));
+                }
+                self.agents.finish(ended.ended.clone(), elapsed);
             }
             transcript.push(Entry::Row(summary));
         }
