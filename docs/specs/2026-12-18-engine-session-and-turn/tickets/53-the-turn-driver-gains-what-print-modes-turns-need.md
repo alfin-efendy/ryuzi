@@ -2,7 +2,7 @@
 id: engine-session-and-turn/53
 type: task
 title: "The Turn driver gains what print mode's Turns need"
-status: ready-for-agent
+status: done
 blocked_by: [41]
 covers: [R11, R12, SC1, SC4, R21]
 areas: [engine/turn-driver]

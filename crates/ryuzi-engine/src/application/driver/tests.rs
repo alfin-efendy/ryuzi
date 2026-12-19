@@ -2619,6 +2619,29 @@ fn user_prompt_submit_run_before_the_turn_runs_once_and_its_context_follows_the_
     assert_eq!(provider.requests().len(), 2);
 }
 
+#[test]
+fn a_notification_turn_runs_tool_hooks_without_prompt_or_stop_hooks() {
+    let provider = provider(vec![
+        vec![call("check", "Bash", serde_json::json!({"command": "pwd"}))],
+        vec![text("Checked.")],
+    ]);
+    let mut chat = signed_in(&provider);
+    let hooks = Prompted::default();
+    let ran = Ran::default();
+    let actions = (
+        bash_actions(ran.clone(), true),
+        Some(turn_hooks(hooks.clone())),
+    );
+    let mut notification = turn_of(&mut chat, "Task ended.", Some(actions), None);
+    notification.prompt = None;
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(notification);
+    let (_, result) = until_end(&submitted.events, &mut |_| None);
+    assert_eq!(result.unwrap().unwrap().reply.text, "Checked.");
+    assert_eq!(*ran.0.lock().unwrap(), ["pwd"]);
+    assert_eq!(*hooks.runs.lock().unwrap(), ["PreToolUse"]);
+}
+
 /// A Provider that answers as `inner`, except the request of the sub-agent
 /// [`foreground_agent`] launches: that fails as an overloaded Model fails, or, with `held`, tells
 /// the test that it is out and waits until the Turn is interrupted.

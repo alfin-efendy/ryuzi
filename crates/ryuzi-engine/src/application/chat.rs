@@ -700,7 +700,7 @@ impl Outgoing {
 
     /// The Model that answered the Turn's last request: a Combo's target that answered last, or
     /// else the Model the request names, which a fallback changes.
-    pub fn answered_by(&self) -> ModelRef {
+    pub(super) fn answered_by(&self) -> ModelRef {
         match self.responder() {
             Some((provider, _, model)) => ModelRef {
                 provider: provider.id().to_owned(),
