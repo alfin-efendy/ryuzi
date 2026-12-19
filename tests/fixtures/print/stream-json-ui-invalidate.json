@@ -345,7 +345,7 @@
       },
       {
         "name": "simple-stream-in",
-        "title": "CLAUDE_CODE_SIMPLE=1 with --input-format stream-json and two user records",
+        "title": "CLAUDE_CODE_SIMPLE=1 with --input-format stream-json, both user records on stdin before the first reply",
         "argv": [
           "-p",
           "--input-format",
@@ -414,7 +414,7 @@
       },
       {
         "name": "stream-in",
-        "title": "the control: --input-format stream-json and two user records, CLAUDE_CODE_SIMPLE unset",
+        "title": "CLAUDE_CODE_SIMPLE unset with --input-format stream-json, both user records on stdin before the first reply",
         "argv": [
           "-p",
           "--input-format",
@@ -580,7 +580,7 @@
   },
   "normalizations": [
     "{uuid} is a fresh UUID v4 of the run, {sessionId} the run's session id (system/init's, the same in every record of a launch) and {isoTime} the time a record was written (YYYY-MM-DDTHH:MM:SS.mmmZ, UTC).",
-    "records lists, in stdout order, only the records of the subtypes this fixture lists under subtypes, with every key in order; stdoutKinds gives every record's type and subtype from process start through EOF. results keeps each result's subtype, is_error, num_turns and result. The json case keeps the kind and those fields of its one object; the text case keeps stdout whole."
+    "records lists, in stdout order, only the records of the subtypes this fixture lists under subtypes, with every key in order; stdoutKinds gives every record's type and subtype from process start through EOF. results keeps each result's subtype, is_error, num_turns and result. The json case keeps the kind, subtype, is_error and num_turns of its one object. The text case keeps stdout whole."
   ],
-  "coverage": "12 cases, each run at least twice in fresh profiles (simple-name-emit four times); every run of a case agreed on exit status, stderr, the stdout record kinds through EOF, the listed records (every key in order, type and value, and omissions) and the results after the normalizations, so the count and the position of system/ui_invalidate did not differ between runs. Recorded: one ui_invalidate just before the first system/init (first on stdout, or after the title and running state when those are on) in stream-json output with CLAUDE_CODE_SIMPLE 1, true, yes or on, with or without CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1, and with streamed input, where the second Turn writes none; none with the variable unset or 0, in json or text output, or with streamed input alone. Not covered: --bare (Ryuzi refuses it; f10-extensions-and-hooks R75), a second user record sent only after the first result (the harness writes stdin at once), a plugin or a plugin UI host (R39, D36), and the optional members prompts_screened, unhooked and instances, which no run wrote."
+  "coverage": "Each of the 12 cases ran twice in fresh profiles except simple-name-emit, which ran four times. All runs of each case agreed on exit status, stderr, stdout kinds through EOF, the listed records (keys in order, types, values and omissions) and results after normalization. In stream-json output with CLAUDE_CODE_SIMPLE set to 1, true, yes or on, system/ui_invalidate came just before the first system/init, including with CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1. It came first on stdout unless the title and running state preceded it. It was absent with the variable unset or 0 and in json and text output. In both streamed input cases the harness put both user records on stdin before the first reply and closed stdin. Across the two Turns of each run, simple-stream-in wrote one system/ui_invalidate and stream-in wrote none. The harness did not send a second user record after the first result. Other cases outside this recording include --bare (f10-extensions-and-hooks R75), a plugin or plugin UI host (R39, D36) and the optional members prompts_screened, unhooked and instances."
 }

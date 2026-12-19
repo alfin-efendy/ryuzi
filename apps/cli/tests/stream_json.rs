@@ -400,6 +400,13 @@ fn is_uuid_v4(id: &str) -> bool {
         && matches!(groups[3].as_bytes()[0], b'8' | b'9' | b'a' | b'b')
 }
 
+#[test]
+fn written_at_requires_both_time_separators() {
+    assert!(is_iso_time("2026-12-20T01:02:03.456Z"));
+    assert!(!is_iso_time("2026-12-20T01-02:03.456Z"));
+    assert!(!is_iso_time("2026-12-20T01:02-03.456Z"));
+}
+
 /// `YYYY-MM-DDTHH:MM:SS.mmmZ`.
 fn is_iso_time(text: &str) -> bool {
     let digits = |range: std::ops::Range<usize>| {
@@ -417,6 +424,8 @@ fn is_iso_time(text: &str) -> bool {
         && text.as_bytes()[4] == b'-'
         && text.as_bytes()[7] == b'-'
         && &text[10..11] == "T"
+        && text.as_bytes()[13] == b':'
+        && text.as_bytes()[16] == b':'
         && &text[19..20] == "."
         && text.ends_with('Z')
 }
