@@ -5040,7 +5040,9 @@ fn assert_plugin_install_launch(fixture: &Json, name: &str, expected: &Json, std
     for (actual, template) in actual.into_iter().zip(recorded) {
         assert_like(actual, template, "", "", &no_extra);
     }
-    let result = records.iter().rfind(|record| record["type"].str() == "result");
+    let result = records
+        .iter()
+        .rfind(|record| record["type"].str() == "result");
     let result = result.unwrap_or_else(|| panic!("{name}: no result"));
     for key in ["subtype", "is_error", "num_turns"] {
         assert_eq!(result[key], expected["result"][key], "{name}: {key}");
@@ -5093,11 +5095,18 @@ fn no_plugin_install_in_json_output_or_with_bare() {
         let case = plugin_install_case(&fixture, name);
         let expected = &case["expected"];
         let kinds = expected["stdoutKinds"].strings();
-        assert!(!kinds.contains(&"system/plugin_install".to_owned()), "{name}");
+        assert!(
+            !kinds.contains(&"system/plugin_install".to_owned()),
+            "{name}"
+        );
         let env = ryuzi_env(case);
         let env: Vec<(&str, &str)> = env.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
         let run = Run::prepared(&case["argv"].strings(), &[], &[], &env, &|_| {});
-        assert!(!run.stdout.contains("plugin_install"), "{name}: {}", run.stdout);
+        assert!(
+            !run.stdout.contains("plugin_install"),
+            "{name}: {}",
+            run.stdout
+        );
         if name == "sync-json" {
             assert_eq!(run.code, Some(0), "{}", run.stderr);
             assert_eq!(run.stderr, expected["stderrUtf8"].str());
