@@ -110,6 +110,7 @@ fn main() -> ExitCode {
             "faultsActive": !options.faults.is_empty(),
             "cwd": env::current_dir().map(|d| d.display().to_string()).unwrap_or_default(),
             "envNames": env_names,
+            "ryuziEntrypoint": env::var("RYUZI_ENTRYPOINT").ok().filter(|value| matches!(value.as_str(), "cli" | "sdk-cli")),
         }),
     );
 

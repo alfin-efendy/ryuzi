@@ -31,7 +31,7 @@ use crate::adapters::output::hooks::Commands;
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{journal, profile, temporary};
 use crate::application::assembly::{self, Journal, Notice};
-use crate::application::chat::{Chat, Delta, Outgoing, Refused};
+use crate::application::chat::{Chat, Outgoing, Refused};
 use crate::application::driver::{self, Ending, Handle, PromptFailure, SessionHooks, TurnLog};
 use crate::application::hooks::{Blocked, Hook};
 use crate::application::pricing::{self, Usd};
@@ -339,6 +339,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                 max_turns: self.max_turns,
                 fallback: self.fallback.clone(),
                 destination: Some(self.model.clone()),
+                defer_background_ends: session.output != OutputFormat::StreamJson,
             },
             outgoing,
             prompt: user.then(|| prompt.to_owned()),
@@ -367,26 +368,29 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
     /// the Turn as print mode answers it. A refused account, what the hooks report, a Stop hook's
     /// feedback and its cap's warning are written here, for every output format as each writes
     /// them; `event` gets the rest. The Turn's usage counts the compaction before its prompt. A
-    /// Turn that the run's interrupt stopped before it sent anything has no end, and ends
-    /// interrupted.
+    /// Turn stopped before its first request ends interrupted.
     fn finish(
         &mut self,
         pending: Pending,
         event: &mut dyn FnMut(driver::Event),
     ) -> Result<Printed, TurnError> {
         let preparation = std::mem::take(&mut self.preparation_usage);
-        let ended = loop {
-            let Ok(next) = pending.events.recv() else {
-                break None;
-            };
+        let (result, spent, model) = loop {
+            let next = pending
+                .events
+                .recv()
+                .expect("the Turn ended without its end");
             match next {
                 driver::Event::End {
                     result,
                     spent,
                     model,
                     ..
-                } => break Some((result, spent, model)),
-                driver::Event::Delta(Delta::AccountRefused(line)) => cli::report(line),
+                } => break (result, spent, model),
+                driver::Event::AccountRefused(line, written) => {
+                    cli::report(line);
+                    let _ = written.send(());
+                }
                 driver::Event::Hook(progress) => {
                     if let Some(ctx) = &mut self.tool_context {
                         ctx.written.write(&progress);
@@ -415,12 +419,6 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
             }
         };
         let stats = self.actions().agents.stats.clone();
-        let Some((result, spent, model)) = ended else {
-            // Only a Turn that panicked on the owner thread ends otherwise without its end event.
-            assert!(self.interrupt.is_set(), "the Turn ended without its end");
-            self.session.chat.fail();
-            return Err(TurnError::Interrupted);
-        };
         if let Some(model) = self.session.chat.combo_model() {
             self.model = model;
         } else {
@@ -735,7 +733,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         fail_sub_agent_calls: run.session.fail_sub_agent_calls,
     });
     turns.price_with(prices);
-    let mut session = Held::of(&journal, turns, options.limits.max_budget);
+    let mut session = Held::of(&journal, turns, &options);
     if let Some(name) = &options.name {
         session.recorder().name(name);
     }
@@ -1326,16 +1324,18 @@ struct Held<'a, E: Effects + Send + 'static> {
     journal: &'a Journal,
     turns: Handle<E>,
     budget: Option<Usd>,
+    output: OutputFormat,
 }
 
 impl<'a, E: Effects + Send + 'static> Held<'a, E> {
-    fn of(journal: &'a Journal, turns: Handle<E>, budget: Option<Usd>) -> Self {
+    fn of(journal: &'a Journal, turns: Handle<E>, options: &PrintOptions) -> Self {
         Held {
             id: journal.id.clone(),
             reopened: &journal.reopened,
             journal,
             turns,
-            budget,
+            budget: options.limits.max_budget,
+            output: options.output,
         }
     }
 
@@ -2057,6 +2057,7 @@ fn uuid_v4() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::driver::dispatch_for_test as dispatch;
     use crate::domain::turn::{Answer, Connection};
 
     /// The ceiling's warning names each monitor on one line, cut to 60 UTF-16 units, and by its
@@ -2084,27 +2085,6 @@ mod tests {
             delay: Duration::from_millis(delay_ms),
             error,
         }
-    }
-
-    /// Sends `messages` on `outgoing` as the Turn driver sends print mode's first request, with
-    /// the `fallback` Model.
-    fn dispatch(
-        outgoing: &mut Outgoing,
-        messages: &[Message],
-        fallback: Option<&str>,
-        event: &mut dyn FnMut(Event),
-        interrupt: &Interrupt,
-    ) -> Result<Reply, TurnError> {
-        let fallback = fallback.map(str::to_owned);
-        driver::dispatch(
-            outgoing,
-            messages,
-            fallback,
-            &mut |_| {},
-            event,
-            &mut |_| {},
-            interrupt,
-        )
     }
 
     fn answered(status: u16) -> TurnError {

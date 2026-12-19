@@ -649,6 +649,7 @@ impl Event {
             }
             driver::Event::StopBlock(text) | driver::Event::StopCapped(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
+            driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
             driver::Event::AgentReply(text, content) => Event::AgentReply(
                 text,
                 content.iter().filter_map(Call::agent_progress).collect(),

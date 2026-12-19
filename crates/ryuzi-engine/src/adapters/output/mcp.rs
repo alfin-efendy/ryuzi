@@ -467,6 +467,7 @@ pub struct StartupServer {
     source: &'static str,
     config: StdioConfig,
     shadowed_user: Option<String>,
+    plugin: Option<Plugin>,
 }
 
 impl StdioConfig {
@@ -544,6 +545,7 @@ impl From<(String, StdioConfig)> for StartupServer {
             source: "dynamic",
             config,
             shadowed_user: None,
+            plugin: None,
         }
     }
 }
@@ -603,10 +605,34 @@ impl Startup {
                 name,
                 source,
                 config,
+                plugin: None,
             })
         });
         scopes
             .chain(dynamic.into_iter().map(StartupServer::from))
+            .collect()
+    }
+
+    /// A launch's inline plugin servers follow its other servers, with the same names and
+    /// plugin environment as in print mode. The shell's startup accepts stdio servers.
+    pub(super) fn plugin_servers(
+        plugins: Vec<(&Plugin, Map<String, Value>)>,
+    ) -> Vec<StartupServer> {
+        plugins
+            .into_iter()
+            .filter(|(plugin, _)| plain_name(&plugin.name))
+            .flat_map(|(plugin, entries)| {
+                entries.into_iter().filter_map(move |(name, entry)| {
+                    let config = file_config::<StdioConfig>(&name, entry)?;
+                    Some(StartupServer {
+                        name: format!("plugin:{}:{name}", plugin.name),
+                        source: "plugin",
+                        config,
+                        shadowed_user: None,
+                        plugin: Some(plugin.clone()),
+                    })
+                })
+            })
             .collect()
     }
 
@@ -640,6 +666,7 @@ impl Startup {
                 source,
                 mut config,
                 shadowed_user,
+                plugin,
             } = server.into();
             let workspace = workspace.to_owned();
             let slot = Slot::default();
@@ -652,7 +679,7 @@ impl Startup {
                 let (peer, tools) = Peer::connect_in_slot(
                     &config,
                     &workspace,
-                    None,
+                    plugin.as_ref(),
                     deadline,
                     &process_slot,
                     Discovery::Interactive,

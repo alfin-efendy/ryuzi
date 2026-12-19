@@ -1989,6 +1989,124 @@ fn mcp_unsafe_title_description_input_and_result() {
     }
 }
 
+fn plugin_workspace(probe: &Probe) -> PathBuf {
+    let fixture = common::fixture("extensions/plugin-dir-mcp-shell.json");
+    let contributions = &fixture["contributions"];
+    let ws = probe.dir(r"home\ws");
+    let plugin = ws.join("c10-plugin");
+    fs::create_dir_all(plugin.join(".ryuzi-plugin")).unwrap();
+    fs::write(
+        plugin.join(".ryuzi-plugin/plugin.json"),
+        contributions["c10-plugin/.claude-plugin/plugin.json"].to_text(),
+    )
+    .unwrap();
+    fs::create_dir(plugin.join("bin")).unwrap();
+    fs::copy(mcp_peer::peer(), plugin.join("bin/mcp-peer.exe")).unwrap();
+    fs::write(
+        plugin.join(".mcp.json"),
+        contributions["c10-plugin/.mcp.json"]
+            .to_text()
+            .replace("CLAUDE_PLUGIN_ROOT", "RYUZI_PLUGIN_ROOT"),
+    )
+    .unwrap();
+    probe.seed_profile(&[&ws]);
+    ws
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn plugin_mcp_shell_replays_recording() {
+    let fixture = common::fixture("extensions/plugin-dir-mcp-shell.json");
+    let probe = Probe::new();
+    let ws = plugin_workspace(&probe);
+    let mock = scripted_provider(
+        &probe.dir("mock"),
+        &[text_script("msg_plugin", "PLUGIN-DONE")],
+        false,
+    );
+    let mut steps = vec![
+        wait_for("ready", &composer()),
+        sleep("startup", 1500),
+        text("prompt", "Reply with one line."),
+        keys("submit", &["Enter"]),
+        wait_for("done", "PLUGIN-DONE"),
+        text("mcp", "/mcp"),
+        keys("panel", &["Enter"]),
+        sleep("settled-panel", 500),
+        keys("close", &["Esc"]),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--plugin-dir", "./c10-plugin"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ],
+    );
+    assert_eq!(cap.exit_code(), 0);
+    let tool = fixture["request"]["deferredToolsInclude"][0].str();
+    let requests = model_requests(mock);
+    assert!(
+        requests
+            .first()
+            .is_some_and(|request| request["messages"].to_string().contains(tool)),
+        "plugin tool {tool} was not offered"
+    );
+    // The panel row for row as recorded, except comparator row 37 as recorded:
+    //   "  Learn more: https://code.claude.com/docs/en/mcp"
+    // Ryuzi has no documentation address, so the row is not drawn.
+    let panel: Vec<(usize, String)> = fixture["panel"]["rows"]
+        .array()
+        .iter()
+        .map(|recorded| (recorded["row"].integer() as usize, recorded["text"].str()))
+        .map(|(index, text)| (index, if index == 37 { "" } else { text }.to_owned()))
+        .collect();
+    assert_recorded(&cap, "settled-panel", &panel);
+    let log = stopped_peer(&ws, "c10-peer.jsonl");
+    assert_eq!(log[0]["ryuziEntrypoint"], "cli");
+    assert_eq!(log.last().unwrap()["type"], "eof");
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn plugin_mcp_shell_strict_config_does_not_start_peer() {
+    let probe = Probe::new();
+    let ws = plugin_workspace(&probe);
+    let mock = scripted_provider(
+        &probe.dir("mock"),
+        &[text_script("msg_plugin", "PLUGIN-DONE")],
+        false,
+    );
+    let mut steps = vec![
+        wait_for("ready", &composer()),
+        sleep("startup", 1500),
+        text("prompt", "Reply with one line."),
+        keys("submit", &["Enter"]),
+        wait_for("done", "PLUGIN-DONE"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--strict-mcp-config", "--plugin-dir", "./c10-plugin"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ],
+    );
+    assert_eq!(cap.exit_code(), 0);
+    let requests = model_requests(mock);
+    assert!(!requests.is_empty());
+    assert!(!requests[0]
+        .to_string()
+        .contains("mcp__plugin_c10-plugin_c10-peer__echo"));
+    assert!(!ws.join("c10-peer.jsonl").exists());
+}
+
 fn saved_result_text() -> String {
     use std::fmt::Write;
 

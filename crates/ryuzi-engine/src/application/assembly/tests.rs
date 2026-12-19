@@ -178,7 +178,6 @@ fn print_inputs(trusted: bool, plugins: &Inventory) -> Inputs<'_> {
         environment: &no_environment,
         tool_servers: ServerInputs {
             start: Start::Blocking,
-            plugins: true,
             strict: false,
             disabled: Vec::new(),
         },
@@ -454,6 +453,7 @@ struct Servers {
     project: Option<Result<Vec<String>, String>>,
     plugin_notices: Vec<String>,
     start_notices: Vec<String>,
+    plugins_declared: bool,
     declared: Vec<bool>,
     starts: Vec<Vec<String>>,
 }
@@ -475,12 +475,14 @@ impl Mcp for Started {
 }
 
 impl ToolServers for Servers {
-    fn declare(&mut self, _: &Path, plugins: bool) -> Declared {
-        self.declared.push(plugins);
-        Declared {
-            notices: self.plugin_notices.clone(),
-            project: self.project.clone().unwrap_or(Ok(Vec::new())),
-        }
+    fn declare_plugins(&mut self) -> Vec<String> {
+        self.plugins_declared = true;
+        self.plugin_notices.clone()
+    }
+
+    fn declare(&mut self, _: &Path) -> Result<Vec<String>, String> {
+        self.declared.push(self.plugins_declared);
+        self.project.clone().unwrap_or(Ok(Vec::new()))
     }
 
     fn start(
@@ -594,6 +596,7 @@ fn strict_servers_declare_nothing_and_a_background_start_starts_nothing() {
     )
     .unwrap();
     assert!(servers.declared.is_empty());
+    assert!(!servers.plugins_declared);
     assert_eq!(servers.starts.len(), 1);
 
     let mut servers = Servers::default();
@@ -607,6 +610,7 @@ fn strict_servers_declare_nothing_and_a_background_start_starts_nothing() {
     )
     .unwrap();
     assert!(servers.declared.is_empty() && servers.starts.is_empty());
+    assert!(servers.plugins_declared);
     assert_eq!(notices, []);
 }
 
@@ -791,7 +795,6 @@ fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
         environment: &no_environment,
         tool_servers: ServerInputs {
             start: Start::Background,
-            plugins: false,
             strict: false,
             disabled: Vec::new(),
         },

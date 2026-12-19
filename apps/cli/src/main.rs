@@ -314,7 +314,6 @@ fn main() -> ExitCode {
                 environment: &|name| env::var(name).ok(),
                 tool_servers: assembly::ServerInputs {
                     start: assembly::Start::Blocking,
-                    plugins: true,
                     strict: options.limits.strict_mcp_config,
                     disabled: disabled_mcp_servers.into_iter().collect(),
                 },
