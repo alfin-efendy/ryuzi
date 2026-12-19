@@ -743,6 +743,16 @@ pub fn run_with_hooks<E: Effects>(
                     )
                 } else if tasks::is_task(&call.name) {
                     actions.judged().run_task(call, grant, &mut tool_record)
+                } else if let Some(structured) = actions
+                    .structured()
+                    .filter(|_| call.name == structured_output::NAME)
+                {
+                    let report = Report::Ran {
+                        grant,
+                        shell: None,
+                        change: None,
+                    };
+                    (structured.run(call), report)
                 } else if call.name == bash::STOP.name {
                     let (result, report, stopped) = actions.run_stop(call, grant);
                     // The stop is told as soon as it happened, before the result an interruption

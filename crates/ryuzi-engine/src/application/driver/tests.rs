@@ -317,6 +317,7 @@ fn name(event: &Event) -> String {
         Event::Fallback(model) => format!("Fallback({model})"),
         Event::StopBlock(text) => format!("StopBlock({text})"),
         Event::StopCapped(text) => format!("StopCapped({text})"),
+        Event::Reminded(text) => format!("Reminded({text})"),
         Event::Hook(hook) => format!("Hook({})", hook.name),
         Event::ToolUseSummary { summary, .. } => format!("ToolUseSummary({summary})"),
         Event::End { .. } => "End".into(),
@@ -1520,6 +1521,83 @@ impl Provider for Overloaded {
         self.inner
             .stream(request, credential, delta, event, interrupt)
     }
+}
+
+/// A Provider that announces, before `inner` answers, a first retry three times, as a long wait
+/// does, and a second retry once.
+struct Retried(Arc<Recording>);
+
+impl Provider for Retried {
+    fn id(&self) -> &str {
+        self.0.id()
+    }
+
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+
+    fn connect(
+        &self,
+        credential: &Credential,
+    ) -> Result<crate::application::chat::Catalog, String> {
+        self.0.connect(credential)
+    }
+
+    fn stream(
+        &self,
+        request: &crate::application::chat::Request,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Part),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        for (attempt, seconds) in [(1, 90), (1, 60), (1, 30), (2, 1)] {
+            event(Part::Retry(Retrying {
+                attempt,
+                max_retries: 10,
+                delay: Duration::from_secs(seconds),
+                error: TurnError::Answered(Box::new(crate::domain::turn::Answer {
+                    status: 529,
+                    ..Default::default()
+                })),
+            }));
+        }
+        self.0.stream(request, credential, delta, event, interrupt)
+    }
+}
+
+/// A journal that keeps the attempt and wait of each Provider error it records.
+#[derive(Clone, Default)]
+struct Errors(Arc<Mutex<Vec<(u32, u64)>>>);
+
+impl super::super::session::Journal for Errors {
+    fn append(&mut self, _: &Record) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn provider_error(&mut self, retrying: &Retrying) -> Result<(), String> {
+        let wait = retrying.delay.as_secs();
+        self.0.lock().unwrap().push((retrying.attempt, wait));
+        Ok(())
+    }
+}
+
+/// Each retry records its error once, when it is first announced: a long wait's later
+/// announcements of the time left record nothing (fixtures/print/retry-after-http-date-529-500.json).
+#[test]
+fn each_retry_records_its_provider_error_once() {
+    let inner = provider(vec![vec![text("Hello.")]]);
+    let mut chat = signed_in_to(Arc::new(Retried(inner)));
+    let errors = Errors::default();
+    let mut turn = turn(&mut chat, "hello", None, &Kept::default());
+    turn.journal = Some(Arc::new(Mutex::new(Recorder::new(Box::new(
+        errors.clone(),
+    )))));
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    let (_, result) = until_end(&submitted.events, &mut |_| None);
+    assert!(result.unwrap().is_none());
+    assert_eq!(*errors.0.lock().unwrap(), [(1, 90), (2, 1)]);
 }
 
 /// A Chat signed in to `provider` alone, as `anthropic`.
@@ -3241,4 +3319,26 @@ fn print_records_a_plan_exit_then_the_unmarked_mode_as_the_recorder_does() {
     };
     assert!(plan::is_exit(message));
     assert!(path.is_none());
+}
+
+#[test]
+fn a_retry_journal_failure_reaches_the_client_even_when_later_writes_succeed() {
+    struct Broken;
+    impl super::super::session::Journal for Broken {
+        fn append(&mut self, _: &Record) -> Result<(), String> {
+            Ok(())
+        }
+        fn provider_error(&mut self, _: &Retrying) -> Result<(), String> {
+            Err("cannot save retry".into())
+        }
+    }
+
+    let inner = provider(vec![vec![text("Hello.")]]);
+    let mut chat = signed_in_to(Arc::new(Retried(inner)));
+    let mut turn = turn(&mut chat, "hello", None, &Kept::default());
+    turn.journal = Some(Arc::new(Mutex::new(Recorder::new(Box::new(Broken)))));
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    let (_, result) = until_end(&submitted.events, &mut |_| None);
+    assert!(matches!(result, Err(TurnError::Failed(why)) if why == "cannot save retry"));
 }

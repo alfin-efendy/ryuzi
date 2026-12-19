@@ -192,10 +192,7 @@ pub(super) fn wire_messages(
             }
         };
         let parts: Vec<(&str, Wire)> = match message {
-            Message::Summary(text) => vec![
-                ("user", Wire::Text(text.clone())),
-                ("system", Wire::Blocks(Vec::new())),
-            ],
+            Message::Summary(text) => vec![("user", Wire::Text(text.clone()))],
             Message::User(prompt) => {
                 let mut blocks = reminders();
                 let content = match follow_up.filter(|_| at == last) {
@@ -841,10 +838,9 @@ mod tests {
     }
 
     #[test]
-    fn a_compacted_history_sends_the_summary_and_an_empty_system_turn() {
-        // fixtures/context/compact-120x40.json, the first request after compaction: the
-        // summary message as a string, an empty system turn, the kept reply, then the prompt
-        // with its reminders; the environment follows it carrying the cache marker.
+    fn a_compacted_history_sends_the_summary_without_an_empty_system_turn() {
+        // In fixtures/context/compact-120x40.json the system turn after the summary
+        // carries output_config.effort. Ryuzi sets effort on the request instead.
         let context = Context {
             compacting: false,
             compaction_attempts: 0,
@@ -867,7 +863,6 @@ mod tests {
             body["messages"],
             serde_json::json!([
                 {"role": "user", "content": "Earlier turns were condensed."},
-                {"role": "system", "content": []},
                 {"role": "assistant", "content": [{"type": "text", "text": "Reply two."}]},
                 {"role": "user", "content": [
                     {"type": "text", "text": "A reminder."},

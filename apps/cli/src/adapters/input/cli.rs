@@ -124,6 +124,8 @@ pub struct TurnOptions {
     pub fallback: Option<String>,
     pub effort: Option<String>,
     pub betas: Option<String>,
+    /// The schema of `--json-schema`, which StructuredOutput's input must satisfy.
+    pub json_schema: Option<Value>,
 }
 
 /// What `-p` was given besides stdin.
@@ -139,6 +141,10 @@ pub struct PrintOptions {
     /// Whether the prompts are user records on stdin (`--input-format stream-json`).
     pub records: bool,
     pub include_hook_events: bool,
+    /// `--replay-user-messages`: each Turn begun from user records writes its user record.
+    pub replay: bool,
+    /// `--include-partial-messages`: a stream_event record for each event of a reply's stream.
+    pub include_partial_messages: bool,
     /// `--forward-subagent-text`: stream-json writes a foreground sub-agent's text and thinking
     /// blocks as records with parent_tool_use_id.
     pub forward_subagent_text: bool,
@@ -317,7 +323,34 @@ impl fmt::Display for UsageError {
 
 /// Classifies the arguments that follow the executable name.
 pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
-    let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
+    // A NUL cannot occur in argv. Mark a non-Unicode operand so we can tell whether it
+    // was the print prompt, even if a file path would have the same lossy spelling.
+    let mut invalid = None;
+    let mut words = Vec::with_capacity(args.len());
+    for arg in args {
+        match arg.to_str() {
+            Some(word) => words.push(word),
+            None if invalid.is_none() && !arg.as_encoded_bytes().starts_with(b"-") => {
+                invalid = Some(arg);
+                words.push("\0");
+            }
+            None => return Ok(Invocation::Unsupported),
+        }
+    }
+    match (invalid, parse_words(&words)) {
+        (None, result) => result,
+        (Some(arg), Ok(Invocation::Print(mut options)))
+            if options.prompt.as_deref() == Some("\0") =>
+        {
+            // Each unpaired surrogate becomes U+FFFD (fixtures/print/non-utf8-input.json).
+            options.prompt = Some(arg.to_string_lossy().into_owned());
+            Ok(Invocation::Print(options))
+        }
+        _ => Ok(Invocation::Unsupported),
+    }
+}
+
+fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
     let version = |verbose| Ok(Invocation::Version { verbose });
     let shell = |reopen, model| {
         Ok(Invocation::Interactive {
@@ -332,7 +365,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             strict_mcp_config: false,
         })
     };
-    match args.as_deref() {
+    match Some(args) {
         Some(["mcp", "serve"]) => Ok(Invocation::Mcp(mcp::Command::Serve)),
         Some(["mcp", command @ ("add" | "remove"), rest @ ..]) => mcp::parse(command, rest),
         Some(["--resume" | "-r"]) => shell(Reopen::Pick, None),
@@ -465,6 +498,14 @@ fn unknown_option(option: &str) -> UsageError {
 /// `--input-format stream-json` without `--output-format stream-json`, refused at start-up.
 const STREAM_JSON_INPUT: &str =
     "Error: --input-format=stream-json requires output-format=stream-json.";
+/// `--replay-user-messages` without both stream-json formats, refused at start-up
+/// (fixtures/print/replay-user-messages.json, prompt-text).
+const REPLAY_NEEDS_STREAM_JSON: &str = "Error: --replay-user-messages requires both \
+                                        --input-format=stream-json and --output-format=stream-json.";
+/// `--include-partial-messages` with another output format, refused at start-up after the
+/// input-format check (fixtures/print/partial-messages-outside-stream-json.json).
+const PARTIAL_MESSAGES_NEED_STREAM_JSON: &str =
+    "Error: --include-partial-messages requires --print and --output-format=stream-json.";
 
 /// A fresh or reopened Session, with an optional Model before or after the Session option.
 fn interactive_session(args: &[&str]) -> Option<(Reopen, Option<String>)> {
@@ -696,6 +737,8 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut verbose = false;
     let mut forward_subagent_text = false;
     let mut include_hook_events = false;
+    let mut replay = false;
+    let mut include_partial_messages = false;
     let mut permissions = Launch::default();
     let mut system = SystemPrompt::default();
     let mut reopens = vec![];
@@ -768,6 +811,22 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                     )));
                 };
                 limits.max_budget = Some(limit);
+                continue;
+            }
+            // A schema that is not JSON is refused before anything is sent, in the runtime
+            // parser's words (fixtures/print/json-schema-structured-output.json, bad-schema).
+            "--json-schema" if limits.json_schema.is_none() => {
+                let value = words
+                    .next()
+                    .ok_or(UsageError::MissingValue("--json-schema <schema>"))?;
+                match crate::domain::plugin::json::parse(value) {
+                    Ok(schema) => limits.json_schema = Some(schema),
+                    Err(detail) => {
+                        return refused(&format!(
+                            "Error: --json-schema is not valid JSON: JSON Parse error: {detail}"
+                        ))
+                    }
+                }
                 continue;
             }
             "--fallback-model" if limits.fallback.is_none() => {
@@ -847,6 +906,14 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 include_hook_events = true;
                 continue;
             }
+            "--replay-user-messages" => {
+                replay = true;
+                continue;
+            }
+            "--include-partial-messages" => {
+                include_partial_messages = true;
+                continue;
+            }
             "--forward-subagent-text" => {
                 forward_subagent_text = true;
                 continue;
@@ -908,6 +975,8 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
             }
             "--output-format" => (&mut outputs, help::OUTPUT_FORMAT, OUTPUT_FORMATS),
             "--input-format" => (&mut inputs, help::INPUT_FORMAT, INPUT_FORMATS),
+            // Refused before stdin is read (fixtures/print/argv-refusals-with-held-stdin.json).
+            _ if is_unknown_option(word) => return Err(unknown_option(word)),
             _ if word.starts_with('-') => return Ok(Invocation::Unsupported),
             prompt => {
                 prompts.push(prompt);
@@ -972,10 +1041,14 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let output = match output {
         "stream-json" => OutputFormat::StreamJson,
         _ if records => return refused(STREAM_JSON_INPUT),
+        _ if include_partial_messages => return refused(PARTIAL_MESSAGES_NEED_STREAM_JSON),
         "text" if !verbose => OutputFormat::Text,
         "json" if !verbose => OutputFormat::Json,
         _ => return Ok(Invocation::Unsupported),
     };
+    if replay && !(records && output == OutputFormat::StreamJson) {
+        return refused(REPLAY_NEEDS_STREAM_JSON);
+    }
     Ok(Invocation::Print(PrintOptions {
         slash_commands,
         limits: Box::new(limits),
@@ -985,6 +1058,8 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         output,
         records,
         include_hook_events,
+        replay,
+        include_partial_messages,
         forward_subagent_text,
         verbose,
         permissions,

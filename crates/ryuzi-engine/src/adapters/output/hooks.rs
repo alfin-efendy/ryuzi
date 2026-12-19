@@ -1316,6 +1316,14 @@ fn invoke(
                 return Err(io::ErrorKind::Interrupted.into());
             }
             if remaining.is_zero() {
+                // A heartbeat due at the deadline is still written before the
+                // cancellation (pretooluse-hook-bounds-and-json-print.json: 20 at 600 s).
+                if let Some(report) = progress
+                    .as_mut()
+                    .filter(|_| poll % 30 == 0 && start.elapsed().as_secs() >= poll)
+                {
+                    report(Progress::Heartbeat(poll));
+                }
                 return Err(io::ErrorKind::TimedOut.into());
             }
             if let Some(status) = tree.child.try_wait()? {

@@ -3,10 +3,10 @@
 
 use std::io;
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError};
 
 use super::composer::{Composer, Paths};
-use super::conversation::{self, Conversation, Pin, Save, SaveRule, SharedActions};
+use super::conversation::{self, Conversation, Pin, Save, SaveRule};
 use super::dialogs::{ask, fix_prompt, Answer, Dialog};
 use super::shell::Shell;
 use super::skills::Skills;
@@ -14,135 +14,26 @@ use super::terminal::Console;
 use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
 use super::{memory, permissions, quit, resume, terminal, Boot, Ending, EnvironmentKey, Launched};
-use crate::adapters::input::session::{self as sessions, Opener};
+use crate::adapters::input::session as sessions;
 use crate::adapters::input::{cli, combos, print, selection};
-use crate::adapters::output::assembly::{self as assembly_files, Disk};
+use crate::adapters::output::assembly as assembly_files;
 use crate::adapters::output::opencode::OpenCode;
 use crate::adapters::output::{
     agents, commands, credentials, files, git_ignore, instructions, mcp, peers, plugins, profile,
     settings, tools,
 };
-use crate::application::assembly::{self, Grants, PermissionSettings, Refusal, Selection};
+use crate::application::assembly::{self, PermissionSettings, Refusal, Selection};
 use crate::application::chat::{Chat, Provider};
 use crate::application::client::ClientCapabilities;
 use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
-use crate::application::tools::web_search::Service;
 use crate::application::tools::Effects;
 use crate::application::workspace::{Opening, Profile};
-use crate::domain::journal::SavedMode;
 use crate::domain::mention;
-use crate::domain::permission::{self, Kind, Mode, Places, Policy, Rule, Source};
+use crate::domain::permission::{self, Kind, Places, Rule, Source};
 use crate::domain::renderer::Renderer;
 use crate::domain::session::Entrypoint;
 use crate::domain::workspace::{Decision, ProjectValues};
-
-/// The shell's Policy and Places in `workspace`, with the web search the settings name: the rules
-/// of the user, project and local settings files of the open (trusted) Workspace, judged against
-/// it, the folders the settings files and the accepted `--add-dir` folders add, and the home
-/// directory. The shell uses print mode's precedence for `--permission-mode` and the settings'
-/// `defaultMode` (fixtures/settings/permission-default-mode-and-bypass-120x40.json). The engine
-/// builds them, by the shell's rules for a saved mode (`assembly::permissions`).
-#[cfg_attr(not(test), allow(dead_code))]
-pub(super) fn shell_permissions(
-    workspace: &Path,
-    launch: &permission::Launch,
-    approved: &[PathBuf],
-    saved: Option<SavedMode>,
-    opening: ModeOpening<'_>,
-) -> (Policy, Places, Service) {
-    let (settings, web_search) = Disk.read(workspace);
-    let sources: Vec<_> = settings
-        .iter()
-        .map(|(source, settings)| (*source, settings))
-        .collect();
-    let (policy, places) = assembly::permissions(
-        &shell_grants(workspace, launch, approved),
-        &sources,
-        saved,
-        opening,
-        &Disk,
-    );
-    (policy, places, web_search)
-}
-
-/// What the shell's Policy and Places are built from besides the settings: a trusted Workspace.
-fn shell_grants<'a>(
-    workspace: &'a Path,
-    launch: &'a permission::Launch,
-    approved: &'a [PathBuf],
-) -> Grants<'a> {
-    Grants {
-        entrypoint: Entrypoint::Shell,
-        workspace,
-        launch,
-        approved,
-        trusted: true,
-    }
-}
-
-/// The shell's Policy, by the engine's rules for a saved mode and the bypass mode
-/// (`assembly::policy`).
-#[cfg_attr(not(test), allow(dead_code))]
-pub(super) fn shell_policy(
-    launch: &permission::Launch,
-    sources: &[(Source, &permission::SourceSettings)],
-    saved: Option<SavedMode>,
-    opening: ModeOpening<'_>,
-) -> Policy {
-    assembly::policy(Entrypoint::Shell, launch, sources, true, saved, opening)
-}
-
-/// How the shell opens a Session, as the engine's rules take it.
-pub(super) use crate::application::assembly::Opening as ModeOpening;
-
-/// The mode a shell Session starts in, by the engine's rules (`assembly::resumed_mode`).
-#[cfg_attr(not(test), allow(dead_code))]
-pub(super) fn resumed_mode(
-    start: Mode,
-    saved: Option<SavedMode>,
-    launch: &permission::Launch,
-    opening: ModeOpening<'_>,
-) -> Mode {
-    assembly::resumed_mode(start, saved, launch, opening)
-}
-
-/// The shell's Actions, as its Session assembly builds them: with Git Bash and the local files,
-/// the web search the settings name, the skills, and all four client capabilities with the shell
-/// entrypoint.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(super) fn shell_actions(
-    workspace: &Path,
-    launch: &permission::Launch,
-    approved: &[PathBuf],
-    reopen: &cli::Reopen,
-    saved: Option<SavedMode>,
-    skills: Option<&Skills>,
-) -> SharedActions {
-    let (settings, web_search) = Disk.read(workspace);
-    let environment = |name: &str| std::env::var(name).ok();
-    let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(environment, false));
-    let mut actions = assembly::actions(
-        &shell_grants(workspace, launch, approved),
-        &settings,
-        saved,
-        ModeOpening::Launch(Opener::Shell, reopen),
-        false,
-        effects,
-        &Disk,
-        &environment,
-    )
-    .with_web_search(web_search);
-    if let Some(skills) = skills {
-        actions = actions.with_skills(
-            skills.catalog.clone(),
-            commands::expand_skill,
-            commands::beside,
-        );
-    }
-    let actions = actions.for_client(ClientCapabilities::all(), Entrypoint::Shell);
-    Arc::new(Mutex::new(actions))
-}
 
 /// Only the user's own file records consent. Even a disabled --allow launch asks,
 /// but the disable still takes precedence when building the Session policy.
@@ -540,7 +431,7 @@ pub(super) fn session<P: Profile>(
     let (mut models, pin) =
         model_options(launch.models.option, launch.models.environment, &workspace);
     Conversation::resolve_saved_alias(&chat, &mut models);
-    let (sources, web_search) = Disk.read(&workspace);
+    let (sources, web_search) = assembly_files::Disk.read(&workspace);
     let environment = |name: &str| std::env::var(name).ok();
     let inputs = assembly::Inputs {
         entrypoint: Entrypoint::Shell,
@@ -585,7 +476,7 @@ pub(super) fn session<P: Profile>(
         inputs,
         ClientCapabilities::all(),
         effects,
-        &mut Disk.ports(&mut server_files),
+        &mut assembly_files::Disk.ports(&mut server_files),
     )
     .map_err(|failure| io::Error::other(failure.message))?;
     mcp_notices.extend(notices.into_iter().filter_map(|notice| match notice {
