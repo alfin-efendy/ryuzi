@@ -8179,6 +8179,109 @@ fn print_bash_ended_by_a_signal_returns_the_measured_results() {
     }
 }
 
+#[test]
+#[cfg(windows)]
+fn print_bash_timeout_ends_descendants_and_releases_the_callers_pipes() {
+    let out = timed_out_tree(false);
+    assert!(out.contains(r#"Exit code 143\nCommand timed out after 3s"#));
+}
+
+#[test]
+#[cfg(windows)]
+fn print_background_bash_timeout_ends_descendants() {
+    let out = timed_out_tree(true);
+    assert!(out.contains("task_notification"), "{out}");
+}
+
+/// Like the Python alias in the incident, the PowerShell App Execution Alias can start
+/// outside Bash's job. Its child waits on stdin until killed. Bound that wait even on a
+/// broken build. Without the alias, exercise ordinary job inheritance with Windows PowerShell.
+#[cfg(windows)]
+fn timed_out_tree(background: bool) -> String {
+    use std::io::Read;
+    use std::sync::mpsc;
+    use std::thread;
+
+    let _turn = git_bash_turn();
+    let dirs = FreshDirs::new();
+    let mut alias = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+        .join("Microsoft/WindowsApps/pwsh.exe");
+    if !alias.is_file() {
+        alias = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    }
+    let command = r#""$TEST_SHELL" -NoProfile -NonInteractive -NoLogo -Command '
+$start = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot/System32/findstr.exe", "marker")
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+$start.RedirectStandardInput = $true
+$child = [Diagnostics.Process]::Start($start)
+[IO.File]::WriteAllText("pids", "$PID $($child.Id)")
+$child.WaitForExit(12000)
+$child.StandardInput.Close()'"#;
+    let input = json!({"command":command, "timeout":3000, "run_in_background":background});
+    let queue = dirs.harness().join("tree.sse");
+    fs::write(
+        &queue,
+        tool_use_script("msg_tree", "toolu_tree", "Bash", &input.to_string()),
+    )
+    .unwrap();
+    let mock =
+        MockProvider::start_with(dirs.harness(), &["--queue-events", queue.to_str().unwrap()]);
+    let mut child = dirs
+        .command(&[
+            "-p",
+            "Run the command.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--permission-mode",
+            "bypassPermissions",
+        ])
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", MODEL)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .envs(dirs.git_guard())
+        .env("TEST_SHELL", alias.to_string_lossy().replace('\\', "/"))
+        .env("POWERSHELL_TELEMETRY_OPTOUT", "1")
+        .env("POWERSHELL_UPDATECHECK", "Off")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    fn drain(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<String> {
+        let (send, recv) = mpsc::channel();
+        thread::spawn(move || {
+            let mut output = String::new();
+            pipe.read_to_string(&mut output).unwrap();
+            let _ = send.send(output);
+        });
+        recv
+    }
+    let stdout = drain(child.stdout.take().unwrap());
+    let stderr = drain(child.stderr.take().unwrap());
+    let status = child.wait().unwrap();
+    let out = stdout.recv_timeout(Duration::from_secs(2));
+    let err = stderr.recv_timeout(Duration::from_secs(2));
+    let pids = fs::read_to_string(dirs.workspace.join("pids"))
+        .unwrap_or_else(|e| panic!("{e}: {out:?} {err:?}"));
+    let alive: Vec<u32> = pids
+        .split_whitespace()
+        .map(|s| s.parse().unwrap())
+        .filter(|pid| !ryuzi_engine::adapters::output::process::gone(*pid))
+        .collect();
+    assert!(
+        alive.is_empty() && out.is_ok() && err.is_ok(),
+        "pids={pids} alive={alive:?} stdout EOF={} stderr EOF={}",
+        out.is_ok(),
+        err.is_ok()
+    );
+    assert!(status.success(), "{err:?}");
+    out.unwrap()
+}
+
 /// authorization/bash-process-control-print.json: a timeout above the 600000 ms maximum is
 /// accepted, standard error alone comes back as the result, the output limit is 30000
 /// characters, a first `sleep N` of 25 s or more is refused before it runs unless it runs in the

@@ -49,6 +49,14 @@ signal-hook.workspace = true
 clipboard-win = "5.5.0"
 # The volume and file index distinguish hard links from separate prompt files.
 winapi-util = "0.1.11"
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
 
 [target.'cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))'.dependencies]
 # Exclusive publication on volumes without hard links.
