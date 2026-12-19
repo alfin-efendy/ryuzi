@@ -637,19 +637,13 @@ pub fn run_with_hooks<E: Effects>(
                                 ),
                                 _ => unanswered_text(&call.name, ask),
                             };
-                            // Only these default-mode approvals have a recorded print notice
-                            // (print/stream-json-permission-decision.json and
-                            // authorization/stream-permission-records-print.json, spr-default-none).
-                            if mode == Mode::Default
-                                && verdict.is_none()
-                                && !child
-                                && matches!(
-                                    (call.name.as_str(), ask),
-                                    ("Bash", Ask::ShellPath { .. }) | ("Write", Ask::Edit(_))
-                                )
-                                && actions.judged().entrypoint == Entrypoint::Print
-                            {
-                                meta = Meta::Unanswered;
+                            // Without a hook's verdict the client words its report from these.
+                            if verdict.is_none() {
+                                meta = Meta::Unasked {
+                                    approval: hooks::Approval::of(ask),
+                                    mode,
+                                    child,
+                                };
                             }
                             break (ToolResult::not_run(&call.id, text), Report::Denied);
                         }
