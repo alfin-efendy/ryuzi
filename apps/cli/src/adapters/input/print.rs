@@ -600,7 +600,9 @@ impl Launch {
         let prompts = reopening.then(|| read_prompts(&options));
         let session = prompts.as_ref().and_then(|input| {
             let prompts = input.as_ref().ok()?;
-            if input_error(&options, prompts).is_some() || is_add_dir(&options, &prompts.first()?.text) {
+            if input_error(&options, prompts).is_some()
+                || is_add_dir(&options, &prompts.first()?.text)
+            {
                 return None;
             }
             Some(session::open(
