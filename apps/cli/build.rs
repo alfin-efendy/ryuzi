@@ -11,29 +11,30 @@ fn main() {
     let root = package.ancestors().nth(2).expect("workspace root");
     println!("cargo::rerun-if-changed=build.rs");
 
-    // HEAD changes with a checkout and its reflog with every commit; the branch ref, loose or
-    // packed, can also move from another worktree.
-    let paths = git(
+    // HEAD names the commit through a ref, which git keeps in a loose file under `refs`, in
+    // `packed-refs` or in the reftable tables, and may move from any worktree. Watching the
+    // folders as well as the files sees a ref that is created, such as an unborn branch's first
+    // commit or a packed ref moved from another worktree, and a commit with reflogs disabled.
+    let dirs = git(
         root,
         &[
             "rev-parse",
             "--path-format=absolute",
             "--git-dir",
             "--git-common-dir",
-            "--symbolic-full-name",
-            "HEAD",
         ],
     );
-    if let Some(paths) = paths {
-        if let [git_dir, common_dir, head] = paths.lines().collect::<Vec<_>>()[..] {
+    if let Some(dirs) = dirs {
+        if let [git_dir, common_dir] = dirs.lines().collect::<Vec<_>>()[..] {
             let (git_dir, common_dir) = (Path::new(git_dir), Path::new(common_dir));
             let watched = [
                 git_dir.join("HEAD"),
-                git_dir.join("logs").join("HEAD"),
-                common_dir.join(head),
+                git_dir.join("reftable"),
+                common_dir.join("refs"),
                 common_dir.join("packed-refs"),
+                common_dir.join("reftable"),
             ];
-            for path in watched.iter().filter(|path| path.is_file()) {
+            for path in watched.iter().filter(|path| path.exists()) {
                 println!("cargo::rerun-if-changed={}", path.display());
             }
         }
