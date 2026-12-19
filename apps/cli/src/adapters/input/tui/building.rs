@@ -31,7 +31,6 @@ use crate::application::policy::{self, NotSaved};
 use crate::application::tools::web_search::Service;
 use crate::application::tools::Effects;
 use crate::application::workspace::{Opening, Profile};
-use crate::domain::context::SystemOptions;
 use crate::domain::journal::SavedMode;
 use crate::domain::mention;
 use crate::domain::permission::{self, Kind, Mode, Places, Policy, Rule, Source};
@@ -556,7 +555,7 @@ pub(super) fn session<P: Profile>(
         permissions: permissions.clone(),
         reopen: &launch.reopen,
         saved_mode: opened.reopened.saved_mode,
-        system: SystemOptions::default(),
+        system: launch.system,
         plugins: &loaded,
         agent_turns: None,
         discard_outputs: false,

@@ -46,6 +46,7 @@ pub enum Invocation {
         model: Option<String>,
         /// Permission mode, rules and bypass options.
         permissions: Launch,
+        system: SystemPrompt,
         reopen: Reopen,
         plugin_dirs: Vec<String>,
         mcp_config: Option<String>,
@@ -210,6 +211,31 @@ const SYSTEM_PROMPT_FILE: &str = "--system-prompt-file <file>";
 const APPEND_SYSTEM_PROMPT: &str = "--append-system-prompt <prompt>";
 const APPEND_SYSTEM_PROMPT_FILE: &str = "--append-system-prompt-file <file>";
 
+const SYSTEM_PROMPT_OPTIONS: [&str; 4] = [
+    "--system-prompt",
+    "--system-prompt-file",
+    "--append-system-prompt",
+    "--append-system-prompt-file",
+];
+
+/// Each system prompt option takes one value; the last one given counts.
+fn system_prompt_option<'a>(
+    option: &str,
+    words: &mut impl Iterator<Item = &'a str>,
+    system: &mut SystemPrompt,
+) -> Result<(), UsageError> {
+    let (slot, signature) = match option {
+        "--system-prompt" => (&mut system.replace, SYSTEM_PROMPT),
+        "--system-prompt-file" => (&mut system.replace_file, SYSTEM_PROMPT_FILE),
+        "--append-system-prompt" => (&mut system.append, APPEND_SYSTEM_PROMPT),
+        "--append-system-prompt-file" => (&mut system.append_file, APPEND_SYSTEM_PROMPT_FILE),
+        _ => unreachable!("not a system prompt option"),
+    };
+    let value = words.next().ok_or(UsageError::MissingValue(signature))?;
+    *slot = Some(value.to_owned());
+    Ok(())
+}
+
 /// The mode a `--permission-mode` value names, or the parser error for it.
 fn permission_mode(value: &str) -> Result<Mode, UsageError> {
     match value {
@@ -294,6 +320,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             slash_commands: true,
             model,
             permissions: Launch::default(),
+            system: SystemPrompt::default(),
             reopen,
             plugin_dirs: Vec::new(),
             mcp_config: None,
@@ -309,6 +336,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             slash_commands: false,
             model: None,
             permissions: Launch::default(),
+            system: SystemPrompt::default(),
             reopen: Reopen::New,
             plugin_dirs: Vec::new(),
             mcp_config: None,
@@ -319,6 +347,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
                 slash_commands: true,
                 model: None,
                 permissions: Launch::default(),
+                system: SystemPrompt::default(),
                 reopen: Reopen::New,
                 plugin_dirs,
                 mcp_config: None,
@@ -852,19 +881,8 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 tool_rules(word, &mut words, &mut permissions)?;
                 continue;
             }
-            // The system prompt options: each takes one value; the last one given counts.
-            "--system-prompt"
-            | "--system-prompt-file"
-            | "--append-system-prompt"
-            | "--append-system-prompt-file" => {
-                let (slot, signature) = match word {
-                    "--system-prompt" => (&mut system.replace, SYSTEM_PROMPT),
-                    "--system-prompt-file" => (&mut system.replace_file, SYSTEM_PROMPT_FILE),
-                    "--append-system-prompt" => (&mut system.append, APPEND_SYSTEM_PROMPT),
-                    _ => (&mut system.append_file, APPEND_SYSTEM_PROMPT_FILE),
-                };
-                let value = words.next().ok_or(UsageError::MissingValue(signature))?;
-                *slot = Some(value.to_owned());
+            _ if SYSTEM_PROMPT_OPTIONS.contains(&word) => {
+                system_prompt_option(word, &mut words, &mut system)?;
                 continue;
             }
             "--account" if account.is_none() => {
@@ -1080,6 +1098,7 @@ fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, Usage
         slash_commands: true,
         model: None,
         permissions,
+        system: SystemPrompt::default(),
         reopen: Reopen::New,
         plugin_dirs: Vec::new(),
         mcp_config: None,
@@ -1087,8 +1106,9 @@ fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, Usage
     }))
 }
 
-/// The shell's permission and Workspace options, with an optional Model. A launch with
-/// `--permission-mode` or MCP options can include the Session, plugin and slash-command options.
+/// The shell's permission, Workspace and system prompt options, with an optional Model. A launch
+/// with `--permission-mode`, MCP or system prompt options can include the Session, plugin and
+/// slash-command options.
 /// The mode takes precedence over settings (fixtures/settings/permission-default-mode-and-bypass-120x40.json,
 /// flag-over-user). Refusals stand once every word is recognized, so an invocation with `-p`
 /// reaches the print parser.
@@ -1097,18 +1117,22 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         matches!(*arg, "--mcp-config" | "--strict-mcp-config") || arg.starts_with("--mcp-config=")
     });
     let has_settings = args.contains(&"--settings") || args.contains(&"--managed-settings");
-    if (has_mcp || has_settings) && args.iter().any(|arg| matches!(*arg, "-p" | "--print")) {
+    let has_system = args.iter().any(|arg| SYSTEM_PROMPT_OPTIONS.contains(arg));
+    if (has_mcp || has_settings || has_system)
+        && args.iter().any(|arg| matches!(*arg, "-p" | "--print"))
+    {
         return None;
     }
     let bypass = args.iter().any(|arg| BYPASS_OPTIONS.contains(arg));
-    if !has_mcp && !bypass && !args.iter().any(|arg| LAUNCH_OPTIONS.contains(arg)) {
+    if !has_mcp && !has_system && !bypass && !args.iter().any(|arg| LAUNCH_OPTIONS.contains(arg)) {
         return None;
     }
     let mut mcp_config = None;
     let mut strict_mcp_config = false;
     let mut permissions = Launch::default();
+    let mut system = SystemPrompt::default();
     let mut model = None;
-    let extended = has_mcp || bypass || args.contains(&"--permission-mode");
+    let extended = has_mcp || has_system || bypass || args.contains(&"--permission-mode");
     let mut slash_commands = true;
     let mut plugin_dirs = Vec::new();
     let mut session_args = Vec::new();
@@ -1120,6 +1144,11 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     while let Some(word) = words.next() {
         match word {
             "--strict-mcp-config" => strict_mcp_config = true,
+            _ if SYSTEM_PROMPT_OPTIONS.contains(&word) => {
+                if let Err(error) = system_prompt_option(word, &mut words, &mut system) {
+                    refuse(Err(error));
+                }
+            }
             _ if word == "--mcp-config" || word.starts_with("--mcp-config=") => {
                 if let Err(message) = mcp_path(word, &mut words, &mut mcp_config) {
                     return Some(refused(message));
@@ -1174,6 +1203,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
             slash_commands,
             model,
             permissions,
+            system,
             reopen,
             plugin_dirs,
             mcp_config,
@@ -1554,6 +1584,66 @@ mod tests {
     fn parsed(args: &[&str]) -> Result<Invocation, UsageError> {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         parse(&args)
+    }
+
+    #[test]
+    fn interactive_system_prompt_options_carry_each_value() {
+        let cases = [
+            (
+                "--system-prompt",
+                "Replace text",
+                SystemPrompt {
+                    replace: Some("Replace text".into()),
+                    ..SystemPrompt::default()
+                },
+            ),
+            (
+                "--system-prompt-file",
+                "sp.txt",
+                SystemPrompt {
+                    replace_file: Some("sp.txt".into()),
+                    ..SystemPrompt::default()
+                },
+            ),
+            (
+                "--append-system-prompt",
+                "Append text",
+                SystemPrompt {
+                    append: Some("Append text".into()),
+                    ..SystemPrompt::default()
+                },
+            ),
+            (
+                "--append-system-prompt-file",
+                "asp.txt",
+                SystemPrompt {
+                    append_file: Some("asp.txt".into()),
+                    ..SystemPrompt::default()
+                },
+            ),
+        ];
+        for (option, value, expected) in &cases {
+            let Ok(Invocation::Interactive { system, .. }) = parsed(&[option, value]) else {
+                panic!("{option} did not parse as an interactive launch");
+            };
+            assert_eq!(&system, expected, "{option}");
+        }
+        let mut args = vec!["--model", "claude-opus-5-5", "--permission-mode", "default"];
+        for (option, value, _) in cases {
+            args.extend([option, value]);
+        }
+        let Ok(Invocation::Interactive { system, .. }) = parsed(&args) else {
+            panic!("combined launch did not parse");
+        };
+        assert_eq!(
+            system,
+            SystemPrompt {
+                replace: Some("Replace text".into()),
+                replace_file: Some("sp.txt".into()),
+                append: Some("Append text".into()),
+                append_file: Some("asp.txt".into()),
+            }
+        );
     }
 
     #[test]

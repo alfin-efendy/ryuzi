@@ -12,6 +12,7 @@ use crate::adapters::input::session::Opened;
 use crate::adapters::output::{mcp, process, profile, settings, temporary};
 use crate::application::chat::{Chat, Credential};
 use crate::application::workspace::{Opening, Profile};
+use crate::domain::context::SystemOptions;
 use crate::domain::permission;
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 
@@ -157,6 +158,7 @@ pub struct Launched {
     pub models: Models,
     pub key: Vec<EnvironmentKey>,
     pub permissions: permission::Launch,
+    pub system: SystemOptions,
     pub reopen: cli::Reopen,
     /// Bare `--resume` defers opening until the picker returns a selection.
     /// An unknown ID is reported after workspace trust (tty-resume-unknown-id).

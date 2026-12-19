@@ -62,12 +62,20 @@ fn main() -> ExitCode {
             slash_commands,
             model,
             permissions,
+            system,
             reopen,
             plugin_dirs,
             mcp_config,
             strict_mcp_config,
         }) => match open_workspace() {
             Some(opening) => {
+                let system = match system_options(&system, Entrypoint::Shell) {
+                    Ok(system) => system,
+                    Err(message) => {
+                        tui::name_console();
+                        return cli::refuse(&message, 1);
+                    }
+                };
                 let servers = match mcp::config(mcp_config.as_deref()) {
                     Ok(servers) => servers,
                     Err(message) => {
@@ -153,6 +161,7 @@ fn main() -> ExitCode {
                     models,
                     key,
                     permissions,
+                    system,
                     reopen,
                     opened,
                     plugin_dirs,
@@ -173,7 +182,7 @@ fn main() -> ExitCode {
             };
             // The system prompt options' files are read before anything else (fixtures/context/
             // system-prompt-options-print.json: a missing one ends the run with nothing left).
-            let system = match system_options(&options.system) {
+            let system = match system_options(&options.system, Entrypoint::Print) {
                 Ok(system) => system,
                 Err(message) => return cli::refuse(&message, 1),
             };
@@ -639,9 +648,13 @@ fn main() -> ExitCode {
 }
 
 /// The system prompt options with their files read: a file's text as it is, joined to the text
-/// option as the comparator joins them (fixtures/context/system-prompt-options-print.json). A
-/// missing file gives the measured line, with the path as given.
-fn system_options(system: &cli::SystemPrompt) -> Result<SystemOptions, String> {
+/// option as the comparator joins them (fixtures/context/system-prompt-options-print.json and
+/// system-prompt-options-shell.json). A missing file gives the measured line, with the absolute
+/// path in the shell and the path as given in print mode.
+fn system_options(
+    system: &cli::SystemPrompt,
+    entrypoint: Entrypoint,
+) -> Result<SystemOptions, String> {
     let read = |path: &Option<String>, what: &str| -> Result<Option<String>, String> {
         let Some(path) = path else {
             return Ok(None);
@@ -649,7 +662,13 @@ fn system_options(system: &cli::SystemPrompt) -> Result<SystemOptions, String> {
         match std::fs::read(path) {
             Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                Err(format!("Error: {what} file not found: {path}"))
+                let shown = match entrypoint {
+                    Entrypoint::Print => PathBuf::from(path),
+                    Entrypoint::Shell => std::path::absolute(path)
+                        .map(|path| instructions::normalize(&path))
+                        .unwrap_or_else(|_| PathBuf::from(path)),
+                };
+                Err(format!("Error: {what} file not found: {}", shown.display()))
             }
             Err(error) => Err(format!(
                 "Error reading {} file: {error}",
