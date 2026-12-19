@@ -8182,6 +8182,109 @@ fn print_bash_ended_by_a_signal_returns_the_measured_results() {
     }
 }
 
+#[test]
+#[cfg(windows)]
+fn print_bash_timeout_ends_descendants_and_releases_the_callers_pipes() {
+    let out = timed_out_tree(false);
+    assert!(out.contains(r#"Exit code 143\nCommand timed out after 3s"#));
+}
+
+#[test]
+#[cfg(windows)]
+fn print_background_bash_timeout_ends_descendants() {
+    let out = timed_out_tree(true);
+    assert!(out.contains("task_notification"), "{out}");
+}
+
+/// Like the Python alias in the incident, the PowerShell App Execution Alias can start
+/// outside Bash's job. Its child waits on stdin until killed. Bound that wait even on a
+/// broken build. Without the alias, exercise ordinary job inheritance with Windows PowerShell.
+#[cfg(windows)]
+fn timed_out_tree(background: bool) -> String {
+    use std::io::Read;
+    use std::sync::mpsc;
+    use std::thread;
+
+    let _turn = git_bash_turn();
+    let dirs = FreshDirs::new();
+    let mut alias = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+        .join("Microsoft/WindowsApps/pwsh.exe");
+    if !alias.is_file() {
+        alias = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    }
+    let command = r#""$TEST_SHELL" -NoProfile -NonInteractive -NoLogo -Command '
+$start = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot/System32/findstr.exe", "marker")
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+$start.RedirectStandardInput = $true
+$child = [Diagnostics.Process]::Start($start)
+[IO.File]::WriteAllText("pids", "$PID $($child.Id)")
+$child.WaitForExit(12000)
+$child.StandardInput.Close()'"#;
+    let input = json!({"command":command, "timeout":3000, "run_in_background":background});
+    let queue = dirs.harness().join("tree.sse");
+    fs::write(
+        &queue,
+        tool_use_script("msg_tree", "toolu_tree", "Bash", &input.to_string()),
+    )
+    .unwrap();
+    let mock =
+        MockProvider::start_with(dirs.harness(), &["--queue-events", queue.to_str().unwrap()]);
+    let mut child = dirs
+        .command(&[
+            "-p",
+            "Run the command.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--permission-mode",
+            "bypassPermissions",
+        ])
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", MODEL)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .envs(dirs.git_guard())
+        .env("TEST_SHELL", alias.to_string_lossy().replace('\\', "/"))
+        .env("POWERSHELL_TELEMETRY_OPTOUT", "1")
+        .env("POWERSHELL_UPDATECHECK", "Off")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    fn drain(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<String> {
+        let (send, recv) = mpsc::channel();
+        thread::spawn(move || {
+            let mut output = String::new();
+            pipe.read_to_string(&mut output).unwrap();
+            let _ = send.send(output);
+        });
+        recv
+    }
+    let stdout = drain(child.stdout.take().unwrap());
+    let stderr = drain(child.stderr.take().unwrap());
+    let status = child.wait().unwrap();
+    let out = stdout.recv_timeout(Duration::from_secs(2));
+    let err = stderr.recv_timeout(Duration::from_secs(2));
+    let pids = fs::read_to_string(dirs.workspace.join("pids"))
+        .unwrap_or_else(|e| panic!("{e}: {out:?} {err:?}"));
+    let alive: Vec<u32> = pids
+        .split_whitespace()
+        .map(|s| s.parse().unwrap())
+        .filter(|pid| !ryuzi_engine::adapters::output::process::gone(*pid))
+        .collect();
+    assert!(
+        alive.is_empty() && out.is_ok() && err.is_ok(),
+        "pids={pids} alive={alive:?} stdout EOF={} stderr EOF={}",
+        out.is_ok(),
+        err.is_ok()
+    );
+    assert!(status.success(), "{err:?}");
+    out.unwrap()
+}
+
 /// authorization/bash-process-control-print.json: a timeout above the 600000 ms maximum is
 /// accepted, standard error alone comes back as the result, the output limit is 30000
 /// characters, a first `sleep N` of 25 s or more is refused before it runs unless it runs in the
@@ -9727,6 +9830,261 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
                 .count(),
             2
         );
+    }
+
+    /// The case `name` of fixtures/background/task-records-print.json.
+    fn task_case(name: &str) -> Json {
+        let fixture = common::fixture("background/task-records-print.json");
+        let cases = fixture["cases"].array();
+        let case = cases.iter().find(|case| case["name"].str() == name);
+        case.unwrap_or_else(|| panic!("no case {name}")).clone()
+    }
+
+    /// The mock script of recorded queue entry `n` of `case`, with `{ws}` the workspace: its
+    /// text, or its tool uses in one reply.
+    fn task_script(case: &Json, n: usize, workspace: &Path) -> String {
+        let entry = &case["queue"][n];
+        let message = format!("msg_task_records_{n}");
+        let Some(calls) = entry.get("toolUses") else {
+            return common::mock::text_script(&message, entry["text"].str());
+        };
+        let place = quote(&workspace.to_string_lossy());
+        let place = &place[1..place.len() - 1];
+        let scripts: Vec<String> = calls
+            .array()
+            .iter()
+            .enumerate()
+            .map(|(index, call)| {
+                let input = call["input"].to_text().replace("{ws}", place);
+                tool_use_script(&message, call["id"].str(), call["name"].str(), &input)
+                    .replace(r#""index":0"#, &format!(r#""index":{index}"#))
+            })
+            .collect();
+        // One reply with every block: the first script's start, each script's block, and the
+        // first script's end.
+        let events = |script: &str| -> Vec<String> {
+            script
+                .split("\n\n")
+                .filter(|event| !event.is_empty())
+                .map(|event| format!("{event}\n\n"))
+                .collect()
+        };
+        let first = events(&scripts[0]);
+        let mut reply = first[0].clone();
+        for script in &scripts {
+            reply.extend(events(script)[1..4].iter().map(String::as_str));
+        }
+        reply.extend(first[4..].iter().map(String::as_str));
+        reply
+    }
+
+    /// Runs `case` with its recorded argv and local settings, the mock answering with the
+    /// recorded queue entries in Ryuzi's request order `order`.
+    fn replay_tasks(case: &Json, order: &[usize]) -> ToolRun {
+        let fixture = common::fixture("background/task-records-print.json");
+        let mut setup = setup(&case["localSettings"]["permissions"]);
+        if let Some(settings) = case.get("userSettings") {
+            setup.settings.push(("user", settings.to_text()));
+        }
+        if let Some(env) = case.get("env") {
+            let diff = env["CLAUDE_CODE_BASH_EDIT_DIFF"].str();
+            setup.env.push(("RYUZI_BASH_EDIT_DIFF", diff.to_owned()));
+        }
+        setup
+            .contents
+            .push(("ws/note.txt".to_owned(), b"NOTE-SEVENTEEN\n".to_vec()));
+        let argv = fixture["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let run = ToolRun::new(&argv, &setup, |workspace| {
+            order
+                .iter()
+                .map(|n| task_script(case, *n, workspace))
+                .collect()
+        });
+        assert_eq!(run.code(), Some(0), "{}", run.stderr());
+        assert_eq!(run.stderr(), "");
+        run
+    }
+
+    /// Compares `ours` with the recorded record `recorded` at `path`: the same members in the
+    /// same order, at every depth, each of the same JSON type. A recorded `{agentId}`, `{runId}`
+    /// or `{sessionId}` stands for one value of the run, the same wherever it stands; the other
+    /// masked strings, the text a Model wrote or the comparator derived from a call's input, and
+    /// counts and durations are compared by type (the fixture's normalizations); every other
+    /// string and every flag is compared by value.
+    fn assert_shaped(ours: &Json, recorded: &Json, path: &str, bound: &mut Vec<(String, String)>) {
+        let derived = ["summary", "output_file", "task_progress.description"];
+        match (ours, recorded) {
+            (Json::Object(ours), Json::Object(recorded)) => {
+                let keys = |members: &[(String, Json)]| -> Vec<String> {
+                    members.iter().map(|(name, _)| name.clone()).collect()
+                };
+                assert_eq!(keys(ours), keys(recorded), "members of {path}");
+                for ((name, ours), (_, recorded)) in ours.iter().zip(recorded) {
+                    assert_shaped(ours, recorded, &format!("{path}.{name}"), bound);
+                }
+            }
+            (Json::Array(ours), Json::Array(recorded)) => {
+                assert_eq!(ours.len(), recorded.len(), "items of {path}");
+                for (n, (ours, recorded)) in ours.iter().zip(recorded).enumerate() {
+                    assert_shaped(ours, recorded, &format!("{path}[{n}]"), bound);
+                }
+            }
+            (_, Json::String(mask)) if mask == "{epochMs}" => {
+                assert!(ours.integer() > 0, "{path}");
+            }
+            (Json::String(ours), Json::String(recorded)) => {
+                if ["{agentId}", "{runId}", "{sessionId}"].contains(&recorded.as_str()) {
+                    match bound.iter().find(|(mask, _)| mask == recorded) {
+                        Some((_, value)) => assert_eq!(ours, value, "{path}"),
+                        None => bound.push((recorded.clone(), ours.clone())),
+                    }
+                } else if !(recorded.starts_with('{') && recorded.ends_with('}'))
+                    && !derived.iter().any(|end| path.ends_with(end))
+                {
+                    assert_eq!(ours, recorded, "{path}");
+                }
+            }
+            (Json::Number(_), Json::Number(_)) => {}
+            (ours, recorded) => assert_eq!(ours, recorded, "{path}"),
+        }
+    }
+
+    /// The system records of `case` replayed in Ryuzi's request order `order`: those of the
+    /// recording, in its order, each shaped as the recorded one; the subtypes the recording shows
+    /// absent from stdout are not written. Returns the run's records.
+    fn assert_task_case(name: &str, order: &[usize]) -> Vec<Json> {
+        let case = task_case(name);
+        let run = replay_tasks(&case, order);
+        let records = records(&run);
+        let expect = &case["expect"];
+        assert_eq!(
+            run.requests.len() as i64,
+            expect["providerRequests"].integer(),
+            "{name}"
+        );
+        let created = match name {
+            "fg-write" => Some(("written.txt", "WRITTEN\n")),
+            "fg-bash" | "fg-bash-diff" | "fg-two" | "fg-pair" => Some(("made.txt", "MADE\n")),
+            "bg-bash" => Some(("made.txt", "MADE\nMADE\n")),
+            _ => None,
+        };
+        if let Some((file, contents)) = created {
+            let actual = fs::read_to_string(run.dirs.workspace.join(file)).unwrap();
+            assert_eq!(actual.replace("\r\n", "\n"), contents, "{name}");
+        }
+        let system: Vec<&Json> = records
+            .iter()
+            .filter(|record| record["type"].str() == "system")
+            .collect();
+        let kinds: Vec<String> = system
+            .iter()
+            .map(|record| format!("system/{}", record["subtype"].str()))
+            .collect();
+        assert_eq!(
+            kinds,
+            expect["systemSequence"].strings(),
+            "{}",
+            run.stdout()
+        );
+        let mut bound = Vec::new();
+        let later = system
+            .iter()
+            .filter(|record| record["subtype"].str() != "init");
+        for (ours, recorded) in later.zip(expect["systemRecords"].array()) {
+            let subtype = recorded["subtype"].str();
+            assert_shaped(ours, recorded, subtype, &mut bound);
+        }
+        for absent in expect["absentFromStdout"].strings() {
+            assert!(!kinds.contains(&format!("system/{absent}")), "{absent}");
+        }
+        records
+    }
+
+    /// The task_progress records of `records`: the sub-agent's tool uses so far and its last
+    /// tool's name in each.
+    fn progress(records: &[Json]) -> Vec<(i64, String)> {
+        records
+            .iter()
+            .filter(|record| record.get("subtype").map(Json::str) == Some("task_progress"))
+            .map(|record| {
+                let usage = &record["usage"];
+                (
+                    usage["tool_uses"].integer(),
+                    record["last_tool_name"].str().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    /// A foreground task names its output independently of creating the empty file
+    /// (chunk-aqsawjv1.js, Sk, and chunk-7667f2b3.js, Ay and P4a).
+    #[test]
+    fn a_foreground_task_names_its_output_when_creation_fails() {
+        let case = task_case("fg-read");
+        let mut setup = setup(&case["localSettings"]["permissions"]);
+        setup.files.push(("root/blocked", "regular file"));
+        setup.files.push(("ws/note.txt", "NOTE-SEVENTEEN\n"));
+        setup
+            .env
+            .push(("RYUZI_TMPDIR", "{root}/blocked".to_owned()));
+        let run = ToolRun::new(&STREAM_JSON, &setup, |ws| {
+            (0..4).map(|n| task_script(&case, n, ws)).collect()
+        });
+        assert_eq!(run.code(), Some(0), "{}", run.stderr());
+        assert_eq!(run.stderr(), "");
+        let stream = records(&run);
+        let notification = stream
+            .iter()
+            .find(|record| record.get("subtype").map(Json::str) == Some("task_notification"))
+            .unwrap();
+        assert_eq!(notification["status"].str(), "completed");
+        let file = Path::new(notification["output_file"].str());
+        assert!(file.starts_with(run.dirs.harness().join("blocked/ryuzi")));
+        let suffix = Path::new(notification["session_id"].str())
+            .join("tasks")
+            .join(format!("{}.output", notification["task_id"].str()));
+        assert!(file.ends_with(suffix));
+    }
+
+    /// A foreground sub-agent that reads a file: its start, one task_progress for its Read, its
+    /// change and its notification, with no list of background tasks
+    /// (fixtures/background/task-records-print.json, fg-read).
+    #[test]
+    fn a_foreground_sub_agents_tool_use_writes_task_progress() {
+        let records = assert_task_case("fg-read", &[0, 1, 2, 3]);
+        assert_eq!(progress(&records), [(1, "Read".to_owned())]);
+    }
+
+    /// A foreground sub-agent's two replies with one call each, and one reply with two calls:
+    /// one task_progress per tool use, counting them (fg-two and fg-pair).
+    #[test]
+    fn each_tool_use_of_a_sub_agent_writes_its_own_task_progress() {
+        for name in ["fg-two", "fg-pair"] {
+            let order: Vec<usize> = (0..task_case(name)["queue"].array().len()).collect();
+            let records = assert_task_case(name, &order);
+            let expected = [(1, "Read".to_owned()), (2, "Bash".to_owned())];
+            assert_eq!(progress(&records), expected, "{name}");
+        }
+    }
+
+    /// A background sub-agent's tool use writes task_progress between its start and its end, as
+    /// the comparator's does. Ryuzi runs the sub-agent once the Turn has ended, so its requests
+    /// come after the main conversation's, where the recording's raced (bg-read).
+    #[test]
+    fn a_background_sub_agents_tool_use_writes_task_progress() {
+        let records = assert_task_case("bg-read", &[0, 1, 3, 2, 4, 5]);
+        assert_eq!(progress(&records), [(1, "Read".to_owned())]);
+    }
+
+    /// A sub-agent whose Bash or Write call creates a file writes no subagent_file_changes
+    /// record, even with the Bash edit diff enabled. No run writes task_summary or agents_killed.
+    #[test]
+    fn a_sub_agents_file_change_writes_no_file_change_or_summary_record() {
+        assert_task_case("fg-bash", &[0, 1, 2, 3]);
+        assert_task_case("fg-bash-diff", &[0, 1, 2, 3]);
+        assert_task_case("fg-write", &[0, 1, 2, 3]);
+        assert_task_case("bg-bash", &[0, 1, 3, 2, 4, 5]);
     }
 }
 

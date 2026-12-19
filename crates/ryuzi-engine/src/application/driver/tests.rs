@@ -293,6 +293,7 @@ fn until_end(
 
 fn name(event: &Event) -> String {
     match event {
+        Event::Requesting => "Requesting".into(),
         Event::CompactionStarted => "CompactionStarted".into(),
         Event::CompactionFinished(_) => "CompactionFinished".into(),
         Event::Delta(_) => "Delta".into(),
@@ -311,14 +312,18 @@ fn name(event: &Event) -> String {
         Event::Stopped(_) => "Stopped".into(),
         Event::Began(began) => format!("Began({})", began.task.id),
         Event::Ended(ended) => format!("Ended({})", ended.ended.task.id),
+        Event::Delegated(task) => format!("Delegated({})", task.task.id),
+        Event::Progress(progress) => format!("Progress({})", progress.tool.id),
         Event::TakePrompts(_) => "TakePrompts".into(),
         Event::Unrecorded(_) => "Unrecorded".into(),
         Event::Part(_) => "Part".into(),
         Event::Fallback(model) => format!("Fallback({model})"),
         Event::StopBlock(text) => format!("StopBlock({text})"),
         Event::StopCapped(text) => format!("StopCapped({text})"),
+        Event::StopHookError => "StopHookError".into(),
         Event::Reminded(text) => format!("Reminded({text})"),
         Event::Hook(hook) => format!("Hook({})", hook.name),
+        Event::ToolUseSummary { summary, .. } => format!("ToolUseSummary({summary})"),
         Event::End { .. } => "End".into(),
     }
 }

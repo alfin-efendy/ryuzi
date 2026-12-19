@@ -3,8 +3,8 @@ id: f02-terminal-interaction/00
 type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
-approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval under R21)"
-approved_digest: "sha256:47a19d2b77b564ed8b2b4570a1a8aa5d8f2a05ce0910007ae4f3faf986f5c060"
+approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: follow-ups from the old clones, owner 2026-12-19)"
+approved_digest: "sha256:701e242f7a4ac7397746d0c465328a448bd0a2c45e877a5a6a1538c83696e74b"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
 spec_digest: "sha256:25a1ca9d8d9f4d61214efd0ee3bd6caa07f69cf9e83ae984692ff588c22a3880"
 method: flow
@@ -60,6 +60,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 1 | 38 The question dialog pages through its questions | story | none | M | low | review |
 | 1 | 39 The screen diagnostic variables log frame timing and record the terminal | story | none | S | low | review |
 | 1 | 40 Mobile push, the feedback survey, push-to-talk and cloud artifacts | story | none | M | low | review |
+| 1 | 41 Give 16 environment variables one owner each in the surface lists | task | none | S | low | review |
 | 2 | 03 A key runs the action its context binds it to | story | 02 | M | medium | review |
 | 2 | 16 The classic renderer offers fullscreen and a failed start turns it off | story | 15 | M | medium | review |
 | 2 | 18 Custom themes and the highlighting toggle work | story | 17 | M | low | review |
@@ -82,7 +83,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 5 | 27 The mouse selects and copies text in the fullscreen renderer | story | 03, 26 | M | medium | review |
 | 5 | 31 /statusline sets up the status line and subagentStatusLine draws a line for each sub-agent | story | 30 | M | medium | review |
 
-5 waves; at most 19 tickets to build at the same time.
+5 waves; at most 20 tickets to build at the same time.
 
 ## Coverage
 
@@ -116,7 +117,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R27 | 30 |
 | R28 | 31 |
 | R29 | 31 |
-| R30 | 32 |
+| R30 | 32, 41 |
 | R31 | 33 |
 | R32 | 34 |
 | R33 | 34 |
@@ -149,8 +150,8 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R60 | 01 |
 | R61 | 14 |
 | R62 | 01 |
-| R63 | 37 |
-| R64 | 37 |
+| R63 | 37, 41 |
+| R64 | 37, 41 |
 | R65 | 38 |
 | R66 | 39 |
 | R67 | 13 |

@@ -18,6 +18,11 @@ pub enum Step<'a> {
     /// delivers. A background sub-agent ended: its notification is the prompt of a Turn of its
     /// own.
     Ended(&'a Notification),
+    /// Under print mode's entrypoint: a foreground Agent call's sub-agent starts, without an end
+    /// in its `launched`, or ended, with it; the call's Answered follows.
+    Delegated(&'a Background),
+    /// Under print mode's entrypoint: a sub-agent's reply asked for this tool use.
+    Progress(&'a agent::Progress),
     /// A call ran or was refused: its result, and how it is reported.
     Answered(&'a ToolUse, &'a ToolResult, &'a Report),
     /// The read that just ran attached these files, named relative to the working directory.

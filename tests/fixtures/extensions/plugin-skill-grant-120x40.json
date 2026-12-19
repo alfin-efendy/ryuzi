@@ -1,0 +1,477 @@
+{
+  "case": "plugin-skill-grant-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "9cd1ec57-7532-46a4-b328-7cf6a3edd9a5",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set, alternate screen",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Inside a command sandbox with a fresh home, profile, application data, temporary directory and trusted workspace {ws} per run. The plugin directory is a sibling of {ws}. No permission rules or project settings are seeded.",
+    "The profile's .claude.json sets hasCompletedOnboarding to true, lastOnboardingVersion to 2.1.337, approves the dummy key's last 20 characters in customApiKeyResponses and sets projects[{wsFwd}].hasTrustDialogAccepted to true. User settings in {profileDir}\\settings.json are {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The offline harness uses a loopback mock Provider and a dead loopback proxy. PATH contains system32, Windows, Wbem and WindowsPowerShell. GIT_SSH_COMMAND names the Git shell and a local SSH stub.",
+    "Wait for the composer before start. Pause 1500 ms after each wait before taking the snapshot. Title requests receive ok outside the queue. The queue is identical in both runs. Requests and replays below describe run-2. For run-1 remove 8 from replayedIn and replace the request field of provider.scripts[4] with \"unused\": true."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse"
+    ],
+    "scripts": [
+      {
+        "messageId": "msg_ps-load",
+        "toolUse": {
+          "id": "ps-load",
+          "name": "Skill",
+          "input": {
+            "skill": "scope-probe:writer",
+            "args": "SKILL_ARG"
+          }
+        },
+        "request": 2,
+        "replayedIn": [
+          3,
+          4,
+          6,
+          8
+        ]
+      },
+      {
+        "messageId": "msg_ps-inside",
+        "toolUse": {
+          "id": "ps-inside",
+          "name": "Write",
+          "input": {
+            "file_path": "{ws}\\inside.txt",
+            "content": "SKILL_INSIDE"
+          }
+        },
+        "request": 3,
+        "replayedIn": [
+          4,
+          6,
+          8
+        ]
+      },
+      {
+        "messageId": "msg_p29_grant_1",
+        "text": "SKILL_TURN_END",
+        "request": 4,
+        "replayedIn": [
+          6,
+          8
+        ]
+      },
+      {
+        "messageId": "msg_ps-after",
+        "toolUse": {
+          "id": "ps-after",
+          "name": "Write",
+          "input": {
+            "file_path": "{ws}\\after.txt",
+            "content": "SKILL_AFTER"
+          }
+        },
+        "request": 6,
+        "replayedIn": [
+          8
+        ]
+      },
+      {
+        "messageId": "msg_p29_grant_2",
+        "text": "SKILL_DONE",
+        "request": 8
+      }
+    ]
+  },
+  "contributions": {
+    "../plugin/.claude-plugin/plugin.json": "{\"name\": \"scope-probe\", \"version\": \"1.0.0\"}",
+    "../plugin/skills/writer/SKILL.md": "---\nname: writer\ndescription: PLUGIN_SKILL_DESC\nallowed-tools: Write\n---\nPLUGIN_SKILL_BODY $ARGUMENTS\n"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--plugin-dir",
+    "../plugin",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "launches": [
+    {
+      "name": "plugin-skill-grant",
+      "steps": [
+        {
+          "input": {
+            "text": "LOAD_PLUGIN_SKILL",
+            "then": [
+              "Enter"
+            ]
+          },
+          "snapshot": "skill-approval",
+          "rows": {
+            "6": "❯ LOAD_PLUGIN_SKILL",
+            "8": "● Skill(scope-probe:writer)",
+            "26": " Use skill \"scope-probe:writer\"?",
+            "30": " PLUGIN_SKILL_DESC",
+            "35": "   2. Yes, and don't ask again for scope-probe:writer in",
+            "36": "      {ws}"
+          },
+          "cursorVisible": false,
+          "inverse": [],
+          "note": "Row 27 matches fixtures/extensions/skill-allowed-tools-question-120x40.json launches[0].steps[0].rows[28]. Rows 25, 29, 31, 33, 34, 37 and 39 match fixtures/authorization/grep-glob-default-mode-120x40.json cases[3].steps[0].rows at 27, 30, 32, 34, 35, 37 and 39 respectively. Choice 2 wraps before the 72-character path."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "snapshot": "inside-action",
+          "rows": {
+            "11": "● Write(inside.txt)",
+            "12": "  ⎿ \u00a0Wrote 1 line to inside.txt",
+            "13": "      1 SKILL_INSIDE",
+            "15": "● SKILL_TURN_END",
+            "17": "✻ Worked for 1s · done {clock}"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "Enter chooses 1. Yes. Rows 6 and 8 remain. Row 9 matches fixtures/extensions/skill-allowed-tools-question-120x40.json launches[0].steps[1].rows[9]. No file question appeared before SKILL_TURN_END. Row 17 in run-1 was '✻ Churned for 0s · done {clock}'."
+        },
+        {
+          "input": {
+            "text": "AFTER_PLUGIN_SKILL",
+            "then": [
+              "Enter"
+            ]
+          },
+          "snapshot": "later-action",
+          "rows": {
+            "19": "❯ AFTER_PLUGIN_SKILL",
+            "21": "● Write(after.txt)",
+            "28": " after.txt",
+            "31": "  1 SKILL_AFTER",
+            "34": " Do you want to create after.txt?"
+          },
+          "cursorVisible": false,
+          "inverse": [],
+          "note": "The first Turn remains visible. Rows 26, 27, 30, 32, 35, 36, 37 and 39 match fixtures/authorization/plan-mode-questions-120x40.json questions.start-write at the same indexes."
+        },
+        {
+          "input": {
+            "keys": [
+              "3"
+            ]
+          },
+          "snapshot": "after-later",
+          "rows": {
+            "22": "  ⎿ \u00a0Rejected write to after.txt",
+            "23": "      1 SKILL_AFTER"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "3 selects No without Enter. The composer returns. No request follows the rejection alone. In run-1 the optional 30000 ms wait for SKILL_DONE did not match. Run-1 exits after this snapshot. Run-2 waits for Rejected write or SKILL_DONE and continues."
+        },
+        {
+          "input": {
+            "text": "AFTER_DENY",
+            "then": [
+              "Enter"
+            ]
+          },
+          "snapshot": "after-deny-done",
+          "rows": {
+            "25": "❯ AFTER_DENY",
+            "27": "● SKILL_DONE",
+            "29": "✻ Brewed for 0s · done {clock}"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "Run-2 only. Rows 19 and 21 through 23 remain. The third submission sends the rejection with the new prompt."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "providerRequests": 8,
+      "exit": "Both runs exited with code 0 after Ctrl+C twice. Run-1 has six requests and skips steps[4]."
+    }
+  ],
+  "expected": {
+    "start": "fixtures/extensions/skill-tool-and-slash-120x40.json expected.start.rows plus launches[0].steps[0].rows[35] and [39] from that fixture.",
+    "titleRequests": {
+      "request": [
+        1,
+        5,
+        7
+      ],
+      "form": "Model, tools and outputConfig match fixtures/selection/session-naming-key-form-120x40.json cases[0].steps[1].requestsByKeyForm.api03[0]. System lengths match fixtures/extensions/skill-allowed-tools-question-120x40.json expected.titleRequests.system[].text. The prompts are LOAD_PLUGIN_SKILL, AFTER_PLUGIN_SKILL and, in run-2 only, AFTER_DENY.",
+      "messages[0].content[0].text": [
+        218,
+        219,
+        211
+      ]
+    },
+    "toolsOffered": "Requests 2, 3, 4, 6 and 8 match fixtures/extensions/skill-tool-and-slash-120x40.json expected.toolsOffered.",
+    "descriptionLengths": "fixtures/extensions/skill-front-matter-120x40.json expected.descriptionLengths on each main request. No case markers occur in tools.",
+    "inputTypes": {
+      "Skill": "fixtures/extensions/skill-tool-and-slash-120x40.json expected.definitions[0]",
+      "Write": "fixtures/authorization/subagent-write-modes-120x40.json expected.inputTypes.Write. Both properties are required and additionalProperties is false."
+    },
+    "requests": [
+      {
+        "request": 2,
+        "system[].text": [
+          70,
+          57,
+          7392
+        ],
+        "messages[0].content[0]": "The attribution reminder in fixtures/extensions/skill-allowed-tools-question-120x40.json expected.requests[0].messages[0].content[0] (580 characters).",
+        "messages[0].content[1]": {
+          "type": "text",
+          "text": "LOAD_PLUGIN_SKILL"
+        },
+        "messages[1].content[0]": {
+          "role": "system",
+          "type": "text",
+          "characters": 10410,
+          "listing": [
+            "- scope-probe:writer: PLUGIN_SKILL_DESC"
+          ]
+        },
+        "note": "PLUGIN_SKILL_BODY and SKILL_ARG are absent. Neither the reminder nor the system array contains case markers."
+      },
+      {
+        "request": 3,
+        "messages[2].content[0]": "The Skill call from the reply to request 2, including input.args SKILL_ARG.",
+        "messages[3]": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "ps-load",
+              "content": "Launching skill: scope-probe:writer"
+            },
+            {
+              "type": "text",
+              "text": "Base directory for this skill: {home}\\plugin\\skills\\writer\n\nPLUGIN_SKILL_BODY SKILL_ARG\n",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        },
+        "note": "The result is 35 characters and omits is_error. The following text is 151 characters, including the final LF."
+      },
+      {
+        "request": 4,
+        "messages[4].content[0]": "The Write call from the reply to request 3.",
+        "messages[5].content[0]": {
+          "role": "user",
+          "tool_use_id": "ps-inside",
+          "type": "tool_result",
+          "content": {
+            "startsWith": "File created successfully at: {ws}\\inside.txt",
+            "chars": 179,
+            "rest": "A space and a 65-character parenthetical about reading the file, as in fixtures/authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1."
+          },
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        },
+        "note": "The result omits is_error."
+      },
+      {
+        "request": 6,
+        "messages[6].content[0]": {
+          "type": "text",
+          "text": "SKILL_TURN_END"
+        },
+        "messages[7].content[0]": {
+          "type": "text",
+          "text": "AFTER_PLUGIN_SKILL",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        },
+        "note": "This first main request of the next Turn still carries PLUGIN_SKILL_DESC in messages[1].content, SKILL_ARG in messages[2].content[0].input.args and PLUGIN_SKILL_BODY with SKILL_ARG in messages[3].content[1].text. The result for ps-inside remains at messages[5].content[0]."
+      },
+      {
+        "request": 8,
+        "messages[8].content[0]": "The Write call from the reply to request 6.",
+        "messages[9]": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": {
+                "startsWith": "The user doesn't want to proceed with this tool use.",
+                "chars": 225,
+                "rest": "The rejection matches the first 151 characters of fixtures/authorization/edit-write-remaining-120x40.json $.expected.denial.content. One space and 73 characters of guidance follow."
+              },
+              "is_error": true,
+              "tool_use_id": "ps-after"
+            },
+            {
+              "type": "text",
+              "text": "fixtures/authorization/grep-glob-default-mode-120x40.json expected.marker (43 characters including LF)."
+            },
+            {
+              "type": "text",
+              "text": "AFTER_DENY",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        },
+        "note": "Run-2 only. The prior prompt is now the string messages[7].content. The reply is SKILL_DONE."
+      }
+    ],
+    "note": "Requests 3, 4, 6 and 8 retain the system text lengths and reminder from request 2. The environment text becomes the same string at messages[1].content. Each main request retains earlier calls and results. In journalUserRecords, tool_use_id identifies the result in message.content[0]. The skill body and the successful write result lose cache_control on replay.",
+    "journalUserRecords": [
+      {
+        "keys": "fixtures/extensions/skill-tool-and-slash-120x40.json launches[1].expect.journalUserRecords[0].keys",
+        "tool_use_id": "ps-load",
+        "toolUseResult": {
+          "success": true,
+          "commandName": "scope-probe:writer",
+          "allowedTools": [
+            "Write"
+          ]
+        },
+        "toolResultScreened": false,
+        "permissionDecision": "fixtures/authorization/edit-prompt-120x40.json $.cases[1].expect.transcriptDecisions[1]"
+      },
+      {
+        "keys": "fixtures/extensions/skill-tool-and-slash-120x40.json launches[1].expect.journalBodyKeys",
+        "sourceToolUseID": "ps-load",
+        "message": "The separate user record holds the text in request 3 at messages[3].content[1]."
+      },
+      {
+        "keys": "fixtures/extensions/skill-tool-and-slash-120x40.json launches[1].expect.journalUserRecords[0].keys",
+        "tool_use_id": "ps-inside",
+        "toolUseResult": {
+          "type": "create",
+          "filePath": "{ws}\\inside.txt",
+          "content": "SKILL_INSIDE",
+          "structuredPatch": [],
+          "originalFile": null,
+          "userModified": false
+        },
+        "toolResultScreened": false,
+        "permissionDecision": {
+          "decision": "accept",
+          "source": "config",
+          "reasonType": "rule",
+          "ruleSource": "command"
+        }
+      },
+      {
+        "keys": "fixtures/extensions/pretooluse-ask-with-allow-rule-120x40.json expected.transcriptKeys[0]",
+        "tool_use_id": "ps-after",
+        "note": "Both runs record the denial and the separate interruption record of fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json expected.transcript.rejectedEmpty. The interruption has the keys in fixtures/extensions/pretooluse-ask-with-allow-rule-120x40.json expected.transcriptKeys[1]."
+      }
+    ],
+    "captureStderr": "",
+    "stepFailures": [],
+    "network": "No non-loopback endpoint observed.",
+    "processes": "None left."
+  },
+  "entriesAfterExit": {
+    "workspace": {
+      "inside.txt": "SKILL_INSIDE",
+      "after.txt": "absent"
+    },
+    "profile": "The entries in fixtures/extensions/skill-tool-and-slash-120x40.json expected.entriesAfterExit.profile plus file-history/, file-history/{sessionId}/ and file-history/{sessionId}/{pathHash16}@v2. The file contains the same 12 bytes as inside.txt, without a newline.",
+    "permissions": "No permissions.allow was added. The profile settings.json retains only theme and disableAutoMode. No profile settings.local.json or workspace .claude/settings.json or .claude/settings.local.json exists."
+  },
+  "identity": {
+    "substitutions": {
+      "profile": "fixtures/extensions/plugin-dir-hook-data-print.json identity.substitutions.profile",
+      "pluginDirectory": "fixtures/extensions/plugin-dir-hook-data-print.json identity.substitutions.pluginDirectory",
+      "header": "fixtures/extensions/skill-tool-and-slash-120x40.json identity.substitutions.header",
+      "branding": "Claude in skill-approval row 27 names the assistant, as in fixtures/extensions/skill-allowed-tools-question-120x40.json identity.substitutions.branding."
+    },
+    "undecided": {
+      "provider": "fixtures/extensions/plugin-dir-hook-data-print.json identity.provider",
+      "models": "The title requests also carry the comparator's model ID.",
+      "skillText": "fixtures/extensions/skill-allowed-tools-question-120x40.json identity.undecided.skillText"
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {ws} is {home}\\ws, {wsFwd} uses forward slashes and {profileDir} is {home}\\profile. Contribution keys are relative to {ws} with forward slashes. Absolute paths use backslashes except for {wsFwd} and the Git shell and SSH stub paths {gitSh} and {sshStub}.",
+    "{dummyKey} replaces the dummy API key. {mockPort} and {proxyPort} replace the loopback mock and dead proxy ports. {wtSession} replaces WT_SESSION.",
+    "Provider args describe replay. Each script corresponds to one six-event queue file in order. request is the one-based capture sequence number answered. replayedIn lists later requests carrying that assistant block. Message, block and tool indexes start at zero. Lengths count Unicode characters before path substitution. Prose lengths describe these captures only.",
+    "{sessionId}, {projectKey}, {epochMs} and {pathHash16} replace the session identifier, workspace directory key, backup timestamp and 16 hexadecimal digits of the file path hash.",
+    "Rows are zero-based with trailing ASCII spaces removed. Keep leading spaces and U+00A0 after '⎿ '. Inverse spans give row, first column and exclusive end column. The full-width solid and dashed rules are 120 copies of ─ and ╌ respectively.",
+    "Compare the listed and referenced rows. {clock} replaces the time of day. Activity verbs and durations on rows 17 and 29 are observations only. After each return to the composer, rows 36 through 38 match start and row 39 matches fixtures/authorization/mode-cycle-no-auto-120x40.json steps[7].rows[39]."
+  ],
+  "coverage": "Two runs of plugin-skill-grant inside a command sandbox agreed on the questions, choices, first six requests by role, markers and result positions, journal decisions, files and unchanged permission settings. Both approved the skill once, wrote inside.txt without another question and rejected after.txt on the next Turn. Run-1 ended with SKILL_DONE unused. Only run-2 submitted AFTER_DENY and captured requests 7 and 8. No repeat of that follow-up. The persistent choice and approval of the later write were not exercised."
+}

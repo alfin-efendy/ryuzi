@@ -2,7 +2,7 @@
 id: f01-cli-and-print/02
 type: story
 title: "Parser shapes match their recorded fixtures"
-status: in-progress
+status: done
 blocked_by: []
 covers: [R4, R8, R9]
 areas: [cli/parser-fixtures]

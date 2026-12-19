@@ -227,6 +227,7 @@ impl Local {
                 if stopped.load(Ordering::Acquire)
                     || timeout.is_some_and(|limit| started.elapsed() >= limit)
                 {
+                    waiting.end();
                     let _ = child.kill();
                     break bash::BACKGROUND_TIMEOUT;
                 }
@@ -1083,6 +1084,11 @@ impl Effects for Local {
             .map_err(|error| error.to_string())
     }
 
+    fn agent_output_path(&self, id: &str, cwd: &Path, session: &str) -> Option<PathBuf> {
+        let folder = self.workspace_output(cwd)?.join(session).join("tasks");
+        Some(folder.join(format!("{id}.output")))
+    }
+
     /// The next background command that ended, from the channel its thread reports on.
     fn ended_task(&mut self, wait: Option<Duration>) -> Option<(String, i32)> {
         let (id, code) = match wait.filter(|_| !self.tasks.is_empty()) {
@@ -1302,6 +1308,9 @@ impl Effects for Local {
     }
 }
 
+#[cfg(windows)]
+mod descendants;
+
 /// A Windows job that holds a command's process tree, so that it can be ended at once: the
 /// command joins it before its first instruction runs, and the job ends every process in it when
 /// its last handle closes, so a crash of Ryuzi ends the tree too.
@@ -1459,6 +1468,7 @@ pub(super) mod job {
     /// Ends every process in the job whose handle is `job`.
     pub fn end(job: usize) {
         if job != 0 {
+            super::descendants::end_outside_job(job as *mut c_void);
             // SAFETY: the caller holds the job open; ending an empty job does nothing.
             unsafe { TerminateJobObject(job as *mut c_void, 1) };
         }

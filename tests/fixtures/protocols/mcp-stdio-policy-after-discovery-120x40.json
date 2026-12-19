@@ -1,0 +1,285 @@
+{
+  "case": "mcp-stdio-policy-after-discovery-120x40",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "fed341b7-0d2a-45e5-b098-54a0ac0f9118",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Inside a command sandbox with an isolated home, profile, app data, temporary directory and trusted workspace. The working directory is {ws}. The mock Provider uses loopback. Both proxies point to an unused loopback port. Telemetry is off.",
+    "The first backup of {profile}\\.claude.json has projects[\"{wsForward}\"].hasTrustDialogAccepted true and records hasCompletedOnboarding true, lastOnboardingVersion \"2.1.337\" and an approved 20-character key suffix.",
+    "User settings are in {profile}\\settings.json. The stdio peer script is in {root}. Its log is {root}\\out\\mcp_peer.log.",
+    "Win32 input records at 120 by 40. Title requests receive ok without consuming a queued reply.",
+    "Each file matching {root}\\out\\queue-*.sse holds one six-event reply with output_tokens 5. Each script gives the number of the request it answers, counting all requests from 1.",
+    "There is no initial allow rule. Between the two prompts the selection in /mcp is Disable in this project."
+  ],
+  "settings": {"theme": "auto", "disableAutoMode": "disable"},
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse", "--queue-events", "queue-4.sse"],
+    "argsNote": "Replay arguments for the captured queue and the fixed title reply. The mock command line was not logged.",
+    "scripts": [
+      {
+        "messageId": "msg_pp-search",
+        "tool": "ToolSearch",
+        "id": "pp-search",
+        "input": {"query": "select:mcp__probe__echo"},
+        "request": 2
+      },
+      {"messageId": "msg_pp_disc", "text": "DISCOVERY_DONE", "request": 3},
+      {
+        "messageId": "msg_pp-old",
+        "tool": "mcp__probe__echo",
+        "id": "pp-old",
+        "input": {"text": "OLD_REFERENCE"},
+        "request": 5
+      },
+      {"messageId": "msg_pp_done", "text": "POLICY_DONE", "request": 6}
+    ]
+  },
+  "peer": {
+    "tool": "{root}\\mcp_peer_p31a.py",
+    "clientDescriptionCharacters": "fixtures/protocols/mcp-stdio-list-changed-print.json peer.clientDescriptionCharacters for each process",
+    "config": {
+      "mcpServers": {
+        "probe": {
+          "command": "{python}",
+          "args": ["-I", "{root}\\mcp_peer_p31a.py", "{root}\\out\\mcp_peer.log", "echo_plain"]
+        }
+      }
+    },
+    "configNote": "{ws}\\mcp-config.json.",
+    "initialize": "fixtures/protocols/mcp-stdio-list-changed-print.json peer.serverInfo and peer.protocolVersion. No instructions. Only the tools capability is present.",
+    "capabilities": {"tools": {}},
+    "tools": [
+      "The tools/list reply for id 1 contains only echo. See fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json peerTranscript.lines[6] result.tools[0] for the required string text and inputSchema."
+    ],
+    "descriptionCharacters": [19],
+    "descriptionNote": "Length of result.tools[0].description in the reply to tools/list id 1."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "HOME": "{root}",
+    "USERPROFILE": "{root}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "APPDATA": "{root}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{root}\\AppData\\Local",
+    "TEMP": "{root}\\temp",
+    "TMP": "{root}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshGuard}"
+  },
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--permission-mode", "default", "--mcp-config", "mcp-config.json", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "After Disable in this project, the request still included the echo definition. The call failed without a permission prompt or a peer invocation.",
+  "steps": [
+    {
+      "input": {
+        "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"],
+        "timeoutMs": 90000,
+        "required": true,
+        "then": "1500 ms"
+      },
+      "note": "At start, row 3 spells the workspace ~\\ws as in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[0].observed.launches[0].steps[0].rows[3]. Rows 35–39 match fixtures/protocols/mcp-stdio-tool-permission-120x40.json steps[0].rows."
+    },
+    {
+      "input": {
+        "text": "DISCOVER_PEER",
+        "keys": ["Enter"],
+        "waitFor": "DISCOVERY_DONE",
+        "timeoutMs": 60000,
+        "required": true,
+        "then": "1500 ms"
+      },
+      "rows": {"6": "❯ DISCOVER_PEER", "8": "● DISCOVERY_DONE"}
+    },
+    {"input": {"text": "/mcp", "then": "1500 ms"}},
+    {
+      "input": {"keys": ["Enter"], "then": "2000 ms"},
+      "rows": {"35": "  ❯ ✔ probe   1 tool"},
+      "note": "At mcp-enter, panel rows 30–32, 34, 37 and 39 match fixtures/protocols/mcp-panel-authenticate-120x40.json steps[2].rows."
+    },
+    {
+      "input": {"keys": ["Enter"], "then": "2000 ms"},
+      "rows": {"32": "  Capabilities:     1 tool"},
+      "note": "At server-enter, rows 27, 30, 31, 34 and 35 match fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json steps[3].rows."
+    },
+    {
+      "input": {"keys": ["Down"], "then": "800 ms"},
+      "note": "The down-1 selection matches fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json steps[4].rows."
+    },
+    {
+      "input": {"keys": ["Down"], "then": "800 ms"},
+      "note": "The down-2 selection matches fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json steps[10].rows."
+    },
+    {
+      "input": {"keys": ["Enter"], "then": "2500 ms"},
+      "note": "At peer-disabled, row 35 matches fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json steps[11].rows[35]. The panel frame and footer at row 39 match fixtures/protocols/mcp-panel-authenticate-120x40.json steps[2].rows[30,31,32,34,37,39]."
+    },
+    {"input": {"keys": ["Escape"], "then": "1000 ms"}},
+    {"input": {"keys": ["Escape"], "then": "1000 ms"}},
+    {
+      "input": {
+        "text": "TRY_OLD_PEER",
+        "keys": ["Enter"],
+        "waitFor": ["POLICY_DONE", "Do you want", "Allow"],
+        "timeoutMs": 30000,
+        "required": false,
+        "then": "1500 ms"
+      },
+      "rows": {
+        "12": "❯ TRY_OLD_PEER",
+        "13": "  ⎿ \u00a0Error: No such tool available: mcp__probe__echo. Its MCP server 'probe' was disabled by the user. Continue without",
+        "14": "     this tool.",
+        "16": "● POLICY_DONE"
+      },
+      "note": "At after-try-old, the reply reached POLICY_DONE without a permission dialog or an approval key."
+    },
+    {"input": {"keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true, "timeoutMs": 20000}, "exitCode": 0}
+  ],
+  "expected": {
+    "providerRequests": 6,
+    "titleRequests": {
+      "sameAs": "fixtures/protocols/mcp-stdio-tool-permission-120x40.json expected.titleRequest for the model, systemChars, roles, empty tools and user block location.",
+      "requests": [1, 4],
+      "userText": [
+        {"request": 1, "place": "messages[0].content[0].text", "characters": 214, "prompt": "DISCOVER_PEER"},
+        {"request": 4, "place": "messages[0].content[0].text", "characters": 213, "prompt": "TRY_OLD_PEER"}
+      ]
+    },
+    "mainRequests": {
+      "requests": [2, 3, 5, 6],
+      "toolsOffered": "fixtures/protocols/mcp-stdio-tool-permission-120x40.json expected.toolsOffered before selection. Later lists use the same prefix up to the index given by tailStart, exclusive.",
+      "systemCharacters": [70, 57, 7410],
+      "reminder": "fixtures/protocols/mcp-echo-permission-120x40.json expected.mainRequests.reminder in every main request",
+      "deferredTools": {
+        "request": 2,
+        "place": "messages[1] (system).content[0].text",
+        "replay": {
+          "requests": [3, 5, 6],
+          "place": "messages[1].content",
+          "type": "string",
+          "note": "The same text, without a block array."
+        },
+        "characters": 10396,
+        "paragraph": 2,
+        "markers": ["ToolSearch", "WebFetch", "mcp__probe__echo"]
+      },
+      "deferredToolsChange": {
+        "request": 5,
+        "place": "messages[6] (system).content[0].text",
+        "replay": {
+          "requests": [6],
+          "place": "messages[6].content",
+          "type": "string",
+          "note": "The same text, without a block array."
+        },
+        "characters": 524,
+        "markers": ["ToolSearch", "mcp__probe__echo", "disabled"],
+        "added": [],
+        "removed": ["mcp__probe__echo"],
+        "note": "Paragraph 0 lists the removal. Paragraph 1 also names mcp__probe__echo and contains disabled."
+      },
+      "toolDescriptions": "fixtures/protocols/mcp-echo-permission-120x40.json expected.mainRequests.toolDescriptions for the original tools by name, including after reordering. Added definitions give their lengths below.",
+      "inputTypes": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json expected.tools by name, with fixtures/protocols/mcp-stdio-tool-permission-120x40.json expected.tools for Agent, AskUserQuestion and Bash.",
+      "definitions": {
+        "ToolSearch": "fixtures/context/tool-search-select-print.json cases[0].observed.definitions.ToolSearch",
+        "DeferredToolPlaceholder": "fixtures/context/tool-search-select-print.json cases[0].observed.definitions.DeferredToolPlaceholder",
+        "mcp__probe__echo": {
+          "input_schema": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json peerTranscript.lines[6] result.tools[0].inputSchema",
+          "descriptionCharacters": 19,
+          "defer_loading": true
+        }
+      },
+      "prompt": {"place": "messages[0].content[1].text", "text": "DISCOVER_PEER"},
+      "inventories": [
+        {"requests": [2], "toolCount": 15, "tools": "As in toolsOffered."},
+        {
+          "requests": [3],
+          "toolCount": 16,
+          "tailStart": 13,
+          "toolsTail": ["Write", "DeferredToolPlaceholder", "mcp__probe__echo"]
+        },
+        {
+          "requests": [5, 6],
+          "toolCount": 16,
+          "tailStart": 13,
+          "toolsTail": ["mcp__probe__echo", "DeferredToolPlaceholder", "Write"]
+        }
+      ]
+    },
+    "serverMethods": ["server/discover", "initialize", "notifications/initialized", "tools/list"],
+    "calls": [],
+    "permissionDialog": false,
+    "toolResults": [
+      {
+        "request": 3,
+        "place": "messages[3].content[0]",
+        "tool_result": {
+          "type": "tool_result",
+          "tool_use_id": "pp-search",
+          "content": [
+            {"type": "tool_reference", "tool_name": "mcp__probe__echo"}
+          ]
+        },
+        "followingBlock": {
+          "place": "messages[3].content[1]",
+          "sameAs": "fixtures/context/tool-search-select-print.json $.cases[0].observed.launches[0].requests[1].newMessages[2].content[1]",
+          "cache_control": {"type": "ephemeral"},
+          "replay": {"requests": [5, 6], "note": "The same text block without cache_control."}
+        }
+      },
+      {
+        "request": 6,
+        "place": "messages[8].content[0]",
+        "tool_result": {
+          "type": "tool_result",
+          "content": "<tool_use_error>Error: No such tool available: mcp__probe__echo. Its MCP server 'probe' was disabled by the user. {guidance}</tool_use_error>",
+          "is_error": true,
+          "tool_use_id": "pp-old"
+        },
+        "characters": 158,
+        "guidanceCharacters": 27
+      }
+    ],
+    "replay": "Each result is shown at its first appearance. The preceding assistant message carries the corresponding tool_use in content[0]. Request 5 also replays DISCOVERY_DONE at messages[4].content[0] and carries TRY_OLD_PEER as the string at messages[5].content.",
+    "peer": "fixtures/protocols/mcp-client-lifecycle-print.json peerTranscript.lines[0,1,2,3,4,5] through tools/list id 1. The initialize result uses the serverInfo and capabilities specified under peer. The server/discover capabilities match fixtures/protocols/mcp-panel-authenticate-120x40.json expected.startupExchange[0].body. Only server/discover includes the tasks extension.",
+    "profileClaudeJsonAfter": "fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json expected.profileClaudeJsonAfter in {profile}\\.claude.json. The disabledMcpServers entry uses the forward-slash project key {wsForward}. There is no disabledMcpjsonServers entry.",
+    "captureExit": 0,
+    "stepFailures": []
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "fixtures/protocols/mcp-stdio-tool-permission-120x40.json identity.settled.clientInfo and serverDiscover",
+      "profile": "fixtures/protocols/mcp-stdio-tool-permission-120x40.json identity.settled.profile",
+      "environment": "fixtures/protocols/mcp-stdio-tool-permission-120x40.json identity.settled.environment"
+    },
+    "undecided": {
+      "panelTexts": "fixtures/protocols/mcp-panel-authenticate-120x40.json identity.undecided.panelTexts for the documentation link at row 37."
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory and home. {ws} and {profile} are its ws and profile children. {wsForward} is the workspace path with forward slashes.",
+    "{python} replaces the Python executable and {sshGuard} the Git SSH stub command. {dummyKey} replaces the API key, {mockPort} the mock Provider port and {proxyPort} the unused proxy port. {wtSession} replaces WT_SESSION.",
+    "Peer messages omit timestamps and process IDs. The peer logged parsed JSON. Keys in the recorded calls retain their logged order.",
+    "Requests start at 1. Tool, message, block and paragraph indexes start at 0. Paragraphs split at blank lines. Character counts are Unicode code points before substitution. systemCharacters follows system[i].text in order.",
+    "Tool results omit cache_control. An absent is_error stays absent.",
+    "Rows are zero-based with trailing ASCII spaces removed. \\u00a0 denotes a nonbreaking space. The screen spells the workspace ~\\ws. Delays are scripted waits.",
+    "{guidance} replaces the final sentence before </tool_use_error>. The characters field counts the complete string and guidanceCharacters counts the omitted sentence. The original sentence appears on screen in steps[10].rows[13,14]."
+  ],
+  "coverage": "One run (peer-policy-after-discovery) inside a command sandbox. Two Turns in one Session. Re-enabling the server and a later Session were not measured. The launch log reports no leftover processes or non-loopback endpoints."
+}

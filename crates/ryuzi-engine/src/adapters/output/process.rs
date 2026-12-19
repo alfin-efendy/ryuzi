@@ -12,6 +12,8 @@ static CLI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(f
 
 /// Use the process home and clock when running the terminal program.
 pub fn enter_cli() {
+    #[cfg(windows)]
+    windows::keep_standard_handles_private();
     #[cfg(feature = "testing")]
     CLI.store(true, std::sync::atomic::Ordering::Relaxed);
 }
@@ -92,6 +94,24 @@ mod windows {
     const COMPUTER_NAME_DNS_HOSTNAME: i32 = 1;
     const CTRL_C_EVENT: u32 = 0;
     const CTRL_BREAK_EVENT: u32 = 1;
+
+    /// Redirecting a child's streams still lets Windows copy other inheritable handles.
+    /// Clear the caller's flags before the first spawn. Command duplicates handles when
+    /// a child actually needs to inherit a standard stream.
+    pub(super) fn keep_standard_handles_private() {
+        use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+        use windows_sys::Win32::System::Console::{
+            GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+        };
+
+        for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            // SAFETY: use the process's own handles at startup, without taking ownership.
+            unsafe {
+                let handle = GetStdHandle(stream);
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
 
     #[link(name = "kernel32")]
     extern "system" {

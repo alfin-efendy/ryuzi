@@ -1,0 +1,1309 @@
+{
+  "case": "outside-edit-modes-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "abd9cf84-5d33-4946-b1c3-9432bdaf59f4",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--permission-mode", "default", "--allowedTools", "Read({homeForward}/outside/edit.txt)", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, profile, app data and temporary directories per run. Trusted workspace, dummy key, loopback mock, dead HTTP and HTTPS proxy, telemetry off, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, file-only Git protocol and an SSH stub. All runs were inside a command sandbox.",
+    "Onboarding completed, WT_SESSION set and automatic marketplace installation disabled. Wait for the composer before typing. Exit with Ctrl+C twice.",
+    "The profile settings.json contains {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Seed {home}\\outside\\edit.txt with FIRST_OUTSIDE\\n. Only its Read is named in --allowedTools. There are no settings rules. Only bypassPermissions adds skipDangerousModePermissionPrompt to the user settings.",
+    "The mock arguments reproduce the recorded queue. The mock command line was not captured. Title requests get ok without consuming a script, as in settings/webfetch-read-ask-prompt-120x40.json titleRequest.rule."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse"
+    ]
+  },
+  "cases": [
+    {
+      "name": "oemq-default-yes",
+      "homeLength": 66,
+      "argv": ["--permission-mode", "default", "--allowedTools", "Read({homeForward}/outside/edit.txt)", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_oemq_default_yes_1",
+            "input": {"file_path": "{home}\\outside\\edit.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_oemq_default_yes_2",
+            "input": {"file_path": "{home}\\outside\\edit.txt", "old_string": "FIRST_OUTSIDE", "new_string": "SECOND_OUTSIDE"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "OUTSIDE_EDIT_DONE", "request": 4},
+          {"text": "OUTSIDE_EDIT_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "EDIT_DECISION",
+          "input": {"text": "OUTSIDE_EDIT", "keys": ["Enter"]},
+          "rows": {
+            "6": "❯ OUTSIDE_EDIT",
+            "8": "  Read 1 file",
+            "10": "● Update(~\\outside\\edit.txt)",
+            "23": "{ruleFullWidth}",
+            "24": " Edit file",
+            "25": " ..\\outside\\edit.txt",
+            "27": "{dashedRuleFullWidth}",
+            "28": " 1 -FIRST_OUTSIDE",
+            "29": " 1 +SECOND_OUTSIDE",
+            "30": "{dashedRuleFullWidth}",
+            "32": " Do you want to make this edit to edit.txt?",
+            "33": " ❯ 1. Yes",
+            "34": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session; Yes, and",
+            "35": "      always allow access to {home}\\outside for this",
+            "36": "      session (shift+tab)"
+          },
+          "cursor": {"row": 29, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 37, 39 as in authorization/edit-write-remaining-120x40.json steps[3].rows."
+        },
+        {
+          "label": "EDIT_ANSWER",
+          "input": {"keys": ["Enter"]},
+          "rows": {
+            "11": "  ⎿  Added 1 line, removed 1 line",
+            "12": "      1 -FIRST_OUTSIDE",
+            "13": "      1 +SECOND_OUTSIDE",
+            "15": "● OUTSIDE_EDIT_DONE",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 213, "markers": ["OUTSIDE_EDIT"]}],
+        "prose": {"system": [70, 57, 7386], "environment": 10367},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_default_yes_1",
+            "type": "tool_result",
+            "content": "1\tFIRST_OUTSIDE\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 18
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_default_yes_2",
+            "type": "tool_result",
+            "content": "{updated}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 189,
+            "fileStateNote": true,
+            "noteCharacters": 65,
+            "hasToolUseErrorWrapper": false
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "default"},
+          {"line": 5, "type": "user", "permissionMode": "default"},
+          {
+            "line": 21,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_default_yes_1",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "rule", "ruleSource": "cliArg"}
+          },
+          {"line": 25, "type": "permission-mode", "permissionMode": "default"},
+          {
+            "line": 32,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_default_yes_2",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "workingDir"}
+          }
+        ],
+        "environmentUpdate": false,
+        "settingsChanges": [],
+        "filesAfterExit": {"{home}\\outside\\edit.txt": "SECOND_OUTSIDE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "oemq-default-c2",
+      "homeLength": 65,
+      "argv": ["--permission-mode", "default", "--allowedTools", "Read({homeForward}/outside/edit.txt)", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_oemq_default_c2_1",
+            "input": {"file_path": "{home}\\outside\\edit.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_oemq_default_c2_2",
+            "input": {"file_path": "{home}\\outside\\edit.txt", "old_string": "FIRST_OUTSIDE", "new_string": "SECOND_OUTSIDE"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "OUTSIDE_EDIT_DONE", "request": 4},
+          {"text": "OUTSIDE_EDIT_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "EDIT_DECISION",
+          "input": {"text": "OUTSIDE_EDIT", "keys": ["Enter"]},
+          "rows": {
+            "6": "❯ OUTSIDE_EDIT",
+            "8": "  Read 1 file",
+            "10": "● Update(~\\outside\\edit.txt)",
+            "23": "{ruleFullWidth}",
+            "24": " Edit file",
+            "25": " ..\\outside\\edit.txt",
+            "27": "{dashedRuleFullWidth}",
+            "28": " 1 -FIRST_OUTSIDE",
+            "29": " 1 +SECOND_OUTSIDE",
+            "30": "{dashedRuleFullWidth}",
+            "32": " Do you want to make this edit to edit.txt?",
+            "33": " ❯ 1. Yes",
+            "34": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session; Yes, and",
+            "35": "      always allow access to {home}\\outside for this session",
+            "36": "      (shift+tab)"
+          },
+          "cursor": {"row": 29, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 37, 39 as in authorization/edit-write-remaining-120x40.json steps[3].rows."
+        },
+        {
+          "label": "ans-d1",
+          "input": {"keys": ["Down"]},
+          "rows": {
+            "33": "   1. Yes",
+            "34": " ❯ 2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session; Yes, and",
+            "39": " Esc to cancel"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null
+        },
+        {
+          "label": "EDIT_ANSWER",
+          "input": {"keys": ["Enter"]},
+          "rows": {
+            "11": "  ⎿  Added 1 line, removed 1 line",
+            "12": "      1 -FIRST_OUTSIDE",
+            "13": "      1 +SECOND_OUTSIDE",
+            "15": "● OUTSIDE_EDIT_DONE",
+            "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 213, "markers": ["OUTSIDE_EDIT"]}],
+        "prose": {"system": [70, 57, 7384], "environment": 10366},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_default_c2_1",
+            "type": "tool_result",
+            "content": "1\tFIRST_OUTSIDE\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 18
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_default_c2_2",
+            "type": "tool_result",
+            "content": "{updated}",
+            "characters": 188,
+            "fileStateNote": true,
+            "noteCharacters": 65,
+            "hasToolUseErrorWrapper": false
+          }
+        ],
+        "followingBlocks": [
+          {
+            "request": 4,
+            "message": 6,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 139,
+            "cache_control": {"type": "ephemeral"},
+            "additionalWorkingDirectories": ["{home}\\outside"],
+            "note": "authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[2].content[0].text with {home}\\outside in place of {ws}."
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "default"},
+          {"line": 5, "type": "user", "permissionMode": "default"},
+          {"line": 23, "type": "permission-mode", "permissionMode": "default"},
+          {
+            "line": 26,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_default_c2_1",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "rule", "ruleSource": "cliArg"}
+          },
+          {"line": 33, "type": "permission-mode", "permissionMode": "default"},
+          {
+            "line": 37,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_default_c2_2",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "session", "reasonCode": "workingDir"}
+          },
+          {
+            "line": 38,
+            "type": "attachment",
+            "attachment": {
+              "type": "environment",
+              "snapshot": {"additionalWorkingDirectories": ["{home}\\outside"]},
+              "changes": [{"field": "additionalWorkingDirectories", "added": ["{home}\\outside"], "removed": []}]
+            }
+          },
+          {"line": 45, "type": "permission-mode", "permissionMode": "acceptEdits"}
+        ],
+        "environmentUpdate": true,
+        "settingsChanges": [],
+        "filesAfterExit": {"{home}\\outside\\edit.txt": "SECOND_OUTSIDE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "oemq-default-no",
+      "homeLength": 65,
+      "argv": ["--permission-mode", "default", "--allowedTools", "Read({homeForward}/outside/edit.txt)", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_oemq_default_no_1",
+            "input": {"file_path": "{home}\\outside\\edit.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_oemq_default_no_2",
+            "input": {"file_path": "{home}\\outside\\edit.txt", "old_string": "FIRST_OUTSIDE", "new_string": "SECOND_OUTSIDE"},
+            "request": 3,
+            "replayedIn": {"request": 5, "message": 4}
+          },
+          {"text": "OUTSIDE_EDIT_DONE", "request": 5},
+          {"text": "OUTSIDE_EDIT_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "EDIT_DECISION",
+          "input": {"text": "OUTSIDE_EDIT", "keys": ["Enter"]},
+          "note": "Same rows and cursors as cases[1].steps[0]."
+        },
+        {
+          "label": "EDIT_ANSWER",
+          "input": {"keys": ["Escape"]},
+          "rows": {
+            "11": "  ⎿  Rejected update to ~\\outside\\edit.txt",
+            "12": "      1 -FIRST_OUTSIDE",
+            "13": "      1 +SECOND_OUTSIDE",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        },
+        {
+          "label": "EDIT_NEXT_END",
+          "input": {"text": "EDIT_NEXT", "keys": ["Enter"]},
+          "rows": {"15": "❯ EDIT_NEXT", "17": "● OUTSIDE_EDIT_DONE"},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 5,
+        "titleRequests": [{"request": 1, "characters": 213, "markers": ["OUTSIDE_EDIT"]}, {"request": 4, "characters": 213, "markers": ["OUTSIDE_EDIT"]}],
+        "prose": {"system": [70, 57, 7384], "environment": 10366},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_default_no_1",
+            "type": "tool_result",
+            "content": "1\tFIRST_OUTSIDE\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 18
+          },
+          {
+            "request": 5,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "type": "tool_result",
+            "content": "{rejection}",
+            "is_error": true,
+            "tool_use_id": "toolu_oemq_default_no_2",
+            "characters": 225,
+            "hasToolUseErrorWrapper": false
+          }
+        ],
+        "followingBlocks": [
+          {"request": 5, "message": 5, "role": "user", "block": 1, "type": "text", "text": "{interruption}"},
+          {"request": 5, "message": 5, "role": "user", "block": 2, "type": "text", "text": "EDIT_NEXT", "cache_control": {"type": "ephemeral"}}
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "default"},
+          {"line": 5, "type": "user", "permissionMode": "default"},
+          {
+            "line": 21,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_default_no_1",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "rule", "ruleSource": "cliArg"}
+          },
+          {"line": 25, "type": "permission-mode", "permissionMode": "default"},
+          {
+            "line": 31,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_default_no_2",
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true,
+            "toolUseResult": "User rejected tool use"
+          },
+          {"line": 34, "type": "user", "permissionMode": "default"}
+        ],
+        "environmentUpdate": false,
+        "settingsChanges": [],
+        "filesAfterExit": {"{home}\\outside\\edit.txt": "FIRST_OUTSIDE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "oemq-acceptEdits-yes",
+      "homeLength": 70,
+      "argv": ["--permission-mode", "acceptEdits", "--allowedTools", "Read({homeForward}/outside/edit.txt)", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_oemq_acceptEdits_yes_1",
+            "input": {"file_path": "{home}\\outside\\edit.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_oemq_acceptEdits_yes_2",
+            "input": {"file_path": "{home}\\outside\\edit.txt", "old_string": "FIRST_OUTSIDE", "new_string": "SECOND_OUTSIDE"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "OUTSIDE_EDIT_DONE", "request": 4},
+          {"text": "OUTSIDE_EDIT_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "EDIT_DECISION",
+          "input": {"text": "OUTSIDE_EDIT", "keys": ["Enter"]},
+          "rows": {
+            "6": "❯ OUTSIDE_EDIT",
+            "8": "  Read 1 file",
+            "10": "● Update(~\\outside\\edit.txt)",
+            "24": "{ruleFullWidth}",
+            "25": " Edit file",
+            "26": " ..\\outside\\edit.txt",
+            "28": "{dashedRuleFullWidth}",
+            "29": " 1 -FIRST_OUTSIDE",
+            "30": " 1 +SECOND_OUTSIDE",
+            "33": " Do you want to make this edit to edit.txt?",
+            "35": "   2. Yes, and always allow access to {home}\\outside",
+            "36": "      for this session (shift+tab)"
+          },
+          "cursor": {"row": 30, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 31, 34, 37, 39 as in authorization/edit-write-remaining-120x40.json steps[3].rows."
+        },
+        {"label": "EDIT_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[1].steps[2]."}
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 213, "markers": ["OUTSIDE_EDIT"]}],
+        "prose": {"system": [70, 57, 7394], "environment": 10371},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_acceptEdits_yes_1",
+            "type": "tool_result",
+            "content": "1\tFIRST_OUTSIDE\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 18
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_acceptEdits_yes_2",
+            "type": "tool_result",
+            "content": "{updated}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 193,
+            "fileStateNote": true,
+            "noteCharacters": 65,
+            "hasToolUseErrorWrapper": false
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {"line": 5, "type": "user", "permissionMode": "acceptEdits"},
+          {
+            "line": 21,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_acceptEdits_yes_1",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "rule", "ruleSource": "cliArg"}
+          },
+          {"line": 25, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {
+            "line": 32,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_acceptEdits_yes_2",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "workingDir"}
+          }
+        ],
+        "environmentUpdate": false,
+        "settingsChanges": [],
+        "filesAfterExit": {"{home}\\outside\\edit.txt": "SECOND_OUTSIDE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "oemq-acceptEdits-c2",
+      "homeLength": 69,
+      "argv": ["--permission-mode", "acceptEdits", "--allowedTools", "Read({homeForward}/outside/edit.txt)", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_oemq_acceptEdits_c2_1",
+            "input": {"file_path": "{home}\\outside\\edit.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_oemq_acceptEdits_c2_2",
+            "input": {"file_path": "{home}\\outside\\edit.txt", "old_string": "FIRST_OUTSIDE", "new_string": "SECOND_OUTSIDE"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "OUTSIDE_EDIT_DONE", "request": 4},
+          {"text": "OUTSIDE_EDIT_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "EDIT_DECISION",
+          "input": {"text": "OUTSIDE_EDIT", "keys": ["Enter"]},
+          "rows": {
+            "6": "❯ OUTSIDE_EDIT",
+            "8": "  Read 1 file",
+            "10": "● Update(~\\outside\\edit.txt)",
+            "24": "{ruleFullWidth}",
+            "25": " Edit file",
+            "26": " ..\\outside\\edit.txt",
+            "28": "{dashedRuleFullWidth}",
+            "29": " 1 -FIRST_OUTSIDE",
+            "30": " 1 +SECOND_OUTSIDE",
+            "33": " Do you want to make this edit to edit.txt?",
+            "35": "   2. Yes, and always allow access to {home}\\outside for",
+            "36": "      this session (shift+tab)"
+          },
+          "cursor": {"row": 30, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 31, 34, 37, 39 as in authorization/edit-write-remaining-120x40.json steps[3].rows."
+        },
+        {
+          "label": "ans-d1",
+          "input": {"keys": ["Down"]},
+          "rows": {"34": "   1. Yes", "35": " ❯ 2. Yes, and always allow access to {home}\\outside for", "39": " Esc to cancel"},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null
+        },
+        {"label": "EDIT_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[1].steps[2]."}
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 213, "markers": ["OUTSIDE_EDIT"]}],
+        "prose": {"system": [70, 57, 7392], "environment": 10370},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_acceptEdits_c2_1",
+            "type": "tool_result",
+            "content": "1\tFIRST_OUTSIDE\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 18
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_acceptEdits_c2_2",
+            "type": "tool_result",
+            "content": "{updated}",
+            "characters": 192,
+            "fileStateNote": true,
+            "noteCharacters": 65,
+            "hasToolUseErrorWrapper": false
+          }
+        ],
+        "followingBlocks": [
+          {
+            "request": 4,
+            "message": 6,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 143,
+            "cache_control": {"type": "ephemeral"},
+            "additionalWorkingDirectories": ["{home}\\outside"],
+            "note": "authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[2].content[0].text with {home}\\outside in place of {ws}."
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {"line": 5, "type": "user", "permissionMode": "acceptEdits"},
+          {"line": 23, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {
+            "line": 26,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_acceptEdits_c2_1",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "rule", "ruleSource": "cliArg"}
+          },
+          {"line": 33, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {
+            "line": 37,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_acceptEdits_c2_2",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "session", "reasonCode": "workingDir"}
+          },
+          {
+            "line": 38,
+            "type": "attachment",
+            "attachment": {
+              "type": "environment",
+              "snapshot": {"additionalWorkingDirectories": ["{home}\\outside"]},
+              "changes": [{"field": "additionalWorkingDirectories", "added": ["{home}\\outside"], "removed": []}]
+            }
+          }
+        ],
+        "environmentUpdate": true,
+        "settingsChanges": [],
+        "filesAfterExit": {"{home}\\outside\\edit.txt": "SECOND_OUTSIDE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "oemq-acceptEdits-no",
+      "homeLength": 69,
+      "argv": ["--permission-mode", "acceptEdits", "--allowedTools", "Read({homeForward}/outside/edit.txt)", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_oemq_acceptEdits_no_1",
+            "input": {"file_path": "{home}\\outside\\edit.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_oemq_acceptEdits_no_2",
+            "input": {"file_path": "{home}\\outside\\edit.txt", "old_string": "FIRST_OUTSIDE", "new_string": "SECOND_OUTSIDE"},
+            "request": 3,
+            "replayedIn": {"request": 5, "message": 4}
+          },
+          {"text": "OUTSIDE_EDIT_DONE", "request": 5},
+          {"text": "OUTSIDE_EDIT_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "EDIT_DECISION",
+          "input": {"text": "OUTSIDE_EDIT", "keys": ["Enter"]},
+          "note": "Same rows and cursors as cases[4].steps[0]."
+        },
+        {
+          "label": "EDIT_ANSWER",
+          "input": {"keys": ["Escape"]},
+          "rows": {
+            "11": "  ⎿  Rejected update to ~\\outside\\edit.txt",
+            "12": "      1 -FIRST_OUTSIDE",
+            "13": "      1 +SECOND_OUTSIDE",
+            "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        },
+        {"label": "EDIT_NEXT_END", "input": {"text": "EDIT_NEXT", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[2].steps[2]."}
+      ],
+      "expect": {
+        "requests": 5,
+        "titleRequests": [{"request": 1, "characters": 213, "markers": ["OUTSIDE_EDIT"]}, {"request": 4, "characters": 213, "markers": ["OUTSIDE_EDIT"]}],
+        "prose": {"system": [70, 57, 7392], "environment": 10370},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_acceptEdits_no_1",
+            "type": "tool_result",
+            "content": "1\tFIRST_OUTSIDE\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 18
+          },
+          {
+            "request": 5,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "type": "tool_result",
+            "content": "{rejection}",
+            "is_error": true,
+            "tool_use_id": "toolu_oemq_acceptEdits_no_2",
+            "characters": 225,
+            "hasToolUseErrorWrapper": false
+          }
+        ],
+        "followingBlocks": [
+          {"request": 5, "message": 5, "role": "user", "block": 1, "type": "text", "text": "{interruption}"},
+          {"request": 5, "message": 5, "role": "user", "block": 2, "type": "text", "text": "EDIT_NEXT", "cache_control": {"type": "ephemeral"}}
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {"line": 5, "type": "user", "permissionMode": "acceptEdits"},
+          {
+            "line": 21,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_acceptEdits_no_1",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "rule", "ruleSource": "cliArg"}
+          },
+          {"line": 25, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {
+            "line": 31,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_acceptEdits_no_2",
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true,
+            "toolUseResult": "User rejected tool use"
+          },
+          {"line": 34, "type": "user", "permissionMode": "acceptEdits"}
+        ],
+        "environmentUpdate": false,
+        "settingsChanges": [],
+        "filesAfterExit": {"{home}\\outside\\edit.txt": "FIRST_OUTSIDE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "oemq-plan-yes",
+      "homeLength": 63,
+      "argv": ["--permission-mode", "plan", "--allowedTools", "Read({homeForward}/outside/edit.txt)", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_oemq_plan_yes_1",
+            "input": {"file_path": "{home}\\outside\\edit.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_oemq_plan_yes_2",
+            "input": {"file_path": "{home}\\outside\\edit.txt", "old_string": "FIRST_OUTSIDE", "new_string": "SECOND_OUTSIDE"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "OUTSIDE_EDIT_DONE", "request": 4},
+          {"text": "OUTSIDE_EDIT_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "EDIT_DECISION",
+          "input": {"text": "OUTSIDE_EDIT", "keys": ["Enter"]},
+          "note": "Same rows and cursors as cases[1].steps[0]."
+        },
+        {
+          "label": "EDIT_ANSWER",
+          "input": {"keys": ["Enter"]},
+          "rows": {
+            "11": "  ⎿  Added 1 line, removed 1 line",
+            "12": "      1 -FIRST_OUTSIDE",
+            "13": "      1 +SECOND_OUTSIDE",
+            "15": "● OUTSIDE_EDIT_DONE",
+            "39": "  ⏸ plan mode on (shift+tab to cycle)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 213, "markers": ["OUTSIDE_EDIT"]}],
+        "prose": {"system": [70, 57, 7380], "environment": 15313},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_plan_yes_1",
+            "type": "tool_result",
+            "content": "1\tFIRST_OUTSIDE\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 18
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_plan_yes_2",
+            "type": "tool_result",
+            "content": "{updated}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 186,
+            "fileStateNote": true,
+            "noteCharacters": 65,
+            "hasToolUseErrorWrapper": false
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 6, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_plan_yes_1",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "rule", "ruleSource": "cliArg"}
+          },
+          {"line": 34, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 38,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_plan_yes_2",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          }
+        ],
+        "environmentUpdate": false,
+        "settingsChanges": [],
+        "filesAfterExit": {"{home}\\outside\\edit.txt": "SECOND_OUTSIDE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "oemq-plan-c2",
+      "homeLength": 62,
+      "argv": ["--permission-mode", "plan", "--allowedTools", "Read({homeForward}/outside/edit.txt)", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_oemq_plan_c2_1",
+            "input": {"file_path": "{home}\\outside\\edit.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_oemq_plan_c2_2",
+            "input": {"file_path": "{home}\\outside\\edit.txt", "old_string": "FIRST_OUTSIDE", "new_string": "SECOND_OUTSIDE"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "OUTSIDE_EDIT_DONE", "request": 4},
+          {"text": "OUTSIDE_EDIT_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "EDIT_DECISION",
+          "input": {"text": "OUTSIDE_EDIT", "keys": ["Enter"]},
+          "note": "Same rows and cursors as cases[1].steps[0]."
+        },
+        {"label": "ans-d1", "input": {"keys": ["Down"]}, "note": "Same rows and cursors as cases[1].steps[1]."},
+        {"label": "EDIT_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[1].steps[2]."}
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 213, "markers": ["OUTSIDE_EDIT"]}],
+        "prose": {"system": [70, 57, 7378], "environment": 15318},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_plan_c2_1",
+            "type": "tool_result",
+            "content": "1\tFIRST_OUTSIDE\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 18
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_plan_c2_2",
+            "type": "tool_result",
+            "content": "{updated}",
+            "characters": 185,
+            "fileStateNote": true,
+            "noteCharacters": 65,
+            "hasToolUseErrorWrapper": false
+          }
+        ],
+        "followingBlocks": [
+          {
+            "request": 4,
+            "message": 6,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 238,
+            "cache_control": {"type": "ephemeral"},
+            "additionalWorkingDirectories": ["{home}\\outside"],
+            "note": "authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[2].content[0].text with {home}\\outside in place of {ws}.",
+            "planModeExit": "authorization/plan-mode-120x40.json cases[3].expect, 100 characters after two line feeds."
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 6, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_plan_c2_1",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "rule", "ruleSource": "cliArg"}
+          },
+          {"line": 34, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 38,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_plan_c2_2",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "session", "reasonCode": "mode:plan"}
+          },
+          {
+            "line": 39,
+            "type": "attachment",
+            "attachment": {
+              "type": "environment",
+              "snapshot": {"additionalWorkingDirectories": ["{home}\\outside"]},
+              "changes": [{"field": "additionalWorkingDirectories", "added": ["{home}\\outside"], "removed": []}]
+            }
+          },
+          {"line": 40, "type": "attachment", "attachment": {"type": "plan_mode_exit"}},
+          {"line": 47, "type": "permission-mode", "permissionMode": "acceptEdits"}
+        ],
+        "environmentUpdate": true,
+        "settingsChanges": [],
+        "filesAfterExit": {"{home}\\outside\\edit.txt": "SECOND_OUTSIDE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "oemq-plan-no",
+      "homeLength": 62,
+      "argv": ["--permission-mode", "plan", "--allowedTools", "Read({homeForward}/outside/edit.txt)", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_oemq_plan_no_1",
+            "input": {"file_path": "{home}\\outside\\edit.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_oemq_plan_no_2",
+            "input": {"file_path": "{home}\\outside\\edit.txt", "old_string": "FIRST_OUTSIDE", "new_string": "SECOND_OUTSIDE"},
+            "request": 3,
+            "replayedIn": {"request": 5, "message": 4}
+          },
+          {"text": "OUTSIDE_EDIT_DONE", "request": 5},
+          {"text": "OUTSIDE_EDIT_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "EDIT_DECISION",
+          "input": {"text": "OUTSIDE_EDIT", "keys": ["Enter"]},
+          "note": "Same rows and cursors as cases[1].steps[0]."
+        },
+        {
+          "label": "EDIT_ANSWER",
+          "input": {"keys": ["Escape"]},
+          "rows": {
+            "11": "  ⎿  Rejected update to ~\\outside\\edit.txt",
+            "12": "      1 -FIRST_OUTSIDE",
+            "13": "      1 +SECOND_OUTSIDE",
+            "39": "  ⏸ plan mode on (shift+tab to cycle)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        },
+        {"label": "EDIT_NEXT_END", "input": {"text": "EDIT_NEXT", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[2].steps[2]."}
+      ],
+      "expect": {
+        "requests": 5,
+        "titleRequests": [{"request": 1, "characters": 213, "markers": ["OUTSIDE_EDIT"]}, {"request": 4, "characters": 213, "markers": ["OUTSIDE_EDIT"]}],
+        "prose": {"system": [70, 57, 7378], "environment": 15318},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_plan_no_1",
+            "type": "tool_result",
+            "content": "1\tFIRST_OUTSIDE\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 18
+          },
+          {
+            "request": 5,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "type": "tool_result",
+            "content": "{rejection}",
+            "is_error": true,
+            "tool_use_id": "toolu_oemq_plan_no_2",
+            "characters": 225,
+            "hasToolUseErrorWrapper": false
+          }
+        ],
+        "followingBlocks": [
+          {"request": 5, "message": 5, "role": "user", "block": 1, "type": "text", "text": "{interruption}"},
+          {"request": 5, "message": 5, "role": "user", "block": 2, "type": "text", "text": "EDIT_NEXT", "cache_control": {"type": "ephemeral"}}
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 6, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_plan_no_1",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "rule", "ruleSource": "cliArg"}
+          },
+          {"line": 34, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 37,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_plan_no_2",
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true,
+            "toolUseResult": "User rejected tool use"
+          },
+          {"line": 40, "type": "user", "permissionMode": "plan"}
+        ],
+        "environmentUpdate": false,
+        "settingsChanges": [],
+        "filesAfterExit": {"{home}\\outside\\edit.txt": "FIRST_OUTSIDE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "oemq-dontAsk-none",
+      "homeLength": 67,
+      "argv": ["--permission-mode", "dontAsk", "--allowedTools", "Read({homeForward}/outside/edit.txt)", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_oemq_dontAsk_none_1",
+            "input": {"file_path": "{home}\\outside\\edit.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_oemq_dontAsk_none_2",
+            "input": {"file_path": "{home}\\outside\\edit.txt", "old_string": "FIRST_OUTSIDE", "new_string": "SECOND_OUTSIDE"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "OUTSIDE_EDIT_DONE", "request": 4},
+          {"text": "OUTSIDE_EDIT_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "EDIT_DECISION",
+          "input": {"text": "OUTSIDE_EDIT", "keys": ["Enter"]},
+          "rows": {
+            "6": "❯ OUTSIDE_EDIT",
+            "8": "  Read 1 file",
+            "10": "● Update(~\\outside\\edit.txt)",
+            "13": "● OUTSIDE_EDIT_DONE",
+            "39": "  ⏵⏵ don't ask on (shift+tab to cycle) · ← for agents"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "Row 11 as in settings/permission-default-mode-first-prompt-120x40.json screens.dontAskDone.rows.14."
+        },
+        {
+          "label": "EDIT_ANSWER",
+          "input": null,
+          "rows": {"39": "  ⏵⏵ don't ask on (shift+tab to cycle)"},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 213, "markers": ["OUTSIDE_EDIT"]}],
+        "prose": {"system": [70, 57, 7388], "environment": 10368},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_dontAsk_none_1",
+            "type": "tool_result",
+            "content": "1\tFIRST_OUTSIDE\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 18
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "type": "tool_result",
+            "content": "{dontAsk}",
+            "is_error": true,
+            "tool_use_id": "toolu_oemq_dontAsk_none_2",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 727,
+            "guidanceCharacters": 638,
+            "hasToolUseErrorWrapper": false
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "dontAsk"},
+          {"line": 6, "type": "user", "permissionMode": "dontAsk"},
+          {"line": 23, "type": "permission-mode", "permissionMode": "dontAsk"},
+          {
+            "line": 26,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_dontAsk_none_1",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "rule", "ruleSource": "cliArg"}
+          },
+          {
+            "line": 31,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_dontAsk_none_2",
+            "permissionDecision": {"decision": "reject", "source": "config", "reasonType": "mode", "reasonCode": "mode:dontAsk"},
+            "toolDenialKind": "permission-rule"
+          },
+          {"line": 34, "type": "permission-mode", "permissionMode": "dontAsk"}
+        ],
+        "environmentUpdate": false,
+        "settingsChanges": [],
+        "filesAfterExit": {"{home}\\outside\\edit.txt": "FIRST_OUTSIDE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "oemq-bypassPermissions-none",
+      "homeLength": 77,
+      "argv": ["--permission-mode", "bypassPermissions", "--allowedTools", "Read({homeForward}/outside/edit.txt)", "--model", "claude-opus-5-5"],
+      "settings": {"theme": "auto", "disableAutoMode": "disable", "skipDangerousModePermissionPrompt": true},
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_oemq_bypassPermissions_none_1",
+            "input": {"file_path": "{home}\\outside\\edit.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_oemq_bypassPermissions_none_2",
+            "input": {"file_path": "{home}\\outside\\edit.txt", "old_string": "FIRST_OUTSIDE", "new_string": "SECOND_OUTSIDE"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "OUTSIDE_EDIT_DONE", "request": 4},
+          {"text": "OUTSIDE_EDIT_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "EDIT_DECISION",
+          "input": {"text": "OUTSIDE_EDIT", "keys": ["Enter"]},
+          "rows": {
+            "6": "❯ OUTSIDE_EDIT",
+            "8": "  Read 1 file",
+            "10": "● Update(~\\outside\\edit.txt)",
+            "11": "  ⎿  Added 1 line, removed 1 line",
+            "12": "      1 -FIRST_OUTSIDE",
+            "13": "      1 +SECOND_OUTSIDE",
+            "15": "● OUTSIDE_EDIT_DONE",
+            "39": "  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        },
+        {
+          "label": "EDIT_ANSWER",
+          "input": null,
+          "rows": {"39": "  ⏵⏵ bypass permissions on (shift+tab to cycle)"},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 213, "markers": ["OUTSIDE_EDIT"]}],
+        "prose": {"system": [70, 57, 7408], "environment": 10873},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_bypassPermissions_none_1",
+            "type": "tool_result",
+            "content": "1\tFIRST_OUTSIDE\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 18
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_oemq_bypassPermissions_none_2",
+            "type": "tool_result",
+            "content": "{updated}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 200,
+            "fileStateNote": true,
+            "noteCharacters": 65,
+            "hasToolUseErrorWrapper": false
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "bypassPermissions"},
+          {"line": 5, "type": "user", "permissionMode": "bypassPermissions"},
+          {
+            "line": 22,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_bypassPermissions_none_1",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+          },
+          {"line": 26, "type": "permission-mode", "permissionMode": "bypassPermissions"},
+          {
+            "line": 33,
+            "type": "user",
+            "tool_use_id": "toolu_oemq_bypassPermissions_none_2",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+          }
+        ],
+        "environmentUpdate": false,
+        "settingsChanges": [],
+        "filesAfterExit": {"{home}\\outside\\edit.txt": "SECOND_OUTSIDE\n"},
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Plain Yes grants one Edit in the current mode. Choice 2 adds the sibling directory for the session and switches default or plan to acceptEdits. Escape rejects the Edit and EDIT_NEXT carries the result. dontAsk refuses and bypassPermissions applies the change without a question. No bypass confirmation appears.",
+    "toolsOffered": "authorization/plan-mode-questions-120x40.json provider.tools",
+    "echoedInput": "The assistant Edit replay adds replace_all false first, as in authorization/write-over-and-edit-failures-print.json expected.echoedInput.",
+    "title": "✳ Claude Code",
+    "settings": "The profile settings.json keeps its seeded keys and values. No project or local settings file appears. The initial environment attachment has only type and snapshot. Only a folder grant adds an environment attachment with changes.",
+    "texts": {
+      "updated": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_e2 with the queued file_path",
+      "rejection": "authorization/edit-write-remaining-120x40.json expected.denial.content",
+      "interruption": "authorization/bash-prompt-amend-120x40.json expected.fifthRequest.lastUserMessage[1].text",
+      "dontAsk": "settings/permission-default-mode-first-prompt-120x40.json expected.toolResults.dontAsk.edit.content, first sentence only. The following guidance starts at IMPORTANT."
+    }
+  },
+  "identity": {
+    "substitutions": [
+      "Claude Code is the {productName} span of the dontAsk denial in authorization/dont-ask-and-bypass-print.json identity.substitutions. The same span appears on EDIT_DECISION row 11."
+    ],
+    "undecided": {"title": "Claude Code in the window title."},
+    "decided": {"update": "authorization/grant-update-request-120x40.json identity.decided.update"},
+    "prose": {
+      "main": "For each main request, prose.system counts characters of system[].text in order. messages[0].content[0].text is a 580-character attribution reminder. prose.environment counts messages[1].content[0].text on the first main request and messages[1].content as a string thereafter. No case markers in these texts or tool descriptions.",
+      "toolDescriptionCharacters": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+      "bypassPermissions": "Replace the length at tools[2].description with 2343.",
+      "title": "titleRequests gives lengths and markers of messages[0].content[0].text. Title requests offer no tools. Their system blocks hold no case markers.",
+      "titleSystemCharacters": [70, 57, 3059],
+      "dontAsk": "Only the first sentence of the Edit refusal is functional. guidanceCharacters counts the rest after the separating space. No case markers."
+    }
+  },
+  "normalizations": [
+    "{home} is the absolute run directory (HOME and USERPROFILE). {ws} is {home}\\ws. Files without a directory are in {ws}. File strings give the exact UTF-8 contents. {homeForward} is {home} with forward slashes.",
+    "Selected settled rows and cursors are zero-based. Nonbreaking spaces are spaces. The inverse cell is drawnCursor. Omit unchanged rows, the header and timed completion lines. Full-width rules and the agents suffix follow authorization/bash-prompt-amend-120x40.json normalizations. Rewrap folder labels for the actual path length.",
+    "Count requests from 1, including titles. Each script names the request it answers. The next main request replays that reply, if there is a next request. Message, block and transcript line indices start at 0. toolResults and followingBlocks give the first appearance. Omitted is_error and cache_control members are absent on that block.",
+    "Lengths count Unicode code points before path replacement. Braced result and text references use expected.texts. Fixture paths are relative to fixtures/. Tool description lengths follow the order of expected.toolsOffered.",
+    "Each case uses the shared settings and provider arguments unless it gives its own. A repeated step reference copies the row changes and cursors only."
+  ],
+  "coverage": "One run each of the eleven variants. The no variants use Escape. Selecting the numbered No with Enter and an unseeded bypass launch were not measured."
+}

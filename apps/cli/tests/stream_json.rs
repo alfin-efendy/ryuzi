@@ -59,7 +59,7 @@ impl Run {
     /// Runs `argv` with `stdin` written at once and closed, against the mock started with `mock`
     /// (`{dir}` stands for the harness directory, where each of `files` is written first).
     fn new<S: AsRef<str>>(argv: &[S], stdin: &str, mock: &[&str], files: &[(&str, &str)]) -> Run {
-        Self::launch(argv, stdin, mock, files, Key::Dummy, None)
+        Self::launch(argv, stdin, mock, files, Key::Dummy, &[], &|_| {})
     }
 
     /// As [`Run::new`], with the profile's user settings file holding `settings` first.
@@ -69,11 +69,25 @@ impl Run {
         files: &[(&str, &str)],
         settings: &str,
     ) -> Run {
-        Self::launch(argv, "", mock, files, Key::Dummy, Some(settings))
+        Self::launch(argv, "", mock, files, Key::Dummy, &[], &|dirs| {
+            fs::write(dirs.dir("config").join("settings.json"), settings).unwrap();
+        })
     }
 
     fn openai(argv: &[&str], stdin: &str, mock: &[&str], key: &str) -> Run {
-        Self::launch(argv, stdin, mock, &[], Key::OpenAi(key), None)
+        Self::launch(argv, stdin, mock, &[], Key::OpenAi(key), &[], &|_| {})
+    }
+
+    /// Runs as [`Run::new`] with stdin closed at once, the variables `env` added, and `prepare`
+    /// called on the run's directories before the launch.
+    fn prepared<S: AsRef<str>>(
+        argv: &[S],
+        mock: &[&str],
+        files: &[(&str, &str)],
+        env: &[(&str, &str)],
+        prepare: &dyn Fn(&FreshDirs),
+    ) -> Run {
+        Self::launch(argv, "", mock, files, Key::Dummy, env, prepare)
     }
 
     fn launch<S: AsRef<str>>(
@@ -82,14 +96,13 @@ impl Run {
         mock: &[&str],
         files: &[(&str, &str)],
         key: Key,
-        settings: Option<&str>,
+        env: &[(&str, &str)],
+        prepare: &dyn Fn(&FreshDirs),
     ) -> Run {
         let dirs = FreshDirs::new();
+        prepare(&dirs);
         for (name, content) in files {
             fs::write(dirs.harness().join(name), content).unwrap();
-        }
-        if let Some(settings) = settings {
-            fs::write(dirs.dir("config").join("settings.json"), settings).unwrap();
         }
         let harness = dirs.harness().to_string_lossy().into_owned();
         let args: Vec<String> = mock
@@ -101,6 +114,7 @@ impl Run {
         let argv: Vec<&str> = argv.iter().map(AsRef::as_ref).collect();
         let mut command = command(&dirs, &argv);
         command.env("ANTHROPIC_BASE_URL", provider.base_url());
+        command.envs(env.iter().copied());
         match key {
             Key::Dummy => {}
             Key::Missing => {
@@ -1530,8 +1544,8 @@ fn held(argv: &[String], mock: &[&str], files: &[(&str, &str)], after: &[&str]) 
 }
 
 /// As [`held`], where `after[N]` lists the kinds of the records that follow event N, in order,
-/// before the next tick. system/status records are passed over: f01-cli-and-print/15 writes
-/// them, and no comparison here counts them.
+/// before the next tick. system/status records are passed over: they come before the first
+/// event, where [`assert_partial`] compares them.
 fn held_each(
     argv: &[String],
     mock: &[&str],
@@ -1615,6 +1629,144 @@ fn partial_messages_write_a_stream_event_for_each_provider_event() {
     assert_eq!(run.code, Some(expected["exitCode"].integer() as i32));
     assert_partial(&run.stdout, &run.workspace(), &partial_records(expected));
     assert_eq!(run.requests.len(), 1);
+}
+
+/// The records of `stdout` other than stream_event records.
+fn without_events(stdout: &str) -> Vec<Json> {
+    records(stdout)
+        .into_iter()
+        .filter(|record| record["type"].str() != "stream_event")
+        .collect()
+}
+
+/// `print/stream-json-partial-messages.json`, the stream_event records left out: with
+/// `--include-partial-messages`, one system/status record with the status requesting comes after
+/// system/init and before the first Provider event's record, with the recorded members in their
+/// order (f01-cli-and-print R31). The same run without the option writes none.
+#[test]
+fn partial_messages_write_the_requesting_status_after_init() {
+    let fixture = common::fixture("print/stream-json-partial-messages.json");
+    let expected: Vec<Json> = partial_records(&fixture["expected"])
+        .into_iter()
+        .map(|(_, template)| template)
+        .collect();
+    let status = expected
+        .iter()
+        .position(|template| template["subtype"].str() == "status")
+        .expect("the recorded status");
+    let first_event = expected
+        .iter()
+        .position(|template| template["type"].str() == "stream_event")
+        .unwrap();
+    assert_eq!((status, first_event), (1, 2));
+    let mock = ["--target-model", MODEL, "--respond", "reply:Hello world."];
+    let run = Run::new(&fixture["argv"].strings(), "", &mock, &[]);
+    let records = run.records();
+    assert_eq!(kinds(&records[..2]), ["system/init", "system/status"]);
+    assert_eq!(records[2]["type"].str(), "stream_event", "{}", run.stdout);
+    assert_like(
+        &records[1],
+        &expected[status],
+        "",
+        &run.workspace(),
+        &no_extra,
+    );
+    let wanted: Vec<Json> = expected
+        .into_iter()
+        .filter(|template| template["type"].str() != "stream_event")
+        .collect();
+    assert_eq!(kinds(&without_events(&run.stdout)), kinds(&wanted));
+
+    let argv: Vec<String> = fixture["argv"]
+        .strings()
+        .into_iter()
+        .filter(|arg| arg != "--include-partial-messages")
+        .collect();
+    let run = Run::new(&argv, "", &mock, &[]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(
+        kinds(&run.records()),
+        ["system/init", "assistant", "result/success"]
+    );
+}
+
+/// `print/stream-json-status-and-notification.json`, the automatic compaction variants: three
+/// launches of one Session, the third over the compaction threshold. Each launch writes the
+/// recorded records, stream_event and user records left out, and each status record has the
+/// recorded members in their order and the recorded values (f01-cli-and-print R31).
+#[test]
+fn automatic_compaction_writes_the_recorded_status_records() {
+    let fixture = common::fixture("print/stream-json-status-and-notification.json");
+    let variants = fixture["expected"]["variants"].array();
+    let compactions: Vec<&Json> = variants
+        .iter()
+        .filter(|variant| variant["situation"].str() == "compaction")
+        .collect();
+    assert_eq!(compactions.len(), 4);
+    for variant in compactions {
+        let name = variant["name"].str();
+        let dirs = FreshDirs::new();
+        let mut plan = vec![
+            "--respond",
+            "reply:EARLY-REPLY",
+            "--respond",
+            "reply:SECOND-REPLY",
+        ];
+        if name.contains("fails") {
+            plan.extend(["--respond", "status:529"].repeat(3));
+        } else {
+            plan.extend(["--respond", "reply:<summary>SUMMARY-MARKER</summary>"]);
+        }
+        plan.extend(["--respond", "reply:AFTER-DONE"]);
+        let provider = MockProvider::start_with(dirs.harness(), &plan);
+        let port = provider.port().to_string();
+        let workspace = dirs.workspace.to_string_lossy().into_owned();
+        for (index, launch) in variant["launches"].array().iter().enumerate() {
+            let argv = launch["argv"].strings();
+            let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+            let stdin = if index == 2 {
+                "alpha ".repeat(10_000)
+            } else {
+                String::new()
+            };
+            let mut command = command(&dirs, &argv);
+            command
+                .env("ANTHROPIC_BASE_URL", provider.base_url())
+                .env("RYUZI_AUTO_COMPACT_WINDOW", "150000")
+                .env("RYUZI_AUTOCOMPACT_PCT_OVERRIDE", "1");
+            let output = feed(&mut command, &stdin);
+            let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
+            let label = format!("{name}, launch {}", index + 1);
+            assert_eq!(output.status.code(), Some(0), "{label}");
+            assert_eq!(
+                String::from_utf8_lossy(&output.stderr),
+                launch["stderrUtf8"].str(),
+                "{label}"
+            );
+            // The summary's user record after the boundary is a context change record (R35),
+            // not compared here.
+            let wanted: Vec<&Json> = launch["records"]
+                .array()
+                .iter()
+                .map(|record| (record, record["record"].str()))
+                .filter(|(_, kind)| !kind.starts_with("stream_event") && *kind != "user")
+                .map(|(record, _)| record)
+                .collect();
+            let records: Vec<Json> = without_events(&stdout)
+                .into_iter()
+                .filter(|record| record["type"].str() != "user")
+                .collect();
+            let names: Vec<&str> = wanted.iter().map(|record| record["record"].str()).collect();
+            assert_eq!(kinds(&records), names, "{label}");
+            for (record, want) in records.iter().zip(&wanted) {
+                if let Some(template) = want.get("template") {
+                    let template = Json::parse(&template.to_text().replace("{mockPort}", &port));
+                    assert_like(record, &template, "", &workspace, &no_extra);
+                }
+            }
+        }
+        provider.finish();
+    }
 }
 
 /// The same run with the mock holding each event until a tick releases it: the records of each
@@ -1707,8 +1859,11 @@ fn without_partial_messages_the_same_streams_write_no_stream_event() {
             .map(|record| record["record"].str())
             .collect();
         assert_eq!(kinds(&run.records()), wanted, "{name}");
-        // The same messages and result, without the events or the list of begun messages.
-        records.retain(|(_, template)| template["type"].str() != "stream_event");
+        // The same messages and result, without the events, the requesting status or the list of
+        // begun messages.
+        records.retain(|(name, template)| {
+            template["type"].str() != "stream_event" && name != "system/status"
+        });
         let Json::Object(result) = &mut records.last_mut().unwrap().1 else {
             panic!("missing result");
         };
@@ -1892,16 +2047,15 @@ fn partial_variant(variant: &Json, records: &[(String, Json)], argv: &[String]) 
     }
 }
 
-/// The records a partial-messages fixture expects, each with its name and template, without the
-/// system/status records, which f01-cli-and-print/15 writes; system/init's template is
-/// `print/stream-json-partial-messages.json`'s where a fixture refers to it.
+/// The records a partial-messages fixture expects, each with its name and template;
+/// system/init's template is `print/stream-json-partial-messages.json`'s where a fixture refers
+/// to it.
 fn partial_records(expected: &Json) -> Vec<(String, Json)> {
     let messages = common::fixture("print/stream-json-partial-messages.json");
     let init = &messages["expected"]["records"].array()[0]["template"];
     expected["records"]
         .array()
         .iter()
-        .filter(|record| record["record"].str() != "system/status")
         .map(|record| {
             let template = match &record["template"] {
                 Json::String(_) => init.clone(),
@@ -1932,14 +2086,11 @@ fn partial_script(records: &[(String, Json)], message: &str) -> String {
         .collect()
 }
 
-/// The records of `stdout` without system/status, compared with `expected` one by one: the same
-/// kind, the same keys in the same order and equal values, as [`assert_like`] compares them, an
-/// input_json_delta's JSON text as a literal.
+/// The records of `stdout`, compared with `expected` one by one: the same kind, the same keys in
+/// the same order and equal values, as [`assert_like`] compares them, an input_json_delta's JSON
+/// text as a literal.
 fn assert_partial(stdout: &str, workspace: &str, expected: &[(String, Json)]) {
-    let records: Vec<Json> = records(stdout)
-        .into_iter()
-        .filter(|record| kinds(std::slice::from_ref(record)) != ["system/status"])
-        .collect();
+    let records = records(stdout);
     let names: Vec<&str> = expected.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(records.len(), expected.len(), "{names:?}\n{stdout}");
     for (index, (record, (name, template))) in records.iter().zip(expected).enumerate() {
@@ -3194,7 +3345,7 @@ fn a_run_without_a_key_answers_with_the_recorded_error_result() {
             .collect();
         let key = if keyed { Key::Dummy } else { Key::Missing };
         let stdin = fixture["stdinUtf8"].str();
-        let run = Run::launch(&argv, stdin, &mock, &files, key, None);
+        let run = Run::launch(&argv, stdin, &mock, &files, key, &[], &|_| {});
         let workspace = run.dirs.workspace.to_string_lossy().into_owned();
 
         if keyed {
@@ -3232,7 +3383,8 @@ fn a_run_without_a_key_answers_with_the_recorded_error_result() {
                 &[],
                 &[],
                 key,
-                None,
+                &[],
+                &|_| {},
             );
             assert_eq!(text_run.code, Some(1), "{name}: text output");
             assert_eq!(
@@ -4839,4 +4991,494 @@ fn assert_live_turns(records: &[Json], turns: usize, model: &str) {
     }
     assert!(rest.is_empty(), "{:?}", kinds(rest));
     assert_one_session(records);
+}
+
+/// The comparator's built-in helper model, which the summary fixture's helper requests name; a
+/// run of Ryuzi names it with `ANTHROPIC_SMALL_FAST_MODEL` (ADR 0042).
+const HELPER_MODEL: &str = "claude-haiku-5-5";
+
+/// A queued mock script of one reply that stops for tool use: an optional text block `lead`,
+/// the `calls` (ID, tool name, input as JSON text) and an optional text block `trail`, in that
+/// order.
+fn batch_script(
+    message: &str,
+    lead: Option<&str>,
+    calls: &[(&str, &str, String)],
+    trail: Option<&str>,
+) -> String {
+    let mut events = vec![format!(
+        r#"{{"type":"message_start","message":{{"id":"{message}","type":"message","role":"assistant","model":"{{{{model}}}}","content":[],"stop_reason":null,"stop_sequence":null,"usage":{{"input_tokens":12,"output_tokens":1}}}}}}"#
+    )];
+    let text = |events: &mut Vec<String>, index: usize, text: &str| {
+        events.push(format!(
+            r#"{{"type":"content_block_start","index":{index},"content_block":{{"type":"text","text":""}}}}"#
+        ));
+        events.push(format!(
+            r#"{{"type":"content_block_delta","index":{index},"delta":{{"type":"text_delta","text":{}}}}}"#,
+            quote(text)
+        ));
+        events.push(format!(
+            r#"{{"type":"content_block_stop","index":{index}}}"#
+        ));
+    };
+    let mut index = 0;
+    if let Some(lead) = lead {
+        text(&mut events, index, lead);
+        index += 1;
+    }
+    for (id, name, input) in calls {
+        events.push(format!(
+            r#"{{"type":"content_block_start","index":{index},"content_block":{{"type":"tool_use","id":"{id}","name":"{name}","input":{{}}}}}}"#
+        ));
+        events.push(format!(
+            r#"{{"type":"content_block_delta","index":{index},"delta":{{"type":"input_json_delta","partial_json":{}}}}}"#,
+            quote(input)
+        ));
+        events.push(format!(
+            r#"{{"type":"content_block_stop","index":{index}}}"#
+        ));
+        index += 1;
+    }
+    if let Some(trail) = trail {
+        text(&mut events, index, trail);
+    }
+    events.push(
+        r#"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":5}}"#
+            .to_owned(),
+    );
+    events.push(r#"{"type":"message_stop"}"#.to_owned());
+    events
+        .iter()
+        .map(|data| {
+            let kind = Json::parse(&data.replace("{{model}}", "m"))["type"]
+                .str()
+                .to_owned();
+            format!("event: {kind}\ndata: {data}\n\n")
+        })
+        .collect()
+}
+
+/// Runs a case of `print/stream-json-tool-use-summary.json`: its files in a fresh workspace, its
+/// queue as the case's `mock` describes it, and its variables under Ryuzi's names (ADR 0004),
+/// with [`HELPER_MODEL`] as the helper Model. Other requests than the main Model's get `ok`.
+fn summary_run(case: &Json) -> Run {
+    let dirs = FreshDirs::new();
+    let Json::Object(files) = &case["files"] else {
+        panic!("no files: {case:?}")
+    };
+    for (name, content) in files {
+        fs::write(dirs.workspace.join(name), content.str()).unwrap();
+    }
+    let read = |id: &'static str, name: &str| {
+        let path = dirs.workspace.join(name).to_string_lossy().into_owned();
+        (id, "Read", format!("{{\"file_path\":{}}}", quote(&path)))
+    };
+    let both = [read("toolu_a1", "alpha.txt"), read("toolu_b2", "beta.txt")];
+    let mut scripts = match case["name"].str() {
+        "two calls in one batch, with the variable"
+        | "two calls in one batch, without the variable" => {
+            vec![batch_script("msg_batch", None, &both, None)]
+        }
+        "the batch's reply ends with text after the two calls" => vec![batch_script(
+            "msg_batch",
+            None,
+            &both,
+            Some("Checking the notes for the release."),
+        )],
+        "the batch's reply starts with text before the two calls" => vec![batch_script(
+            "msg_batch",
+            Some("Reading both notes now."),
+            &both,
+            None,
+        )],
+        "two batches in one Turn" => vec![
+            batch_script("msg_batch", None, &both, None),
+            batch_script("msg_batch2", None, &[read("toolu_c3", "alpha.txt")], None),
+        ],
+        other => panic!("no queue for {other}"),
+    };
+    scripts.push(common::mock::text_script("msg_done", "Both notes read."));
+    let mut mock = ["--target-model", MODEL, "--reply", "ok"]
+        .map(str::to_owned)
+        .to_vec();
+    for (index, script) in scripts.iter().enumerate() {
+        let path = dirs.harness().join(format!("queue-{index}.sse"));
+        fs::write(&path, script).unwrap();
+        mock.push("--queue-events".to_owned());
+        mock.push(path.to_string_lossy().into_owned());
+    }
+    let mock: Vec<&str> = mock.iter().map(String::as_str).collect();
+    let provider = MockProvider::start_with(dirs.harness(), &mock);
+    let argv = case["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let mut command = command(&dirs, &argv);
+    command
+        .env("ANTHROPIC_BASE_URL", provider.base_url())
+        .env("ANTHROPIC_SMALL_FAST_MODEL", HELPER_MODEL);
+    let Json::Object(env) = &case["env"] else {
+        panic!("no env: {case:?}")
+    };
+    for (name, value) in env {
+        command.env(name.replace("CLAUDE_CODE_", "RYUZI_"), value.str());
+    }
+    let output = feed(&mut command, "");
+    let port = provider.port();
+    let log = provider.finish_log();
+    Run {
+        stdout: String::from_utf8(output.stdout).expect("UTF-8 stdout"),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        code: output.status.code(),
+        requests: log
+            .iter()
+            .filter(|record| record["type"].str() == "request")
+            .cloned()
+            .collect(),
+        log,
+        port,
+        dirs,
+    }
+}
+
+/// The text of a request's user messages, joined.
+fn user_text(body: &Json) -> String {
+    let mut text = String::new();
+    for message in body["messages"].array() {
+        if message["role"].str() != "user" {
+            continue;
+        }
+        match &message["content"] {
+            Json::String(line) => text.push_str(line),
+            content => {
+                for block in content.array() {
+                    if let Some(Json::String(line)) = block.get("text") {
+                        text.push_str(line);
+                    }
+                }
+            }
+        }
+        text.push('\n');
+    }
+    text
+}
+
+/// The result `body` sends back for the latest call of `name` with `input`: its tool_result
+/// content as text.
+fn sent_result(body: &Json, name: &str, input: &Json) -> String {
+    let blocks: Vec<&Json> = body["messages"]
+        .array()
+        .iter()
+        .filter_map(|message| match &message["content"] {
+            Json::Array(blocks) => Some(blocks),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let call = blocks
+        .iter()
+        .rev()
+        .find(|block| {
+            block["type"].str() == "tool_use"
+                && block["name"].str() == name
+                && &block["input"] == input
+        })
+        .unwrap_or_else(|| panic!("no call of {name} with {input:?}"));
+    let result = blocks
+        .iter()
+        .find(|block| {
+            block["type"].str() == "tool_result" && block["tool_use_id"].str() == call["id"].str()
+        })
+        .expect("the call's result");
+    match &result["content"] {
+        Json::String(text) => text.clone(),
+        parts => parts
+            .array()
+            .iter()
+            .filter_map(|part| part.get("text").map(|text| text.str().to_owned()))
+            .collect(),
+    }
+}
+
+/// Checks one case of `print/stream-json-tool-use-summary.json` against Ryuzi's run: exit status,
+/// stderr and the record kinds in order; each tool_use_summary record in full, with the recorded
+/// keys in their order; the number and Models of the requests; and the facts of each helper
+/// request, not its words (ADR 0079): each call's tool name, input and the result the next main
+/// request sends back, in call order, the last assistant text when one was recorded and none
+/// otherwise, and the number of tools offered.
+fn assert_summary_case(case: &Json) {
+    let name = case["name"].str();
+    let expected = &case["expected"];
+    let run = summary_run(case);
+    assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
+    assert_eq!(
+        run.code,
+        Some(expected["exitCode"].integer() as i32),
+        "{name}"
+    );
+    let records = run.records();
+    assert_eq!(kinds(&records), expected["stdoutKinds"].strings(), "{name}");
+    let summaries: Vec<&Json> = records
+        .iter()
+        .filter(|record| record["type"].str() == "tool_use_summary")
+        .collect();
+    let templates = expected["records"].array();
+    assert_eq!(summaries.len(), templates.len(), "{name}");
+    for (record, template) in summaries.iter().zip(templates) {
+        assert_like(record, template, "", "", &no_extra);
+        assert_eq!(record["session_id"], records[0]["session_id"], "{name}");
+    }
+    let wanted = expected["requests"].array();
+    let bodies = run.bodies();
+    let models: Vec<&str> = bodies.iter().map(|body| body["model"].str()).collect();
+    let recorded: Vec<&str> = wanted
+        .iter()
+        .map(|request| request["model"].str())
+        .collect();
+    assert_eq!(models, recorded, "{name}");
+    let Json::Object(usage) = &records.last().unwrap()["modelUsage"] else {
+        panic!("{name}: expected usage by Model")
+    };
+    let keys: Vec<_> = usage.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(keys, expected["modelUsageKeys"].strings(), "{name}");
+    let workspace = quote(&run.dirs.workspace.to_string_lossy());
+    let workspace = &workspace[1..workspace.len() - 1];
+    for (index, (body, request)) in bodies.iter().zip(wanted).enumerate() {
+        if request["kind"].str() != "helper" {
+            continue;
+        }
+        let next = bodies[index + 1..]
+            .iter()
+            .find(|body| body["model"].str() == MODEL)
+            .expect("a main request after the helper's");
+        let text = user_text(body);
+        let mut from = 0;
+        for tool in request["tools"].array() {
+            let input = Json::parse(&tool["input"].to_text().replace("{workspace}", workspace));
+            let output = sent_result(next, tool["name"].str(), &input);
+            for fact in [tool["name"].str().to_owned(), input.to_text(), output] {
+                let at = text[from..].find(&fact).unwrap_or_else(|| {
+                    panic!("{name}: request {index} lacks {fact:?} after byte {from}: {text:?}")
+                });
+                from += at + fact.len();
+            }
+        }
+        match &request["lastAssistantText"] {
+            Json::String(last) => assert!(text.contains(last.as_str()), "{name}: no {last:?}"),
+            _ => {
+                for other in [
+                    "Reading both notes now.",
+                    "Checking the notes for the release.",
+                ] {
+                    assert!(!text.contains(other), "{name}: {other:?} sent");
+                }
+            }
+        }
+        let offered = body.get("tools").map_or(0, |tools| tools.array().len());
+        assert_eq!(offered as i64, request["toolsOffered"].integer(), "{name}");
+    }
+}
+
+/// `print/stream-json-tool-use-summary.json` (evidence 60b6f335-d5ad-46e6-bbab-878de52b81e1), the
+/// cases with the variable: after each batch of tool calls the helper Model is asked for a summary
+/// of the batch's calls, results and last assistant text before the next main request, and its
+/// answer is written as a tool_use_summary record after the next reply's assistant records.
+#[test]
+fn tool_use_summaries_with_the_variable_as_recorded() {
+    let fixture = common::fixture("print/stream-json-tool-use-summary.json");
+    let with: Vec<&Json> = fixture["expected"]["cases"]
+        .array()
+        .iter()
+        .filter(|case| case["env"] != Json::Object(vec![]))
+        .collect();
+    assert_eq!(with.len(), 4);
+    for case in with {
+        assert_summary_case(case);
+    }
+}
+
+/// The same fixture's case without the variable: no helper request and no tool_use_summary
+/// record.
+#[test]
+fn no_tool_use_summary_without_the_variable() {
+    let fixture = common::fixture("print/stream-json-tool-use-summary.json");
+    let case = &fixture["expected"]["cases"][1];
+    assert_eq!(case["env"], Json::Object(vec![]));
+    assert_summary_case(case);
+}
+
+/// The cases of `print/stream-json-session-state-records.json` named `names`.
+fn session_state_cases<'a>(fixture: &'a Json, names: &[&str]) -> Vec<&'a Json> {
+    let cases = fixture["expected"]["cases"].array();
+    names
+        .iter()
+        .map(|name| {
+            cases
+                .iter()
+                .find(|case| case["name"].str() == *name)
+                .unwrap_or_else(|| panic!("no case {name}"))
+        })
+        .collect()
+}
+
+/// Checks a run of the fixture's `case`: its exit status, stderr and record kinds, and each
+/// record of a subtype the fixture lists, in order, like the recorded one.
+fn assert_session_state_case(fixture: &Json, case: &Json, run: &Run) {
+    let name = case["name"].str();
+    let expected = &case["expected"];
+    assert_eq!(
+        run.code,
+        Some(expected["exitCode"].integer() as i32),
+        "{name}: {}",
+        run.stderr
+    );
+    assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
+    let records = run.records();
+    assert_eq!(kinds(&records), expected["stdoutKinds"].strings(), "{name}");
+    let listed = names(&fixture["subtypes"]);
+    let actual: Vec<&Json> = records
+        .iter()
+        .filter(|record| {
+            record
+                .get("subtype")
+                .is_some_and(|s| listed.contains(&s.str()))
+        })
+        .collect();
+    let recorded = expected["records"].array();
+    assert_eq!(actual.len(), recorded.len(), "{name}: {actual:?}");
+    let workspace = run.dirs.workspace.display().to_string();
+    for (actual, template) in actual.into_iter().zip(recorded) {
+        assert_like(actual, template, "", &workspace, &no_extra);
+    }
+    assert_one_session(&records);
+}
+
+/// The fixture's variables with Ryuzi's names (ADR 0004).
+fn ryuzi_env(case: &Json) -> Vec<(String, String)> {
+    let Json::Object(env) = &case["env"] else {
+        panic!("no env: {case:?}")
+    };
+    env.iter()
+        .map(|(name, value)| {
+            let name = name
+                .strip_prefix("CLAUDE_CODE_")
+                .unwrap_or_else(|| panic!("not a comparator variable: {name}"));
+            (format!("RYUZI_{name}"), value.str().to_owned())
+        })
+        .collect()
+}
+
+/// `print/stream-json-session-state-records.json`, the switch cases and the Session name cases:
+/// system/session_state_changed `running` before system/init and `idle` after the result when
+/// `RYUZI_EMIT_SESSION_STATE_EVENTS` is set, with `sdk_host_only` when only
+/// `RYUZI_SDK_READS_SESSION_STATE` is, none with neither; system/session_title_changed first for
+/// a Session named by `--name`.
+#[test]
+fn session_state_and_title_records_as_recorded() {
+    let fixture = common::fixture("print/stream-json-session-state-records.json");
+    let names = ["neither", "name", "emit", "sdk", "both", "name-emit"];
+    for case in session_state_cases(&fixture, &names) {
+        let env = ryuzi_env(case);
+        let env: Vec<(&str, &str)> = env.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+        let run = Run::prepared(&case["argv"].strings(), &[], &[], &env, &|_| {});
+        assert_session_state_case(&fixture, case, &run);
+    }
+}
+
+/// A Read call between replies adds no Session state transition.
+#[test]
+fn session_state_during_read_as_recorded() {
+    let fixture = common::fixture("print/stream-json-session-state-records.json");
+    let case = session_state_cases(&fixture, &["emit-read"])[0];
+    let env = ryuzi_env(case);
+    let env: Vec<(&str, &str)> = env.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+    let run = Run::prepared(
+        &case["argv"].strings(),
+        &["--queue-events", "{dir}/read.sse", "--reply", "Done."],
+        &[],
+        &env,
+        &|dirs| {
+            let file = dirs.workspace.join("README.md");
+            fs::write(&file, "hello\n").unwrap();
+            let input = format!(r#"{{"file_path":{}}}"#, quote(file.to_str().unwrap()));
+            let read = common::mock::tool_use_script("msg_read", "toolu_read1", "Read", &input);
+            fs::write(dirs.harness().join("read.sse"), read).unwrap();
+        },
+    );
+    assert_session_state_case(&fixture, case, &run);
+    let bodies = run.bodies();
+    let result = &bodies[1]["messages"].array().last().unwrap()["content"][0];
+    assert!(result["content"].str().contains("hello"));
+}
+
+/// Seeds the fixture's repository with two commits on main, a diverging feature branch and
+/// the bare remote `../origin.git`. `feature` selects the feature branch.
+#[cfg(windows)]
+fn seed_repository(dirs: &FreshDirs, feature: bool) {
+    use std::os::windows::process::CommandExt;
+    let path = std::env::var_os("PATH").unwrap();
+    let program = std::env::split_paths(&path)
+        .map(|dir| dir.join("git.exe"))
+        .find(|git| git.is_file())
+        .expect("git on PATH");
+    let git = |args: &[&str]| {
+        let run = dirs
+            .command_of(&program, args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "NUL")
+            .creation_flags(0x08000000)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{args:?}: {run:?}");
+    };
+    let write = |name: &str, text: &str| fs::write(dirs.workspace.join(name), text).unwrap();
+    git(&["init", "-q", "--bare", "-b", "main", "../origin.git"]);
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Probe"]);
+    git(&["config", "user.email", "probe@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["remote", "add", "origin", "../origin.git"]);
+    for (branch, file, message) in [
+        (None, "a.txt", "first"),
+        (Some("-b"), "f.txt", "feature"),
+        (Some("main"), "m.txt", "main"),
+    ] {
+        match branch {
+            Some("-b") => git(&["checkout", "-q", "-b", "feature"]),
+            Some(branch) => git(&["checkout", "-q", branch]),
+            None => {}
+        }
+        write(file, &format!("{}\n", &file[..1]));
+        git(&["add", file]);
+        git(&["commit", "-q", "-m", message]);
+    }
+    if feature {
+        git(&["checkout", "-q", "feature"]);
+    }
+}
+
+/// `print/stream-json-session-state-records.json`, the shell cases: a Bash call that pushes,
+/// merges, rebases or commits writes system/vcs_state_changed after the call's assistant record
+/// and before its user record, with the recorded kind, the branch of a push or a commit, and the
+/// working folder. Bash is allowed by `--allowedTools` where the comparator's case allowed it in
+/// its local settings.
+#[cfg(windows)]
+#[test]
+fn shell_commands_that_change_the_repository_write_vcs_state_changed() {
+    let fixture = common::fixture("print/stream-json-session-state-records.json");
+    for case in session_state_cases(&fixture, &["push", "merge", "rebase", "commit"]) {
+        let name = case["name"].str();
+        let command = quote(case["command"].str());
+        let input = format!(r#"{{"command":{command},"description":"Run git"}}"#);
+        let script = common::mock::tool_use_script("msg_vcs", "toolu_vcs1", "Bash", &input);
+        let mut argv = case["argv"].strings();
+        argv.extend(["--allowedTools".to_owned(), "Bash".to_owned()]);
+        let run = Run::prepared(
+            &argv,
+            &["--queue-events", "{dir}/vcs.sse", "--respond", "reply"],
+            &[("vcs.sse", &script)],
+            &[],
+            &|dirs| seed_repository(dirs, name == "rebase"),
+        );
+        assert_session_state_case(&fixture, case, &run);
+        assert_eq!(run.dirs.ssh_log(), "", "git tried ssh");
+    }
 }

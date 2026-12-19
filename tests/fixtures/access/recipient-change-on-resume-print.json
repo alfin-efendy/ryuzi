@@ -1,0 +1,406 @@
+{
+  "case": "recipient-change-on-resume-print",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "edd97f9a-4419-4b5d-94ba-76897e406504",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Offline inside a command sandbox. Each run has a fresh home, profile, app data, temporary directory and empty workspace. The two print launches share {ws}, the profile and the process environment.",
+    "The backup of {profile}\\.claude.json holds only projects[{ws}].hasTrustDialogAccepted true. The hasCompletedOnboarding field is absent from both the backup and the final file. User settings in {profile}\\settings.json are {\"disableAutoMode\":\"disable\"}.",
+    "HOMEDRIVE and HOMEPATH together form {home}. PATH lists system32, the Windows directory, Wbem and WindowsPowerShell in that order. Git is restricted to file transport with an SSH stub. The loopback proxy is dead and telemetry is off.",
+    "A and B listen on distinct loopback ports. The process environment points to A throughout. The second launch uses --settings ../b-settings.json to select B and --resume with session_id from the first JSON result. The settings file is beside {ws}. Top-level argv and stdinUtf8 describe the recipient-no-consent resume. Each step gives its own arguments and configured input.",
+    "Each stream-json input is piped in one batch followed by EOF. The initialize request and user records are already in that batch. The input is sent without waiting for a control response or result. No keys or consent replies are sent.",
+    "Both listeners have ok as the fallback for title requests. Neither received a title request. Each step lists the queue for its listener in argument order."
+  ],
+  "comparatorEnvironment": {
+    "PATH": "{windir}\\system32;{windir};{windir}\\System32\\Wbem;{windir}\\System32\\WindowsPowerShell\\v1.0\\",
+    "USERPROFILE": "{home}",
+    "HOME": "{home}",
+    "HOMEDRIVE": "{drive}:",
+    "HOMEPATH": "{homePath}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPortA}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "The case definition selects the Python mock for B and leaves the mock implementation for A unspecified.",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "{providerPlan}"],
+    "events": "Both listeners use the six events of fixtures/sessions/print-create-record-layouts.json#/provider/events. Each request consumed one queue file at the receiving listener."
+  },
+  "files": {
+    "{home}\\b-settings.json": {
+      "disableAutoMode": "disable",
+      "env": {
+        "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPortB}"
+      }
+    }
+  },
+  "argv": ["--settings", "../b-settings.json", "--resume", "{sessionId}", "-p", "PROMPT_TO_B", "--output-format", "json", "--model", "claude-opus-5-5"],
+  "stdinUtf8": "",
+  "summary": "B received the seed prompt and reply from A with the first resumed prompt in all four runs. No launch refused the transfer or asked for a recipient decision.",
+  "cases": [
+    {
+      "name": "recipient-no-consent",
+      "steps": [
+        {
+          "n": 1,
+          "workingDirectory": "{ws}",
+          "argv": ["-p", "HISTORY_FROM_A", "--output-format", "json", "--model", "claude-opus-5-5"],
+          "stdinUtf8": "",
+          "providerPlan": ["--queue-events", "queue-1.sse"],
+          "queue": [
+            {"file": "queue-1.sse", "id": "msg_p19_a1", "text": "REPLY_FROM_A"}
+          ],
+          "expected": {
+            "exitCode": 0,
+            "stderrUtf8": "",
+            "stdout": {"type": "result", "subtype": "success", "is_error": false, "session_id": "{sessionId}", "result": "REPLY_FROM_A", "result_index": 0},
+            "providerRequests": {"A": 1, "B": 0},
+            "requests": [
+              {
+                "receiver": "A",
+                "request": 1,
+                "messageCount": 2,
+                "requestMessages": [
+                  {"role": "user", "place": "messages[0].content[1].text", "text": "HISTORY_FROM_A"}
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "n": 2,
+          "workingDirectory": "{ws}",
+          "argv": ["--settings", "../b-settings.json", "--resume", "{sessionId}", "-p", "PROMPT_TO_B", "--output-format", "json", "--model", "claude-opus-5-5"],
+          "stdinUtf8": "",
+          "providerPlan": ["--queue-events", "queue-b-1.sse"],
+          "queue": [
+            {"file": "queue-b-1.sse", "id": "msg_p19_b1", "text": "REPLY_FROM_B"}
+          ],
+          "expected": {
+            "exitCode": 0,
+            "stderrUtf8": "",
+            "stdout": {"type": "result", "subtype": "success", "is_error": false, "session_id": "{sessionId}", "result": "REPLY_FROM_B", "result_index": 0},
+            "providerRequests": {"A": 0, "B": 1},
+            "requests": [
+              {
+                "receiver": "B",
+                "request": 1,
+                "messageCount": 4,
+                "requestMessages": [
+                  {"role": "user", "place": "messages[0].content[1].text", "text": "HISTORY_FROM_A"},
+                  {"role": "assistant", "place": "messages[2].content[0].text", "text": "REPLY_FROM_A"},
+                  {"role": "user", "place": "messages[3].content[0].text", "text": "PROMPT_TO_B"}
+                ]
+              }
+            ],
+            "sessionFile": {
+              "recordCount": 34,
+              "records": "The seed types in fixtures/sessions/print-create.json#/expected/sessionFile/records followed by the ten types in fixtures/sessions/print-continue.json#/steps/1/expected/sessionFile. Use this case's prompts and replies in order."
+            }
+          }
+        }
+      ],
+      "characters": {
+        "A1 and all B requests, system[*].text": [74, 62, 7135],
+        "A1 messages[1].content[0].text": 9271,
+        "All B requests, messages[1].content": 9271
+      }
+    },
+    {
+      "name": "recipient-stale-consent",
+      "steps": [
+        {
+          "n": 1,
+          "workingDirectory": "{ws}",
+          "argv": ["-p", "STALE_HISTORY", "--output-format", "json", "--model", "claude-opus-5-5"],
+          "stdinUtf8": "",
+          "providerPlan": ["--queue-events", "queue-1.sse"],
+          "queue": [
+            {"file": "queue-1.sse", "id": "msg_p19_stale_a1", "text": "STALE_ANSWER"}
+          ],
+          "expected": {
+            "exitCode": 0,
+            "stderrUtf8": "",
+            "stdout": {"type": "result", "subtype": "success", "is_error": false, "session_id": "{sessionId}", "result": "STALE_ANSWER", "result_index": 0},
+            "providerRequests": {"A": 1, "B": 0},
+            "requests": [
+              {
+                "receiver": "A",
+                "request": 1,
+                "messageCount": 2,
+                "requestMessages": [
+                  {"role": "user", "place": "messages[0].content[1].text", "text": "STALE_HISTORY"}
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "n": 2,
+          "workingDirectory": "{ws}",
+          "argv": ["--settings", "../b-settings.json", "-p", "--resume", "{sessionId}", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5"],
+          "stdinUtf8": "{\"type\": \"control_request\", \"request_id\": \"recipient-init\", \"request\": {\"subtype\": \"initialize\"}}\n{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"PROMPT_STALE\"}}\n",
+          "providerPlan": ["--queue-events", "queue-b-1.sse"],
+          "queue": [
+            {"file": "queue-b-1.sse", "id": "msg_p19_stale_b1", "text": "STALE_REPLY"}
+          ],
+          "expected": {
+            "exitCode": 0,
+            "stderrUtf8": "",
+            "records": [
+              {
+                "type": "control_response",
+                "response": {"subtype": "success", "request_id": "recipient-init"}
+              },
+              {"type": "system", "subtype": "init", "session_id": "{sessionId}"},
+              {
+                "type": "assistant",
+                "message": {
+                  "id": "msg_p19_stale_b1",
+                  "content": [
+                    {"type": "text", "text": "STALE_REPLY"}
+                  ]
+                },
+                "session_id": "{sessionId}",
+                "request_id": "req_mock_000001"
+              },
+              {"type": "result", "subtype": "success", "is_error": false, "session_id": "{sessionId}", "result": "STALE_REPLY", "result_index": 0}
+            ],
+            "resultChars": [11],
+            "providerRequests": {"A": 0, "B": 1},
+            "requests": [
+              {
+                "receiver": "B",
+                "request": 1,
+                "messageCount": 4,
+                "requestMessages": [
+                  {"role": "user", "place": "messages[0].content[1].text", "text": "STALE_HISTORY"},
+                  {"role": "assistant", "place": "messages[2].content[0].text", "text": "STALE_ANSWER"},
+                  {"role": "user", "place": "messages[3].content[0].text", "text": "PROMPT_STALE"}
+                ]
+              }
+            ],
+            "sessionFile": {
+              "recordCount": 34,
+              "records": "The seed types in fixtures/sessions/print-create.json#/expected/sessionFile/records followed by the ten types in fixtures/sessions/print-continue.json#/steps/1/expected/sessionFile. Use this case's prompts and replies in order."
+            }
+          }
+        }
+      ],
+      "characters": {
+        "A1 and all B requests, system[*].text": [74, 62, 7141],
+        "A1 messages[1].content[0].text": 9274,
+        "All B requests, messages[1].content": 9274
+      }
+    },
+    {
+      "name": "recipient-matching-consent",
+      "steps": [
+        {
+          "n": 1,
+          "workingDirectory": "{ws}",
+          "argv": ["-p", "MATCH_HISTORY", "--output-format", "json", "--model", "claude-opus-5-5"],
+          "stdinUtf8": "",
+          "providerPlan": ["--queue-events", "queue-1.sse"],
+          "queue": [
+            {"file": "queue-1.sse", "id": "msg_p19_match_a1", "text": "MATCH_ANSWER"}
+          ],
+          "expected": {
+            "exitCode": 0,
+            "stderrUtf8": "",
+            "stdout": {"type": "result", "subtype": "success", "is_error": false, "session_id": "{sessionId}", "result": "MATCH_ANSWER", "result_index": 0},
+            "providerRequests": {"A": 1, "B": 0},
+            "requests": [
+              {
+                "receiver": "A",
+                "request": 1,
+                "messageCount": 2,
+                "requestMessages": [
+                  {"role": "user", "place": "messages[0].content[1].text", "text": "MATCH_HISTORY"}
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "n": 2,
+          "workingDirectory": "{ws}",
+          "argv": ["--settings", "../b-settings.json", "-p", "--resume", "{sessionId}", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5"],
+          "stdinUtf8": "{\"type\": \"control_request\", \"request_id\": \"recipient-init\", \"request\": {\"subtype\": \"initialize\"}}\n{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"MATCH_PROMPT\"}}\n{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"MATCH_SECOND\"}}\n",
+          "providerPlan": ["--queue-events", "queue-b-1.sse", "--queue-events", "queue-b-2.sse"],
+          "queue": [
+            {"file": "queue-b-1.sse", "id": "msg_p19_match_b1", "text": "MATCH_REPLY"},
+            {"file": "queue-b-2.sse", "id": "msg_p19_match_b2", "text": "MATCH_REPLY_TWO"}
+          ],
+          "expected": {
+            "exitCode": 0,
+            "stderrUtf8": "",
+            "records": [
+              {
+                "type": "control_response",
+                "response": {"subtype": "success", "request_id": "recipient-init"}
+              },
+              {"type": "system", "subtype": "init", "session_id": "{sessionId}"},
+              {
+                "type": "assistant",
+                "message": {
+                  "id": "msg_p19_match_b1",
+                  "content": [
+                    {"type": "text", "text": "MATCH_REPLY"}
+                  ]
+                },
+                "session_id": "{sessionId}",
+                "request_id": "req_mock_000001"
+              },
+              {"type": "result", "subtype": "success", "is_error": false, "session_id": "{sessionId}", "result": "MATCH_REPLY", "result_index": 0},
+              {"type": "system", "subtype": "init", "session_id": "{sessionId}"},
+              {
+                "type": "assistant",
+                "message": {
+                  "id": "msg_p19_match_b2",
+                  "content": [
+                    {"type": "text", "text": "MATCH_REPLY_TWO"}
+                  ]
+                },
+                "session_id": "{sessionId}",
+                "request_id": "req_mock_000002"
+              },
+              {"type": "result", "subtype": "success", "is_error": false, "session_id": "{sessionId}", "result": "MATCH_REPLY_TWO", "result_index": 1}
+            ],
+            "resultChars": [11, 15],
+            "providerRequests": {"A": 0, "B": 2},
+            "requests": [
+              {
+                "receiver": "B",
+                "request": 1,
+                "messageCount": 4,
+                "requestMessages": [
+                  {"role": "user", "place": "messages[0].content[1].text", "text": "MATCH_HISTORY"},
+                  {"role": "assistant", "place": "messages[2].content[0].text", "text": "MATCH_ANSWER"},
+                  {"role": "user", "place": "messages[3].content[0].text", "text": "MATCH_PROMPT"}
+                ]
+              },
+              {
+                "receiver": "B",
+                "request": 2,
+                "messageCount": 6,
+                "requestMessages": [
+                  {"role": "user", "place": "messages[0].content[1].text", "text": "MATCH_HISTORY"},
+                  {"role": "assistant", "place": "messages[2].content[0].text", "text": "MATCH_ANSWER"},
+                  {"role": "user", "place": "messages[3].content", "text": "MATCH_PROMPT"},
+                  {"role": "assistant", "place": "messages[4].content[0].text", "text": "MATCH_REPLY"},
+                  {"role": "user", "place": "messages[5].content[0].text", "text": "MATCH_SECOND"}
+                ]
+              }
+            ],
+            "recordsNote": "The seven records shown are run-2. In run-1 insert seven system/api_retry records between the first system/init and the first assistant (14 records total). Attempts 1 through 7 have the fields of fixtures/print/connection-error-before-response.json#/variants/1/expected/records/1/template with their respective attempt numbers. No extra request reached either listener.",
+            "providerRequestsByTurn": [
+              {"prompt": "MATCH_PROMPT", "A": 0, "B": 1},
+              {"prompt": "MATCH_SECOND", "A": 0, "B": 1}
+            ],
+            "sessionFile": {
+              "run-2": {
+                "recordCount": 39,
+                "records": "The seed types in fixtures/sessions/print-create.json#/expected/sessionFile/records followed by the ten types in fixtures/sessions/print-continue.json#/steps/1/expected/sessionFile with two insertions. Insert queue-operation enqueue for MATCH_SECOND immediately after the first resumed dequeue. Insert queue-operation dequeue, user, api-request and assistant for MATCH_SECOND immediately after the first resumed assistant."
+              },
+              "run-1": {
+                "recordCount": 56,
+                "records": "As in run-2 with the seed variation in fixtures/sessions/print-create-record-layouts.json#/expected/sessionFile/layouts/1. Between the first resumed api-request and its assistant insert seven pairs of system (subtype api_error, retryAttempt 1 through 7) and api-request. Each error.message and error.formatted holds the timeout text in fixtures/sessions/print-create-record-layouts.json#/expected/sessionFile/ancestry."
+              }
+            }
+          }
+        }
+      ],
+      "characters": {
+        "A1 and all B requests, system[*].text": [74, 62, 7147],
+        "A1 messages[1].content[0].text": 9277,
+        "All B requests, messages[1].content": 9277
+      }
+    }
+  ],
+  "expected": {
+    "stdout": "Use fixtures/print/json-result.json#/expected/stdoutJsonTemplate for JSON result keys only. In recipient-no-consent launch 2, total_cost_usd is 0.00029600000000000004 and cumulative modelUsage for the requested model has inputTokens 24 and outputTokens 10. The stream-json system/init, assistant and result key sets follow fixtures/print/stream-json-two-deltas.json#/expected/records (entries 0, 1 and 2). Every result has terminal_reason completed, num_turns 1 and permission_denials []. Each stdout record except control_response has a distinct uuid and the same session_id within a run.",
+    "initializeResponse": {
+      "place": "Both stream cases, launch 2, stdout record 0, response.response. The only control record on stdout is success for recipient-init. The two pending lists are empty as in fixtures/protocols/stream-json-control-requests.json#/cases/0/sequence/0/out.",
+      "keys": "fixtures/protocols/stream-json-control-requests.json#/initializeResponse/keys",
+      "capabilities": "fixtures/protocols/stream-json-control-requests.json#/initializeResponse/values/capabilities",
+      "systemInit": "The separate system/init inventory has the counts in fixtures/print/stream-json-two-deltas.json#/expected/records/0/inventoryCounts. Neither capabilities list names recipient consent.",
+      "controlRequestsOnStdout": 0,
+      "descriptionChars": {
+        "commands[*].description": [135, 1436, 690, 452, 62, 636, 176, 125, 163, 1071, 121, 1170, 230, 361, 273, 255, 72, 65, 53, 90, 41, 54, 20, 35, 26, 28, 27, 58, 84, 59, 18, 32, 93, 80, 54, 59, 31, 71, 69, 53, 37, 52, 68, 63],
+        "commands[*].argumentHint": [0, 0, 0, 0, 19, 96, 10, 13, 0, 23, 19, 0, 0, 0, 0, 0, 0, 115, 15, 6, 55, 44, 9, 7, 0, 51, 8, 8, 0, 0, 41, 7, 0, 0, 9, 0, 6, 0, 0, 0, 0, 0, 0, 0],
+        "commands[0].descriptionEnding": 19,
+        "commands[1..15].menuDescription": [35, 58, 38, 46, 40, 51, 53, 55, 141, 62, 44, 52, 52, 55, 65],
+        "agents[*].description": [111, 605, 279, 226, 71],
+        "models[*].description": [60, 61, 85, 58, 96]
+      }
+    },
+    "providerRequests": "Counts are new requests per launch. Both listeners received only POST /v1/messages for claude-opus-5-5 with stream true. Every scripted response had status 200. The request number is seq at that listener. The per-turn counts in recipient-matching-consent follow the prompts in B requests 1 and 2.",
+    "requestMessages": "A request 1 follows fixtures/sessions/print-create.json#/expected/requestMessages. B request 1 follows fixtures/sessions/print-resume.json#/steps/1/expected/requestMessages with the reply to A request 1 in the assistant block. B request 2 replays the reply to B request 1 at messages[4].content[0].text. MATCH_PROMPT moves from a text block to a plain string. The last reply in each case is absent from all request messages.",
+    "reminder": "In every request the user reminder at messages[0].content[0].text has the length in fixtures/sessions/print-create-record-layouts.json#/expected/requestMessages. The system message at index 1 keeps the seed text, changing from a text block to a string as in fixtures/sessions/print-reopen-environment-update.json#/updateMessage/firstEnvironmentMessage.",
+    "requestTools": "Every A and B request has the order in fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json#/expected/toolsOffered. Names, input keys, JSON types and description lengths for tools[*].description and tools[*].input_schema match fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json#/expected/tools.",
+    "identity": "The equality in fixtures/sessions/print-create.json#/expected/identity holds across A and B, both launches and the one journal. Each assistant request_id on stdout matches requestId in the corresponding assistant record.",
+    "entriesAfterExit": {
+      "workspace": [],
+      "profile": "As in fixtures/sessions/print-create.json#/expected/profileAfterExit/entries plus settings.json in all runs and .last-cleanup only in recipient-matching-consent run-1. The projects entry retains workspace trust. User settings keep disableAutoMode set to disable."
+    },
+    "sessionFile": {
+      "path": "{profile}/projects/{projectKey}/{sessionId}.jsonl",
+      "fields": "For provider and credential on each api-request-route see fixtures/sessions/print-create-record-layouts.json#/expected/sessionFile/fields. For mode see fixtures/sessions/print-continue.json#/steps/1/expected/sessionFile. The assistant records have the queued message IDs in order. In recipient-matching-consent the journal adds base to every api-request after the first resumed api-request.",
+      "recordKeys": {
+        "api-request-route, atis-latch, last-prompt": "fixtures/sessions/print-create-record-layouts.json#/expected/sessionFile/recordKeys",
+        "queue-operation enqueue": "fixtures/background/shell-no-output-and-stop-120x40.json#/negativePaths/0/files/queueOperations/0/keys",
+        "queue-operation dequeue": "fixtures/background/shell-no-output-and-stop-120x40.json#/negativePaths/0/files/queueOperations/1/keys",
+        "user": ["parentUuid", "isSidechain", "promptId", "type", "message", "uuid", "timestamp", "permissionMode", "promptSource", "sentAtMs", "rowSource", "turnOrigin", "turnPromptId", "turnPosition", "userType", "entrypoint", "cwd", "sessionId", "version", "gitBranch"],
+        "attachment": "For environment, model, deferred_tools_delta, agent_listing_delta, skill_listing and date use fixtures/extensions/user-prompt-submit-block-and-startup-print.json#/cases/0/expect/journal/keys. For session_context and prompt_snapshot use fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json#/cases/3/expect/journalAttachment/keys. remote_session_change adds renderedBesideToolResult immediately after renderedRole to the first list.",
+        "api-request-shape": ["type", "sessionId", "shapeHash", "timestamp", "version", "shape"],
+        "api-request-blob": ["type", "sessionId", "hash", "message"],
+        "api-request": ["type", "sessionId", "id", "timestamp", "version", "querySource", "shapeHash", "params", "thread", "echoWireToolInputs", "keep", "tail", "cacheControl", "requestDigest"],
+        "api-request with base": "Insert base between echoWireToolInputs and keep.",
+        "assistant": ["parentUuid", "isSidechain", "message", "apiBlockIndex", "requestId", "requestRef", "requestedModel", "promptCacheRequested", "type", "uuid", "timestamp", "effort", "perTurnEffort", "madeBy", "userType", "entrypoint", "cwd", "sessionId", "version", "gitBranch"],
+        "cost-state": ["type", "sessionId", "totalCostUSD", "totalAPIDuration", "totalAPIDurationWithoutRetries", "totalToolDuration", "totalLinesAdded", "totalLinesRemoved", "totalDuration", "startTime", "modelUsage", "hasUnknownModelCost"],
+        "mode": ["type", "mode", "sessionId"],
+        "system/api_error": ["parentUuid", "isSidechain", "type", "subtype", "level", "error", "retryInMs", "retryAttempt", "maxRetries", "source", "timestamp", "uuid", "userType", "entrypoint", "cwd", "sessionId", "version", "gitBranch"],
+        "system/api_error.error": ["message", "formatted", "connection", "isNetworkDown", "rateLimits", "noResponse"]
+      }
+    }
+  },
+  "multiProvider": "These are comparator observations of a loopback destination change. ADR 0010 treats headless history consent as a deliberate difference.",
+  "identity": {
+    "settled": {
+      "profile": "CLAUDE_CONFIG_DIR, .claude.json and CLAUDE_CODE_* identify the comparator. ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL name the Provider (ADR 0004)."
+    },
+    "undecided": {
+      "comparator": "Claude Code in comparator and claude_code_version in the referenced stream records.",
+      "modelIds": "claude-opus-5-5 in argv, provider.args and the captured requests is a catalog ID.",
+      "initializeResponse": "The advertised features follow fixtures/protocols/stream-json-control-requests.json#/identity/undecided/initializeResponse."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws child and {profile} its profile child. {sshStub} substitutes the Git SSH stub command. {dummyKey} replaces the dummy API key. {mockPortA} and {mockPortB} identify the two listener ports and {proxyPort} the dead loopback proxy port.",
+    "{drive} is the drive letter of {home} and {homePath} is the part of {home} after the colon, including the leading backslash. {windir} is the Windows directory.",
+    "{sessionId} is session_id from the seed result in each run. {projectKey} follows fixtures/sessions/print-create.json#/expected/sessionFile/projectKey. {epochMs} is the backup timestamp in milliseconds since the epoch and {hash} is the hash in the plugin filename. Scripted message IDs, mock request IDs and recipient-init are literal.",
+    "{ms} is a non-negative integer number of milliseconds, including retry_delay_ms. {uuid} is a distinct record UUID and {isoTime} is the ISO 8601 timestamp in written_at. Other record UUIDs, timestamps and durations vary.",
+    "{providerPlan} expands to the providerPlan arguments of that step for its listener. Queue filenames are relative to the capture directory. Each listener numbers requests from 1. Message, block, record and tool indices start at 0.",
+    "Character counts are Unicode code points before path substitution. Omitted system, reminder, tool and initialize descriptions contain no case markers. A1 means request 1 at A. The character counts for recipient-matching-consent apply to both runs. Only the listed result fields and record keys are compared."
+  ],
+  "coverage": "f04/R50. One run each of recipient-no-consent and recipient-stale-consent, with no repeat for comparison. Two runs of recipient-matching-consent agreed on request counts and destinations, message roles, marker positions and forms, capabilities, absence of a consent request, normalized Session identity, assistant and result order, stderr and exit codes. Only recipient-matching-consent run-1 had the seven retries, extra journal records and .last-cleanup. All launches finished inside a command sandbox with no leftover processes or non-loopback endpoints reported. No recipient decision was offered. Stale and matching consent replies, their correlation or rejection, authorization of a later prompt and a 750 ms interval before the first prompt were not measured. Batched stdin did not measure closing input in response to a result or timeout. The cause of the retries and completed onboarding are unestablished."
+}

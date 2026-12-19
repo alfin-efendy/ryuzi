@@ -1,0 +1,242 @@
+{
+  "case": "plugin-scope-registry-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "d46a3e6d-de23-4544-a664-986597f0635e",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Inside a command sandbox. No keystrokes.",
+    "Each run starts in {ws} with its own home, profile, workspace, AppData and temp directories. Launches within a run share them. PATH contains system32, Windows, Wbem and WindowsPowerShell in that order. The mock Provider is on loopback and the proxy points to a closed loopback port.",
+    "The initial .claude.json backup has only projects[\"{wsFwd}\"].hasTrustDialogAccepted set to true.",
+    "Each run starts with the marketplace source only. Run both prep commands before applying the case edits. Only the final print launch sends a request. The trust and registry comparisons bracket that launch. projectSettings and localSettings are {ws}\\.claude\\settings.json and {ws}\\.claude\\settings.local.json respectively.",
+    "Provider args give replay options. The mock command line was not captured. The six events in queue-1.sse follow fixtures/extensions/plugin-marketplace-installed-init-print.json#/provider/scriptedReplies/0/events with each case’s queuedMessageId and provider.reply. Request 1 used this reply. The title fallback ok was unused."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitDirFwd}/bin/sh.exe' '{guardDirFwd}/ssh-stub.sh'",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "reply": "REGISTRY_DONE"
+  },
+  "contributions": {
+    "userSettings": "{\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+    "{home}/scope-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"scope-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"scope-plugin\",\n      \"source\": \"./plugins/scope-plugin\"\n    }\n  ]\n}",
+    "{home}/scope-market/plugins/scope-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"scope-plugin\",\n  \"version\": \"1.0.0\"\n}",
+    "{home}/scope-market/plugins/scope-plugin/commands/cmd.md": "SCOPE_PLUGIN_BODY\n",
+    "prep": [
+      {
+        "argv": [
+          "plugin",
+          "marketplace",
+          "add",
+          "{home}\\scope-market"
+        ],
+        "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8 with scope-market in place of c10-market.",
+        "stdoutBytes": 98,
+        "stdoutLineLengths": [
+          93
+        ],
+        "stderrBytes": 0,
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      {
+        "argv": [
+          "plugin",
+          "install",
+          "scope-plugin@scope-market",
+          "--scope",
+          "user"
+        ],
+        "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8 with scope-plugin@scope-market in both positions.",
+        "stdoutBytes": 123,
+        "stdoutLineLengths": [
+          120
+        ],
+        "stderrBytes": 0,
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    ],
+    "afterPrep": {
+      "userSettings": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/userSettings with scope-market at {home}\\scope-market, disableAutoMode \"disable\" between the two keys and scope-plugin@scope-market enabled.",
+      "userRecord": "As in fixtures/extensions/enabled-plugins-installed-records-print.json#/contributions/local-enable-record/userRecord under scope-plugin@scope-market with installPath {profileDir}\\plugins\\cache\\scope-market\\scope-plugin\\1.0.0 and equal generated installedAt and lastUpdated in place of the fixed seed times. The file has version 2 and only this user record.",
+      "cache": "The installPath directory contains .claude-plugin/plugin.json and commands/cmd.md."
+    }
+  },
+  "argv": [
+    "-p",
+    "REGISTRY_SCOPE",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "plugin-scope-registry-trusted-local",
+      "beforePrint": "Retain trust and the user true value.",
+      "localSettings": "{\n  \"enabledPlugins\": {\n    \"scope-plugin@scope-market\": true\n  }\n}",
+      "queuedMessageId": "msg_sr_tl",
+      "expect": {
+        "request": {
+          "systemChars": [
+            74,
+            62,
+            7165
+          ],
+          "systemRoleMessageChars": 9286
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": {
+              "before": "contributions.afterPrep.userRecord only",
+              "beforeBytes": 428,
+              "afterBytes": 902,
+              "byteDelta": 474,
+              "after": "The unchanged user record followed by appendedRecord.",
+              "appendedRecord": "As in fixtures/extensions/enabled-plugins-installed-records-print.json#/cases/4/expect/entriesAfterExit/profile/plugins~1installed_plugins.json/appendedRecord with installPath {profileDir}\\plugins\\cache\\scope-market\\scope-plugin\\1.0.0. The local record has projectPath {ws} and equal installedAt and lastUpdated later than the user record."
+            },
+            ".claude.json": "projects[\"{wsFwd}\"].hasTrustDialogAccepted is true before and after."
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-scope-registry-untrusted-user-on",
+      "beforePrint": "Remove projects[\"{wsFwd}\"].hasTrustDialogAccepted from {profileDir}\\.claude.json. Retain the user true value.",
+      "projectSettings": "{\n  \"enabledPlugins\": {\n    \"scope-plugin@scope-market\": true\n  }\n}",
+      "queuedMessageId": "msg_sr_uo",
+      "expect": {
+        "request": {
+          "systemChars": [
+            74,
+            62,
+            7173
+          ],
+          "systemRoleMessageChars": 9290
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": {
+              "before": "contributions.afterPrep.userRecord only",
+              "beforeBytes": 432,
+              "afterBytes": 916,
+              "byteDelta": 484,
+              "after": "The unchanged user record followed by appendedRecord.",
+              "appendedRecord": "As in fixtures/extensions/enabled-plugins-installed-records-print.json#/cases/6/expect/entriesAfterExit/profile/plugins~1installed_plugins.json/appendedRecord with installPath {profileDir}\\plugins\\cache\\scope-market\\scope-plugin\\1.0.0. The project record has projectPath {ws} and equal installedAt and lastUpdated later than the user record."
+            },
+            ".claude.json": "As in fixtures/extensions/enabled-plugins-installed-records-print.json#/cases/6/expect/entriesAfterExit/profile/.claude.json."
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-scope-registry-untrusted-user-off",
+      "beforePrint": "Remove projects[\"{wsFwd}\"].hasTrustDialogAccepted from {profileDir}\\.claude.json. Remove only the plugin key from user enabledPlugins, leaving {} and no final LF in settings.json.",
+      "projectSettings": "{\n  \"enabledPlugins\": {\n    \"scope-plugin@scope-market\": true\n  }\n}",
+      "queuedMessageId": "msg_sr_uf",
+      "expect": {
+        "request": {
+          "systemChars": [
+            74,
+            62,
+            7175
+          ],
+          "systemRoleMessageChars": 9291
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": {
+              "before": "contributions.afterPrep.userRecord only",
+              "beforeBytes": 433,
+              "afterBytes": 433,
+              "byteDelta": 0,
+              "after": "Byte-for-byte unchanged, user record only."
+            },
+            ".claude.json": "As in fixtures/extensions/enabled-plugins-installed-records-print.json#/cases/7/expect/entriesAfterExit/profile/.claude.json."
+          }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "records": "As in fixtures/extensions/plugin-dir-print.json#/cases/1/expect/records with REGISTRY_DONE as assistant text and result.",
+    "init": {
+      "plugins": "As in fixtures/extensions/enabled-plugins-installed-records-print.json#/cases/4/expect/init/plugins with name scope-plugin, path {home}\\scope-market\\plugins\\scope-plugin and source scope-plugin@scope-market.",
+      "pluginsSuffix": "As in fixtures/extensions/plugin-dir-print.json#/cases/3/expect/init/plugins.",
+      "plugin_errors": "absent (no member)",
+      "slash_commandsStart": [
+        "deep-research",
+        "scope-plugin:cmd",
+        "dataviz"
+      ],
+      "skills": "scope-plugin:cmd is absent."
+    },
+    "summary": "All three launches loaded the marketplace source after a user install. Only trusted-local and untrusted-user-on appended a record.",
+    "providerRequests": 1,
+    "request": "As in fixtures/extensions/plugin-dir-hook-data-print.json#/expected/request for the model, ordered tools, property types, description lengths and message layout. The prompt in messages[0].content[1].text is REGISTRY_SCOPE. The system blocks, attribution reminder, tool descriptions and system-role text contain no case markers. Neither scope-plugin:cmd nor SCOPE_PLUGIN_BODY occurs in the request.",
+    "entriesAfterExit": {
+      "profile": {
+        "plugins/data/": "absent",
+        "plugins/installed_plugins.json": "Record order and byte counts are given per case. The file uses LF, two-space indentation and no final LF."
+      }
+    },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "network": "No non-loopback endpoint was recorded.",
+    "processes": "No leftover process was recorded."
+  },
+  "identity": {
+    "substitutions": {
+      "profile": ".claude.json, CLAUDE_CONFIG_DIR and CLAUDE_CODE_* follow ADR 0004.",
+      "pluginDirectory": ".claude-plugin/ and the profile plugins/ layout follow ADR 0046.",
+      "projectSettingsPath": ".claude/settings.json and .claude/settings.local.json follow ADR 0005."
+    },
+    "undecided": {
+      "catalog": "The four referenced cc-plugin-* entries in system/init.plugins belong to the comparator.",
+      "request": "Claude, Claude Code, Anthropic, claude, anthropic and claude.ai in omitted request text and tool descriptions."
+    },
+    "provider": "ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL are captured environment names. claude-opus-5-5 is the captured model identifier."
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {wsFwd} is the workspace with forward slashes. File labels use / and decoded Windows paths use backslashes.",
+    "{dummyKey} replaces the API key. {mockPort} and {proxyPort} replace the loopback ports. {gitDirFwd} and {guardDirFwd} stand for the Git installation and guard directories with forward slashes.",
+    "Requests start at 1. Message, block, tool and record indices start at 0. Character counts and offsets use Unicode code points before normalization. Session IDs, record UUIDs, timing, usage and cost are omitted. Queued message IDs are fixed inputs.",
+    "{{model}} in the referenced SSE sequence stands for the requested model. systemChars gives request 1 system[].text lengths in order. systemRoleMessageChars measures messages[1].content[0].text.",
+    "Stream byte counts include the final LF. Lines start at 1. Line lengths and half-open offsets count Unicode characters before path substitution, excluding LF. Array indices start at 0.",
+    "Registry byte counts include the original paths. The generated timestamp values in the referenced records vary per run."
+  ],
+  "coverage": "f10/R54. One run each for trusted-local, untrusted-user-on and untrusted-user-off. No repeat or explicit user false was measured."
+}
