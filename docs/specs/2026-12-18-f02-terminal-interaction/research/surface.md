@@ -247,6 +247,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `wheelScrollAccelerationEnabled` | setting-key | chunk-w5hzhzjk.js: "wheelScrollAccelerationEnabled:()=>M().optional().describe("Ramp mouse-wheel scroll speed during fast scrolls (fullscreen mode only)"" | R21 |
 | `ALACRITTY_LOG` | env-var | chunk-gw03y702.js: "ALACRITTY_LOG:()=>NT" | R64 |
 | `ALACRITTY_WINDOW_ID` | env-var | chunk-gw03y702.js: "ALACRITTY_WINDOW_ID:()=>lT" | R64 |
+| `APPDATA` | env-var | chunk-vd2jpngb.js: "if(ct()==="win32"){let T=r.APPDATA;if(T)d.push(Le(T,"alacritty","alacritty.toml"))}" | R63 |
 | `CLAUDE_AFK_COUNTDOWN_MS` | env-var | chunk-gw03y702.js: "CLAUDE_AFK_COUNTDOWN_MS:()=>MN" | R72 |
 | `CLAUDE_AFK_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_AFK_TIMEOUT_MS:()=>aN" | R72 |
 | `CLAUDE_AX_ANNOUNCEMENT_HOLD_MS` | env-var | chunk-gw03y702.js: "CLAUDE_AX_ANNOUNCEMENT_HOLD_MS:()=>ME" | R40 |
@@ -311,6 +312,13 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `COLORTERM` | env-var | chunk-gw03y702.js: "COLORTERM:()=>rT" | R5 |
 | `EDITOR` | env-var | chunk-gw03y702.js: "EDITOR:()=>jA" | R49 |
 | `FORCE_COLOR` | env-var | chunk-gw03y702.js: "FORCE_COLOR:()=>ET" | R5 |
+| `GH_CONFIG_DIR` | env-var | chunk-19h2agpx.js: "g.HOME&&IP(g.HOME,".config"),D=g.GH_CONFIG_DIR" | R30 |
+| `GH_ENTERPRISE_TOKEN` | env-var | chunk-19h2agpx.js: "y_e(process.env.GH_HOST,e)?process.env.GH_ENTERPRISE_TOKEN" | R30 |
+| `GH_HOST` | env-var | chunk-19h2agpx.js: "return r.GH_HOST&&!y_e(r.GH_HOST,v?.host)?null:v" | R30 |
+| `GH_REPO` | env-var | chunk-19h2agpx.js: ".gh-resolved base$/.exec(s.stdout.trim())?.[1]?.toLowerCase();if(r.GH_REPO" | R30 |
+| `GH_TOKEN` | env-var | chunk-19h2agpx.js: "async function HY(e,o){let s=ks(e)?process.env.GH_TOKEN" | R30 |
+| `GITHUB_ENTERPRISE_TOKEN` | env-var | chunk-19h2agpx.js: "process.env.GITHUB_ENTERPRISE_TOKEN:void 0;if(s&&!o)return{kind:"token",token:s}" | R30 |
+| `GITHUB_TOKEN` | env-var | chunk-19h2agpx.js: "process.env.GITHUB_TOKEN:y_e(process.env.GH_HOST,e)" | R30 |
 | `GNOME_TERMINAL_SERVICE` | env-var | chunk-gw03y702.js: "GNOME_TERMINAL_SERVICE:()=>iT" | R64 |
 | `INK_SCREEN_READER` | env-var | chunk-gw03y702.js: "INK_SCREEN_READER:()=>uE" | R40 |
 | `INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED` | env-var | chunk-gw03y702.js: "INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED:()=>gT" | R64 |
@@ -331,6 +339,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `VISUAL` | env-var | chunk-gw03y702.js: "VISUAL:()=>ZA" | R49 |
 | `VTE_VERSION` | env-var | chunk-gw03y702.js: "VTE_VERSION:()=>xT" | R64 |
 | `WEZTERM_PANE` | env-var | chunk-gw03y702.js: "WEZTERM_PANE:()=>PT" | R64 |
+| `WSL_DISTRO_NAME` | env-var | chunk-gw03y702.js: "if(process.env.WSL_DISTRO_NAME)return`wsl-${process.env.WSL_DISTRO_NAME}`" | R64 |
 | `WT_SESSION` | env-var | chunk-gw03y702.js: "WT_SESSION:()=>MT" | R64 |
 | `XTERM_VERSION` | env-var | chunk-gw03y702.js: "XTERM_VERSION:()=>IT" | R64 |
 | `ZED_TERM` | env-var | chunk-gw03y702.js: "ZED_TERM:()=>GT" | R64 |
@@ -356,7 +365,7 @@ Searched on 2026-12-18, with the commands of the root spec's extraction method, 
 - `slash-command`: 101 names. F02 takes `/brief`, `/color`, `/exit`, `/focus`, `/scroll-speed`, `/terminal-setup`, `/theme`, `/tui` and `/wellbeing`. Reading the 23 files that `rg -l 'type:"(local|local-jsx|prompt)"' .` lists added `/keybindings` and `/statusline`, whose `name` follows other fields. `/copy` (F13), `/btw` (F05), `/powerup` and `/clear` were read and left to their families.
 - `keybinding-action`: 178 lines, all F02's (spec D1). Each points to the row of the feature it serves, or to R57. The search's `[a-zA-Z]+` misses the nine actions `strip:jump1` to `strip:jump9` of the same action list; `rg -o -N --no-filename '"[a-zA-Z]+:[a-zA-Z0-9]+"' chunk-z0vtgbmd.js | sort -u` returns 187 lines, and the nine are listed under R57. The item is written as the action list writes it, with a lowercase context (`chat:submit`, spec D3).
 - `setting-key`: 237 lines. F02 takes the 33 top-level keys whose effect is the screen's form (spec D10). `themes` is a member of the plugin manifest schema in the same file and was left to F10; the nested members of `statusLine`, `spinnerVerbs`, `spinnerTipsOverride`, `breakReminder`, `quietHours` and `spellcheck` are listed through their top-level key.
-- `env-var`: 1427 registry names and 390 `process.env` names (1547 distinct). F02 takes the 68 names of spec D9, chosen by reading every name that holds `TUI`, `THEME`, `SPINNER`, `STATUS`, `NOTIF`, `ACCESS`, `SCREEN`, `COLOR`, `TERM`, `VISUAL`, `EDITOR`, `ALT_`, `FLICKER`, `REPAINT`, `MOUSE`, `SCROLL`, `KITTY`, `TITLE`, `PASTE`, `EMOJI`, `FRAME`, `TMUX`, `ITERM`, `WT_`, `VTE`, `ZED`, `STRIKE`, `HIDE`, `SHOW`, `SURVEY` or `AX_`, and its call sites. `CLAUDE_CODE_ALTGR_AS_TEXT` is read in `chunk-ajg1nr7c.js` but is returned by neither search; it is listed because R56 owns it.
+- `env-var`: 1427 registry names and 390 `process.env` names (1547 distinct). F02 takes the 68 names of spec D9, chosen by reading every name that holds `TUI`, `THEME`, `SPINNER`, `STATUS`, `NOTIF`, `ACCESS`, `SCREEN`, `COLOR`, `TERM`, `VISUAL`, `EDITOR`, `ALT_`, `FLICKER`, `REPAINT`, `MOUSE`, `SCROLL`, `KITTY`, `TITLE`, `PASTE`, `EMOJI`, `FRAME`, `TMUX`, `ITERM`, `WT_`, `VTE`, `ZED`, `STRIKE`, `HIDE`, `SHOW`, `SURVEY` or `AX_`, and its call sites. `CLAUDE_CODE_ALTGR_AS_TEXT` is read in `chunk-ajg1nr7c.js` but is returned by neither search; it is listed because R56 owns it. Ticket 41 (2026-12-20) moved nine names from the root exclusion table here, each read at the call site of its row: `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GH_HOST`, `GH_REPO` and `GH_CONFIG_DIR` (R30) choose the token, host, repository and `gh` settings folder of the footer's pull request status lookup in `chunk-19h2agpx.js`; `APPDATA` (R63) adds the Windows path of the Alacritty settings file that `/terminal-setup` edits (`chunk-vd2jpngb.js`); `WSL_DISTRO_NAME` (R64) names the terminal `wsl-<distro>` (`chunk-gw03y702.js`). Shared uses: f08/R32 reads `APPDATA` beside `HISTFILE` and `XDG_DATA_HOME` for the shell history discovery of `/auto-mode-setup`, and cites this R63 row; the other reads of `APPDATA` and of `WSL_DISTRO_NAME` (profile folders, WSL path conversion for the IDE and the clipboard) find a folder or a platform as any program does and change no behaviour of their own. The four token names are blanked in the environment of the `gh` call of the same lookup, and `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` also stand in a set of secret names in `chunk-19h2agpx.js`; filtering tokens from shell commands is out of the scope of R30.
 - `hook-event`: 35 names. None is F02's; hook events are F10's.
 - `tool`: 52 files and 93 definitions. None is F02's; AskUserQuestion and Bash are F08's (spec, Ownership in this family). `tool-input-key` was not read, because F02 owns no tool.
 - `message-subtype`: 83 and 5. None is F02's; F01 owns them all (f01 D1).
@@ -367,7 +376,7 @@ Not reached:
 
 - The env-var names outside the filter of spec D9 were not read one by one. Names whose effect may be F02's without showing it in the name (for example `LANG`, `LC_ALL`, `LC_TIME` and `TZ`, which may change the times R23 draws, and `CLAUDE_CODE_RESUME_HINT_COMMAND`, the resume hint at exit, left to F06) are left to the families that read them.
 - `TERMINAL` and `TMUX_PANE` were read and left out: the first names a terminal program to launch (F13), the second a pane for teammates (F12).
-- The verification of 2026-12-18 read every name of the filter that this list did not hold. It added `CLAUDE_AX_PREPARK_MS` (R40) and `INTELLIJ_TERMINAL_COMMAND_BLOCKS` and `INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED` (R64), and left `FORCE_CODE_TERMINAL` and `CLAUDE_CODE_NOTIFICATIONS_HOST` (hosts, F13), `CLAUDE_CODE_TMUX_SESSION`, `CLAUDE_CODE_TMUX_PREFIX` and `CLAUDE_CODE_TMUX_PREFIX_CONFLICTS` (the tmux session hint of background Sessions, F12), `CLAUDE_CODE_BRIEF` (brief mode, with `--brief`), `TERMUX_VERSION` (a temporary folder) and the names whose filter match is a coincidence (`MAX_`, `ACCESS_`, `STATUS_` and the like) to their families.
+- The verification of 2026-12-18 read every name of the filter that this list did not hold. It added `CLAUDE_AX_PREPARK_MS` (R40) and `INTELLIJ_TERMINAL_COMMAND_BLOCKS` and `INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED` (R64), and left `FORCE_CODE_TERMINAL` and `CLAUDE_CODE_NOTIFICATIONS_HOST` (hosts, F13), `CLAUDE_CODE_TMUX_SESSION`, `CLAUDE_CODE_TMUX_PREFIX` and `CLAUDE_CODE_TMUX_PREFIX_CONFLICTS` (the tmux session hint of background Sessions, F12), `CLAUDE_CODE_BRIEF` (brief mode, with `--brief`), `TERMUX_VERSION` (the socket folder, f12/R40) and the names whose filter match is a coincidence (`MAX_`, `ACCESS_`, `STATUS_` and the like) to their families.
 - The `@internal` setting `clawdFileProgressEnabled` (the progress line of a file sent to or from a connector) was read; it is listed under R72.
 - The keybinding contexts' descriptions and the per-action description table in `chunk-z0vtgbmd.js` and its neighbours were not listed as items; the action names are.
 - The exit codes of the interactive shell: the trust dialog's exit 1 belongs to F09, and the exit status of the double Ctrl+C is recorded in `tests/fixtures/terminal/exit-paths.json`.
