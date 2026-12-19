@@ -3655,7 +3655,7 @@ fn ryuzi_env(case: &Json) -> Vec<(String, String)> {
 #[test]
 fn session_state_and_title_records_as_recorded() {
     let fixture = common::fixture("print/stream-json-session-state-records.json");
-    let names = ["neither", "emit", "sdk", "both", "name", "name-emit"];
+    let names = ["neither", "name", "emit", "sdk", "both", "name-emit"];
     for case in session_state_cases(&fixture, &names) {
         let env = ryuzi_env(case);
         let env: Vec<(&str, &str)> = env.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
@@ -3664,9 +3664,34 @@ fn session_state_and_title_records_as_recorded() {
     }
 }
 
-/// Seeds the fixture's repository in `dirs`' workspace with the git on `PATH`: main with three
-/// commits, feature diverging from it, and the bare remote `../origin.git`; `feature` checks it
-/// out.
+/// A Read call between replies adds no Session state transition.
+#[test]
+fn session_state_during_read_as_recorded() {
+    let fixture = common::fixture("print/stream-json-session-state-records.json");
+    let case = session_state_cases(&fixture, &["emit-read"])[0];
+    let env = ryuzi_env(case);
+    let env: Vec<(&str, &str)> = env.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+    let run = Run::prepared(
+        &case["argv"].strings(),
+        &["--queue-events", "{dir}/read.sse", "--reply", "Done."],
+        &[],
+        &env,
+        &|dirs| {
+            let file = dirs.workspace.join("README.md");
+            fs::write(&file, "hello\n").unwrap();
+            let input = format!(r#"{{"file_path":{}}}"#, quote(file.to_str().unwrap()));
+            let read = common::mock::tool_use_script("msg_read", "toolu_read1", "Read", &input);
+            fs::write(dirs.harness().join("read.sse"), read).unwrap();
+        },
+    );
+    assert_session_state_case(&fixture, case, &run);
+    let bodies = run.bodies();
+    let result = &bodies[1]["messages"].array().last().unwrap()["content"][0];
+    assert!(result["content"].str().contains("hello"));
+}
+
+/// Seeds the fixture's repository with two commits on main, a diverging feature branch and
+/// the bare remote `../origin.git`. `feature` selects the feature branch.
 #[cfg(windows)]
 fn seed_repository(dirs: &FreshDirs, feature: bool) {
     use std::os::windows::process::CommandExt;
