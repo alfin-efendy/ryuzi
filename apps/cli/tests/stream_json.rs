@@ -5691,7 +5691,10 @@ fn ui_invalidate_run<'a>(fixture: &'a Json, name: &str) -> (&'a Json, Run) {
         Some(_) => vec!["reply:Mock reply.", "reply:Second reply."],
         None => vec!["reply:Mock reply."],
     };
-    let mock: Vec<&str> = replies.iter().flat_map(|plan| ["--respond", *plan]).collect();
+    let mock: Vec<&str> = replies
+        .iter()
+        .flat_map(|plan| ["--respond", *plan])
+        .collect();
     let argv = case["argv"].strings();
     let run = Run::launch(&argv, &stdin, &mock, &[], Key::Dummy, &env, &|_| {});
     let expected = &case["expected"];
@@ -5769,12 +5772,21 @@ fn no_ui_invalidate_in_json_or_text_output() {
     let fixture = common::fixture("print/stream-json-ui-invalidate.json");
     for name in ["simple-json", "simple-text"] {
         let (expected, run) = ui_invalidate_run(&fixture, name);
-        assert!(!run.stdout.contains("ui_invalidate"), "{name}: {}", run.stdout);
+        assert!(
+            !run.stdout.contains("ui_invalidate"),
+            "{name}: {}",
+            run.stdout
+        );
         if let Some(text) = expected.get("stdoutUtf8") {
             assert_eq!(run.stdout, text.str(), "{name}");
             continue;
         }
-        assert_eq!(run.stdout.matches('\n').count(), 1, "{name}: {}", run.stdout);
+        assert_eq!(
+            run.stdout.matches('\n').count(),
+            1,
+            "{name}: {}",
+            run.stdout
+        );
         let result = Json::parse(&run.stdout);
         let kind = format!("{}/{}", result["type"].str(), result["subtype"].str());
         assert_eq!([kind], expected["stdoutKinds"].strings()[..], "{name}");
