@@ -89,9 +89,10 @@ impl Status {
 
     /// Writes the progress state of a Turn that is `busy` and the title `name`, where they
     /// changed. The title is marked with Ryuzi's glyph, or with the Turn's frame while it runs and
-    /// is not `asking`: the comparator shows the idle title while a permission prompt waits, and
-    /// its frames start again from the first one after a Yes. The first marked title follows the
-    /// composer's first frame by [`FIRST_TITLE`].
+    /// is not `asking`. The recorded Bash permission prompt showed the idle title and restarted
+    /// the frames from the first one after Yes. We apply this to permission prompts generally.
+    /// AskUserQuestion and plan dialogs were not measured and keep the animation.
+    /// The first marked title follows the composer's first frame by [`FIRST_TITLE`].
     pub fn update(&mut self, name: &str, busy: bool, asking: bool, now: Instant) -> io::Result<()> {
         self.progress.update(busy, now)?;
         if self.shown.is_none() && now < *self.first_frame.get_or_insert(now) + FIRST_TITLE {
