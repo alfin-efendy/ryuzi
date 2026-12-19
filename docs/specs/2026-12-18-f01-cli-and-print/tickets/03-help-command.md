@@ -2,7 +2,7 @@
 id: f01-cli-and-print/03
 type: story
 title: "The root treats help as a prompt"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R3]
 areas: [cli/help-command]
