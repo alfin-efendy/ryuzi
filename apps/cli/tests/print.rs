@@ -4714,7 +4714,10 @@ fn compact_summary(name: &str) {
                 parts.next().unwrap(),
             );
             let mut input: serde_json::Value = serde_json::from_str(input).unwrap();
-            let path = input["file_path"].as_str().unwrap().replace("{ws}", &workspace);
+            let path = input["file_path"]
+                .as_str()
+                .unwrap()
+                .replace("{ws}", &workspace);
             input["file_path"] = path.into();
             common::mock::tool_use_script(&format!("msg_{id}"), id, tool, &input.to_string())
         } else {
@@ -4830,7 +4833,10 @@ fn compact_summary(name: &str) {
         let block = &record["message"]["content"][0];
         let recorded_block = &expected["message"]["content"][0];
         assert_eq!(block["type"], recorded_block["type"], "{name}");
-        assert_eq!(block["tool_use_id"], recorded_block["tool_use_id"], "{name}");
+        assert_eq!(
+            block["tool_use_id"], recorded_block["tool_use_id"],
+            "{name}"
+        );
         assert_eq!(record["isSynthetic"], expected["isSynthetic"], "{name}");
         assert_eq!(record["parent_tool_use_id"], serde_json::Value::Null);
         assert_eq!(record["session_id"], last[0]["session_id"], "{name}");
@@ -4896,7 +4902,10 @@ fn compact_summary(name: &str) {
     assert_eq!(identifiers["summaryUuidIsAnchor"], true);
     let metadata = &boundary["compact_metadata"];
     if !metadata["preserved_segment"].is_null() {
-        assert_eq!(summary["uuid"], metadata["preserved_segment"]["anchor_uuid"]);
+        assert_eq!(
+            summary["uuid"],
+            metadata["preserved_segment"]["anchor_uuid"]
+        );
         assert_eq!(
             summary["uuid"],
             metadata["preserved_messages"]["anchor_uuid"]
