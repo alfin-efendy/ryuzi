@@ -367,7 +367,10 @@ fn composer_editing_in_the_fullscreen_renderer() {
         let mut steps = vec![composer()];
         steps.extend(edits.iter().map(|edit| edit.step.clone()));
         steps.extend([
-            sleep("paste-hint-over", 8000),
+            // The paste hint lasts PASTE_HINT, 8 s from the paste
+            // (apps/cli/src/adapters/input/tui/composer/types.rs). The snapshot comes 300 ms
+            // after that at the earliest, time for the frame that ends it.
+            sleep("paste-hint-over", 8300),
             keys("clear-1", &["Ctrl+C"]),
             sleep("window-1", 1000),
             text("shift", "shift"),

@@ -178,6 +178,12 @@ pub fn wait_exit_within(label: &str, timeout_ms: u64) -> Step {
     ))
 }
 
+/// The milliseconds a consent dialog, such as the question whether to send the conversation
+/// history to another endpoint, waits after its frame before it takes a key: the shell's
+/// `HISTORY_QUIET` (apps/cli/src/adapters/input/tui/terminal.rs). A key read earlier is
+/// discarded and starts the wait again.
+pub const CONSENT_QUIET_MS: u64 = 300;
+
 /// The milliseconds within which a second Ctrl+C exits (fixtures/terminal/exit-paths.json).
 const EXIT_WINDOW_MS: i64 = 800;
 /// The label of the first pair [`exit_by_ctrl_c_twice`] writes.

@@ -17,7 +17,7 @@ use common::json::Json;
 use common::mock::{tool_use_script, MockProvider};
 use common::shell::{
     assert_drawn_cursor, keys, observe_text, post, sleep, text, wait_exit, wait_for,
-    wait_for_within, Probe, PRODUCT, VERSION,
+    wait_for_within, Probe, CONSENT_QUIET_MS, PRODUCT, VERSION,
 };
 
 fn write(path: &Path, content: &str) {
@@ -208,6 +208,7 @@ fn reload_selects_the_skill_that_shadows_a_prompt_command() {
                 "changed endpoint",
                 "Send conversation history to anthropic?",
             ),
+            sleep("consent ready", CONSENT_QUIET_MS),
             keys("approve transfer", &["Up", "Enter"]),
             wait_for_within("previous invocation", "❯ /probe-dup alpha beta", 3_000),
             text("follow up", "Continue."),
@@ -622,6 +623,10 @@ fn skills_show_their_origins_descriptions_and_hints() {
             keys("complete project skill", &["Tab"]),
             wait_for("argument hint", "❯ /probe-project-skill  [topic]"),
             keys("clear", &["Ctrl+C"]),
+            // A Ctrl+C that clears a draft starts the exit window, EXIT_WINDOW, 800 ms
+            // (apps/cli/src/adapters/input/tui/composer/types.rs): the next clear waits it out, so
+            // that it does not exit.
+            sleep("exit window over", 800),
             text("find nodesc", "/nodesc"),
             wait_for(
                 "from body",
