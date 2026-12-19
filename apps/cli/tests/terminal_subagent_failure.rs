@@ -176,7 +176,7 @@ fn lifetime(failed: bool) -> common::shell::Capture {
             keys("down-agent", &["Down"]),
             keys("enter-agent", &["Enter"]),
             keys("detail-escape", &["Escape"]),
-            keys("up-main", &["Down"]),
+            keys("down-main", &["Down"]),
             keys("return-main", &["Enter"]),
             keys("down-for-clear", &["Down"]),
             keys("clear", &["x"]),
@@ -216,7 +216,7 @@ fn a_failed_background_agent_stays_listed_until_cleared() {
         "down-agent",
         "enter-agent",
         "detail-escape",
-        "up-main",
+        "down-main",
         "return-main",
         "clear",
     ] {
@@ -224,6 +224,9 @@ fn a_failed_background_agent_stays_listed_until_cleared() {
         let wanted = match label {
             "idle-escape" => escape[label].strings(),
             "detail-escape" => detail_escape["back"].strings(),
+            // The comparator reached this screen with Up from the agent view; its Escape left
+            // no focus, so Down selects main here.
+            "down-main" => recorded["up-main"].strings(),
             _ => recorded[label].strings(),
         };
         for row in wanted.iter().filter(|row| {
