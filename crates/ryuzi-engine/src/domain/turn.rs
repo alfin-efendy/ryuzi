@@ -324,6 +324,16 @@ pub enum Event {
     /// A request failed before any response content and is sent again after this wait (ADR
     /// 0040).
     Retry(Retrying),
+    /// One event of the stream as the Provider sent it, for print mode's partial messages.
+    Streamed(Box<Streamed>),
+}
+
+/// An event of a reply's stream: its JSON as the Provider sent it, and how long after the request
+/// was sent it arrived.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Streamed {
+    pub event: serde_json::Value,
+    pub after: Duration,
 }
 
 /// A complete text or thinking block, with the message it belongs to: the message's ID and Model
