@@ -48,6 +48,7 @@ mod shell_control;
 pub use shell_control::{start_record, Background, Notification, RunningShell, Told};
 use shell_control::{Start, Started};
 mod specs;
+pub mod structured_output;
 pub use specs::{conform, kept, ToolSpec, CANCELLED, MISSING, REJECTED, TOOLS};
 use specs::{DECLINED, DONT_ASK_GUIDANCE};
 mod tasks;
@@ -4333,6 +4334,8 @@ mod tests {
                     Step::Stopped(_) => "stopped".to_owned(),
                     Step::Began(_) => "began".to_owned(),
                     Step::Ended(_) => "ended".to_owned(),
+                    Step::Delegated(_) => "delegated".to_owned(),
+                    Step::Progress(_) => "progress".to_owned(),
                     Step::TakePrompts(_) => unreachable!("not interactive"),
                 })
             },

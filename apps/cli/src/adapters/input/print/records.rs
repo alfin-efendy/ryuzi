@@ -4,12 +4,15 @@
 //! stream-json-thinking-and-tool.json and stream-json-input.json), the task records of a
 //! background command's start, stop and end (fixtures/background/bg-start-1-print.json,
 //! bk-stop-print.json) and of a background sub-agent's launch and end
-//! (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent); the user
-//! records stream-json input reads; and with `--include-partial-messages` a stream_event record
-//! for each event of a reply's stream (fixtures/print/stream-json-partial-messages.json).
+//! (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent), of a
+//! foreground sub-agent's start and end and of each sub-agent's tool uses
+//! (fixtures/background/task-records-print.json); the user records stream-json input reads; and
+//! with `--include-partial-messages` a stream_event record for each event of a reply's stream
+//! (fixtures/print/stream-json-partial-messages.json).
 
 use std::cell::RefCell;
 use std::env;
+use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -28,7 +31,8 @@ use crate::application::hooks::{Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
 use crate::application::session::CompactionBoundary;
 use crate::application::tools::{
-    self, agent, bash, monitor, Actions, Background, Effects, Notification, Report, Told,
+    self, agent, bash, monitor, structured_output, Actions, Background, Effects, Notification,
+    Report, ShellRun, Told,
 };
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
@@ -37,6 +41,7 @@ use crate::domain::plugin::Inventory;
 use crate::domain::turn::{
     is_blank, is_whitespace, Block, Event, Part, Streamed, TurnError, Usage,
 };
+use crate::domain::vcs;
 
 /// One run's records: its session, the Model ID as sent and its Provider, the permission mode,
 /// the plugins it loaded and those that failed, the results written or held so far with their
@@ -224,6 +229,22 @@ impl Records {
         write(&object(&members));
     }
 
+    /// Writes the user record of a Turn begun from user records, with `content`, the content
+    /// they were written with, after the Turn's system/init (`--replay-user-messages`;
+    /// fixtures/print/replay-user-messages.json).
+    pub fn replay(&self, content: &Value) {
+        let message = object(&[("role", string("user")), ("content", content.to_string())]);
+        write(&object(&[
+            ("type", string("user")),
+            ("message", message),
+            ("session_id", string(&self.session)),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+            ("isReplay", "true".to_owned()),
+        ]));
+    }
+
     /// Writes records as the Turn runs, then exactly one result, with the origin of a Turn the
     /// end `notified` started. A dropped connection writes the comparator's synthetic assistant
     /// record before the error result. The ends of background commands are told as they are
@@ -267,6 +288,8 @@ impl Records {
             driver::Event::Stopped(stopped) => self.stopped(&stopped),
             driver::Event::Began(began) => self.began(&began),
             driver::Event::Ended(ended) => self.ended(&ended),
+            driver::Event::Delegated(task) => self.delegated(&task),
+            driver::Event::Progress(progress) => self.progress(&progress),
             driver::Event::Answered { report, called, .. } => {
                 let mut running = self.agent.borrow_mut();
                 if running
@@ -378,6 +401,10 @@ impl Records {
             origin,
             started,
             denials: denied,
+            structured: outcome
+                .as_ref()
+                .ok()
+                .and_then(|turn| turn.structured.as_ref()),
         };
         let mut members = turn.result(
             ended.as_ref().map(|reply| *reply).map_err(String::as_str),
@@ -392,7 +419,7 @@ impl Records {
             self.write_result(members, prices);
         }
         self.results += 1;
-        if outcome.is_err() || matches!(end, End::MaxTurns(_) | End::Budget(_)) {
+        if outcome.as_ref().map_or(true, super::Printed::failed) {
             Err(ExitCode::FAILURE)
         } else {
             Ok(end)
@@ -492,6 +519,56 @@ impl Records {
     /// as its failure's message, the Provider's error alone for a failed request, and no usage
     /// (the comparator's failure also has details, which Ryuzi has no source for).
     fn task_ended(&self, ended: &Background, (updated, notified): (&str, &str), summary: &str) {
+        self.task_end(ended, (updated, notified), summary, true);
+        self.tasks_changed(&ended.running, process::now_ms());
+    }
+
+    /// Writes the records of a foreground sub-agent's start or, once `task` holds its end, of
+    /// that end: as a background sub-agent's, but not backgrounded, without the list of
+    /// background tasks and with a summary that is not marked as a report
+    /// (fixtures/background/task-records-print.json, fg-read).
+    fn delegated(&self, task: &Background) {
+        let launched = task.launched.as_ref().expect("a sub-agent's task");
+        let Some(end) = &launched.end else {
+            let mut record = json!({"type":"system","subtype":"task_started",
+                "task_id":task.task.id,"run_id":self.run_id(&task.task.id)});
+            record["tool_use_id"] = json!(task.call);
+            record["description"] = json!(task.shell.description);
+            record["subagent_type"] = json!(launched.kind);
+            record["is_backgrounded"] = json!(false);
+            record["spawn_depth"] = json!(1);
+            record["task_type"] = json!("local_agent");
+            record["prompt"] = json!(launched.prompt);
+            system(record, &self.session);
+            return;
+        };
+        let status = if end.is_ok() { "completed" } else { "failed" };
+        self.task_end(task, (status, status), "", false);
+    }
+
+    /// Writes a sub-agent's task_progress record for the tool use `progress` tells
+    /// (fixtures/background/task-records-print.json, task_progress).
+    fn progress(&self, progress: &agent::Progress) {
+        let mut record = json!({"type":"system","subtype":"task_progress",
+            "task_id":progress.task,"run_id":self.run_id(&progress.task)});
+        record["tool_use_id"] = json!(progress.call);
+        record["description"] = json!(activity(&progress.tool));
+        record["subagent_type"] = json!(progress.kind);
+        record["usage"] = json!({"total_tokens":progress.tokens,
+            "tool_uses":progress.tool_uses,"duration_ms":progress.duration_ms});
+        record["last_tool_name"] = json!(progress.tool.name);
+        system(record, &self.session);
+    }
+
+    /// Writes a task's change and its notification, as [`Records::task_ended`] tells them; a
+    /// background sub-agent's summary is marked as a report when `report` says so.
+    fn task_end(
+        &self,
+        ended: &Background,
+        (updated, notified): (&str, &str),
+        summary: &str,
+        report: bool,
+    ) {
         let now = process::now_ms();
         let task = &ended.task.id;
         let run = self.run_id(task);
@@ -506,11 +583,13 @@ impl Records {
         notification["output_file"] = json!(ended.task.file.display().to_string());
         let launched = ended.launched.as_ref();
         match launched.and_then(|launched| launched.end.as_ref()) {
-            Some(Ok(report)) => {
-                notification["summary"] = json!(report.text);
-                notification["summary_is_report"] = json!(true);
-                notification["usage"] = json!({"total_tokens":report.tokens,
-                    "tool_uses":report.tool_uses,"duration_ms":report.duration_ms});
+            Some(Ok(end)) => {
+                notification["summary"] = json!(end.text);
+                if report {
+                    notification["summary_is_report"] = json!(true);
+                }
+                notification["usage"] = json!({"total_tokens":end.tokens,
+                    "tool_uses":end.tool_uses,"duration_ms":end.duration_ms});
             }
             Some(Err(reason)) => {
                 patch["error"] = json!(reason);
@@ -529,7 +608,6 @@ impl Records {
             "run_id":run,"patch":patch});
         system(record, &self.session);
         system(notification, &self.session);
-        self.tasks_changed(&ended.running, now);
     }
 
     /// Writes the records of a background command the main conversation or foreground Agent started,
@@ -620,6 +698,12 @@ impl Records {
         hook: Meta,
         subagent: Option<&agent::Subagent>,
     ) {
+        if let Report::Ran {
+            shell: Some(run), ..
+        } = report
+        {
+            self.vcs_state_changed(call, run);
+        }
         let mcp = call.name.starts_with("mcp__");
         let mut block = tool_result_json(result);
         if let Report::Mcp {
@@ -672,6 +756,17 @@ impl Records {
                     .and_then(|s| s.strip_suffix("</tool_use_error>"))
                     .unwrap_or(&result.content);
                 (string(text), String::new())
+            }
+            // Only a call that ran has the configuration's acceptance, even when its input
+            // failed validation. Without --json-schema this is an ordinary unknown tool.
+            Report::Ran { .. } if call.name == structured_output::NAME => {
+                let used = match result.outcome {
+                    crate::domain::action::Outcome::Ran(_) => string(&result.content),
+                    _ => string(&format!("Error: {}", result.content)),
+                };
+                let decision =
+                    object(&[("decision", string("accept")), ("source", string("config"))]);
+                (used, entry(("permission_decision", decision)))
             }
             Report::Ran { grant, shell, .. } => {
                 let used = match shell {
@@ -832,6 +927,23 @@ impl Records {
         ];
         write(&tagged(members, Some(&started)));
         *self.agent.borrow_mut() = Some(started);
+    }
+
+    /// Writes system/vcs_state_changed for each change the Bash call `call` made to a Git
+    /// repository, as `run` printed it, before the call's user record
+    /// (fixtures/print/stream-json-session-state-records.json, the shell cases). The comparator
+    /// names the folder the command ran in; Ryuzi's Bash runs in the run's working folder.
+    fn vcs_state_changed(&self, call: &ToolUse, run: &ShellRun) {
+        let command = call.text("command").unwrap_or_default();
+        for change in vcs::changes(command, &run.output, run.code) {
+            let mut record =
+                json!({"type":"system","subtype":"vcs_state_changed","kind":change.kind});
+            if let Some(branch) = change.branch {
+                record["branch"] = json!(branch);
+            }
+            record["cwd"] = json!(self.cwd);
+            system(record, &self.session);
+        }
     }
 
     /// Writes the user record of an interruption, `text`: after an interrupted tool call, or
@@ -1538,9 +1650,78 @@ pub(super) fn missing_resume(id: &str, message: &str) {
     ]));
 }
 
+/// What a sub-agent's tool use does, as its task_progress record describes it: the measured
+/// forms for Read and Write, with their file's name, and Bash, with its description or else its
+/// command; the tool's name for any other, which no recording shows
+/// (fixtures/background/task-records-print.json, task_progress description).
+fn activity(call: &ToolUse) -> String {
+    let file = || {
+        let path = call.text("file_path").unwrap_or_default();
+        let name = std::path::Path::new(path).file_name();
+        name.map_or(path.into(), |name| name.to_string_lossy().into_owned())
+    };
+    match call.name.as_str() {
+        "Read" => format!("Reading {}", file()),
+        "Write" => format!("Writing {}", file()),
+        "Bash" => {
+            let described = call.text("description").filter(|text| !text.is_empty());
+            let shown = described
+                .or_else(|| call.text("command"))
+                .unwrap_or_default();
+            format!("Running {shown}")
+        }
+        name => name.to_owned(),
+    }
+}
+
 /// The milliseconds since the background command `shell` started.
 fn elapsed(shell: &tools::RunningShell) -> u64 {
     shell.started.elapsed().as_millis() as u64
+}
+
+/// Which system/session_state_changed records a run writes: none, each state, or each state
+/// with `sdk_host_only` when only the host reads them (chunk-3c7cc3zk.js offset 9855). The
+/// comparator's variables are named after Ryuzi (ADR 0004); a set variable is one that is not
+/// empty, and the first wins when both are set
+/// (fixtures/print/stream-json-session-state-records.json, the switch cases).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum StateEvents {
+    Off,
+    Emit,
+    HostOnly,
+}
+
+impl StateEvents {
+    /// The records the variables `var` gives set ask for.
+    pub(super) fn from(var: impl Fn(&str) -> Option<OsString>) -> StateEvents {
+        let set = |name| var(name).is_some_and(|value| !value.is_empty());
+        if set("RYUZI_EMIT_SESSION_STATE_EVENTS") {
+            StateEvents::Emit
+        } else if set("RYUZI_SDK_READS_SESSION_STATE") {
+            StateEvents::HostOnly
+        } else {
+            StateEvents::Off
+        }
+    }
+
+    /// Writes that the Session `session` is now in `state`: `running` before system/init, `idle`
+    /// after the run's last result.
+    pub(super) fn write(self, session: &str, state: &str) {
+        let mut record = json!({"type":"system","subtype":"session_state_changed","state":state});
+        match self {
+            StateEvents::Off => return,
+            StateEvents::Emit => {}
+            StateEvents::HostOnly => record["sdk_host_only"] = json!(true),
+        }
+        system(record, session);
+    }
+}
+
+/// Writes system/session_title_changed for the Session `session` titled `title`, the run's first
+/// record (fixtures/print/stream-json-session-state-records.json, the name cases).
+pub(super) fn session_title_changed(session: &str, title: &str) {
+    let record = json!({"type":"system","subtype":"session_title_changed","title":title});
+    system(record, session);
 }
 
 fn system(mut record: Value, session: &str) {
@@ -1869,10 +2050,29 @@ pub enum Unread {
     Unsupported,
 }
 
+/// A prompt print mode answers, and the content its user records were written with: the
+/// record's own content, as written, for one record; the joined text for records joined into one
+/// Turn; none for a prompt that no user record gave (fixtures/print/replay-user-messages.json).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prompt {
+    pub text: String,
+    pub content: Option<Value>,
+}
+
+impl Prompt {
+    /// A prompt that no user record gave.
+    pub fn of(text: String) -> Prompt {
+        Prompt {
+            text,
+            content: None,
+        }
+    }
+}
+
 /// The prompts of the user records in `input`, one per line, in order. Blank lines are skipped.
 /// Any line that is not JSON refuses the whole input, before any Turn
 /// (fixtures/print/stream-json-input.json).
-pub fn read_prompts(input: &str) -> Result<Vec<String>, Unread> {
+pub fn read_prompts(input: &str) -> Result<Vec<Prompt>, Unread> {
     let mut prompts = Vec::new();
     for line in input.split('\n').filter(|line| !line.trim().is_empty()) {
         let record: Value =
@@ -1880,7 +2080,10 @@ pub fn read_prompts(input: &str) -> Result<Vec<String>, Unread> {
         let message = &record["message"];
         match (record["type"].as_str(), message["role"].as_str()) {
             (Some("user"), Some("user")) => match text_content(&message["content"]) {
-                Some(text) => prompts.push(text.to_owned()),
+                Some(text) => prompts.push(Prompt {
+                    text: text.to_owned(),
+                    content: Some(message["content"].clone()),
+                }),
                 None => return Err(Unread::Unsupported),
             },
             _ => return Err(Unread::Unsupported),
@@ -1907,14 +2110,42 @@ fn text_content(content: &Value) -> Option<&str> {
 /// as it is read, then, as every later record is queued while that Turn runs, theirs joined with
 /// LF, as written, into one more Turn, as the comparator joins a batch of queued prompts
 /// (chunk-7pst6nva.js).
-pub fn turns(prompts: Vec<String>) -> Vec<String> {
-    let mut prompts = prompts.into_iter();
-    let first = prompts.next();
-    let queued: Vec<String> = prompts.collect();
-    first
-        .into_iter()
-        .chain((!queued.is_empty()).then(|| queued.join("\n")))
-        .collect()
+pub fn turns(mut prompts: Vec<Prompt>) -> Vec<Prompt> {
+    if prompts.len() <= 2 {
+        return prompts;
+    }
+    let queued = prompts.split_off(1);
+    let texts: Vec<&str> = queued.iter().map(|prompt| prompt.text.as_str()).collect();
+    let text = texts.join("\n");
+    let content = if queued.iter().any(|p| p.content.is_none()) {
+        None
+    } else if queued
+        .iter()
+        .any(|p| matches!(p.content, Some(Value::Array(_))))
+    {
+        Some(replay_blocks(&queued))
+    } else {
+        Some(Value::String(text.clone()))
+    };
+    prompts.push(Prompt { text, content });
+    prompts
+}
+
+/// When any queued message uses blocks, each prompt contributes one text block.
+/// The separator belongs to the preceding block (chunk-apeq4vjx.js, KRa).
+fn replay_blocks(queued: &[Prompt]) -> Value {
+    let mut blocks = Vec::with_capacity(queued.len());
+    for (index, prompt) in queued.iter().enumerate() {
+        let mut block = match &prompt.content {
+            Some(Value::Array(blocks)) => blocks[0].clone(),
+            _ => json!({"type":"text","text":prompt.text}),
+        };
+        if index + 1 < queued.len() {
+            block["text"] = Value::String(format!("{}\n", prompt.text));
+        }
+        blocks.push(block);
+    }
+    Value::Array(blocks)
 }
 
 /// The comparator's message for a line that is not JSON: the type the line names, or `unknown`,
@@ -2045,11 +2276,15 @@ mod tests {
     fn user_records_give_their_prompts_and_a_malformed_line_refuses_all() {
         let user = r#"{"type":"user","message":{"role":"user","content":"Say hello."}}"#;
         let input = format!("{user}\n\n{user}\n");
+        let texts = |input: &str| {
+            let prompts = read_prompts(input).ok()?;
+            Some(prompts.into_iter().map(|p| p.text).collect::<Vec<_>>())
+        };
         assert_eq!(
-            read_prompts(&input).ok(),
+            texts(&input),
             Some(vec!["Say hello.".to_owned(), "Say hello.".to_owned()])
         );
-        assert_eq!(read_prompts("").ok(), Some(vec![]));
+        assert_eq!(texts(""), Some(vec![]));
         let Err(Unread::Malformed(message)) = read_prompts(&format!("{user}\nthis is not json\n"))
         else {
             panic!("a malformed line was read");
@@ -2074,7 +2309,10 @@ mod tests {
     /// 86ddc7f9-361b-4d5f-9466-1a56d1fa8512, b-three and b-four; static: chunk-7pst6nva.js).
     #[test]
     fn the_records_queued_behind_the_first_join_into_one_turn() {
-        let turns_of = |prompts: &[&str]| turns(prompts.iter().map(|p| p.to_string()).collect());
+        let turns_of = |prompts: &[&str]| -> Vec<String> {
+            let prompts = prompts.iter().map(|p| Prompt::of(p.to_string())).collect();
+            turns(prompts).into_iter().map(|p| p.text).collect()
+        };
         assert!(turns_of(&[]).is_empty());
         assert_eq!(turns_of(&["a"]), ["a"]);
         assert_eq!(turns_of(&["a", "b"]), ["a", "b"]);
@@ -2164,6 +2402,26 @@ mod tests {
         for (before, event, after, reported) in steps {
             assert_eq!(estimate(before, &event), (after, reported), "{event:?}");
         }
+    }
+
+    /// The recorded descriptions of a sub-agent's tool uses
+    /// (fixtures/background/task-records-print.json, task_progress description).
+    #[test]
+    fn a_sub_agents_tool_use_is_described_as_recorded() {
+        let call = |name: &str, input: Value| ToolUse {
+            id: "toolu_1".into(),
+            name: name.into(),
+            input: input.as_object().unwrap().clone(),
+        };
+        let read = call("Read", json!({"file_path": "ws/note.txt"}));
+        assert_eq!(activity(&read), "Reading note.txt");
+        let write = call(
+            "Write",
+            json!({"file_path": "ws/written.txt", "content": "W"}),
+        );
+        assert_eq!(activity(&write), "Writing written.txt");
+        let bash = json!({"command": "echo MADE > made.txt", "description": "Make a file"});
+        assert_eq!(activity(&call("Bash", bash)), "Running Make a file");
     }
 
     /// fixtures/print/stream-json-thinking-and-tool.json reports a user file's rule as

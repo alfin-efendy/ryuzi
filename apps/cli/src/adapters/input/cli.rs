@@ -71,6 +71,9 @@ pub enum Invocation {
     ShellRefused {
         message: String,
     },
+    /// `--verbose` alone, which the reference runs as print mode when stdout is not on a
+    /// terminal. Only that run's empty input is answered yet.
+    NonInteractive,
     /// `--remote` alone, which needs stdout on a terminal.
     Cloud,
     /// `--rc` alone, which needs stdout on a terminal or a trusted Workspace.
@@ -124,6 +127,8 @@ pub struct TurnOptions {
     pub fallback: Option<String>,
     pub effort: Option<String>,
     pub betas: Option<String>,
+    /// The schema of `--json-schema`, which StructuredOutput's input must satisfy.
+    pub json_schema: Option<Value>,
 }
 
 /// What `-p` was given besides stdin.
@@ -139,6 +144,8 @@ pub struct PrintOptions {
     /// Whether the prompts are user records on stdin (`--input-format stream-json`).
     pub records: bool,
     pub include_hook_events: bool,
+    /// `--replay-user-messages`: each Turn begun from user records writes its user record.
+    pub replay: bool,
     /// `--include-partial-messages`: a stream_event record for each event of a reply's stream.
     pub include_partial_messages: bool,
     /// `--forward-subagent-text`: stream-json writes a foreground sub-agent's text and thinking
@@ -319,7 +326,37 @@ impl fmt::Display for UsageError {
 
 /// Classifies the arguments that follow the executable name.
 pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
-    let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
+    // A NUL cannot occur in argv. Mark a non-Unicode operand so we can tell whether it
+    // was the print prompt, even if a file path would have the same lossy spelling.
+    let mut invalid = None;
+    let mut words = Vec::with_capacity(args.len());
+    for arg in args {
+        match arg.to_str() {
+            Some(word) => words.push(word),
+            None if invalid.is_none() && !arg.as_encoded_bytes().starts_with(b"-") => {
+                invalid = Some(arg);
+                words.push("\0");
+            }
+            None => return Ok(Invocation::Unsupported),
+        }
+    }
+    match (invalid, parse_words(&words)) {
+        (None, result) => result,
+        (Some(arg), Ok(Invocation::Print(mut options)))
+            if options.prompt.as_deref() == Some("\0") =>
+        {
+            // Each unpaired surrogate becomes U+FFFD (fixtures/print/non-utf8-input.json).
+            options.prompt = Some(arg.to_string_lossy().into_owned());
+            Ok(Invocation::Print(options))
+        }
+        _ => Ok(Invocation::Unsupported),
+    }
+}
+
+fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
+    let words = split_combined(args.iter().map(|word| (*word).to_owned()).collect());
+    let args: Vec<&str> = words.iter().map(String::as_str).collect();
+    let args = args.as_slice();
     let version = |verbose| Ok(Invocation::Version { verbose });
     let shell = |reopen, model| {
         Ok(Invocation::Interactive {
@@ -334,7 +371,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             strict_mcp_config: false,
         })
     };
-    match args.as_deref() {
+    match Some(args) {
         Some(["mcp", "serve"]) => Ok(Invocation::Mcp(mcp::Command::Serve)),
         Some(["mcp", command @ ("add" | "remove"), rest @ ..]) => mcp::parse(command, rest),
         Some(["--resume" | "-r"]) => shell(Reopen::Pick, None),
@@ -372,10 +409,8 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some(["--version" | "-v" | "-V"]) => version(false),
         // Only a version flag followed by --verbose adds the commit; the reverse order does not.
         Some(["--version" | "-v" | "-V", "--verbose"]) => version(true),
-        Some(["--verbose", "--version"]) => version(false),
-        // The version query wins over help in either order, and over one trailing operand.
-        Some(["--version", "--help"] | ["--help", "--version"]) => version(false),
-        Some(["--version", operand]) if !operand.starts_with('-') => version(false),
+        // The version query wins over help in either order and over the operands around it.
+        Some(args) if parses_version(args) => version(false),
         Some(["--help" | "-h"]) => Ok(Invocation::Help),
         // The root fast paths answer before the debug log starts (fixtures/print/
         // debug-to-stderr.json, the root queries).
@@ -416,10 +451,19 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         ])),
         Some(["auth", "logout", rest @ ..]) => Ok(auth_logout(rest)),
         Some(["plugin" | "plugins", rest @ ..]) => Ok(plugin::parse(rest)),
-        // An unknown option does not stop the parser: a version option after it still answers,
-        // and help is looked for among the unknown arguments before any of them is reported.
-        Some([option, "--version"]) if is_unknown_option(option) => version(false),
+        // Help is looked for among the unknown arguments before any of them is reported.
         Some([option, "--help"]) if is_unknown_option(option) => Ok(Invocation::Help),
+        // `mcp` parses its own options, of which only help is listed.
+        Some(["mcp", option])
+            if option.len() > 1
+                && option.starts_with('-')
+                && !matches!(*option, "--" | "-h" | "--help") =>
+        {
+            Err(UsageError::UnknownOption {
+                option: option.to_string(),
+                suggestions: suggest::closest(option, ["--help"]),
+            })
+        }
         Some(["--model"]) => Err(UsageError::MissingValue(help::MODEL)),
         Some(["--output-format"]) => Err(UsageError::MissingValue(help::OUTPUT_FORMAT)),
         Some([format]) if format.starts_with(OUTPUT_FORMAT_EQUALS) => invalid_choice(
@@ -427,22 +471,20 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             OUTPUT_FORMATS,
             &format[OUTPUT_FORMAT_EQUALS.len()..],
         ),
+        Some([format]) if format.starts_with(INPUT_FORMAT_EQUALS) => invalid_choice(
+            help::INPUT_FORMAT,
+            INPUT_FORMATS,
+            &format[INPUT_FORMAT_EQUALS.len()..],
+        ),
         Some(args) if args.iter().any(|arg| matches!(*arg, "-p" | "--print")) => print(args),
         Some(args) if let Some(web) = interactive_with_web_grants(args) => web,
-        // An unknown option before operands, which the diagnostic does not mention.
-        Some([option, operands @ ..])
-            if is_unknown_option(option)
-                && !operands.iter().any(|operand| operand.starts_with('-')) =>
-        {
-            Err(unknown_option(option))
-        }
-        // An operand that names no command, then an unknown option.
-        Some([operand, option])
-            if !operand.starts_with('-')
-                && !hidden::may_name_command(operand)
-                && is_unknown_option(option) =>
-        {
-            Err(unknown_option(option))
+        // Only the first unknown option is reported; operands are not mentioned.
+        Some(args) if let Some(option) = first_unknown(args) => Err(unknown_option(option)),
+        // With stdout piped the reference runs this as print mode (fixtures/cli/
+        // combined-short-and-verbose-forms.json).
+        Some(["--verbose"]) => Ok(Invocation::NonInteractive),
+        Some(args @ ["--sdk-url", _, "--sdk-url", ..]) if let Some(urls) = only_sdk_urls(args) => {
+            Ok(hidden::sdk_urls(&urls))
         }
         Some([option, rest @ ..]) => match hidden::signature(option) {
             Some(signature) => hidden::parse(option, signature, rest),
@@ -454,6 +496,90 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
 
 /// `--output-format` spelled with its value in the same argument.
 const OUTPUT_FORMAT_EQUALS: &str = "--output-format=";
+/// `--input-format` spelled with its value in the same argument.
+const INPUT_FORMAT_EQUALS: &str = "--input-format=";
+
+/// The short flags that take no value and so start a combined word, such as `-pc`.
+const COMBINED_FLAGS: [&str; 3] = ["-c", "-p", "-v"];
+
+/// `words` with each combined word split as the reference's parser splits it: a word whose
+/// first letter is a flag that takes no value is that flag, then a word of the letters after it,
+/// split again (`-pc` is `-p -c`, `-vx` is `-v -x`). A word that names an option stays whole,
+/// and so does every word after `--`.
+fn split_combined(words: Vec<String>) -> Vec<String> {
+    // A command parses its own arguments. Even a Combo name can look like a flag.
+    if words
+        .first()
+        .is_some_and(|word| hidden::may_name_command(word))
+    {
+        return words;
+    }
+    let mut split = Vec::with_capacity(words.len());
+    let mut words = words.into_iter();
+    while let Some(mut word) = words.next() {
+        if word == "--" {
+            split.push(word);
+            split.extend(words);
+            break;
+        }
+        while word.len() > 2
+            && !is_option(&word)
+            && COMBINED_FLAGS.iter().any(|flag| word.starts_with(flag))
+        {
+            let rest = format!("-{}", &word[2..]);
+            word.truncate(2);
+            split.push(std::mem::replace(&mut word, rest));
+        }
+        split.push(word);
+    }
+    split
+}
+
+/// Whether the parser reaches a version option, which prints as soon as it is parsed: only
+/// operands that name no command, help, `--verbose` and unknown options come before it.
+fn parses_version(args: &[&str]) -> bool {
+    for arg in args {
+        match *arg {
+            "--version" | "-v" => return true,
+            "--help" | "-h" | "--verbose" => {}
+            operand if !operand.starts_with('-') && !hidden::may_name_command(operand) => {}
+            option if is_unknown_option(option) => {}
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The first unknown option of a line that holds only unknown options, `--verbose` and
+/// operands, where an operand before the first unknown option names no command.
+fn first_unknown<'a>(args: &[&'a str]) -> Option<&'a str> {
+    let mut first = None;
+    for arg in args {
+        match *arg {
+            "--verbose" => {}
+            option if is_unknown_option(option) => {
+                first.get_or_insert(option);
+            }
+            operand
+                if !operand.starts_with('-')
+                    && (first.is_some() || !hidden::may_name_command(operand)) => {}
+            _ => return None,
+        }
+    }
+    first
+}
+
+/// The values of a line that is only `--sdk-url <url>` pairs.
+fn only_sdk_urls<'a>(args: &[&'a str]) -> Option<Vec<&'a str>> {
+    args.len()
+        .is_multiple_of(2)
+        .then(|| args.chunks(2))?
+        .map(|pair| match pair {
+            ["--sdk-url", url] => Some(*url),
+            _ => None,
+        })
+        .collect()
+}
 
 /// The diagnostic for the unknown option `option`, with the listed options closest to its
 /// spelling.
@@ -467,6 +593,10 @@ fn unknown_option(option: &str) -> UsageError {
 /// `--input-format stream-json` without `--output-format stream-json`, refused at start-up.
 const STREAM_JSON_INPUT: &str =
     "Error: --input-format=stream-json requires output-format=stream-json.";
+/// `--replay-user-messages` without both stream-json formats, refused at start-up
+/// (fixtures/print/replay-user-messages.json, prompt-text).
+const REPLAY_NEEDS_STREAM_JSON: &str = "Error: --replay-user-messages requires both \
+                                        --input-format=stream-json and --output-format=stream-json.";
 /// `--include-partial-messages` with another output format, refused at start-up after the
 /// input-format check (fixtures/print/partial-messages-outside-stream-json.json).
 const PARTIAL_MESSAGES_NEED_STREAM_JSON: &str =
@@ -702,6 +832,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut verbose = false;
     let mut forward_subagent_text = false;
     let mut include_hook_events = false;
+    let mut replay = false;
     let mut include_partial_messages = false;
     let mut permissions = Launch::default();
     let mut system = SystemPrompt::default();
@@ -712,6 +843,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut slash_commands = true;
     let mut plugin_dirs = vec![];
     let mut debug = debug::Options::default();
+    let mut sdk_urls = vec![];
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
@@ -775,6 +907,22 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                     )));
                 };
                 limits.max_budget = Some(limit);
+                continue;
+            }
+            // A schema that is not JSON is refused before anything is sent, in the runtime
+            // parser's words (fixtures/print/json-schema-structured-output.json, bad-schema).
+            "--json-schema" if limits.json_schema.is_none() => {
+                let value = words
+                    .next()
+                    .ok_or(UsageError::MissingValue("--json-schema <schema>"))?;
+                match crate::domain::plugin::json::parse(value) {
+                    Ok(schema) => limits.json_schema = Some(schema),
+                    Err(detail) => {
+                        return refused(&format!(
+                            "Error: --json-schema is not valid JSON: JSON Parse error: {detail}"
+                        ))
+                    }
+                }
                 continue;
             }
             "--fallback-model" if limits.fallback.is_none() => {
@@ -854,6 +1002,10 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 include_hook_events = true;
                 continue;
             }
+            "--replay-user-messages" => {
+                replay = true;
+                continue;
+            }
             "--include-partial-messages" => {
                 include_partial_messages = true;
                 continue;
@@ -917,8 +1069,17 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 }
                 continue;
             }
+            "--sdk-url" => {
+                match words.next() {
+                    None => return Err(UsageError::MissingValue(SDK_URL)),
+                    Some(url) => sdk_urls.push(url),
+                }
+                continue;
+            }
             "--output-format" => (&mut outputs, help::OUTPUT_FORMAT, OUTPUT_FORMATS),
             "--input-format" => (&mut inputs, help::INPUT_FORMAT, INPUT_FORMATS),
+            // Refused before stdin is read (fixtures/print/argv-refusals-with-held-stdin.json).
+            _ if is_unknown_option(word) => return Err(unknown_option(word)),
             _ if word.starts_with('-') => return Ok(Invocation::Unsupported),
             prompt => {
                 prompts.push(prompt);
@@ -988,6 +1149,13 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         "json" if !verbose => OutputFormat::Json,
         _ => return Ok(Invocation::Unsupported),
     };
+    // The `--sdk-url` check follows the input format checks.
+    if !sdk_urls.is_empty() {
+        return Ok(hidden::sdk_urls(&sdk_urls));
+    }
+    if replay && !(records && output == OutputFormat::StreamJson) {
+        return refused(REPLAY_NEEDS_STREAM_JSON);
+    }
     Ok(Invocation::Print(PrintOptions {
         slash_commands,
         limits: Box::new(limits),
@@ -997,6 +1165,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         output,
         records,
         include_hook_events,
+        replay,
         include_partial_messages,
         forward_subagent_text,
         verbose,
@@ -1011,6 +1180,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
 }
 
 const FALLBACK_ONE_MODEL: &str = "Error: --fallback-model requires one model.";
+const SDK_URL: &str = "--sdk-url <url>";
 
 fn single_fallback(value: &str) -> bool {
     !value.trim().is_empty()
@@ -1464,6 +1634,24 @@ pub fn environment(prompt: Option<String>) -> ExitCode {
     }
 }
 
+/// `--verbose` alone: with stdout on a terminal it is not implemented yet. Otherwise the reference
+/// runs it as print mode, whose input is read as print mode reads it: empty input ends in print
+/// mode's input error once the temporary directory is set up, and any other input is not
+/// implemented yet.
+pub fn non_interactive() -> ExitCode {
+    if io::stdout().is_terminal() {
+        return unsupported();
+    }
+    match print::read_input(None) {
+        Err(_) => refuse(print::STDIN_TOO_LARGE, 1),
+        Ok(input) if input.is_empty() => {
+            temporary::create_directory();
+            refuse(print::NO_INPUT, 1)
+        }
+        Ok(_) => unsupported(),
+    }
+}
+
 /// Writes `message` and LF to stderr in one write. A failed write is ignored, so a diagnostic can
 /// neither panic nor change the status, even when nothing reads stderr
 /// (`fixtures/cli/parser-error-stderr-closed.json`).
@@ -1512,12 +1700,15 @@ pub fn answer(text: &str) -> ExitCode {
 const COMBINABLE: &[u8] = b"cdnprvw";
 
 /// A word the parser takes for an option it does not know: `--name`, or `--name=value` whose
-/// `--name` no option has; or a short word no option has whose first letter starts no combined
-/// word, such as `-x`, `-1` or `-hv`. Options hidden from help are known.
+/// `--name` no option has or names one that takes no value; or a short word no option has whose
+/// first letter starts no combined word, such as `-x`, `-1` or `-hv`. Options hidden from help
+/// are known.
 fn is_unknown_option(arg: &str) -> bool {
     if let Some(long) = arg.strip_prefix("--") {
         let name = long.split('=').next().unwrap_or_default();
-        return !name.is_empty() && !is_option(&arg[..2 + name.len()]);
+        let spelling = &arg[..2 + name.len()];
+        let attached = spelling.len() < arg.len();
+        return !name.is_empty() && (!is_option(spelling) || attached && !takes_value(spelling));
     }
     let Some(short) = arg.strip_prefix('-') else {
         return false;
@@ -1535,6 +1726,13 @@ fn is_unknown_option(arg: &str) -> bool {
 /// Whether `spelling` names an option, listed in help or hidden from it.
 fn is_option(spelling: &str) -> bool {
     help::lists_option(spelling) || hidden::signature(spelling).is_some()
+}
+
+/// Whether the option `spelling` names, listed in help or hidden from it, takes a value.
+fn takes_value(spelling: &str) -> bool {
+    help::term(spelling)
+        .or_else(|| hidden::signature(spelling))
+        .is_some_and(|term| term.contains(['<', '[']))
 }
 
 #[cfg(test)]

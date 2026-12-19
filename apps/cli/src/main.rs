@@ -624,6 +624,7 @@ fn main() -> ExitCode {
             tui::name_console();
             cli::refuse(&message, 1)
         }
+        Ok(Invocation::NonInteractive) => cli::non_interactive(),
         Ok(Invocation::Cloud) if !io::stdout().is_terminal() => {
             cli::refuse(cli::CLOUD_NEEDS_TERMINAL, 1)
         }

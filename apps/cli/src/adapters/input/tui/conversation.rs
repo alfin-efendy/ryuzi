@@ -659,7 +659,9 @@ impl Event {
             | driver::Event::AgentAnswered(..)
             | driver::Event::Fallback(_)
             | driver::Event::Hook(_) => return None,
-            driver::Event::StopBlock(text) | driver::Event::StopCapped(text) => Event::Notice(text),
+            driver::Event::StopBlock(text)
+            | driver::Event::StopCapped(text)
+            | driver::Event::Reminded(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
             driver::Event::AgentReply(text, content) => Event::AgentReply(
@@ -687,8 +689,12 @@ impl Event {
             driver::Event::Notice(text) => Event::Notice(text),
             driver::Event::Loaded(id, files) => Event::Loaded(id, files),
             driver::Event::Stopped(stopped) => Event::Stopped(stopped.running),
-            // The shell's Actions take up no end within a Turn and tell no start.
-            driver::Event::Began(_) | driver::Event::Ended(_) => return None,
+            // The shell's Actions take up no end within a Turn and tell no start, and only print
+            // mode tells a sub-agent's progress.
+            driver::Event::Began(_)
+            | driver::Event::Ended(_)
+            | driver::Event::Delegated(_)
+            | driver::Event::Progress(_) => return None,
             driver::Event::TakePrompts(reply) => Event::TakePrompts(reply),
             driver::Event::Unrecorded(why) => Event::Unrecorded(why),
             driver::Event::End {

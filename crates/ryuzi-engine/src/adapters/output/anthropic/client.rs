@@ -564,6 +564,7 @@ fn redact_subscription(mut error: TurnError, token: &str) -> TurnError {
         TurnError::Failed(message) => redact(message),
         TurnError::Answered(answer) => {
             redact(&mut answer.message);
+            redact(&mut answer.body);
             for field in [
                 &mut answer.kind,
                 &mut answer.retry_after,
@@ -1734,9 +1735,19 @@ mod tests {
 
     /// Capture one loopback request. Supplying the account UUID avoids a subscription bootstrap.
     fn capture_request(
-        mut client: Anthropic,
+        client: Anthropic,
         model: &str,
         tools: &[ToolSpec],
+    ) -> super::super::super::catalog::tests::WireRequest {
+        let messages = [Message::User("hi".into())];
+        let mut request = outbound(model, &messages);
+        request.tools = tools;
+        capture_outbound(client, &request)
+    }
+
+    fn capture_outbound(
+        mut client: Anthropic,
+        request: &Outbound<'_>,
     ) -> super::super::super::catalog::tests::WireRequest {
         let (endpoint, worker) = super::super::super::catalog::tests::serve(vec![(
             "200 OK",
@@ -1747,12 +1758,9 @@ mod tests {
         )]);
         client.bootstrap_account_uuid = Some("00000000-0000-4000-8000-000000000001".into());
         client.endpoint = Ok(endpoint);
-        let messages = [Message::User("hi".into())];
-        let mut request = outbound(model, &messages);
-        request.tools = tools;
         client
             .send(
-                &request,
+                request,
                 &Credential::api_key("synthetic-plan"),
                 &mut |_| {},
                 &mut |_| {},
@@ -1760,6 +1768,42 @@ mod tests {
             )
             .unwrap();
         worker.join().unwrap().pop().unwrap()
+    }
+
+    #[test]
+    fn a_compacted_history_keeps_only_the_monitor_notice_on_subscription() {
+        let context = Context {
+            system: vec![crate::domain::context::SystemBlock {
+                text: "Instructions.".into(),
+                cached: false,
+            }],
+            ..Context::default()
+        };
+        let tools = [ToolSpec {
+            name: "Bash",
+            description: "Runs a command.",
+            schema: r#"{"type":"object","properties":{}}"#,
+        }];
+        let history = [
+            Message::Summary("Summary.".into()),
+            Message::Assistant("Kept reply.".into()),
+            Message::System("Monitor ended.".into()),
+        ];
+        for end in [2, 3] {
+            let request = Outbound {
+                context: &context,
+                tools: &tools,
+                ..outbound("claude-opus-5-5", &history[..end])
+            };
+            let sent = capture_outbound(Anthropic::new(|_| None).subscription(), &request);
+            let messages = sent.body["messages"].as_array().unwrap();
+            assert_eq!(messages[1]["role"], "assistant");
+            assert_eq!(messages.len(), end);
+            if end == 3 {
+                assert_eq!(messages[2]["role"], "system");
+                assert_eq!(messages[2]["content"][0]["text"], "Monitor ended.");
+            }
+        }
     }
 
     mod output_limit {
