@@ -1994,15 +1994,7 @@ fn a_live_reused_process_id_with_an_old_pending_entry() {
         (37, "❯\u{a0}".to_owned()),
         (39, common::shell::DEFAULT_FOOTER.to_owned()),
     ]);
-    for (name, launch) in [
-        ("launch2", &expected["launch2"]),
-        ("launch3", &expected["launch3"]),
-    ] {
-        if name == "launch3" {
-            live.kill().unwrap();
-            live.wait().unwrap();
-        }
-        let context = name;
+    let compare = |context: &str, launch: &Json| {
         let mut at_first = None;
         let capture = probe.launch_observed(&[], &workspace, SIZE, &steps(), &[], |record| {
             if record["label"].str() == "composer" {
@@ -2031,10 +2023,13 @@ fn a_live_reused_process_id_with_an_old_pending_entry() {
             "{context}: {:?}",
             boot_keys(&probe)
         );
-        if name == "launch2" {
-            assert_eq!(live.try_wait().unwrap(), None, "the reused process ended");
-        }
-    }
+    };
+    compare("launch2", &expected["launch2"]);
+    let alive = live.try_wait().unwrap().is_none();
+    live.kill().unwrap();
+    live.wait().unwrap();
+    assert!(alive, "the reused process ended during launch 2");
+    compare("launch3", &expected["launch3"]);
 }
 
 #[test]
