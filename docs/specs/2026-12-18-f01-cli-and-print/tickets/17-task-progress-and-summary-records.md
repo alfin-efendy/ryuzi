@@ -2,7 +2,7 @@
 id: f01-cli-and-print/17
 type: story
 title: "Print writes the remaining task records"
-status: in-progress
+status: done
 blocked_by: []
 covers: [R32]
 areas: [stream/task-records]

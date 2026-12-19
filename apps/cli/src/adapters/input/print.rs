@@ -50,10 +50,13 @@ use crate::domain::session::{Denied, Message};
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{self, Event, Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
-use records::{Prompt, Records};
+use records::{Prompt, Records, StateEvents};
 
-const NO_INPUT: &str =
+pub(super) const NO_INPUT: &str =
     "Error: Input must be provided either through stdin or as a prompt argument when using --print";
+/// No input with `-c` or a `--resume` value, which asks for a deferred tool to resume
+/// (fixtures/cli/combined-short-and-verbose-forms.json).
+const NO_DEFERRED_MARKER: &str = "Error: No deferred tool marker found in the resumed session. Either the session was not deferred, the marker is stale (tool already ran), it exceeds the tail-scan window, or the conversation was copied in from elsewhere. Provide a prompt to continue the conversation.";
 const WHITESPACE_ONLY: &str = "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print";
 /// Piped text input past `STDIN_LIMIT` (fixtures/print/large-stdin.json).
 pub(super) const STDIN_TOO_LARGE: &str =
@@ -832,11 +835,18 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     run.session
         .chat
         .set_context(context.with_notices(&mentioned.notices));
-    // Stream-json output writes system/init once the prompt is recorded, before the Turn runs.
+    // Stream-json output writes system/init once the prompt is recorded, before the Turn runs,
+    // after the Session's title and its running state
+    // (fixtures/print/stream-json-session-state-records.json, name-emit).
     let (model, id, key_source) = (run.model.clone(), session.id.clone(), run.key_source);
+    let states = StateEvents::from(|name| env::var_os(name));
     let mut written = None;
     let mut init = |actions: &Actions<E>| {
         if options.output == OutputFormat::StreamJson {
+            if let Some(title) = &options.name {
+                records::session_title_changed(&id, title);
+            }
+            states.write(&id, "running");
             let records = Records::new(model.clone(), actions.mode(), id.clone(), plugins);
             let mut records = records
                 .holding()
@@ -878,8 +888,10 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         for task in &stopped {
             records.stopped(task);
         }
-        // A result still held when the wait ends, whatever ended it, is written now.
+        // A result still held when the wait ends, whatever ended it, is written now; then the
+        // Session is idle.
         records.release(&session.turns, &run.actions().agents.stats);
+        states.write(&id, "idle");
         return match outcome {
             Ok(Ok(_)) => ExitCode::SUCCESS,
             Ok(Err(code)) | Err(code) => code,
@@ -1674,7 +1686,13 @@ pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) 
 
 /// Input and output format errors that precede opening the Session for writing.
 fn input_error(options: &PrintOptions, prompts: &[Prompt]) -> Option<&'static str> {
+    let reopening = match options.reopen.source() {
+        Reopen::Continue => true,
+        Reopen::Resume(id) => !id.is_empty(),
+        _ => false,
+    };
     match (options.records, prompts) {
+        (false, [prompt]) if prompt.text.is_empty() && reopening => Some(NO_DEFERRED_MARKER),
         (false, [prompt]) if prompt.text.is_empty() => Some(NO_INPUT),
         (false, [prompt]) if is_blank(&prompt.text) => Some(WHITESPACE_ONLY),
         _ if options.output == OutputFormat::StreamJson && !options.verbose => {

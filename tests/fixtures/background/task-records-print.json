@@ -1,0 +1,1416 @@
+{
+  "case": "task-records-print",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "94b09704-7380-49af-923c-205e287a5417",
+  "platform": "Windows",
+  "host": "none: print mode with stdout and stderr captured separately",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Run on the host, outside a command sandbox, so that the sub-agent's Bash calls start their shell (made.txt exists in the workspace left by fg-bash, fg-two, fg-pair, fg-bash-diff and bg-bash; written.txt in fg-write's). One run per case.",
+    "Each run has its own home, trusted workspace {ws}, profile, app data and temporary directory. PATH holds only system32, Windows, Wbem and WindowsPowerShell. The profile's .claude.json holds only the workspace's projects entry with hasTrustDialogAccepted true. No user settings file, except in fg-bash-diff. The workspace's .claude\\settings.local.json holds the case's localSettings. {ws}\\note.txt holds NOTE-SEVENTEEN and a line feed.",
+    "Dummy API key, no sign-in. The loopback mock Provider answers the requests for claude-opus-5-5 from one queue in arrival order, shared by the main conversation and its sub-agent; every other request gets the reply ok. Both proxies point at a dead loopback port. The harness reported no non-loopback endpoint and no leftover process.",
+    "Each queued stream starts with 12 input tokens and 1 output token, sends each block in one delta and finishes with 5 output tokens.",
+    "In bg-read and bg-bash the main conversation and the background sub-agent send their requests at the same time. Requests 2 and 3 get the same reply, and so do requests 4 and 5, so that either order gives each conversation one tool call and then one text reply."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "loopback mock Provider (pymock.py)",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": "cases[].queue, one entry per request for the target Model, in arrival order."
+  },
+  "argv": [
+    "-p",
+    "Check the note.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "stdinUtf8": "",
+  "summary": "A sub-agent started by an Agent call, in the foreground (run_in_background false) or in the background (true), calls tools. For each tool_use block of a sub-agent's reply stdout holds one system/task_progress record, between the Agent's task_started and its task_updated: in the foreground before that block's assistant record (parent_tool_use_id set), with tool_uses counting the sub-agent's tool uses so far and last_tool_name the block's tool. A foreground sub-agent has task_started (is_backgrounded false), task_updated and task_notification records and no background_tasks_changed. No run writes task_summary, agents_killed or subagent_file_changes to stdout, though the sub-agent's Bash or Write call created a file in six of the eight runs.",
+  "cases": [
+    {
+      "name": "fg-read",
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent17",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": false
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read17",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "text": "CHILD-DONE-SEVENTEEN"
+        },
+        {
+          "text": "MAIN-DONE-SEVENTEEN"
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash",
+            "Read"
+          ]
+        }
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 4,
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "systemSequence": [
+          "system/init",
+          "system/task_started",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification"
+        ],
+        "systemRecords": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": false,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Read note.txt and report it.",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Reading note.txt",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 37,
+              "tool_uses": 1,
+              "duration_ms": 61
+            },
+            "last_tool_name": "Read",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_updated",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "patch": {
+              "status": "completed",
+              "end_time": "{epochMs}"
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_notification",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "status": "completed",
+            "output_file": "<run>\\temp\\claude\\{hex16}\\{sessionId}\\tasks\\{agentId}.output",
+            "summary": "CHILD-DONE-SEVENTEEN",
+            "usage": {
+              "total_tokens": 17,
+              "tool_uses": 1,
+              "duration_ms": 271
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          }
+        ],
+        "absentFromStdout": [
+          "task_summary",
+          "agents_killed",
+          "subagent_file_changes"
+        ],
+        "stderr": ""
+      }
+    },
+    {
+      "name": "fg-bash",
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent17",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": false
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_bash17",
+              "name": "Bash",
+              "input": {
+                "command": "echo MADE > made.txt",
+                "description": "Make a file"
+              }
+            }
+          ]
+        },
+        {
+          "text": "CHILD-DONE-SEVENTEEN"
+        },
+        {
+          "text": "MAIN-DONE-SEVENTEEN"
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash",
+            "Read"
+          ]
+        }
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 4,
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "systemSequence": [
+          "system/init",
+          "system/task_started",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification"
+        ],
+        "systemRecords": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": false,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Read note.txt and report it.",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Running Make a file",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 28,
+              "tool_uses": 1,
+              "duration_ms": 91
+            },
+            "last_tool_name": "Bash",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_updated",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "patch": {
+              "status": "completed",
+              "end_time": "{epochMs}"
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_notification",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "status": "completed",
+            "output_file": "<run>\\temp\\claude\\{hex16}\\{sessionId}\\tasks\\{agentId}.output",
+            "summary": "CHILD-DONE-SEVENTEEN",
+            "usage": {
+              "total_tokens": 17,
+              "tool_uses": 1,
+              "duration_ms": 1300
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          }
+        ],
+        "absentFromStdout": [
+          "task_summary",
+          "agents_killed",
+          "subagent_file_changes"
+        ],
+        "stderr": ""
+      }
+    },
+    {
+      "name": "fg-two",
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent17",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": false
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read17",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_bash17",
+              "name": "Bash",
+              "input": {
+                "command": "echo MADE > made.txt",
+                "description": "Make a file"
+              }
+            }
+          ]
+        },
+        {
+          "text": "CHILD-DONE-SEVENTEEN"
+        },
+        {
+          "text": "MAIN-DONE-SEVENTEEN"
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash",
+            "Read"
+          ]
+        }
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 5,
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "user (sub-agent)",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "systemSequence": [
+          "system/init",
+          "system/task_started",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification"
+        ],
+        "systemRecords": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": false,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Read note.txt and report it.",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Reading note.txt",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 36,
+              "tool_uses": 1,
+              "duration_ms": 53
+            },
+            "last_tool_name": "Read",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Running Make a file",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 28,
+              "tool_uses": 2,
+              "duration_ms": 261
+            },
+            "last_tool_name": "Bash",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_updated",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "patch": {
+              "status": "completed",
+              "end_time": "{epochMs}"
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_notification",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "status": "completed",
+            "output_file": "<run>\\temp\\claude\\{hex16}\\{sessionId}\\tasks\\{agentId}.output",
+            "summary": "CHILD-DONE-SEVENTEEN",
+            "usage": {
+              "total_tokens": 17,
+              "tool_uses": 2,
+              "duration_ms": 1363
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          }
+        ],
+        "absentFromStdout": [
+          "task_summary",
+          "agents_killed",
+          "subagent_file_changes"
+        ],
+        "stderr": ""
+      }
+    },
+    {
+      "name": "fg-pair",
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent17",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": false
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read17a",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            },
+            {
+              "id": "toolu_bash17b",
+              "name": "Bash",
+              "input": {
+                "command": "echo MADE > made.txt",
+                "description": "Make a file"
+              }
+            }
+          ]
+        },
+        {
+          "text": "CHILD-DONE-SEVENTEEN"
+        },
+        {
+          "text": "MAIN-DONE-SEVENTEEN"
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash",
+            "Read"
+          ]
+        }
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 4,
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "user (sub-agent)",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "systemSequence": [
+          "system/init",
+          "system/task_started",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification"
+        ],
+        "systemRecords": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": false,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Read note.txt and report it.",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Reading note.txt",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 37,
+              "tool_uses": 1,
+              "duration_ms": 66
+            },
+            "last_tool_name": "Read",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Running Make a file",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 37,
+              "tool_uses": 2,
+              "duration_ms": 141
+            },
+            "last_tool_name": "Bash",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_updated",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "patch": {
+              "status": "completed",
+              "end_time": "{epochMs}"
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_notification",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "status": "completed",
+            "output_file": "<run>\\temp\\claude\\{hex16}\\{sessionId}\\tasks\\{agentId}.output",
+            "summary": "CHILD-DONE-SEVENTEEN",
+            "usage": {
+              "total_tokens": 17,
+              "tool_uses": 2,
+              "duration_ms": 1053
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          }
+        ],
+        "absentFromStdout": [
+          "task_summary",
+          "agents_killed",
+          "subagent_file_changes"
+        ],
+        "stderr": ""
+      }
+    },
+    {
+      "name": "fg-write",
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent17",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": false
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_write17",
+              "name": "Write",
+              "input": {
+                "file_path": "{ws}\\written.txt",
+                "content": "WRITTEN\n"
+              }
+            }
+          ]
+        },
+        {
+          "text": "CHILD-DONE-SEVENTEEN"
+        },
+        {
+          "text": "MAIN-DONE-SEVENTEEN"
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash",
+            "Read",
+            "Write"
+          ]
+        }
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 4,
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "systemSequence": [
+          "system/init",
+          "system/task_started",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification"
+        ],
+        "systemRecords": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": false,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Read note.txt and report it.",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Writing written.txt",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 44,
+              "tool_uses": 1,
+              "duration_ms": 43
+            },
+            "last_tool_name": "Write",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_updated",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "patch": {
+              "status": "completed",
+              "end_time": "{epochMs}"
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_notification",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "status": "completed",
+            "output_file": "<run>\\temp\\claude\\{hex16}\\{sessionId}\\tasks\\{agentId}.output",
+            "summary": "CHILD-DONE-SEVENTEEN",
+            "usage": {
+              "total_tokens": 17,
+              "tool_uses": 1,
+              "duration_ms": 288
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          }
+        ],
+        "absentFromStdout": [
+          "task_summary",
+          "agents_killed",
+          "subagent_file_changes"
+        ],
+        "stderr": ""
+      }
+    },
+    {
+      "name": "fg-bash-diff",
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent17",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": false
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_bash17",
+              "name": "Bash",
+              "input": {
+                "command": "echo MADE > made.txt",
+                "description": "Make a file"
+              }
+            }
+          ]
+        },
+        {
+          "text": "CHILD-DONE-SEVENTEEN"
+        },
+        {
+          "text": "MAIN-DONE-SEVENTEEN"
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash",
+            "Read"
+          ]
+        }
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 4,
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "systemSequence": [
+          "system/init",
+          "system/task_started",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification"
+        ],
+        "systemRecords": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": false,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Read note.txt and report it.",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Running Make a file",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 28,
+              "tool_uses": 1,
+              "duration_ms": 51
+            },
+            "last_tool_name": "Bash",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_updated",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "patch": {
+              "status": "completed",
+              "end_time": "{epochMs}"
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_notification",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "status": "completed",
+            "output_file": "<run>\\temp\\claude\\{hex16}\\{sessionId}\\tasks\\{agentId}.output",
+            "summary": "CHILD-DONE-SEVENTEEN",
+            "usage": {
+              "total_tokens": 17,
+              "tool_uses": 1,
+              "duration_ms": 801
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          }
+        ],
+        "absentFromStdout": [
+          "task_summary",
+          "agents_killed",
+          "subagent_file_changes"
+        ],
+        "stderr": ""
+      },
+      "env": {
+        "CLAUDE_CODE_BASH_EDIT_DIFF": "1"
+      },
+      "userSettings": {
+        "bashEditDiffEnabled": true
+      }
+    },
+    {
+      "name": "bg-read",
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent17",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read17",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read17",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "text": "DONE-SEVENTEEN"
+        },
+        {
+          "text": "DONE-SEVENTEEN"
+        },
+        {
+          "text": "NOTIFIED-SEVENTEEN"
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash",
+            "Read"
+          ]
+        }
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 6,
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_progress",
+          "user",
+          "user (sub-agent)",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "systemSequence": [
+          "system/init",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init"
+        ],
+        "systemRecords": [
+          {
+            "type": "system",
+            "subtype": "background_tasks_changed",
+            "tasks": [
+              {
+                "task_id": "{agentId}",
+                "run_id": "{runId}",
+                "task_type": "local_agent",
+                "subagent_type": "general-purpose",
+                "description": "Check the note",
+                "start_time": "{epochMs}"
+              }
+            ],
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": true,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Read note.txt and report it.",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Reading note.txt",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 37,
+              "tool_uses": 1,
+              "duration_ms": 187
+            },
+            "last_tool_name": "Read",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_updated",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "patch": {
+              "status": "completed",
+              "end_time": "{epochMs}"
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_notification",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "status": "completed",
+            "output_file": "<run>\\temp\\claude\\{hex16}\\{sessionId}\\tasks\\{agentId}.output",
+            "summary": "DONE-SEVENTEEN",
+            "summary_is_report": true,
+            "usage": {
+              "total_tokens": 17,
+              "tool_uses": 1,
+              "duration_ms": 454
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "background_tasks_changed",
+            "tasks": [],
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          }
+        ],
+        "absentFromStdout": [
+          "task_summary",
+          "agents_killed",
+          "subagent_file_changes"
+        ],
+        "stderr": ""
+      }
+    },
+    {
+      "name": "bg-bash",
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent17",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_bash17",
+              "name": "Bash",
+              "input": {
+                "command": "echo MADE >> made.txt",
+                "description": "Make a file"
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_bash17",
+              "name": "Bash",
+              "input": {
+                "command": "echo MADE >> made.txt",
+                "description": "Make a file"
+              }
+            }
+          ]
+        },
+        {
+          "text": "DONE-SEVENTEEN"
+        },
+        {
+          "text": "DONE-SEVENTEEN"
+        },
+        {
+          "text": "NOTIFIED-SEVENTEEN"
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash",
+            "Read"
+          ]
+        }
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 6,
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_progress",
+          "user (sub-agent)",
+          "user",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "assistant",
+          "result/success",
+          "system/init",
+          "assistant",
+          "result/success"
+        ],
+        "systemSequence": [
+          "system/init",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init"
+        ],
+        "systemRecords": [
+          {
+            "type": "system",
+            "subtype": "background_tasks_changed",
+            "tasks": [
+              {
+                "task_id": "{agentId}",
+                "run_id": "{runId}",
+                "task_type": "local_agent",
+                "subagent_type": "general-purpose",
+                "description": "Check the note",
+                "start_time": "{epochMs}"
+              }
+            ],
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": true,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Read note.txt and report it.",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "description": "Running Make a file",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 28,
+              "tool_uses": 1,
+              "duration_ms": 179
+            },
+            "last_tool_name": "Bash",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_updated",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "patch": {
+              "status": "completed",
+              "end_time": "{epochMs}"
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "task_notification",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent17",
+            "status": "completed",
+            "output_file": "<run>\\temp\\claude\\{hex16}\\{sessionId}\\tasks\\{agentId}.output",
+            "summary": "DONE-SEVENTEEN",
+            "summary_is_report": true,
+            "usage": {
+              "total_tokens": 17,
+              "tool_uses": 1,
+              "duration_ms": 879
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          },
+          {
+            "type": "system",
+            "subtype": "background_tasks_changed",
+            "tasks": [],
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{time}"
+          }
+        ],
+        "absentFromStdout": [
+          "task_summary",
+          "agents_killed",
+          "subagent_file_changes"
+        ],
+        "stderr": ""
+      }
+    }
+  ],
+  "expected": {
+    "taskProgressKeys": [
+      "type",
+      "subtype",
+      "task_id",
+      "run_id",
+      "tool_use_id",
+      "description",
+      "subagent_type",
+      "usage",
+      "last_tool_name",
+      "uuid",
+      "session_id",
+      "written_at"
+    ],
+    "taskProgressUsageKeys": [
+      "total_tokens",
+      "tool_uses",
+      "duration_ms"
+    ],
+    "foregroundNotificationKeys": [
+      "type",
+      "subtype",
+      "task_id",
+      "run_id",
+      "tool_use_id",
+      "status",
+      "output_file",
+      "summary",
+      "usage",
+      "uuid",
+      "session_id",
+      "written_at"
+    ],
+    "absentFromStdoutInEveryCase": [
+      "task_summary",
+      "agents_killed",
+      "subagent_file_changes"
+    ]
+  },
+  "identity": {
+    "undecided": {
+      "paths": "The temporary directory claude in output_file.",
+      "toolVocabulary": "Agent, Read, Bash and Write and their input keys are the comparator's tool vocabulary."
+    }
+  },
+  "normalizations": [
+    "<run> is the run's folder (backslash spelling in stdout), {ws} its workspace, {home} its home and {profileDir} its profile. {dummyKey}, {mockPort} and {proxyPort} mask the dummy key and the loopback ports.",
+    "{sessionId} is the run's session ID, {agentId} the sub-agent's task ID, {runId} its run ID, {hex16} the hex folder under temp\\claude, {uuid} a record's uuid and {time} its written_at.",
+    "{epochMs} masks the start_time and end_time timestamps in milliseconds. Usage counts and durations are kept as recorded and compared by key and JSON type only. A member that holds text a Model wrote (summary) or text the comparator derives from a call's input (task_progress description, as Reading note.txt or Running Make a file) is compared by key and JSON type.",
+    "stdoutSequence names each record by type and subtype; (sub-agent) marks a record with parent_tool_use_id set. The assistant, user and result records are not copied."
+  ],
+  "coverage": "One run per case, all outside the command sandbox; no repeat for agreement. task_progress: recorded in all eight cases (foreground and background, one tool call per reply, two replies with one call each, and one reply with two calls). task_summary: absent from stdout in all eight. The reference writes it only from a metadata change that holds task_summary (chunk-3c7cc3zk.js, notifyMetadataChanged) and asks for a summary only on a surface with the summary sink (chunk-zq5ajjkk.js: zhc gives the surfaces, c maps ccr, bridge, desktop and cli to summary, qhc returns false, and surface bg, which drops summary, comes from CLAUDE_CODE_SESSION_KIND=bg, not from a non-interactive run); a plain print run has none. subagent_file_changes: absent from stdout in all eight, including the six whose sub-agent created a file with Bash or Write, and with the Bash edit diff switched on (fg-bash-diff). The reference builds it in chunk-apeq4vjx.js (lYr) from changes kWt records only when s6e() holds and the sub-agent's context qualifies (Glt); no run met those conditions, and which run would was not established. agents_killed: not recorded. The reference builds it in chunk-apeq4vjx.js (XRa) as a transcript message; the print host chunk-jweyq8hm.js does not import it, and no situation the harness can drive in print mode writes it; it is absent from stdout in all eight runs. Not covered: a sub-agent that fails or is stopped while it calls tools, nested sub-agents, a background sub-agent that keeps its own command running (fixtures of F12), MCP tools, hooks, and the interactive shell."
+}

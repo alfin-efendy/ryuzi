@@ -687,8 +687,12 @@ impl Event {
             driver::Event::Notice(text) => Event::Notice(text),
             driver::Event::Loaded(id, files) => Event::Loaded(id, files),
             driver::Event::Stopped(stopped) => Event::Stopped(stopped.running),
-            // The shell's Actions take up no end within a Turn and tell no start.
-            driver::Event::Began(_) | driver::Event::Ended(_) => return None,
+            // The shell's Actions take up no end within a Turn and tell no start, and only print
+            // mode tells a sub-agent's progress.
+            driver::Event::Began(_)
+            | driver::Event::Ended(_)
+            | driver::Event::Delegated(_)
+            | driver::Event::Progress(_) => return None,
             driver::Event::TakePrompts(reply) => Event::TakePrompts(reply),
             driver::Event::Unrecorded(why) => Event::Unrecorded(why),
             driver::Event::End {
