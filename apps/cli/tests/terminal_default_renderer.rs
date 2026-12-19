@@ -1586,7 +1586,10 @@ fn the_editor_hint_names_an_editor_of_grapheme_clusters() {
             keys("ctrl-j", &["Ctrl+J"]),
             sleep("editor-hint", 400),
             keys("ctrl-c", &["Ctrl+C"]),
-            sleep("editor-clear", 500),
+            // The exit hint holds the footer's row for EXIT_WINDOW, 800 ms
+            // (apps/cli/src/adapters/input/tui/composer/types.rs). The frame compared is the one
+            // after it: the footer of an empty draft, which ends in the shortcuts hint.
+            wait_for("editor-clear", "? for shortcuts"),
         ];
         steps.extend(exit_steps());
         let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &[("VISUAL", visual)]);

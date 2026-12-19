@@ -827,7 +827,9 @@ fn record_timing(
     );
     let file = dir.join(format!("{}.jsonl", process::id()));
     if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(file) {
-        let _ = writeln!(file, "{line}");
+        // One write for the line and its end: a test that launches from two threads at once
+        // would otherwise put both records on one line.
+        let _ = file.write_all(format!("{line}\n").as_bytes());
     }
 }
 
