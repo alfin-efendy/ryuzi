@@ -1,0 +1,88 @@
+{
+  "case": "print-partial-messages-outside-stream-json",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "bf089c80-2397-401c-a5b3-9c9e77a5787d",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run has its own home, trusted workspace, profile, app data and temporary directory under a probe root. PATH contains only system32, Windows, Wbem and WindowsPowerShell. The mock Provider is on loopback and both proxies point at a dead loopback port. The harness reports no non-loopback endpoint or leftover process.",
+    "A dummy API key, no sign-in. Telemetry, nonessential traffic and updates disabled; color disabled; project instruction-file discovery disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1).",
+    "The profile's .claude.json holds only the workspace's projects entry with hasTrustDialogAccepted true before the run.",
+    "The comparator runs without a console window; stdin, stdout and stderr are piped and stdin is closed after the bytes of stdinUtf8. The mock would answer the main request with one text block of two deltas, 'Hello ' and 'world.' (msg_mock_000001), as tools/mock-provider's reply:Hello world. plan streams it."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Say hello.", "--include-partial-messages"],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8": "",
+    "stderrUtf8": "Error: --include-partial-messages requires --print and --output-format=stream-json.\n",
+    "exitCode": 1,
+    "providerRequests": 0,
+    "entriesAfterExit": {
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}"
+      ]
+    },
+    "stillEmptyAfterExit": [
+      "workspace",
+      "temporary directory",
+      "local app data",
+      "roaming app data"
+    ]
+  },
+  "variants": [
+    {
+      "variant": "json",
+      "argv": ["-p", "Say hello.", "--include-partial-messages", "--output-format", "json"],
+      "stdinUtf8": "",
+      "expected": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: --include-partial-messages requires --print and --output-format=stream-json.\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entriesAfterExit": "as for the text run"
+      }
+    },
+    {
+      "variant": "text-verbose",
+      "argv": ["-p", "Say hello.", "--include-partial-messages", "--verbose"],
+      "stdinUtf8": "",
+      "expected": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: --include-partial-messages requires --print and --output-format=stream-json.\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entriesAfterExit": "as for the text run"
+      }
+    },
+    {
+      "variant": "stream-json-input",
+      "argv": ["-p", "--input-format", "stream-json", "--include-partial-messages"],
+      "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say hello.\"}}\n",
+      "expected": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: --input-format=stream-json requires output-format=stream-json.\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entriesAfterExit": "as for the text run"
+      }
+    }
+  ],
+  "withoutOption": {
+    "text": "-p \"Say hello.\" alone writes 'Hello world.' and LF, with empty stderr and exit status 0, after one request",
+    "json": "-p \"Say hello.\" --output-format json writes one JSON result line, with empty stderr and exit status 0, after one request"
+  },
+  "normalizations": [
+    "{dummyKey} masks the dummy API key and {mockPort} the mock's loopback port.",
+    "{epochMs} masks the backup's timestamp. The comparator adds its global state keys to the seeded .claude.json and backs it up before the check; the profile's layout is the comparator's own and is recorded, not prescribed (ADR 0001)."
+  ],
+  "coverage": "Each invocation ran twice in separate fresh profiles and the runs agreed on stdout, stderr, exit status, request count and entries. The option is refused unless the output format is stream-json, with or without --verbose, before any request and before the temporary directory is used; the input-format check comes first. Not covered: the option without -p, and the order of this check against the other start-up checks."
+}
