@@ -4,7 +4,6 @@
 mod common;
 
 use std::env;
-use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -260,13 +259,33 @@ fn build_commit_follows_the_first_commit_on_an_unborn_head() {
 fn build_commit_is_empty_when_git_cannot_run() {
     let probe = CommitProbe::new(&[]);
     probe.commit(&probe.repo);
-    let path = env::var_os("PATH").unwrap_or_default();
-    let without_git = env::join_paths(env::split_paths(&path).filter(|dir| {
-        !dir.join(format!("git{}", env::consts::EXE_SUFFIX))
-            .is_file()
-    }))
-    .unwrap();
-    assert_eq!(probe.build_with_path(Some(without_git.as_os_str())), "");
+    // On Unix, git and the linker often share /usr/bin. Hide git only from the script.
+    let package = probe.repo.join("apps/cli");
+    let script = probe
+        .dirs
+        .harness()
+        .join(format!("probe{}", env::consts::EXE_SUFFIX));
+    let status = Command::new("rustc")
+        .arg("--edition=2021")
+        .arg(package.join("build.rs"))
+        .arg("-o")
+        .arg(&script)
+        .current_dir(&package)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let output = Command::new(script)
+        .current_dir(&package)
+        .env("CARGO_MANIFEST_DIR", &package)
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout
+        .lines()
+        .any(|line| line == "cargo::rustc-env=RYUZI_BUILD_COMMIT="));
 }
 
 #[test]
@@ -1096,10 +1115,6 @@ impl CommitProbe {
 
     /// Builds the package and returns the commit the build embedded.
     fn build(&self) -> String {
-        self.build_with_path(None)
-    }
-
-    fn build_with_path(&self, path: Option<&OsStr>) -> String {
         let target = self.dirs.harness().join("target");
         let mut command = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
         self.isolate_git(&mut command);
@@ -1108,9 +1123,6 @@ impl CommitProbe {
             .arg(self.repo.join("apps").join("cli").join("Cargo.toml"))
             .arg("--target-dir")
             .arg(&target);
-        if let Some(path) = path {
-            command.env("PATH", path);
-        }
         let status = command.status().expect("run cargo to build the probe");
         assert!(status.success(), "building the probe failed: {status}");
         let binary = target
