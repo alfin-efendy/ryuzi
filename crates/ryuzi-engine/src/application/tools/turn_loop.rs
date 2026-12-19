@@ -22,6 +22,11 @@ pub enum Step<'a> {
     Answered(&'a ToolUse, &'a ToolResult, &'a Report),
     /// The read that just ran attached these files, named relative to the working directory.
     Loaded(&'a str, &'a [String]),
+    /// A foreground sub-agent's conversation starts with this prompt; its calls' Answered
+    /// follow as [`Step::AgentAnswered`], and the Agent call's own Answered ends it.
+    AgentStarted(&'a agent::Subagent),
+    /// A call of the running foreground sub-agent ran or was refused.
+    AgentAnswered(&'a ToolUse, &'a ToolResult, &'a Report),
     /// The interactive Turn is ready to send its results. Take submitted
     /// prompts only here, after all the calls have been decided.
     TakePrompts(&'a mut Result<Vec<WaitingPrompt>, String>),

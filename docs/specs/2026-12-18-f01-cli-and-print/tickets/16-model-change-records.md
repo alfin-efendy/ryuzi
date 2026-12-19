@@ -2,7 +2,7 @@
 id: f01-cli-and-print/16
 type: story
 title: "Print writes the model change records"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R34]
 areas: [stream/model-records]
