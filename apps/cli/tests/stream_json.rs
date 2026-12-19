@@ -4993,3 +4993,199 @@ fn shell_commands_that_change_the_repository_write_vcs_state_changed() {
         assert_eq!(run.dirs.ssh_log(), "", "git tried ssh");
     }
 }
+
+/// The case of `print/stream-json-plugin-install.json` named `name`.
+fn plugin_install_case<'a>(fixture: &'a Json, name: &str) -> &'a Json {
+    fixture["expected"]["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"))
+}
+
+/// Checks a stream-json launch against `expected` of `print/stream-json-plugin-install.json`: its
+/// record kinds, each record of a subtype the fixture lists, in order, like the recorded one, and
+/// the result. A deferred subtype (D36) is left out of both.
+fn assert_plugin_install_launch(fixture: &Json, name: &str, expected: &Json, stdout: &str) {
+    let Json::Object(subtypes) = &fixture["subtypes"] else {
+        panic!("no subtypes")
+    };
+    let listed: Vec<&str> = subtypes.iter().map(|(name, _)| name.as_str()).collect();
+    let deferred: Vec<String> = subtypes
+        .iter()
+        .filter(|(_, subtype)| subtype.get("deferred").is_some())
+        .map(|(name, _)| format!("system/{name}"))
+        .collect();
+    let records = records(stdout);
+    let expected_kinds: Vec<String> = expected["stdoutKinds"]
+        .strings()
+        .into_iter()
+        .filter(|kind| !deferred.contains(kind))
+        .collect();
+    assert_eq!(kinds(&records), expected_kinds, "{name}");
+    let actual: Vec<&Json> = records
+        .iter()
+        .filter(|record| {
+            record
+                .get("subtype")
+                .is_some_and(|s| listed.contains(&s.str()))
+        })
+        .collect();
+    let recorded: Vec<&Json> = expected["records"]
+        .array()
+        .iter()
+        .filter(|record| !deferred.contains(&format!("system/{}", record["subtype"].str())))
+        .collect();
+    assert_eq!(actual.len(), recorded.len(), "{name}: {actual:?}");
+    for (actual, template) in actual.into_iter().zip(recorded) {
+        assert_like(actual, template, "", "", &no_extra);
+    }
+    let result = records.iter().rfind(|record| record["type"].str() == "result");
+    let result = result.unwrap_or_else(|| panic!("{name}: no result"));
+    for key in ["subtype", "is_error", "num_turns"] {
+        assert_eq!(result[key], expected["result"][key], "{name}: {key}");
+    }
+    assert_one_session(&records);
+}
+
+/// `print/stream-json-plugin-install.json` (evidence 360e3756-1840-466d-8b50-f3f65af4252c), the
+/// stream-json cases Ryuzi runs: with `RYUZI_SYNC_PLUGIN_INSTALL` truthy, system/plugin_install
+/// `started` and `completed` come before system/init, around the Session's title and running
+/// state; none without it, with `0`, or in simple mode (`RYUZI_SIMPLE`). No marketplace is
+/// configured, so nothing is fetched.
+#[test]
+fn plugin_install_records_as_recorded() {
+    let fixture = common::fixture("print/stream-json-plugin-install.json");
+    let names = [
+        "sync",
+        "unset",
+        "sync-true",
+        "sync-yes",
+        "sync-zero",
+        "sync-simple",
+        "sync-simple-zero",
+        "sync-name-emit",
+    ];
+    for name in names {
+        let case = plugin_install_case(&fixture, name);
+        let env = ryuzi_env(case);
+        let env: Vec<(&str, &str)> = env.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+        let run = Run::prepared(&case["argv"].strings(), &[], &[], &env, &|_| {});
+        let expected = &case["expected"];
+        assert_eq!(
+            run.code,
+            Some(expected["exitCode"].integer() as i32),
+            "{name}: {}",
+            run.stderr
+        );
+        assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
+        assert_plugin_install_launch(&fixture, name, expected, &run.stdout);
+        assert_eq!(run.requests.len(), 1, "{name}");
+    }
+}
+
+/// The same fixture's cases without plugin_install records: json output, and `--bare` with and
+/// without the variable (Ryuzi does not take `--bare` yet; its minimal mode is f10's R75).
+#[test]
+fn no_plugin_install_in_json_output_or_with_bare() {
+    let fixture = common::fixture("print/stream-json-plugin-install.json");
+    for name in ["sync-json", "sync-bare", "bare"] {
+        let case = plugin_install_case(&fixture, name);
+        let expected = &case["expected"];
+        let kinds = expected["stdoutKinds"].strings();
+        assert!(!kinds.contains(&"system/plugin_install".to_owned()), "{name}");
+        let env = ryuzi_env(case);
+        let env: Vec<(&str, &str)> = env.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+        let run = Run::prepared(&case["argv"].strings(), &[], &[], &env, &|_| {});
+        assert!(!run.stdout.contains("plugin_install"), "{name}: {}", run.stdout);
+        if name == "sync-json" {
+            assert_eq!(run.code, Some(0), "{}", run.stderr);
+            assert_eq!(run.stderr, expected["stderrUtf8"].str());
+            assert_eq!(Json::parse(&run.stdout)["subtype"].str(), "success");
+        }
+    }
+}
+
+/// The task cases of `print/stream-json-plugin-install.json`: two TaskCreate calls, with or
+/// without an explicit TaskUpdate, then a resumed Turn. No launch writes
+/// system/task_list_statuses, and the task tools answer as recorded.
+#[test]
+fn no_task_list_statuses_around_task_calls_as_recorded() {
+    const ID: &str = "44e454d0-2b24-4600-841b-ffe4881e4b95";
+    let fixture = common::fixture("print/stream-json-plugin-install.json");
+    for name in ["tasks-no-update", "tasks-update"] {
+        let case = plugin_install_case(&fixture, name);
+        let dirs = FreshDirs::new();
+        let mut scripts: Vec<String> = case["calls"]
+            .array()
+            .iter()
+            .map(|call| {
+                let id = call["id"].str();
+                let input = call["input"].to_text();
+                common::mock::tool_use_script(&format!("msg_{id}"), id, call["name"].str(), &input)
+            })
+            .collect();
+        scripts.push(common::mock::text_script("msg_tk_done", "TK-DONE"));
+        let mut mock = Vec::new();
+        for (index, script) in scripts.iter().enumerate() {
+            let path = dirs.harness().join(format!("queue-{index}.sse"));
+            fs::write(&path, script).unwrap();
+            mock.extend(["--queue-events".to_owned(), path.display().to_string()]);
+        }
+        mock.extend(["--reply".to_owned(), "ok".to_owned()]);
+        let mock: Vec<&str> = mock.iter().map(String::as_str).collect();
+        let provider = MockProvider::start_with(dirs.harness(), &mock);
+        let env = ryuzi_env(case);
+        for launch in case["launches"].array() {
+            let argv: Vec<String> = launch["argv"]
+                .strings()
+                .into_iter()
+                .map(|word| word.replace("{givenSessionId}", ID))
+                .collect();
+            let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+            let mut command = command(&dirs, &argv);
+            command
+                .env("ANTHROPIC_BASE_URL", provider.base_url())
+                .envs(env.iter().map(|(n, v)| (n.as_str(), v.as_str())));
+            let output = feed(&mut command, "");
+            let expected = &launch["expected"];
+            let stdout = String::from_utf8(output.stdout).unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(
+                output.status.code(),
+                Some(expected["exitCode"].integer() as i32),
+                "{name}: {stderr}"
+            );
+            assert_eq!(stderr, expected["stderrUtf8"].str(), "{name}");
+            assert_plugin_install_launch(&fixture, name, expected, &stdout);
+            // The task tools' results; ToolSearch's, recorded as blocks, are not compared.
+            let recorded: Vec<(String, String)> =
+                expected.get("toolResults").map_or(vec![], |results| {
+                    results
+                        .array()
+                        .iter()
+                        .filter(|result| !result["content"].str().starts_with('('))
+                        .map(|result| {
+                            let id = result["tool_use_id"].str().to_owned();
+                            (id, result["content"].str().to_owned())
+                        })
+                        .collect()
+                });
+            let results: Vec<(String, String)> = records(&stdout)
+                .iter()
+                .filter(|record| record["type"].str() == "user")
+                .flat_map(|record| record["message"]["content"].array().to_vec())
+                .filter(|block| {
+                    let id = block["tool_use_id"].str();
+                    recorded.iter().any(|(recorded, _)| recorded == id)
+                })
+                .map(|block| {
+                    let id = block["tool_use_id"].str().to_owned();
+                    (id, block["content"].str().to_owned())
+                })
+                .collect();
+            assert_eq!(results, recorded, "{name}");
+        }
+        provider.finish();
+    }
+}

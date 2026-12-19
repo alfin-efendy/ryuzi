@@ -19,7 +19,7 @@ use std::time::Instant;
 use serde_json::{json, Value};
 
 use super::{
-    cli, fail, failure, failure_usage, is_unanswered, json_line, model_counts, ms, object, run_id,
+    cli, debug, fail, failure, failure_usage, is_unanswered, json_line, model_counts, ms, object, run_id,
     string, subagent_stats, uuid_v4, Configured, End, Failure, Held, Pending, Priced, Turn,
     INTERRUPTED,
 };
@@ -1748,6 +1748,21 @@ impl StateEvents {
 /// record (fixtures/print/stream-json-session-state-records.json, the name cases).
 pub(super) fn session_title_changed(session: &str, title: &str) {
     let record = json!({"type":"system","subtype":"session_title_changed","title":title});
+    system(record, session);
+}
+
+/// Whether a run writes system/plugin_install: `RYUZI_SYNC_PLUGIN_INSTALL` is truthy and the run
+/// is not in simple mode (`RYUZI_SIMPLE`) (fixtures/print/stream-json-plugin-install.json, the
+/// sync, sync-zero, sync-simple and sync-simple-zero cases).
+pub(super) fn installs_plugins(var: impl Fn(&str) -> Option<String>) -> bool {
+    debug::truthy(var("RYUZI_SYNC_PLUGIN_INSTALL")) && !debug::truthy(var("RYUZI_SIMPLE"))
+}
+
+/// Writes system/plugin_install with `status` (`started` or `completed`) for the Session
+/// `session`. Ryuzi installs nothing at start-up (installation is f10's), so with no registry
+/// neither record names a plugin or an error, as recorded.
+pub(super) fn plugin_install(session: &str, status: &str) {
+    let record = json!({"type":"system","subtype":"plugin_install","status":status});
     system(record, session);
 }
 

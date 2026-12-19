@@ -854,16 +854,25 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         .set_context(context.with_notices(&mentioned.notices));
     // Stream-json output writes system/init once the prompt is recorded, before the Turn runs,
     // after the Session's title and its running state
-    // (fixtures/print/stream-json-session-state-records.json, name-emit).
+    // (fixtures/print/stream-json-session-state-records.json, name-emit). Plugin start-up, when
+    // asked for, is started before them and completed after them
+    // (fixtures/print/stream-json-plugin-install.json, sync-name-emit).
     let (model, id, key_source) = (run.model.clone(), session.id.clone(), run.key_source);
     let states = StateEvents::from(|name| env::var_os(name));
+    let installs = records::installs_plugins(|name| env::var(name).ok());
     let mut written = None;
     let mut init = |actions: &Actions<E>| {
         if options.output == OutputFormat::StreamJson {
+            if installs {
+                records::plugin_install(&id, "started");
+            }
             if let Some(title) = &options.name {
                 records::session_title_changed(&id, title);
             }
             states.write(&id, "running");
+            if installs {
+                records::plugin_install(&id, "completed");
+            }
             let records = Records::new(model.clone(), actions.mode(), id.clone(), plugins);
             let mut records = records
                 .holding()
