@@ -70,9 +70,10 @@ fn workspace(probe: &Probe) -> std::path::PathBuf {
 
 fn input(fixture: &Json, script: &str, ws: &Path) -> String {
     let input = &fixture["scripts"][script]["toolUse"]["input"];
-    input
-        .to_text()
-        .replace("{workspace}", &ws.display().to_string().replace('\\', "\\\\"))
+    input.to_text().replace(
+        "{workspace}",
+        &ws.display().to_string().replace('\\', "\\\\"),
+    )
 }
 
 /// A Read of a 150-character path with wide characters: its 'Reading' row and the row after '⎿'
@@ -114,10 +115,7 @@ fn a_wide_read_call_wraps_as_recorded() {
         text("prompt", "Read the file."),
         keys("send", &["Enter"]),
         wait_for("read-running-2", "Reading"),
-        post(
-            "release",
-            &format!("{}/__mock/tick?n=100", mock.base_url()),
-        ),
+        post("release", &format!("{}/__mock/tick?n=100", mock.base_url())),
         wait_for("read-done", "READ-DONE"),
     ];
     steps.extend(exit_by_ctrl_c_twice());
