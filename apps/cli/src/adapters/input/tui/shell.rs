@@ -19,6 +19,7 @@ use super::keys::{Input, Key};
 use super::menu::Menu;
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::terminal::{self, Console, Event};
+use super::theme;
 use super::view::{self, DraftView, Entry, Frame};
 use super::{
     draft, editor, export, help, hooks_panel, plugin_panel, quit, resume, skill_panel, wrap, Ending,
@@ -158,6 +159,8 @@ pub(super) struct Shown {
     detailed: bool,
     scroll: usize,
     group: Option<Vec<String>>,
+    palette: Option<&'static theme::Palette>,
+    panel_styles: Vec<theme::Span>,
 }
 
 impl Shell<'_> {
@@ -445,6 +448,7 @@ impl Shell<'_> {
                 | Effect::Compact { .. }
                 | Effect::Context { .. }
                 | Effect::Memory
+                | Effect::Theme
                 | Effect::Help(..)
                 | Effect::PluginPanel(_)
                 | Effect::Hooks
@@ -530,6 +534,7 @@ impl Shell<'_> {
                         .context(line, all, count, &mut self.transcript)
                 }
                 Effect::Memory => self.conversation.show_memory(),
+                Effect::Theme => self.conversation.show_theme(),
                 Effect::Help(commands, classic) => self.conversation.show_help(help::Panel::new(
                     commands,
                     view::SHORTCUTS,
@@ -1394,6 +1399,7 @@ impl Shell<'_> {
                         | Effect::Compact { .. }
                         | Effect::Context { .. }
                         | Effect::Memory
+                        | Effect::Theme
                         | Effect::Help(..)
                         | Effect::Usage
                         | Effect::Status
@@ -1496,12 +1502,18 @@ impl Shell<'_> {
             (Screen::Classic(mut drawn), Renderer::Fullscreen) => {
                 // The comparator relaunches itself here. The main screen keeps its last classic
                 // frame: the command echoed above the emptied composer, and a blank row below the
-                // cursor, as its exit and the new process's start leave it.
+                // cursor, as its exit and the new process's start leave it; the input modes are
+                // reset there and set again below the frame
+                // (fixtures/terminal/kept-classic-frame-after-tui.json).
                 let (width, height) = size()?;
-                let (_, frame) = self.frame(drawing.message, width, height);
+                let (_, mut frame) = self.frame(drawing.message, width, height);
+                frame.spinner = Some("· Working…".into());
+                frame.footer = self.mode_footer(width, true);
                 let rows = view::classic_frame(width, height, &frame);
                 rewrite_inline(&mut drawn, &view::echo(command), &rows)?;
+                console.reset_modes()?;
                 terminal::write(terminal::SPARE_ROW)?;
+                console.set_modes()?;
                 self.open(console, Renderer::Fullscreen, Some(view::FULLSCREEN_ON))
             }
             // /tui naming the renderer that is running stays in it and says so
@@ -1633,7 +1645,7 @@ impl Shell<'_> {
                 .composer
                 .footer()
                 .map(str::to_owned)
-                .or_else(|| self.mode_footer(width))
+                .or_else(|| self.mode_footer(width, false))
                 .or_else(|| self.interrupt_hint().map(str::to_owned)),
             shortcuts: self.composer.shortcuts,
             model: self.conversation.model_label(),
@@ -1649,6 +1661,11 @@ impl Shell<'_> {
             panel_inverse,
             detailed: self.conversation.detailed(),
             group,
+            palette: self.conversation.palette(),
+            panel_styles: match &self.export {
+                Some(_) => Vec::new(),
+                None => self.conversation.panel_styles(width),
+            },
         };
         shown.draft.agent = agent.map(|task| {
             conversation::web_permission_text(&task.shell.description, false).into_owned()
@@ -1677,6 +1694,8 @@ impl Shell<'_> {
             detailed: shown.detailed,
             scroll: shown.scroll,
             group: shown.group.clone(),
+            palette: shown.palette,
+            panel_styles: shown.panel_styles.clone(),
         };
         (shown, frame)
     }
@@ -1694,10 +1713,11 @@ impl Shell<'_> {
     /// (fixtures/authorization/mode-cycle-no-auto-120x40.json,
     /// settings/permission-default-mode-and-bypass-120x40.json,
     /// terminal/classic-stream-and-esc-120x40.json).
-    fn mode_footer(&self, width: usize) -> Option<String> {
+    fn mode_footer(&self, width: usize, switching: bool) -> Option<String> {
         let empty = self.composer.draft().is_empty();
-        let busy = self.conversation.busy() && empty;
+        let busy = (switching || self.conversation.busy()) && empty;
         let footer = match (self.conversation.mode(), busy) {
+            (Mode::Default, true) if switching => "  ⏸ manual mode on · esc to interrupt",
             (Mode::Default, _) => return Some(self.conversation.shell_footer(empty, width)),
             (Mode::BypassPermissions, false) => "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
             (Mode::BypassPermissions, true) => {

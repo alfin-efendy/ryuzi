@@ -152,6 +152,15 @@ pub(super) struct Replay {
 }
 
 impl Replay {
+    /// The replay without the system/ui_invalidate that comes first when disableAllHooks turns
+    /// the hooks off (enabled-plugins-and-disable-all-hooks-print.json, cases 0 to 3).
+    fn invalidated(mut self) -> Replay {
+        let first = self.records.remove(0);
+        assert_eq!(first["subtype"], "ui_invalidate");
+        assert_eq!(first["event"], "ui.render");
+        self
+    }
+
     pub(super) fn result(&self) -> &Value {
         self.records.last().unwrap()
     }
@@ -1311,7 +1320,7 @@ fn disabled_sources_never_start() {
         let [user, project, local] = sources;
         workspace_settings(&dirs, PROJECT, &project);
         workspace_settings(&dirs, LOCAL, &local);
-        let replay = run(&dirs, &user, &[]);
+        let replay = run(&dirs, &user, &[]).invalidated();
         replay.check(&mkdir(), ID, true);
         assert!(!dirs.workspace.join("ran").exists());
     }
@@ -1325,7 +1334,7 @@ fn untrusted_files_cannot_reenable_hooks() {
     for file in [PROJECT, LOCAL] {
         workspace_settings(&dirs, file, &json!({"disableAllHooks":false}));
     }
-    let replay = run(&dirs, &user, &[]);
+    let replay = run(&dirs, &user, &[]).invalidated();
     replay.check(&mkdir(), ID, true);
     assert!(!dirs.workspace.join("ran").exists());
 }
@@ -1941,7 +1950,7 @@ fn disable_and_project() {
     let dirs = FreshDirs::new();
     let mut settings = config(&dirs, &answer("deny"));
     settings["disableAllHooks"] = json!(true);
-    let disabled = run(&dirs, &settings, ALLOWED);
+    let disabled = run(&dirs, &settings, ALLOWED).invalidated();
     disabled.check(&mkdir(), ID, false);
     assert!(!dirs.workspace.join("inputs").exists());
     let dirs = FreshDirs::new();
