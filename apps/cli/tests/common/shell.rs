@@ -562,6 +562,26 @@ impl Probe {
         )
     }
 
+    /// Like launch_with, with the probe's variables named in `unset` left out of the
+    /// environment, such as `NO_COLOR` or `WT_SESSION`.
+    pub fn launch_unsetting(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+        (extra, unset): (&[(&'static str, String)], &[&str]),
+    ) -> Capture {
+        self.run_with(
+            (env!("CARGO_BIN_EXE_ryuzi"), args),
+            cwd,
+            size,
+            steps,
+            (extra, unset),
+            None,
+        )
+    }
+
     /// Runs the packaged binary under `cmd.exe` after 45 shell lines, as
     /// fixtures/terminal/trust-decline.json measured: cmd returns the program's status.
     pub fn launch_under_cmd(&self, cwd: &Path, size: (usize, usize), steps: &[Step]) -> Capture {

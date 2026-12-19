@@ -38,7 +38,7 @@ use super::question::Dialog;
 use super::rewind::{Decision, Picker, Point};
 use super::skills::Invocation;
 use super::status::{self, Tab};
-use super::theme::{Palette, Picker as ThemePicker, Theme};
+use super::theme::{Colours, Palette, Picker as ThemePicker, Theme};
 use super::tool_hooks::{self, ToolHooks};
 use super::view::{self, Entry};
 use super::wrap;
@@ -2079,14 +2079,26 @@ impl Conversation {
         self
     }
 
+    /// The colours the frame is drawn with: the previewed theme's while the theme picker is
+    /// open, else the saved theme's, at the launch's colour level.
+    pub fn colours(&self) -> Colours {
+        match &self.panel {
+            Some(Panel::Theme(picker)) => match picker.previewed() {
+                Some(value) => self.theme.colours(value),
+                None => self.theme.colours(self.theme.setting()),
+            },
+            _ => self.theme.colours(self.theme.setting()),
+        }
+    }
+
     /// Draws the frame in `theme`.
     pub fn with_theme(mut self, theme: Theme) -> Conversation {
         self.theme = theme;
         self
     }
 
-    /// The colours the frame is drawn in: the previewed theme's while the theme picker is open,
-    /// else the saved theme's; none without colours.
+    /// The colours the theme picker's rows are drawn in: the previewed theme's while the
+    /// highlight moved, else the saved theme's; none without colours.
     pub fn palette(&self) -> Option<&'static Palette> {
         match &self.panel {
             Some(Panel::Theme(picker)) => match picker.previewed() {
