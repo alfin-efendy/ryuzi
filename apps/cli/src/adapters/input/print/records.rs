@@ -209,6 +209,7 @@ impl Records {
         notified: Option<&Notification>,
     ) -> Result<End, ExitCode> {
         let mut thinking = 0.0;
+        let original = run.model.id.clone();
         let outcome = run.finish(pending, &mut |event| match event {
             driver::Event::Part(event) => match event {
                 Event::Block(part) => self.part(&part, false),
@@ -223,6 +224,7 @@ impl Records {
                     }
                 }
             },
+            driver::Event::Fallback(model) => self.model_fallback(&original, &model),
             driver::Event::CompactionStarted => compaction_started(&self.session),
             driver::Event::CompactionFinished(result) => compaction_finished(&self.session, result),
             driver::Event::Stopped(stopped) => self.stopped(&stopped),
@@ -893,6 +895,30 @@ impl Records {
             ("error", string(category)),
             ("session_id", string(&self.session)),
             ("uuid", string(&uuid_v4())),
+            ("written_at", string(&now())),
+        ]));
+    }
+
+    /// Writes system/model_fallback as the Turn's first request goes to the `fallback` Model
+    /// after the `original` Model was overloaded
+    /// (fixtures/print/stream-json-model-change-records.json). The comparator names both Models
+    /// by its own catalog's display names and adds their context windows; Ryuzi has no built-in
+    /// model list (ADR 0001), so the notice names their IDs.
+    fn model_fallback(&self, original: &str, fallback: &str) {
+        write(&object(&[
+            ("type", string("system")),
+            ("subtype", string("model_fallback")),
+            ("uuid", string(&uuid_v4())),
+            ("trigger", string("overloaded")),
+            ("original_model", string(original)),
+            ("fallback_model", string(fallback)),
+            (
+                "content",
+                string(&format!(
+                    "Switched to {fallback} due to high demand for {original}"
+                )),
+            ),
+            ("session_id", string(&self.session)),
             ("written_at", string(&now())),
         ]));
     }
