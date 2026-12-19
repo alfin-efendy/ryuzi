@@ -303,6 +303,46 @@ pub struct Session<E: Effects> {
     pub journal: Option<Arc<Journal>>,
 }
 
+/// Where to save long command output. Print can run without a persistent journal. A shell
+/// switch or fork follows the writing journal even if it opened history from another project.
+pub enum CommandOutput<'a> {
+    Workspace(&'a str, &'a dyn Folders),
+    Journal(Option<&'a str>),
+}
+
+/// Bind after any Transfer dialog. Binary tool results always follow the recorder. Long command
+/// output can also be saved for a transient Session, using the Workspace and its Session ID.
+pub fn bind_recorder<E: Effects>(
+    journal: &SharedRecorder,
+    chat: &Chat,
+    persist: bool,
+    recipient: Option<&str>,
+    actions: Option<&Mutex<Actions<E>>>,
+    output: CommandOutput<'_>,
+) {
+    let mut recorder = journal.lock().unwrap_or_else(PoisonError::into_inner);
+    recorder.protect(chat.credential_mask());
+    if persist {
+        recorder.bind_recipient(recipient);
+    }
+    if let Some(actions) = actions {
+        let mut actions = actions.lock().unwrap_or_else(PoisonError::into_inner);
+        let results = recorder.tool_results();
+        let command = match output {
+            CommandOutput::Workspace(id, folders) => actions
+                .places()
+                .root()
+                .and_then(|root| folders.tool_results(root, id))
+                .map(|folder| (id, folder)),
+            CommandOutput::Journal(id) => id.zip(results.clone()),
+        };
+        if let Some((id, folder)) = command {
+            actions.set_session(id, folder);
+        }
+        actions.keep_tool_results_in(results);
+    }
+}
+
 impl<E: Effects> Session<E> {
     /// Binds the journal recorder: to `journal`, the one the client opened, or else to the one
     /// the Session already holds. The recorder masks the Chat's credentials, binds `recipient`
@@ -319,19 +359,14 @@ impl<E: Effects> Session<E> {
             self.journal = Some(Arc::new(Journal::from(journal)));
         }
         let journal = self.journal.clone()?;
-        let mut recorder = (journal.recorder.lock()).unwrap_or_else(PoisonError::into_inner);
-        recorder.protect(self.chat.credential_mask());
-        if persist {
-            recorder.bind_recipient(recipient);
-        }
-        let mut actions = self.actions.lock().unwrap_or_else(PoisonError::into_inner);
-        actions.keep_tool_results_in(recorder.tool_results());
-        let root = actions.places().root().map(Path::to_path_buf);
-        if let Some(results) = root.and_then(|root| folders.tool_results(&root, &journal.id)) {
-            actions.set_session(&journal.id, results);
-        }
-        drop(actions);
-        drop(recorder);
+        bind_recorder(
+            &journal.recorder,
+            &self.chat,
+            persist,
+            recipient,
+            Some(&self.actions),
+            CommandOutput::Workspace(&journal.id, folders),
+        );
         Some(journal)
     }
 

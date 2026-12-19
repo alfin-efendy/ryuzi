@@ -77,10 +77,11 @@ pub fn path(data: &Path, workspace: &Path, session: &str) -> PathBuf {
 /// `workspace` (fixtures/authorization/bash-failures-print.json:
 /// `projects/{projectKey}/{sessionId}/tool-results/`).
 pub fn tool_results(data: &Path, workspace: &Path, session: &str) -> PathBuf {
-    data.join("projects")
-        .join(project_key(workspace))
-        .join(session)
-        .join("tool-results")
+    results_of(&path(data, workspace, session))
+}
+
+pub(super) fn results_of(journal: &Path) -> PathBuf {
+    journal.with_extension("").join("tool-results")
 }
 
 /// The journal of Session `session` in any project of the profile at `data`.
@@ -542,6 +543,20 @@ mod tests {
         assert_eq!(&key[200..201], "-");
         assert!(key[201..].chars().all(|c| c.is_ascii_alphanumeric()));
         assert_ne!(key, project_key(Path::new(&format!("{long}b"))));
+    }
+
+    #[test]
+    fn both_entrypoints_keep_tool_results_beside_the_writing_journal() {
+        let scratch = Scratch::new("journal-tool-results");
+        let data = &scratch.0;
+        let workspace = Path::new("work");
+        let expected = data.join("projects/work/child/tool-results");
+        assert_eq!(tool_results(data, workspace, "child"), expected);
+        for entrypoint in [Entrypoint::Print, Entrypoint::Shell] {
+            let writer = Writer::create(path(data, workspace, "child"), workspace, entrypoint);
+            let recorder = Recorder::new(Box::new(writer));
+            assert_eq!(recorder.tool_results().as_ref(), Some(&expected));
+        }
     }
 
     /// A project's journals are listed modified last first; `--continue` takes the one modified

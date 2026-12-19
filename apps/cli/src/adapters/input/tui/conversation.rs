@@ -48,7 +48,7 @@ use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
 use crate::adapters::output::settings::ModelEdit;
 use crate::adapters::output::{enrollment, mcp, plan, process};
-use crate::application::assembly::{Grants, SessionActions};
+use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
     replacement, BareLogout, Chat, Credential, Delta, LoginError, LogoutError, Outgoing, Source,
     USER_INTERRUPT,
@@ -1835,22 +1835,21 @@ impl Conversation {
         }
     }
 
-    fn install_recorder(&mut self, mut recorder: Recorder) {
-        recorder.protect(self.credential_mask());
-        recorder.bind_recipient(self.recipient(false).as_deref());
+    fn install_recorder(&mut self, recorder: Recorder) {
         // A fork reads its parent's records but writes its own journal.
         let session = recorder
             .transcript_path()
             .map(|path| crate::adapters::output::journal::session_of(&path));
-        if let Some((actions, _)) = &self.actions {
-            let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
-            let results = recorder.tool_results();
-            if let (Some(id), Some(folder)) = (session, &results) {
-                actions.set_session(&id, folder.clone());
-            }
-            actions.keep_tool_results_in(results);
-        }
-        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        let journal = Arc::new(Mutex::new(recorder));
+        assembly::bind_recorder(
+            &journal,
+            &self.chat,
+            true,
+            self.recipient(false).as_deref(),
+            self.actions.as_ref().map(|(actions, _)| actions.as_ref()),
+            CommandOutput::Journal(session.as_deref()),
+        );
+        self.journal = Some(journal);
         // A journal counts its prompts from when it is installed.
         self.points.clear();
         self.omitted.clear();
