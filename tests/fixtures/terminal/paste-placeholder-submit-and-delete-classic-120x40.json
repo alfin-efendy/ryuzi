@@ -1,0 +1,399 @@
+{
+  "case": "paste-placeholder-submit-and-delete-classic-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f05c59f4-74ee-4480-b7f7-be3dd6b5e3de",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, using the main screen",
+  "conditions": [
+    "Pin 22c67de30d21ccd5. Each run starts with a fresh home, profile, app data, temporary directory and trusted workspace {ws}. No workspace files or local settings were seeded. Three runs inside a command sandbox. Four successive launches share the run directories and mock queue. Steps below follow run 3. Differences in the earlier runs are recorded separately.",
+    "The seed in {profile}\\.claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved in customApiKeyResponses and hasTrustDialogAccepted true for {ws}. User settings in {profile}\\settings.json are {\"theme\":\"auto\",\"disableAutoMode\":\"disable\",\"tui\":\"default\"}. The classic renderer starts in manual mode.",
+    "No inherited environment. PATH contains the Windows system directories, Wbem and Windows PowerShell. HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile}, TEMP and TMP to {temp}, APPDATA to {home}\\AppData\\Roaming and LOCALAPPDATA to {home}\\AppData\\Local. WT_SESSION={wtSession} and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} for the loopback mock Provider. HTTP_PROXY and HTTPS_PROXY use the dead proxy at http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND='{sh}' '{sshStub}'. No non-loopback connections or leftover processes recorded.",
+    "Wait up to 90000 ms for the composer, then 1500 ms before start. Keys and typed text use win32-input-mode records. The opening composer follows fixtures/terminal/composer-editing-classic-120x40.json $.steps[0].rows with the manual footer on row 8 from fixtures/terminal/slow-classic-reply-120x40.json $.variants[0].steps[0].rows.14.",
+    "Launch 1 uses two drafts. For each, type LEFT_EDGE, send one bracketed paste with CR line breaks, then type RIGHT_EDGE. The paste field uses LF. The configured gap within each arrow sequence is 30 ms and within each Escape pair 350 ms. After the single Escape wait 150 ms and then 1500 ms. The next three pairs have waits of 150, 300 and 150 ms respectively. Resize only after typing RESIZE_CANCEL_DRAFT.",
+    "Launch 2 repeats the first draft and submits it intact. Wait up to 30000 ms for PASTE_REPLY and then 1500 ms. At the end of launches 1 and 2 send Ctrl+C twice and wait up to 20000 ms for exit.",
+    "Launch 3 starts empty. A 100 ms sleep step separates the two Ctrl+D steps. Launch 4 sends Enter and both Ctrl+C keys in one group with a configured gap of 450 ms. Each of these launches ends with an optional exit wait of 15000 ms."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ]
+  },
+  "scripts": [
+    { "id": "msg_p03a_paste_1", "text": "PASTE_REPLY", "request": 2 },
+    { "id": "msg_p03a_hold_1", "text": "HOLD_REPLY", "delayMs": 4000, "request": 4 },
+    { "id": "msg_p03a_extra_1", "text": "EXTRA_REPLY", "request": null }
+  ],
+  "steps": [
+    {
+      "launch": 1,
+      "input": { "text": "LEFT_EDGE" }
+    },
+    {
+      "input": { "paste": "PASTE_ONE\nPASTE_TWO\nPASTE_THREE\nPASTE_FOUR\nPASTE_FIVE", "bracketed": true }
+    },
+    {
+      "input": { "text": "RIGHT_EDGE" },
+      "after": "classic-paste-before",
+      "rows": {
+        "6": "❯ LEFT_EDGE[Pasted text #1 +4 lines]RIGHT_EDGE",
+        "8": "  paste again to expand{padTo100}◐ medium · /effort"
+      },
+      "drawnCursor": { "row": 6, "column": 46 },
+      "cursor": { "col": 47, "pendingWrap": false, "row": 6, "visible": false },
+      "note": "Row 8 combines the paste hint and effort notice of fixtures/terminal/composer-editing-classic-120x40.json $.timedEffects.pasteHint.text and .effortNotice.text."
+    },
+    {
+      "input": {
+        "keys": ["Left", "Left", "Left", "Left", "Left", "Left", "Left", "Left", "Left", "Left"],
+        "gapMs": 30
+      },
+      "after": "bs-cursor-before",
+      "drawnCursor": { "row": 6, "column": 36 },
+      "cursor": { "col": 38, "pendingWrap": false, "row": 6, "visible": false },
+      "note": "The draft and footer stay. The inverse cell is on R."
+    },
+    {
+      "input": { "keys": ["Backspace"] },
+      "after": "classic-paste-edge",
+      "rows": { "6": "❯ LEFT_EDGERIGHT_EDGE", "8": "  ⏸ manual mode on{padTo100}◐ medium · /effort" },
+      "drawnCursor": { "row": 6, "column": 11 },
+      "cursor": { "col": 23, "pendingWrap": false, "row": 8, "visible": false },
+      "note": "The placeholder and its hint disappear in one redraw. See fixtures/terminal/paste-placeholder-keys-120x40.json $.expected.edges.pl-bs-end for the fullscreen edge."
+    },
+    {
+      "input": { "keys": ["Escape"] },
+      "after": "classic-esc-first",
+      "cursor": { "col": 118, "pendingWrap": false, "row": 8, "visible": false },
+      "note": "See fixtures/terminal/lone-esc-hold-classic-120x40.json $.expected.composerWithDraft.firstEsc. The hint shares row 8 with the manual mode label. Row 6 matches classic-paste-edge."
+    },
+    {
+      "after": "classic-esc-expire",
+      "drawnCursor": { "row": 6, "column": 11 },
+      "cursor": { "col": 118, "pendingWrap": false, "row": 8, "visible": false },
+      "note": "Rows 6 and 8 return to the classic-paste-edge state."
+    },
+    {
+      "input": { "keys": ["Escape", "Escape"], "gapMs": 350 },
+      "after": "classic-esc-second",
+      "drawnCursor": { "row": 6, "column": 2 },
+      "cursor": { "col": 118, "pendingWrap": false, "row": 8, "visible": false },
+      "note": "The later pair follows fixtures/terminal/lone-esc-hold-classic-120x40.json $.expected.composerWithDraft.secondEsc. Row 8 returns to the opening footer."
+    },
+    {
+      "after": "del-before-move",
+      "rows": { "6": "❯ LEFT_EDGE[Pasted text #2 +4 lines]RIGHT_EDGE" },
+      "drawnCursor": { "row": 6, "column": 46 },
+      "cursor": { "col": 47, "pendingWrap": false, "row": 6, "visible": false },
+      "note": "Repeat the first three inputs. The paste hint returns on row 8."
+    },
+    {
+      "input": { "keys": ["Ctrl+A"] }
+    },
+    {
+      "input": {
+        "keys": ["Right", "Right", "Right", "Right", "Right", "Right", "Right", "Right", "Right"],
+        "gapMs": 30
+      },
+      "after": "del-cursor-before",
+      "drawnCursor": { "row": 6, "column": 11 },
+      "cursor": { "col": 12, "pendingWrap": false, "row": 6, "visible": false },
+      "note": "The inverse cell is on the opening bracket."
+    },
+    {
+      "input": { "keys": ["Delete"] },
+      "after": "del-after",
+      "rows": { "6": "❯ LEFT_EDGERIGHT_EDGE", "8": "  ⏸ manual mode on{padTo100}◐ medium · /effort" },
+      "drawnCursor": { "row": 6, "column": 11 },
+      "cursor": { "col": 23, "pendingWrap": false, "row": 8, "visible": false },
+      "note": "The entire second placeholder and its hint disappear. See fixtures/terminal/paste-placeholder-keys-120x40.json $.expected.edges.pl-del-start."
+    },
+    {
+      "input": { "keys": ["Escape", "Escape"], "gapMs": 350 },
+      "after": "del-cleared",
+      "rows": { "6": "❯", "8": "  ⏸ manual mode on · ? for shortcuts{padTo100}◐ medium · /effort" },
+      "drawnCursor": { "row": 6, "column": 2 },
+      "cursor": { "col": 118, "pendingWrap": false, "row": 8, "visible": false }
+    },
+    {
+      "input": { "text": "RESIZE_CANCEL_DRAFT" }
+    },
+    {
+      "input": {
+        "resize": { "columns": 80, "rows": 24 }
+      },
+      "after": "resize-before-cancel",
+      "rows": { "6": "❯ RESIZE_CANCEL_DRAFT", "8": "  ⏸ manual mode on{padTo60}◐ medium · /effort" },
+      "drawnCursor": { "row": 6, "column": 21 },
+      "cursor": { "col": 79, "pendingWrap": false, "row": 23, "visible": false },
+      "note": "Row 2 retains the ~\\ws header path and logo of fixtures/terminal/task-list-120x40.json $.expected.start.rows.3."
+    },
+    {
+      "input": { "keys": ["Escape", "Escape"], "gapMs": 350 },
+      "after": "resize-esc-second",
+      "rows": { "6": "❯", "8": "  ⏸ manual mode on · ? for shortcuts{padTo60}◐ medium · /effort" },
+      "drawnCursor": { "row": 6, "column": 2 },
+      "cursor": { "col": 78, "pendingWrap": false, "row": 8, "visible": false }
+    },
+    {
+      "launch": 2,
+      "after": "submit-before",
+      "drawnCursor": { "row": 6, "column": 46 },
+      "cursor": { "col": 47, "pendingWrap": false, "row": 6, "visible": false },
+      "note": "Repeat the first three inputs. Rows 6 and 8 match classic-paste-before, including placeholder #1."
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "after": "submit-after",
+      "rows": {
+        "5": "❯ LEFT_EDGE",
+        "6": "  PASTE_ONE",
+        "7": "  PASTE_TWO",
+        "8": "  PASTE_THREE",
+        "9": "  PASTE_FOUR",
+        "10": "  PASTE_FIVE",
+        "11": "  RIGHT_EDGE",
+        "13": "● PASTE_REPLY",
+        "15": "✻ {pastVerb} for 0s · done {clock}",
+        "18": "❯"
+      },
+      "drawnCursor": { "row": 18, "column": 2 },
+      "cursor": { "col": 118, "pendingWrap": false, "row": 20, "visible": false },
+      "note": "Row 20 matches the opening footer. The five pasted lines are separate transcript rows."
+    },
+    {
+      "launch": 3,
+      "input": { "keys": ["Ctrl+D"] },
+      "after": "ctrl-d-hint",
+      "drawnCursor": { "row": 6, "column": 2 },
+      "cursor": { "col": 51, "pendingWrap": false, "row": 8, "visible": false },
+      "note": "Both presses follow fixtures/terminal/exit-paths.json $.timedEffects.classicRenderer.ctrlDHint. Here the hint shares row 8 with the effort notice."
+    },
+    {
+      "input": { "keys": ["Ctrl+D"] },
+      "cursor": { "col": 0, "pendingWrap": false, "row": 9, "visible": true }
+    },
+    {
+      "launch": 4,
+      "input": { "text": "HOLD_PROMPT" }
+    },
+    {
+      "input": { "keys": ["Enter", "Ctrl+C", "Ctrl+C"], "gapMs": 450 },
+      "after": "submit-and-ctrlc",
+      "rows": { "6": "❯" },
+      "drawnCursor": { "row": 6, "column": 2 },
+      "cursor": { "col": 51, "pendingWrap": false, "row": 8, "visible": false },
+      "note": "The first Ctrl+C restores the prompt as a draft. The second clears it and shows the hint of fixtures/terminal/exit-paths.json $.timedEffects.classicRenderer.ctrlCHint on row 8. By this settled step the opening footer has returned."
+    },
+    {
+      "after": "wait-exit-c",
+      "exitCode": 49374,
+      "terminatedByHarness": true,
+      "buffer": "main",
+      "cursor": { "col": 119, "pendingWrap": false, "row": 8, "visible": false },
+      "note": "The exit wait expired. The harness terminated the process."
+    }
+  ],
+  "expected": {
+    "providerRequests": 4,
+    "toolsOffered": "Requests 2 and 4. Order as in fixtures/authorization/plan-mode-questions-120x40.json $.provider.tools. Input keys, types and description lengths for each tool and its properties match fixtures/terminal/composer-shell-mode-120x40.json $.expected.tools. No case markers occur in those descriptions.",
+    "systemCharacters": [70, 57, 7392],
+    "reminder": {
+      "place": "Each non-title request, messages[0].content[0], as in fixtures/terminal/composer-shell-exit-code-120x40.json $.expected.reminder",
+      "characters": 580
+    },
+    "firstRequest": {
+      "titleRequest": "fixtures/selection/session-naming-key-form-120x40.json $.cases[0].steps[1].requestsByKeyForm.api03[0]",
+      "systemCharacters": [70, 57, 3059],
+      "message": 0,
+      "role": "user",
+      "block": 0,
+      "characters": 332,
+      "markers": ["LEFT_EDGE", "PASTE_ONE", "PASTE_TWO", "PASTE_THREE", "PASTE_FOUR", "PASTE_FIVE", "RIGHT_EDGE"],
+      "reply": "ok"
+    },
+    "secondRequest": {
+      "message": 0,
+      "role": "user",
+      "block": 1,
+      "type": "text",
+      "characters": 131,
+      "environment": { "message": 1, "block": 0, "characters": 10370, "marker": "# Environment" },
+      "note": "Requests 1 and 2 put the five lines from $.steps[1].input.paste between LEFT_EDGE and RIGHT_EDGE using the wrapper in fixtures/terminal/composer-editing-classic-120x40.json $.steps[14].provider. Neither contains the placeholder literal."
+    },
+    "thirdRequest": {
+      "titleRequest": "fixtures/selection/session-naming-key-form-120x40.json $.cases[0].steps[1].requestsByKeyForm.api03[0]",
+      "systemCharacters": [70, 57, 3059],
+      "message": 0,
+      "role": "user",
+      "block": 0,
+      "characters": 212,
+      "markers": ["HOLD_PROMPT"],
+      "reply": "ok"
+    },
+    "fourthRequest": {
+      "message": 0,
+      "role": "user",
+      "block": 1,
+      "type": "text",
+      "text": "HOLD_PROMPT",
+      "environment": { "message": 1, "block": 0, "characters": 10370, "marker": "# Environment" },
+      "delayMs": 4000,
+      "note": "In run 3 the mock log ends with the delay for request 4. No event or response for it was recorded. HOLD_REPLY is absent from the transcript and journal."
+    },
+    "observed": "Launches 1 and 3 sent no requests. Requests 1 and 2 belong to launch 2, requests 3 and 4 to launch 4. Each pair shares a Session ID and the pairs differ.",
+    "exitCode": "Launches 1 and 2 exited with code 0 in all three runs.",
+    "terminalModes": {
+      "buffer": "main",
+      "note": "No CSI ?1049h in any launch. The startup modes of launches 3 and 4 match fixtures/terminal/composer-editing-classic-120x40.json $.steps[0].modesSet and .modesNotSet.",
+      "ctrlD": "In runs 2 and 3, fixtures/terminal/exit-paths.json $.timedEffects.classicRenderer.exitSequence is followed by a title clear, CSI ?25h, CSI ?9001l and CSI ?1004l in that order.",
+      "terminated": "In launch 3 of run 1 and launch 4 of all runs the only trailing mode resets are CSI ?9001l and CSI ?1004l at console close."
+    },
+    "files": {
+      "workspace": "No entries.",
+      "profile": "History lists display values in {profile}\\history.jsonl in file order. Record keys as in fixtures/terminal/composer-btw-120x40.json $.expected.files.history.keys. Each run left two project journals. The launch 2 user record contains the expansion of request 2. The launch 4 prompt was saved even in run 3.",
+      "history": {
+        "run1": [
+          "LEFT_EDGEEFT_EDGE[Pasted text #2 +4 lines]RIGHT_EDGERIGHT_EDGE",
+          "LEFT_EDGE[Pasted text #1 +4 lines]RIGHT_EDGE",
+          "HOLD_PROMPT"
+        ],
+        "run2": "Same as run1.",
+        "run3": [
+          "LEFT_EDGERIGHT_EDGE",
+          "RESIZE_CANCEL_DRAFT",
+          "LEFT_EDGE[Pasted text #1 +4 lines]RIGHT_EDGE",
+          "HOLD_PROMPT"
+        ]
+      },
+      "pastedContents": {
+        "1": {
+          "id": 1,
+          "type": "text",
+          "content": "PASTE_ONE\nPASTE_TWO\nPASTE_THREE\nPASTE_FOUR\nPASTE_FIVE"
+        }
+      },
+      "note": "Only the submitted placeholder has nonempty pastedContents. Launch 4 left sessions/{pid}.json and sessions/{pid}.{hash}.key in the profile."
+    }
+  },
+  "observed": {
+    "run3": {
+      "paste": "The first placeholder and hint appear at 4853 ms and disappear at 7291 ms, 8 ms after Backspace. The second placeholder and hint appear at 12028 ms and disappear at 14915 ms, 8 ms after Delete. In launch 2 the hint appears at 4510 ms and the expanded echo replaces the draft at 5912 ms, 152 ms after Enter.",
+      "escape": "The single Escape was written at 8169 ms. The indicator appeared 54 ms later at 8223 ms, was present at classic-esc-first (8824 ms) and gave way to the effort notice at 9027 ms after 804 ms on screen. The later pair at 10345 and 10697 ms (352 ms apart) drew the hint at 10399 ms and cleared the draft at 10757 ms, 60 ms after the second key. The classic-esc-second step ended at 11602 ms.",
+      "deleteCancel": "The next pair at 15808 and 16172 ms drew the hint at 15861 ms and cleared at 16235 ms.",
+      "resize": "At 80x24 the keys were written at 18513 and 18875 ms, 362 ms apart. The hint appeared at 18568 ms and the draft cleared at 18934 ms. The resize-esc-second step ended at 19815 ms.",
+      "ctrlD": "Writes at 4099 and 4690 ms, hint at 4109 ms, exit at 4749 ms.",
+      "ctrlC": {
+        "enterMs": 4521,
+        "firstMs": 4983,
+        "secondMs": 5442,
+        "restored": {
+          "atMs": 5014,
+          "rows": { "6": "❯ HOLD_PROMPT" },
+          "drawnCursor": { "row": 6, "column": 13 }
+        },
+        "hintShownMs": 5452,
+        "hintClearedMs": 6291,
+        "exitMs": 22140,
+        "note": "The first Ctrl+C came 462 ms after Enter, interrupted the Turn and restored the draft before any reply text. The second followed 459 ms later. The exit hint lasted 839 ms."
+      }
+    },
+    "earlierRuns": {
+      "conditions": "Runs 1 and 2 added sleeps of 200, 400 and 500 ms after the three draft inputs in launches 1 and 2. Arrow gaps were set to 40 ms. Separate Escape steps followed Backspace with 150 and 200 ms sleep steps between keys. The same pattern followed resize. The pair after Delete had a 200 ms sleep step between keys.",
+      "launch1": {
+        "note": "After Backspace the two Escapes were 1489 and 843 ms apart in runs 1 and 2 respectively. Neither cleared the draft. At classic-esc-first and classic-esc-second, run 1 showed the effort notice and run 2 showed the Escape hint. The next paste landed between the surviving edges.",
+        "steps": [
+          {
+            "after": "del-before-move",
+            "rows": { "6": "❯ LEFT_EDGELEFT_EDGE[Pasted text #2 +4 lines]RIGHT_EDGERIGHT_EDGE" },
+            "drawnCursor": { "row": 6, "column": 55 },
+            "cursor": { "col": 65, "pendingWrap": false, "row": 6, "visible": false }
+          },
+          {
+            "after": "del-cursor-before",
+            "drawnCursor": { "row": 6, "column": 11 },
+            "cursor": { "col": 12, "pendingWrap": false, "row": 6, "visible": false }
+          },
+          {
+            "after": "del-after",
+            "rows": { "6": "❯ LEFT_EDGEEFT_EDGE[Pasted text #2 +4 lines]RIGHT_EDGERIGHT_EDGE" },
+            "drawnCursor": { "row": 6, "column": 11 },
+            "cursor": { "col": 119, "pendingWrap": false, "row": 6, "visible": false },
+            "note": "Delete removed the L after the first LEFT_EDGE. The placeholder and its hint remained."
+          }
+        ],
+        "cleared": "The pair after Delete cleared the combined draft in both runs, with gaps of 679 and 701 ms. At 80x24 the Escape gaps were 1485 and 839 ms. RESIZE_CANCEL_DRAFT remained at resize-esc-second in both."
+      },
+      "launch3": {
+        "run1": {
+          "input": { "keys": ["Ctrl+D"] },
+          "exitCode": 49374,
+          "terminatedByHarness": true,
+          "buffer": "main",
+          "cursor": { "col": 119, "pendingWrap": false, "row": 8, "visible": false },
+          "note": "One press only. The hint appeared at 3995 ms and was replaced at 4797 ms. The exit wait expired."
+        },
+        "run2": {
+          "input": { "keys": ["Ctrl+D", "Ctrl+D"] },
+          "exitCode": 0,
+          "terminatedByHarness": false,
+          "buffer": "main",
+          "cursor": { "col": 0, "pendingWrap": false, "row": 9, "visible": true },
+          "note": "A 250 ms sleep step separated the keys. Writes were 739 ms apart."
+        }
+      },
+      "launch4": {
+        "note": "Separate Enter and Ctrl+C steps with a 1000 ms sleep before the first Ctrl+C and 450 ms between the Ctrl+C steps. HOLD_REPLY was already visible before either press. At the first Ctrl+C both captures show the mode rewrite of fixtures/terminal/exit-paths.json $.timedEffects.classicRenderer.modeRewrite, absent in run 3. Both presses showed the exit hint separately and the exit wait expired.",
+        "run1": {
+          "enterMs": 4385,
+          "firstMs": 9884,
+          "secondMs": 10837,
+          "exitCode": 49374,
+          "terminatedByHarness": true,
+          "buffer": "main",
+          "cursor": { "col": 36, "pendingWrap": false, "row": 14, "visible": false }
+        },
+        "run2": {
+          "enterMs": 4434,
+          "firstMs": 9518,
+          "secondMs": 10455,
+          "exitCode": 49374,
+          "terminatedByHarness": true,
+          "buffer": "main",
+          "cursor": { "col": 119, "pendingWrap": false, "row": 14, "visible": false }
+        }
+      }
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code v2.1.337 and Opus 5.5 appear in the header. The launch identifier in argv and provider.args is claude-opus-5-5. Session naming uses claude-haiku-5-5.",
+      "profile": "The .claude.json name and CLAUDE_ and ANTHROPIC_ environment names are captured spellings.",
+      "request": "The system blocks name Claude Code and Anthropic. The attribution reminder names Claude Code and Claude Opus 5.5. The environment names Claude, Claude Code and Anthropic."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory. Its ws, profile and temp subdirectories are {ws}, {profile} and {temp}. {dummyKey} replaces the offline API key, {mockPort} and {proxyPort} the loopback ports and {wtSession} the terminal identifier. {sh} and {sshStub} replace the forward-slash paths to the shell and SSH stub.",
+    "Rows and columns start at zero. Compare only the listed rows, treating U+00A0 as a space and ignoring trailing spaces. drawnCursor locates the inverse cell. cursor records the terminal cursor separately. {pastVerb} replaces the completion verb and {clock} the local completion time.",
+    "scripts lists the queued replies in file order. Each script has six events. request is the one-based arrival number including title requests, or null for an unused reply. Where present, delayMs is the hold before the first event. Capture and mock times in ms are observations on separate clocks.",
+    "Messages, blocks and journal records start at zero. Counts are Unicode characters before substitutions. systemCharacters follows system[].text and defaults to the non-title requests. Message text in an array denotes successive text blocks. String content has no block index. Title requests get ok without consuming a script.",
+    "{padToN} pads to column N. The captured ~\\ws is the home-relative workspace spelling. {pasteId} is shared by both requests and the submitted journal text within a run. {pid} and {hash} replace the process identifier and filename hash.",
+    "Launch times start separately for each capture. Key times come from input writes and redraw times from output chunks. Configured sleep steps exclude settling. CSI denotes ESC followed by [."
+  ],
+  "coverage": "classic-placeholder — Three runs of four launches each agreed on the first placeholder, Backspace, the expansion on submission, the four request positions and the first Ctrl+D hint. Only run 3 reached Delete at a fresh placeholder boundary, cleared the resized draft with Escape and sent both Ctrl+C keys during the hold. Runs 2 and 3 exited on the second Ctrl+D. No exact Escape or exit threshold was established. Delivery of HOLD_REPLY in run 3 and a normal exit after interrupting that Turn were not observed."
+}

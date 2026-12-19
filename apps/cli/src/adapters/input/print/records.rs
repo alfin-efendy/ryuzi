@@ -259,6 +259,7 @@ impl Records {
         notified: Option<&Notification>,
     ) -> Result<End, ExitCode> {
         let mut thinking = 0.0;
+        let mut summary_usage = Vec::new();
         let mut aborted = None;
         let original = run.model.id.clone();
         let outcome = run.finish(pending, &mut |event| match event {
@@ -283,6 +284,15 @@ impl Records {
             },
             driver::Event::Fallback(model) => self.model_fallback(&original, &model),
             driver::Event::Requesting if self.partial => requesting(&self.session),
+            driver::Event::ToolUseSummary {
+                summary,
+                ids,
+                model,
+                usage,
+            } => {
+                self.tool_use_summary(&summary, &ids);
+                summary_usage.push((model, usage));
+            }
             driver::Event::CompactionStarted => compaction_started(&self.session),
             driver::Event::CompactionFinished(result) => compaction_finished(&self.session, result),
             driver::Event::Stopped(stopped) => self.stopped(&stopped),
@@ -390,6 +400,10 @@ impl Records {
         match &outcome {
             Ok(turn) => self.count(model, &turn.spent()),
             Err(_) => self.count(model, usage),
+        }
+        // The conversation used its Model before the first summary request.
+        for (helper, usage) in summary_usage {
+            self.count(&helper, &usage);
         }
         let turn = Turn {
             stats: actions.agents.stats.clone(),
@@ -1275,6 +1289,19 @@ impl Records {
                     "Switched to {fallback} due to high demand for {original}"
                 )),
             ),
+            ("session_id", string(&self.session)),
+            ("written_at", string(&now())),
+        ]));
+    }
+
+    /// Writes the helper Model's summary of the batch of calls `ids`
+    /// (fixtures/print/stream-json-tool-use-summary.json).
+    fn tool_use_summary(&self, summary: &str, ids: &[String]) {
+        write(&object(&[
+            ("type", string("tool_use_summary")),
+            ("summary", string(summary)),
+            ("preceding_tool_use_ids", json!(ids).to_string()),
+            ("uuid", string(&uuid_v4())),
             ("session_id", string(&self.session)),
             ("written_at", string(&now())),
         ]));

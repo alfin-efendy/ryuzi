@@ -403,6 +403,8 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                 fallback: self.fallback.clone(),
                 destination: Some(self.model.clone()),
                 defer_background_ends: session.output != OutputFormat::StreamJson,
+                // The comparator's CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES (ADR 0004).
+                tool_use_summaries: debug::truthy(env::var("RYUZI_EMIT_TOOL_USE_SUMMARIES").ok()),
             },
             outgoing,
             prompt: user.then(|| prompt.to_owned()),

@@ -1,0 +1,672 @@
+{
+  "case": "subagent-task-stop-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "d87fb016-4728-4ffb-bebe-e660094a56fa",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "The comparator is Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5).",
+    "child-task-stop inside a command sandbox. Each run has a fresh home, profile, app data and temporary directory. The working directory is {ws}. The mock Provider and dead HTTP and HTTPS proxies use loopback.",
+    "The launch sets inheritEnv to []. The initial {profile}/.claude.json backup has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, one approved 20-character key suffix and hasTrustDialogAccepted true for {ws}. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The workspace starts empty. PATH contains only Windows system directories.",
+    "Wait up to 90000 ms for “for shortcuts”, “/effort” or “shift+tab to cycle”, then sleep 1500 ms. The start snapshot matches fixtures/background/subagent-background-120x40.json launches[0].steps[2].rows.",
+    "The three launches use the same inputs and queue files. Run 3 gives the full steps. In run 1 the mock matched title requests to scripts. In runs 2 and 3 titles bypassed the queue and received ok. Request 3 supplied the value for script 5.",
+    "Provider args describe the queued files in fixture notation. The original command lines are unavailable. The tool name identifies the supplied mock, which excludes title requests and cannot replay run 1. Scripts follow queue file order. Each request number marks a match, including the delayed request without a recorded response. Null means unused."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "TaskStop with the launched ID returns a successful result. The notification says killed. The stopped row persists through the delayed reply window and the follow-up Turn.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "run-1",
+      "provider": {
+        "tool": "pymock_p35a.py",
+        "args": [
+          "--reply",
+          "ok",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse",
+          "--queue-events",
+          "queue-5.sse",
+          "--queue-events",
+          "queue-6.sse",
+          "--queue-events",
+          "queue-7.sse"
+        ],
+        "scripts": [
+          {
+            "id": "msg_ct-agent",
+            "directives": ["@match START_CHILD", "@no_tool_result ct-agent", "@not STOP_CHILD", "@not AFTER_STOP"],
+            "toolUse": {
+              "id": "ct-agent",
+              "name": "Agent",
+              "input": { "description": "Held child", "prompt": "CHILD_HELD", "subagent_type": "general-purpose", "run_in_background": true }
+            },
+            "request": 1
+          },
+          {
+            "id": "msg_ct_child_late",
+            "directives": ["@match CHILD_HELD", "@not START_CHILD", "@delay 8000"],
+            "delayMs": 8000,
+            "text": "CHILD_LATE",
+            "request": null
+          },
+          {
+            "id": "msg_ct_parent_idle",
+            "directives": ["@match START_CHILD", "@has_tool_result ct-agent", "@not STOP_CHILD", "@not AFTER_STOP", "@extract_agent_id ct-agent"],
+            "text": "PARENT_IDLE",
+            "request": null
+          },
+          {
+            "id": "msg_ct-find",
+            "directives": ["@match STOP_CHILD", "@no_tool_result ct-find", "@not AFTER_STOP"],
+            "toolUse": { "id": "ct-find", "name": "ToolSearch", "input": { "query": "select:TaskStop" } },
+            "request": 3
+          },
+          {
+            "id": "msg_ct-stop",
+            "directives": ["@match STOP_CHILD", "@has_tool_result ct-find", "@no_tool_result ct-stop", "@not AFTER_STOP"],
+            "toolUse": { "id": "ct-stop", "name": "TaskStop", "input": { "task_id": "__AGENT_ID__" } },
+            "request": null
+          },
+          {
+            "id": "msg_ct_stop_done",
+            "directives": ["@match STOP_CHILD", "@has_tool_result ct-stop", "@not AFTER_STOP"],
+            "text": "STOP_DONE",
+            "request": null
+          },
+          { "id": "msg_ct_after_stop_done", "directives": ["@match AFTER_STOP"], "text": "AFTER_STOP_DONE", "request": 5 }
+        ]
+      },
+      "steps": [
+        {
+          "label": "child-running",
+          "input": "As in launches[2].steps[0].input",
+          "matched": false,
+          "rows": { "6": "❯ START_CHILD", "8": "● ok" }
+        },
+        {
+          "label": "child-stopped",
+          "input": "As in launches[2].steps[1].input",
+          "matched": false,
+          "rows": { "12": "❯ STOP_CHILD", "14": "● ok" }
+        },
+        { "label": "after-late", "input": [{ "sleepMs": 9000 }], "note": "Rows unchanged from child-stopped." },
+        {
+          "label": "after-stop",
+          "input": "As in launches[2].steps[3].input",
+          "matched": false,
+          "rows": { "18": "❯ AFTER_STOP", "20": "● ok" }
+        },
+        { "label": "exit", "input": "As in launches[2].steps[4].input", "exitCode": 0 }
+      ],
+      "providerRequests": 6,
+      "note": "The log marks titles 1, 3 and 5 as scripted and main requests 2, 4 and 6 as unscripted. The prompt markers indicate the script assignments. Reply bodies were not logged. Titles 1, 3 and 5 have the same markers and lengths as 1, 5 and 10 in run 3. Main requests 2, 4 and 6 have the initial main tool order and prose lengths below. Each received ok. No Agent call or child journal."
+    },
+    {
+      "n": 2,
+      "label": "run-2",
+      "provider": {
+        "tool": "pymock_p35a.py",
+        "args": [
+          "--reply",
+          "ok",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse",
+          "--queue-events",
+          "queue-5.sse",
+          "--queue-events",
+          "queue-6.sse",
+          "--queue-events",
+          "queue-7.sse"
+        ],
+        "scripts": [
+          {
+            "id": "msg_ct-agent",
+            "directives": ["@match START_CHILD", "@no_tool_result ct-agent", "@not STOP_CHILD", "@not AFTER_STOP"],
+            "toolUse": {
+              "id": "ct-agent",
+              "name": "Agent",
+              "input": { "description": "Held child", "prompt": "CHILD_HELD", "subagent_type": "general-purpose", "run_in_background": true }
+            },
+            "request": 2
+          },
+          {
+            "id": "msg_ct_child_late",
+            "directives": ["@match CHILD_HELD", "@not START_CHILD", "@delay 8000"],
+            "delayMs": 8000,
+            "text": "CHILD_LATE",
+            "request": 4
+          },
+          {
+            "id": "msg_ct_parent_idle",
+            "directives": ["@match START_CHILD", "@has_tool_result ct-agent", "@not STOP_CHILD", "@not AFTER_STOP", "@extract_agent_id ct-agent"],
+            "text": "PARENT_IDLE",
+            "request": 3
+          },
+          {
+            "id": "msg_ct-find",
+            "directives": ["@match STOP_CHILD", "@no_tool_result ct-find", "@not AFTER_STOP"],
+            "toolUse": { "id": "ct-find", "name": "ToolSearch", "input": { "query": "select:TaskStop" } },
+            "request": 6
+          },
+          {
+            "id": "msg_ct-stop",
+            "directives": ["@match STOP_CHILD", "@has_tool_result ct-find", "@no_tool_result ct-stop", "@not AFTER_STOP"],
+            "toolUse": { "id": "ct-stop", "name": "TaskStop", "input": { "task_id": "below" } },
+            "request": 7
+          },
+          {
+            "id": "msg_ct_stop_done",
+            "directives": ["@match STOP_CHILD", "@has_tool_result ct-stop", "@not AFTER_STOP"],
+            "text": "STOP_DONE",
+            "request": 8
+          },
+          { "id": "msg_ct_after_stop_done", "directives": ["@match AFTER_STOP"], "text": "AFTER_STOP_DONE", "request": 11 }
+        ]
+      },
+      "steps": [
+        { "label": "child-running", "input": "As in launches[2].steps[0].input", "note": "Same rows as run 3." },
+        {
+          "label": "child-stopped",
+          "input": "As in launches[2].steps[1].input",
+          "rows": {
+            "18": "  ⎿ \u00a0Error: No task found with ID: below. Background agents running or waiting: {agentId} (Held child)",
+            "39": "  ◯ general-purpose  Held child{pad85}7s"
+          },
+          "note": "Rows 15, 17, 20 and 36 as in run 3. Row 22 matches fixtures/background/subagent-tasks-120x40.json launches[0].steps[0].rows[\"13\"]."
+        },
+        {
+          "label": "after-late",
+          "input": [{ "sleepMs": 9000 }],
+          "rows": { "24": "● Agent \"Held child\" finished · 8s", "26": "● ok", "28": "✻ Worked for 8s · done {clock}" },
+          "note": "Row 39 as in fixtures/background/subagent-tasks-120x40.json launches[0].steps[4].rows[\"39\"]."
+        },
+        {
+          "label": "after-stop",
+          "input": "As in launches[2].steps[3].input",
+          "rows": { "30": "❯ AFTER_STOP", "32": "● AFTER_STOP_DONE", "34": "✻ Worked for 0s · done {clock}" }
+        },
+        { "label": "exit", "input": "As in launches[2].steps[4].input", "exitCode": 0 }
+      ],
+      "providerRequests": 11,
+      "toolResult": {
+        "request": 8,
+        "message": 9,
+        "block": 0,
+        "type": "tool_result",
+        "content": "<tool_use_error>No task found with ID: below. Background agents running or waiting: {agentId} (Held child)</tool_use_error>",
+        "is_error": true,
+        "tool_use_id": "ct-stop",
+        "length": 131
+      },
+      "notification": {
+        "request": 9,
+        "message": 11,
+        "block": 0,
+        "type": "text",
+        "length": 1254,
+        "taskNotificationOffset": 512,
+        "task-id": "{agentId}",
+        "tool-use-id": "ct-agent",
+        "output-file": "{temp}\\claude\\{hex16}\\{S}\\tasks\\{agentId}.output",
+        "status": "completed",
+        "summary": "Agent \"Held child\" finished",
+        "noteLength": 196,
+        "result": "CHILD_LATE",
+        "subagent_tokens": "17",
+        "tool_uses": "0",
+        "duration_ms": "8144"
+      },
+      "note": "The extraction at request 3 returned below. The queued ct-stop input therefore sent task_id \"below\". The delayed reply to request 4 completed with HTTP 200 after reply 8. The same notification is a string at request 11 message 11. The main journal has 70 records, CHILD_LATE at 54, 56 and 57, AFTER_STOP_DONE at 64 and cost-state at 69. The child has 15 records, assistant text CHILD_LATE at 13 and a prompt_snapshot attachment at 14. The corresponding user string at main record 56 has 723 characters."
+    },
+    {
+      "n": 3,
+      "label": "run-3",
+      "provider": {
+        "tool": "pymock_p35a.py",
+        "args": [
+          "--reply",
+          "ok",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse",
+          "--queue-events",
+          "queue-5.sse",
+          "--queue-events",
+          "queue-6.sse",
+          "--queue-events",
+          "queue-7.sse"
+        ],
+        "scripts": [
+          {
+            "id": "msg_ct-agent",
+            "directives": ["@match START_CHILD", "@no_tool_result ct-agent", "@not STOP_CHILD", "@not AFTER_STOP"],
+            "toolUse": {
+              "id": "ct-agent",
+              "name": "Agent",
+              "input": { "description": "Held child", "prompt": "CHILD_HELD", "subagent_type": "general-purpose", "run_in_background": true }
+            },
+            "request": 2
+          },
+          {
+            "id": "msg_ct_child_late",
+            "directives": ["@match CHILD_HELD", "@not START_CHILD", "@delay 8000"],
+            "delayMs": 8000,
+            "text": "CHILD_LATE",
+            "request": 4,
+            "response": "No event or response recorded after the delay."
+          },
+          {
+            "id": "msg_ct_parent_idle",
+            "directives": ["@match START_CHILD", "@has_tool_result ct-agent", "@not STOP_CHILD", "@not AFTER_STOP", "@extract_agent_id ct-agent"],
+            "text": "PARENT_IDLE",
+            "request": 3
+          },
+          {
+            "id": "msg_ct-find",
+            "directives": ["@match STOP_CHILD", "@no_tool_result ct-find", "@not AFTER_STOP"],
+            "toolUse": { "id": "ct-find", "name": "ToolSearch", "input": { "query": "select:TaskStop" } },
+            "request": 6
+          },
+          {
+            "id": "msg_ct-stop",
+            "directives": ["@match STOP_CHILD", "@has_tool_result ct-find", "@no_tool_result ct-stop", "@not AFTER_STOP"],
+            "toolUse": { "id": "ct-stop", "name": "TaskStop", "input": { "task_id": "{agentId}" } },
+            "request": 7
+          },
+          {
+            "id": "msg_ct_stop_done",
+            "directives": ["@match STOP_CHILD", "@has_tool_result ct-stop", "@not AFTER_STOP"],
+            "text": "STOP_DONE",
+            "request": 8
+          },
+          { "id": "msg_ct_after_stop_done", "directives": ["@match AFTER_STOP"], "text": "AFTER_STOP_DONE", "request": 11 }
+        ]
+      },
+      "steps": [
+        {
+          "label": "child-running",
+          "input": [
+            { "text": "START_CHILD" },
+            { "keys": ["Enter"] },
+            { "waitFor": "PARENT_IDLE", "timeoutMs": 30000, "required": false },
+            { "sleepMs": 1500 }
+          ],
+          "rows": { "6": "❯ START_CHILD", "8": "● Agent(Held child)", "11": "● PARENT_IDLE", "39": "  ◯ general-purpose  Held child{pad85}2s" },
+          "note": "Rows 9, 13, 36 and 38 as in fixtures/background/subagent-tasks-120x40.json launches[0].steps[0].rows. Rows 32–35 as in fixtures/background/subagent-background-120x40.json launches[0].steps[7].rows. Header rows 1–3 match start."
+        },
+        {
+          "label": "child-stopped",
+          "input": [
+            { "text": "STOP_CHILD" },
+            { "keys": ["Enter"] },
+            { "waitFor": "STOP_DONE", "timeoutMs": 30000, "required": false },
+            { "sleepMs": 1500 }
+          ],
+          "rows": {
+            "15": "❯ STOP_CHILD",
+            "17": "● Stop Task",
+            "18": "  ⎿ \u00a0Held child · stopped",
+            "20": "● STOP_DONE",
+            "22": "✻ Brewed for 0s · done {clock}",
+            "24": "● Agent \"Held child\" was stopped by Claude",
+            "26": "● ok",
+            "28": "✻ Cooked for 3s · done {clock}",
+            "39": "  ◯ general-purpose  Held child{pad75}stopped · 3s"
+          },
+          "note": "Rows 1–13, 33–35 and 38 remain in place. Row 32 clears. Row 36 matches fixtures/background/subagent-tasks-120x40.json launches[0].steps[2].rows[\"36\"]. The output row retains U+00A0 after the branch glyph."
+        },
+        {
+          "label": "after-late",
+          "input": [{ "sleepMs": 9000 }],
+          "note": "All 40 rows match child-stopped. The stopped notification appears once and row 39 still shows stopped · 3s."
+        },
+        {
+          "label": "after-stop",
+          "input": [
+            { "text": "AFTER_STOP" },
+            { "keys": ["Enter"] },
+            { "waitFor": "AFTER_STOP_DONE", "timeoutMs": 30000, "required": false },
+            { "sleepMs": 1500 }
+          ],
+          "rows": { "27": "❯ AFTER_STOP", "29": "● AFTER_STOP_DONE", "31": "✻ Worked for 0s · done {clock}" },
+          "note": "Rows 3–28 from child-stopped move up three rows, including the notification from 24 to 21. Rows 33–39 remain unchanged."
+        },
+        {
+          "label": "exit",
+          "input": [
+            { "keys": ["Ctrl+C"] },
+            { "keys": ["Ctrl+C"] },
+            { "waitExit": true, "timeoutMs": 20000 }
+          ],
+          "exitCode": 0
+        }
+      ],
+      "providerRequests": 11,
+      "captureExit": 0,
+      "captureStderr": "",
+      "terminatedByHarness": false
+    }
+  ],
+  "expected": {
+    "requests": {
+      "titles": "Requests 1, 5 and 10 follow fixtures/background/subagent-background-120x40.json launches[0].requests[0] with START_CHILD, STOP_CHILD and AFTER_STOP in user message 0 block 0 (212, 211 and 211 characters respectively).",
+      "main": "The non-title requests stream claude-opus-5-5. Requests 2, 3 and 6 follow fixtures/background/subagent-background-120x40.json launches[0].requests[1].toolsOffered. Requests 7, 8, 9 and 11 insert TaskStop before ToolSearch at tools[11].",
+      "subagentTools": "fixtures/background/nested-agents-120x40.json expected.requests.subagentTools",
+      "prose": {
+        "main": "Main system[0..2] lengths are 70, 57 and 7384. Message 1 has 10366 characters. The environment in message 1 includes claude-opus-5-5.",
+        "subagent": "Request 4 system[0..2] lengths are 91, 62 and 3096. Message 1 has 7597 characters. Message 0 block 1 holds CHILD_HELD.",
+        "initial": "fixtures/background/nested-agents-120x40.json expected.requests.prose.initial",
+        "descriptions": "fixtures/background/nested-agents-120x40.json expected.descriptionLengths for the shared names in each non-title request. TaskStop follows fixtures/print/bad-request-output.json expected.expandedToolDescriptionLengths[18]."
+      },
+      "order": [
+        "2 main, user message 0 block 1 holds START_CHILD.",
+        "3 main, assistant message 2 block 0 replays ct-agent from reply 2. User message 3 block 0 supplies {agentId}.",
+        "4 sub-agent, user message 0 block 1 holds CHILD_HELD. The mock records a delay of 8000 ms and no event or response for request 4 in run 3.",
+        "6 main, assistant message 4 block 0 holds PARENT_IDLE from reply 3. User message 5 block 0 holds STOP_CHILD and becomes string content in later requests.",
+        "7 main, assistant message 6 block 0 replays ct-find from reply 6. User message 7 returns the reference and notice.",
+        "8 main, assistant message 8 block 0 replays ct-stop from reply 7. User message 9 block 0 returns its result.",
+        "9 main, assistant message 10 block 0 holds STOP_DONE from reply 8. User message 11 block 0 carries the notification. The unscripted reply is ok.",
+        "11 main, user message 11 carries the same notification as a string. Assistant message 12 block 0 holds ok. User message 13 block 0 holds AFTER_STOP. The reply is AFTER_STOP_DONE."
+      ]
+    },
+    "toolResults": [
+      {
+        "request": 3,
+        "message": 3,
+        "block": 0,
+        "tool_use_id": "ct-agent",
+        "type": "tool_result",
+        "content": [
+          {
+            "type": "text",
+            "length": 1103,
+            "reference": "fixtures/background/subagent-background-120x40.json launches[0].requests[2].messages[3].blocks[0].content[0] except for the total length and output path length",
+            "agentIdLine": { "line": 1, "prefix": "agentId: {agentId}" },
+            "outputFileLineChars": 175
+          }
+        ]
+      },
+      {
+        "request": 7,
+        "message": 7,
+        "block": 0,
+        "tool_use_id": "ct-find",
+        "type": "tool_result",
+        "content": [{ "type": "tool_reference", "tool_name": "TaskStop" }],
+        "note": "Block 1 is the notice in fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].requests[1].newMessages[2].content[1]."
+      },
+      {
+        "request": 8,
+        "message": 9,
+        "block": 0,
+        "tool_use_id": "ct-stop",
+        "type": "tool_result",
+        "content": "{\"message\":\"Successfully stopped task: {agentId} (Held child)\",\"task_id\":\"{agentId}\",\"task_type\":\"local_agent\",\"command\":\"Held child\"}",
+        "length": 150
+      }
+    ],
+    "notification": {
+      "request": 9,
+      "message": 11,
+      "block": 0,
+      "type": "text",
+      "length": 1128,
+      "taskNotificationOffset": 512,
+      "markers": ["<system-reminder>", "[SYSTEM NOTIFICATION - NOT USER INPUT]", "<task-notification>"],
+      "task-id": "{agentId}",
+      "tool-use-id": "ct-agent",
+      "output-file": "{temp}\\claude\\{hex16}\\{S}\\tasks\\{agentId}.output",
+      "status": "killed",
+      "summary": "Agent \"Held child\" was stopped by Claude",
+      "noteLength": 196
+    },
+    "note": "Run 3 unless specified. Run 2 follows the same request order with the differences in launches[1]. In run 3 the three tool results omit is_error. The notification has no result or usage element. CHILD_LATE is absent from all request bodies and both journals.",
+    "files": {
+      "workspace": "no entries",
+      "profile": "fixtures/background/subagent-background-120x40.json expected.entriesAfterExit.profile[0..8]. No daemon, file-history or jobs entries.",
+      "metadata": [
+        {
+          "agentType": "general-purpose",
+          "isBuiltIn": true,
+          "launchedWithDefaults": true,
+          "description": "Held child",
+          "toolUseId": "ct-agent",
+          "spawnDepth": 1,
+          "requestShape": "background",
+          "requestNonInteractive": true,
+          "model": "claude-opus-5-5",
+          "modelNotNamed": true,
+          "pickedEffortModel": "claude-opus-5-5"
+        }
+      ],
+      "temp": "fixtures/background/subagent-background-120x40.json expected.entriesAfterExit temporary directory and taskOutput",
+      "journals": [
+        {
+          "file": "{profile}/projects/{projectKey}/{S}.jsonl",
+          "count": 70,
+          "records": [
+            { "i": 6, "type": "user", "role": "user", "blocks": ["str"], "uuid": "{startUuid}", "text": "START_CHILD" },
+            {
+              "i": 17,
+              "type": "api-request-blob",
+              "role": "user",
+              "blocks": ["text", "text"],
+              "uuidAbsent": true,
+              "markers": ["START_CHILD"]
+            },
+            {
+              "i": 20,
+              "type": "api-request-blob",
+              "role": "assistant",
+              "blocks": ["tool_use"],
+              "uuidAbsent": true,
+              "markers": ["ct-agent", "CHILD_HELD"]
+            },
+            {
+              "i": 21,
+              "type": "api-request-blob",
+              "role": "user",
+              "blocks": ["tool_result"],
+              "uuidAbsent": true,
+              "tool_use_id": "ct-agent"
+            },
+            {
+              "i": 23,
+              "type": "assistant",
+              "role": "assistant",
+              "blocks": ["tool_use"],
+              "uuid": "{agentCallUuid}",
+              "id": "ct-agent",
+              "markers": ["CHILD_HELD"]
+            },
+            {
+              "i": 24,
+              "type": "user",
+              "role": "user",
+              "blocks": ["tool_result"],
+              "uuid": "{launchUuid}",
+              "tool_use_id": "ct-agent",
+              "toolUseResult": {
+                "asIn": "fixtures/background/subagent-bash-120x40.json $.expected.journals.main.selected[3].toolUseResult except for description and prompt",
+                "description": "Held child",
+                "prompt": "CHILD_HELD"
+              }
+            },
+            { "i": 26, "type": "assistant", "role": "assistant", "blocks": ["text"], "uuid": "{idleUuid}", "text": "PARENT_IDLE" },
+            { "i": 28, "type": "last-prompt", "uuidAbsent": true, "markers": ["START_CHILD"] },
+            { "i": 34, "type": "user", "role": "user", "blocks": ["str"], "uuid": "{stopPromptUuid}", "text": "STOP_CHILD" },
+            { "i": 37, "type": "assistant", "role": "assistant", "blocks": ["tool_use"], "uuid": "{searchCallUuid}", "id": "ct-find" },
+            {
+              "i": 38,
+              "type": "user",
+              "role": "user",
+              "blocks": ["tool_result"],
+              "uuid": "{searchUuid}",
+              "tool_use_id": "ct-find",
+              "toolUseResult": { "matches": ["TaskStop"], "query": "select:TaskStop", "total_deferred_tools": 13 }
+            },
+            {
+              "i": 40,
+              "type": "api-request-blob",
+              "role": "user",
+              "blocks": ["tool_result", "text"],
+              "uuidAbsent": true,
+              "tool_use_id": "ct-find"
+            },
+            { "i": 45, "type": "assistant", "role": "assistant", "blocks": ["tool_use"], "uuid": "{stopCallUuid}", "id": "ct-stop" },
+            {
+              "i": 46,
+              "type": "user",
+              "role": "user",
+              "blocks": ["tool_result"],
+              "uuid": "{stopUuid}",
+              "tool_use_id": "ct-stop",
+              "toolUseResult": "The JSON object encoded in expected.toolResults[2].content."
+            },
+            { "i": 47, "type": "last-prompt", "uuidAbsent": true, "markers": ["STOP_CHILD"] },
+            { "i": 54, "type": "assistant", "role": "assistant", "blocks": ["text"], "uuid": "{stopReplyUuid}", "text": "STOP_DONE" },
+            {
+              "i": 56,
+              "type": "user",
+              "role": "user",
+              "blocks": ["str"],
+              "uuid": "{noticeUuid}",
+              "length": 597,
+              "markers": ["<task-notification>", "ct-agent", "killed", "Held child"],
+              "noteLength": 196
+            },
+            {
+              "i": 57,
+              "type": "api-request-blob",
+              "role": "user",
+              "blocks": ["text"],
+              "uuidAbsent": true,
+              "length": 1128,
+              "asIn": "expected.notification"
+            },
+            { "i": 59, "type": "assistant", "role": "assistant", "blocks": ["text"], "uuid": "{noticeReplyUuid}", "text": "ok" },
+            { "i": 62, "type": "user", "role": "user", "blocks": ["str"], "uuid": "{followUpUuid}", "text": "AFTER_STOP" },
+            {
+              "i": 64,
+              "type": "assistant",
+              "role": "assistant",
+              "blocks": ["text"],
+              "uuid": "{parentReplyUuid}",
+              "text": "AFTER_STOP_DONE"
+            },
+            { "i": 67, "type": "last-prompt", "uuidAbsent": true, "markers": ["AFTER_STOP"] },
+            { "i": 69, "type": "cost-state", "uuidAbsent": true }
+          ]
+        },
+        {
+          "file": "{profile}/projects/{projectKey}/{S}/subagents/agent-{agentId}.jsonl",
+          "count": 14,
+          "records": [
+            { "i": 0, "type": "user", "role": "user", "blocks": ["str"], "uuid": "{childPromptUuid}", "text": "CHILD_HELD" },
+            {
+              "i": 10,
+              "type": "api-request-blob",
+              "role": "user",
+              "blocks": ["text", "text"],
+              "uuidAbsent": true,
+              "markers": ["CHILD_HELD"]
+            },
+            {
+              "i": 11,
+              "type": "api-request-blob",
+              "role": "system",
+              "blocks": ["text"],
+              "uuidAbsent": true,
+              "asIn": "request 4 messages[1]"
+            },
+            {
+              "i": 13,
+              "type": "user",
+              "role": "user",
+              "blocks": ["text"],
+              "uuid": "{interruptionUuid}",
+              "reference": "fixtures/print/interrupt-before-first-event.json $.expected.records[1].message.content[0].text"
+            }
+          ]
+        }
+      ],
+      "note": "Main record 64 is the last message and 69 the last record. Child record 13 is the last message and last record. The child metadata omits finished."
+    },
+    "agentInput": "fixtures/background/nested-agents-120x40.json expected.agentInput",
+    "definitions": {
+      "source": "fixtures/background/subagent-run-120x40.json expected.toolDefinitions for the initial tools in both conversations.",
+      "ToolSearch": "fixtures/background/subagent-offer-print.json expected.toolDefinitions.ToolSearch",
+      "TaskStop": {
+        "input_schema": {
+          "type": "object",
+          "properties": "fixtures/background/subagent-error-print.json expected.toolDefinitions.inputTypes.TaskStop",
+          "additionalProperties": false
+        },
+        "defer_loading": true
+      }
+    },
+    "network": "No non-loopback endpoints or leftover processes recorded.",
+    "identity": {
+      "undecided": {
+        "product": "Claude Code in the conditions, referenced header and window titles, Opus 5.5 in row 2 and Claude in the notification summary and rows 24 and 21.",
+        "provider": "Captured Model identifiers, x-anthropic-billing-header in system[0], Claude and Anthropic in identity text and Claude Code in instructions.",
+        "paths": "CLAUDE_ and ANTHROPIC_ environment names, .claude.json and the temporary claude directory."
+      }
+    }
+  },
+  "normalizations": [
+    "{home} is the run root. {ws}, {profile} and {temp} are its ws, profile and temp directories. {dummyKey} replaces the disposable credential, {mockPort} and {proxyPort} the loopback ports and {sshStub} the Git SSH command. {dummyGuid} replaces WT_SESSION.",
+    "{projectKey} encodes {ws}. {S} is the Session UUID and {agentId} the child identifier within a run. {hex16} is the hexadecimal directory under {temp}/claude. {epochMs} denotes a backup timestamp in the referenced profile.",
+    "Each placeholder ending in Uuid replaces the distinct uuid of the indicated journal record. uuidAbsent means the record has no uuid key. Record, message, block and line indices start at 0. Requests and queue indices start at 1. All requests stream to /v1/messages?beta=true. Lengths count Unicode code points before substitution. Tool results omit cache_control.",
+    "Snapshot rows are zero-based in the alternate buffer. Only selected rows are shown. Trailing ordinary spaces are removed and U+00A0 is retained. {rule120} denotes 120 box-drawing dashes (U+2500). {padN} denotes N spaces. {clock} replaces the time of day. Durations, spinner glyphs and completion verbs are observations.",
+    "Script 5 queues __AGENT_ID__ in all three runs. Run 1 leaves it unused. Request 3 yields below in run 2 and {agentId} in run 3.",
+    "The journals show selected records. A str block denotes string content. Request and result locations give the first appearance, with later main requests retaining the same tool results."
+  ],
+  "coverage": "Three runs of child-task-stop. All used the same seven scripts, inputs, waits and size and exited with code 0. Run 1 never launched a child. Runs 2 and 3 agreed on the launch, running rows, search and request order. Run 2 sent below and the child completed. Only run 3 stopped the launched ID. No duplicate notification or late child reply appeared through AFTER_STOP in that run. No observation beyond the follow-up and exit, or of a stop after completion."
+}

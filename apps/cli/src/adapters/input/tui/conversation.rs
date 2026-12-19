@@ -658,6 +658,7 @@ impl Event {
             | driver::Event::AgentPart(_)
             | driver::Event::AgentAnswered(..)
             | driver::Event::Fallback(_)
+            | driver::Event::ToolUseSummary { .. }
             | driver::Event::Hook(_) => return None,
             driver::Event::StopBlock(text)
             | driver::Event::StopCapped(text)

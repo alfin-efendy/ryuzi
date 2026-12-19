@@ -1,0 +1,701 @@
+{
+  "case": "disk-change-before-call-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "983b30e8-b8e1-4171-b49a-f5714d2b9945",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Inside a command sandbox. Each case starts with a fresh home, profile, AppData, temporary directory and trusted workspace. The workspace entry sets hasTrustDialogAccepted to true. The .claude.json seed sets hasCompletedOnboarding to true, lastOnboardingVersion to 2.1.337 and customApiKeyResponses.approved for the disposable key.",
+    "Minimal Windows PATH without Git. A dead loopback proxy for HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CONFIG_DIR={profile}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub} and WT_SESSION={dummyGuid}.",
+    "Wait for the composer and pause 1500 ms. Start rows 35–38 use fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows with U+00A0 after ❯. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers in mode order default, acceptEdits, plan with the agents suffix. Pause 300 ms between typing and Enter.",
+    "User settings are in {profile}\\settings.json. File names are workspace relative unless absolute.",
+    "Before launch, target.txt contains 'BEFORE_READ\\nTAIL\\n'.",
+    "The second Enter is sent even if the answer has already arrived.",
+    "The local helper watches for BEFORE_READ in the mock log. It finds the Read result in request 3 and rewrites the file during the 2000 ms hold on queue-2.sse.",
+    "For a write the helper sets mtime to the later of the write time and the prior mtime plus two seconds.",
+    "Replay uses provider.args on the loopback mock. Each case lists its replies in queue order under provider.scripts. The request number identifies the request each reply answers.",
+    "The top-level steps describe c10-write-tail. Each other case gives its own steps from a fresh launch."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "DISK_BEFORE_CALL",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "Do you want",
+          "Allow",
+          "BEFORE_CALL_DONE"
+        ]
+      },
+      "label": "BEFORE_CALL_DECISION",
+      "rows": {
+        "6": "❯ DISK_BEFORE_CALL",
+        "10": "● Write(target.txt)",
+        "11": "  ⎿  Couldn't write file",
+        "13": "● BEFORE_CALL_DONE"
+      },
+      "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] with the agents suffix. Row 8 matches fixtures/authorization/edit-prompt-120x40.json steps[0].rows[8]."
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "BEFORE_CALL_DONE"
+        ]
+      },
+      "label": "BEFORE_CALL_ANSWER",
+      "rows": {
+        "35": ""
+      },
+      "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "c10-write-tail",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c10_wt_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c10_wt_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c10_wt_w",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "content": "AFTER_WRITE\n"
+            },
+            "messageId": "msg_toolu_c10_wt_w",
+            "request": 3,
+            "delayMs": 2000
+          },
+          {
+            "text": "BEFORE_CALL_DONE",
+            "messageId": "msg_toolu_c10_wt_done",
+            "request": 4
+          }
+        ]
+      },
+      "helper": {
+        "found_req": {
+          "seq": 3,
+          "tMs": 6348
+        },
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "BEFORE_READ\nTAIL\n",
+        "beforeMtimeMs": -254,
+        "mutatedMs": 6383,
+        "after_bytes": "BEFORE_READ\nMUTATED_TAIL\n",
+        "afterMtimeMs": 6383
+      },
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c10_wt_r",
+            "type": "tool_result",
+            "content": "1\tBEFORE_READ\n2\tTAIL\n3\t"
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-print.json cases[2].expect.toolResults[2].content.",
+            "is_error": true,
+            "tool_use_id": "toolu_c10_wt_w"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c10_wt_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {
+          "toolu_c10_wt_w": {
+            "toolResultFileRefusal": {
+              "reason": "changed_since_read"
+            }
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 217,
+            "marker": "DISK_BEFORE_CALL"
+          },
+          "requests 2, 3, 4": {
+            "system": [
+              70,
+              57,
+              7382
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 4": 10365
+          },
+          "request 3 messages[3].content[0].content": 23,
+          "request 4 messages[5].content[0].content": 147
+        },
+        "filesAfterExit": {
+          "target.txt": "BEFORE_READ\nMUTATED_TAIL\n"
+        }
+      }
+    },
+    {
+      "name": "c10-write-old",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c10_wo_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c10_wo_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c10_wo_w",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "content": "AFTER_WRITE\n"
+            },
+            "messageId": "msg_toolu_c10_wo_w",
+            "request": 3,
+            "delayMs": 2000
+          },
+          {
+            "text": "BEFORE_CALL_DONE",
+            "messageId": "msg_toolu_c10_wo_done",
+            "request": 4
+          }
+        ]
+      },
+      "helper": {
+        "found_req": {
+          "seq": 3,
+          "tMs": 6418
+        },
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "BEFORE_READ\nTAIL\n",
+        "beforeMtimeMs": -213,
+        "mutatedMs": 6439,
+        "after_bytes": "MUTATED_OLD\nTAIL\n",
+        "afterMtimeMs": 6439
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "DISK_BEFORE_CALL",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "BEFORE_CALL_DONE"
+            ]
+          },
+          "label": "BEFORE_CALL_DECISION",
+          "note": "Same rows as $.steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "BEFORE_CALL_DONE"
+            ]
+          },
+          "label": "BEFORE_CALL_ANSWER",
+          "note": "Same rows as $.steps[1]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c10_wo_r",
+            "type": "tool_result",
+            "content": "1\tBEFORE_READ\n2\tTAIL\n3\t"
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-print.json cases[2].expect.toolResults[2].content.",
+            "is_error": true,
+            "tool_use_id": "toolu_c10_wo_w"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c10_wo_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {
+          "toolu_c10_wo_w": {
+            "toolResultFileRefusal": {
+              "reason": "changed_since_read"
+            }
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 217,
+            "marker": "DISK_BEFORE_CALL"
+          },
+          "requests 2, 3, 4": {
+            "system": [
+              70,
+              57,
+              7380
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 4": 10364
+          },
+          "request 3 messages[3].content[0].content": 23,
+          "request 4 messages[5].content[0].content": 147
+        },
+        "filesAfterExit": {
+          "target.txt": "MUTATED_OLD\nTAIL\n"
+        }
+      }
+    },
+    {
+      "name": "c10-edit-tail",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c10_et_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c10_et_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c10_et_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "old_string": "BEFORE_READ",
+              "new_string": "AFTER_EDIT"
+            },
+            "messageId": "msg_toolu_c10_et_e",
+            "request": 3,
+            "delayMs": 2000
+          },
+          {
+            "text": "BEFORE_CALL_DONE",
+            "messageId": "msg_toolu_c10_et_done",
+            "request": 4
+          }
+        ]
+      },
+      "helper": {
+        "found_req": {
+          "seq": 3,
+          "tMs": 6098
+        },
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "BEFORE_READ\nTAIL\n",
+        "beforeMtimeMs": -247,
+        "mutatedMs": 6113,
+        "after_bytes": "BEFORE_READ\nMUTATED_TAIL\n",
+        "afterMtimeMs": 6113
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "DISK_BEFORE_CALL",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "BEFORE_CALL_DONE"
+            ]
+          },
+          "label": "BEFORE_CALL_DECISION",
+          "rows": {
+            "6": "❯ DISK_BEFORE_CALL",
+            "24": "{ruleFullWidth}",
+            "28": "{dashedRuleFullWidth}",
+            "29": " 1 -BEFORE_READ",
+            "30": " 1 +AFTER_EDIT",
+            "31": " 2  MUTATED_TAIL",
+            "32": "{dashedRuleFullWidth}",
+            "33": "",
+            "38": ""
+          },
+          "note": "Rows 35–37 and 39 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows. Rows 8, 10, 25, 26, 34 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows at 8, 10, 24, 25, 34, respectively."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "BEFORE_CALL_DONE"
+            ]
+          },
+          "label": "BEFORE_CALL_ANSWER",
+          "rows": {
+            "12": "      1 -BEFORE_READ",
+            "13": "      1 +AFTER_EDIT",
+            "14": "      2  MUTATED_TAIL",
+            "16": "● BEFORE_CALL_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix. Row 11 matches fixtures/authorization/write-over-and-edit-failures-120x40.json steps[1].rows[11] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c10_et_r",
+            "type": "tool_result",
+            "content": "1\tBEFORE_READ\n2\tTAIL\n3\t"
+          },
+          {
+            "tool_use_id": "toolu_c10_et_e",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/edit-write-remaining-print.json cases[1].expect.toolResults[1].content with the queued file_path, followed by the disk-change note counted in textLengths."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c10_et_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c10_et_e": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 217,
+            "marker": "DISK_BEFORE_CALL"
+          },
+          "requests 2, 3, 4": {
+            "system": [
+              70,
+              57,
+              7380
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 4": 10364
+          },
+          "request 3 messages[3].content[0].content": 23,
+          "request 4 messages[5].content[0].content": {
+            "length": 325,
+            "markers": [
+              "modified on disk"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "target.txt": "AFTER_EDIT\nMUTATED_TAIL\n"
+        }
+      }
+    },
+    {
+      "name": "c10-edit-old",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c10_eo_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c10_eo_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c10_eo_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "old_string": "BEFORE_READ",
+              "new_string": "AFTER_EDIT"
+            },
+            "messageId": "msg_toolu_c10_eo_e",
+            "request": 3,
+            "delayMs": 2000
+          },
+          {
+            "text": "BEFORE_CALL_DONE",
+            "messageId": "msg_toolu_c10_eo_done",
+            "request": 4
+          }
+        ]
+      },
+      "helper": {
+        "found_req": {
+          "seq": 3,
+          "tMs": 6272
+        },
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "BEFORE_READ\nTAIL\n",
+        "beforeMtimeMs": -209,
+        "mutatedMs": 6286,
+        "after_bytes": "MUTATED_OLD\nTAIL\n",
+        "afterMtimeMs": 6286
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "DISK_BEFORE_CALL",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "BEFORE_CALL_DONE"
+            ]
+          },
+          "label": "BEFORE_CALL_DECISION",
+          "rows": {
+            "6": "❯ DISK_BEFORE_CALL",
+            "13": "● BEFORE_CALL_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] with the agents suffix. Row 11 matches fixtures/authorization/edit-write-remaining-120x40.json steps[8].rows[29] with a nonbreaking space after the branch. Rows 8, 10 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows at 8, 10, respectively."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "BEFORE_CALL_DONE"
+            ]
+          },
+          "label": "BEFORE_CALL_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c10_eo_r",
+            "type": "tool_result",
+            "content": "1\tBEFORE_READ\n2\tTAIL\n3\t"
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-print.json cases[2].expect.toolResults[2].content.",
+            "is_error": true,
+            "tool_use_id": "toolu_c10_eo_e"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c10_eo_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {
+          "toolu_c10_eo_e": {
+            "toolResultFileRefusal": {
+              "reason": "changed_since_read"
+            }
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 217,
+            "marker": "DISK_BEFORE_CALL"
+          },
+          "requests 2, 3, 4": {
+            "system": [
+              70,
+              57,
+              7378
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 4": 10363
+          },
+          "request 3 messages[3].content[0].content": 23,
+          "request 4 messages[5].content[0].content": 147
+        },
+        "filesAfterExit": {
+          "target.txt": "MUTATED_OLD\nTAIL\n"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Both Writes and the Edit with the old text gone failed before a question. With only the tail changed, the Edit preview already showed MUTATED_TAIL. Yes retained that tail and the result reported the disk change.",
+    "titleRequest": "The numbered title requests match fixtures/terminal/title-model-120x40.json expected.titleRequest for roles, system lengths and format. Title requests consume no queued reply. Replay uses ok. The markers in textLengths identify the prompt included.",
+    "request": "The first main request carries the prompt in messages[0].content[1]. toolResults lists each result once at its first appearance. Successful results omit is_error. Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0]. Request 4 replays reply 3 at messages[4].content[0] with its result at messages[5].content[0].",
+    "toolResultsNote": "The successful Edit references the opening sentence. textLengths counts the entire result including the disk-change note.",
+    "echoedInput": "The replayed Edit input starts with replace_all, false when omitted, as in fixtures/authorization/write-over-and-edit-failures-print.json expected.echoedInput.",
+    "toolsOffered": "All main requests match fixtures/authorization/plan-mode-questions-120x40.json provider.tools.",
+    "inputTypes": "See fixtures/background/shell-no-output-and-stop-120x40.json expected.tools[3].inputTypes for Edit, [7] for Read and [14] for Write.",
+    "descriptionLengths": "All main requests use fixtures/authorization/subagent-bash-prompt-120x40.json expected.descriptionLengths.",
+    "transcriptNote": "transcriptDecisions gives permissionDecision by tool_use_id in user records. transcript lists toolResultFileRefusal, toolDenialKind and toolDenialBeforeRun where present. Unlisted decision and denial fields are absent.",
+    "loopbackOnly": "The connection samples recorded no non-loopback endpoint.",
+    "processesLeft": "Every launch recorded an empty leftoverProcesses list."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, its model identifiers and the provider environment names identify the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Absolute paths use backslashes.",
+    "{dummyKey} replaces the disposable credential, {mockPort} the loopback port and {sshStub} the guarded SSH command. {dummyGuid} replaces WT_SESSION.",
+    "Each queued reply represents a six-event script in order. Request numbers start at 1. Message and block indices start at 0. Ignore cache_control. Lengths count Unicode characters before substitutions. system lists system[i].text lengths.",
+    "Only listed fields are compared. filesAfterExit gives UTF-8 bytes as text. Null means absent.",
+    "Compare listed settled rows and references from row zero. Omit unchanged rows, header, clocks and activity lines. Preserve U+00A0. Composer rows 36–38 use fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows with U+00A0 after ❯. The agents suffix is the one at start. {ruleFullWidth} and {dashedRuleFullWidth} are 120 copies of ─ and ╌ respectively.",
+    "Helper times are milliseconds relative to launch creation, rounded to the nearest millisecond. Null bytes and mtime mean absent. found_req.tMs uses the mock clock. Timing values are observations only."
+  ],
+  "coverage": "One run per variant (4 total) inside a command sandbox. No repeat runs to compare. The three failures agreed on result text and kept the helper bytes. Only default with a held reply was measured here."
+}

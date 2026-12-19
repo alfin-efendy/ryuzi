@@ -323,6 +323,7 @@ fn name(event: &Event) -> String {
         Event::StopHookError => "StopHookError".into(),
         Event::Reminded(text) => format!("Reminded({text})"),
         Event::Hook(hook) => format!("Hook({})", hook.name),
+        Event::ToolUseSummary { summary, .. } => format!("ToolUseSummary({summary})"),
         Event::End { .. } => "End".into(),
     }
 }

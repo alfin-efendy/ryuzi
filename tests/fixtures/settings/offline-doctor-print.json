@@ -1,0 +1,192 @@
+{
+  "case": "offline-doctor-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "fce6fc79-71d1-431e-82ae-355dda90099b",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "summary": "After a print Session with invalid project settings, doctor --help and doctor both exit 0 with empty stderr and no further Provider requests.",
+  "conditions": [
+    "Offline inside a command sandbox. AppData and the temporary directory are under each home. PATH contains Windows system directories, Wbem and Windows PowerShell. The mock Provider and dead proxy use loopback. No non-loopback endpoint or leftover process was recorded.",
+    "One fresh home and one trusted workspace {ws} shared by the three launches. Empty piped stdin. The profile starts with {profile}\\settings.json and a .claude.json containing only projects[{wsFwd}].hasTrustDialogAccepted true.",
+    "The project settings are present before the seed prompt. No title request was recorded. The fixed title reply is ok."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "reply": "ok",
+    "queue": [
+      {
+        "file": "queue-1.sse",
+        "id": "msg_p47_doc1",
+        "text": "PRIVATE_DIAGNOSTIC_REPLY",
+        "request": 1
+      }
+    ],
+    "events": "Six events per queued reply as in fixtures/sessions/print-title-and-persistence.json#/provider/events."
+  },
+  "argv": [
+    "doctor"
+  ],
+  "stdinUtf8": "",
+  "filesUnderTest": {
+    "{profile}\\settings.json": {
+      "disableAutoMode": "disable",
+      "env": {
+        "PROBE_SECRET": "{secret}"
+      }
+    },
+    "{ws}\\.claude\\settings.json": {
+      "permissions": {
+        "allow": "INVALID_SETTING"
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "seed",
+      "argv": [
+        "-p",
+        "PRIVATE_DIAGNOSTIC_CHAT",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "stdout": "Framing and keys as in fixtures/print/json-result.json#/expected/stdoutFraming and fixtures/print/json-result.json#/expected/stdoutJsonTemplate.",
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 1,
+          "session_id": "{sessionId}",
+          "result": "PRIVATE_DIAGNOSTIC_REPLY"
+        },
+        "providerRequests": 1,
+        "requestMessages": "Request 1 as in fixtures/sessions/print-create.json#/expected/requestMessages. messages[0].content[0] is a 580-character reminder, [0].content[1] is PRIVATE_DIAGNOSTIC_CHAT and [1].content[0] is 9264 characters. Top-level system lengths are 74, 62, 7121.",
+        "requestTools": "The seed sent a streamed request for claude-opus-5-5 with messages[1].output_config.effort medium. Order, input keys and JSON types, tool and input description lengths as in fixtures/sessions/print-torn-record-variants.json#/mainRequests. No case markers in descriptions, system blocks or reminders.",
+        "sessionFile": "The 24 records follow fixtures/sessions/print-create.json#/expected/sessionFile/records with this prompt and reply."
+      }
+    },
+    {
+      "name": "help",
+      "argv": [
+        "doctor",
+        "--help"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stdoutBytes": 202,
+        "usage": "Usage: claude doctor [options]",
+        "options": [
+          "-h, --help"
+        ],
+        "stdoutLineChars": [
+          30,
+          0,
+          78,
+          41,
+          0,
+          8,
+          38
+        ],
+        "stderrUtf8": "",
+        "providerRequests": 0
+      }
+    },
+    {
+      "name": "doctor",
+      "argv": [
+        "doctor"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrBytes": 0,
+        "stderrUtf8": "",
+        "providerRequests": 0,
+        "stderrMarkers": {
+          "{secret}": false,
+          "PROBE_SECRET": false,
+          "INVALID_SETTING": false,
+          "PRIVATE_DIAGNOSTIC_CHAT": false,
+          "PRIVATE_DIAGNOSTIC_REPLY": false
+        }
+      }
+    }
+  ],
+  "expected": {
+    "profileAfterExit": [
+      ".claude.json",
+      "backups/.claude.json.backup.{epochMs}",
+      "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+      "projects/{projectKey}/{sessionId}.jsonl",
+      "settings.json"
+    ],
+    "workspaceAfterExit": [
+      ".claude/settings.json"
+    ],
+    "temporaryDirectoryAfterExit": "As in fixtures/settings/invalid-project-settings-print.json#/expected/temporaryDirectoryAfterExit.",
+    "probeContent": "The file-watch probe contains one byte, 0x31 (ASCII '1').",
+    "markerCounts": {
+      "{profile}/settings.json": {
+        "{secret}": 1,
+        "PROBE_SECRET": 1
+      },
+      "{ws}/.claude/settings.json": {
+        "INVALID_SETTING": 1
+      },
+      "{profile}/projects/{projectKey}/{sessionId}.jsonl": {
+        "PRIVATE_DIAGNOSTIC_CHAT": 4,
+        "PRIVATE_DIAGNOSTIC_REPLY": 1
+      }
+    },
+    "files": "Only nonzero marker counts are listed. No other file under the profile, workspace or temporary directory held any of the five markers. The only request contains the chat marker alone."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in comparator and help, claude in Usage.",
+      "paths": ".claude/settings.json in the workspace, .claude.json in the profile and claude under the temporary directory.",
+      "model": "claude-opus-5-5 in the seed arguments and request."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {profile} its profile child and {ws} its ws child with backslashes. {wsFwd} uses forward slashes. {projectKey} follows fixtures/sessions/print-create.json#/expected/sessionFile/projectKey. {sessionId} replaces the Session ID.",
+    "{dummyKey} replaces the dummy credential, {mockPort} and {proxyPort} the loopback ports and {sshStub} the Git SSH stub command.",
+    "The synthetic value in env.PROBE_SECRET is masked as {secret}.",
+    "{epochMs} and {hash} replace the backup timestamp and plugin store suffix. In the referenced paths, {hex} replaces the 12 hexadecimal digits of the file-watch suffix. The file-watch probe is observed only (ADR 0015).",
+    "Requests start at 1 per mock. Message, block and record indices start at 0. Text lengths count Unicode characters and byte counts use UTF-8 before substitutions.",
+    "Help stdoutLineChars counts each line without its LF, including empty lines. The command signature is listed in fixtures/cli/root-help.json#/expected/stdoutStructure/commandSignaturesInOrder.",
+    "provider.args gives replay options. The mock command line was not captured."
+  ],
+  "coverage": "f15/R1, f15/R8. One run of offline-doctor with three launches. No independent repeat. Help stdout matches help-probe launch 3. Launch 3 stdout is missing from the capture. Its length, diagnostic categories, connectivity status, setting path and key, suggested fix and marker absence on stdout are unverified. Final files cover all launches together. Online checks were not measured."
+}

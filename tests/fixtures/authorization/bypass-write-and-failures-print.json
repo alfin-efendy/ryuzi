@@ -1,0 +1,324 @@
+{
+  "case": "bypass-write-and-failures-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "983b30e8-b8e1-4171-b49a-f5714d2b9945",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each case starts with a fresh home, profile, AppData, temporary directory and trusted workspace. The workspace entry sets hasTrustDialogAccepted to true. The .claude.json seed contains only projects. Standard input is empty.",
+    "Minimal Windows PATH without Git. A dead loopback proxy for HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "User settings are in {profile}\\settings.json. File names are workspace relative unless absolute.",
+    "Before launch, unread.txt contains 'unread line\\n', existing.txt contains 'old line\\n' and multi.txt contains 'x = 1\\nx = 1\\n'.",
+    "Replay uses provider.args on the loopback mock. Each case lists its replies in queue order under provider.scripts. The request number identifies the request each reply answers."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse",
+      "--queue-events",
+      "queue-6.sse",
+      "--queue-events",
+      "queue-7.sse",
+      "--queue-events",
+      "queue-8.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": [
+    "-p",
+    "FILE_CHECK",
+    "--output-format",
+    "json",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "bypassPermissions"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "c2-bypass-write-and-failures",
+      "argv": [
+        "-p",
+        "FILE_CHECK",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "bypassPermissions"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "skipDangerousModePermissionPrompt": true
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c2_1",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\unread.txt",
+              "content": "unread replaced\n"
+            },
+            "messageId": "msg_toolu_c2_1",
+            "request": 1
+          },
+          {
+            "id": "toolu_c2_2",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\existing.txt"
+            },
+            "messageId": "msg_toolu_c2_2",
+            "request": 2
+          },
+          {
+            "id": "toolu_c2_3",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\existing.txt",
+              "content": "new line\n"
+            },
+            "messageId": "msg_toolu_c2_3",
+            "request": 3
+          },
+          {
+            "id": "toolu_c2_4",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\multi.txt"
+            },
+            "messageId": "msg_toolu_c2_4",
+            "request": 4
+          },
+          {
+            "id": "toolu_c2_5",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\multi.txt",
+              "old_string": "absent text",
+              "new_string": "y = 2"
+            },
+            "messageId": "msg_toolu_c2_5",
+            "request": 5
+          },
+          {
+            "id": "toolu_c2_6",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\multi.txt",
+              "old_string": "x = 1",
+              "new_string": "x = 2"
+            },
+            "messageId": "msg_toolu_c2_6",
+            "request": 6
+          },
+          {
+            "id": "toolu_c2_7",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\multi.txt",
+              "old_string": "x = 1",
+              "new_string": "x = 2",
+              "replace_all": true
+            },
+            "messageId": "msg_toolu_c2_7",
+            "request": 7
+          },
+          {
+            "text": "BYPASS_DONE",
+            "messageId": "msg_c2_done",
+            "request": 8
+          }
+        ]
+      },
+      "expect": {
+        "providerRequests": 8,
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c2_1",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[0].content."
+          },
+          {
+            "tool_use_id": "toolu_c2_2",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[1].content."
+          },
+          {
+            "tool_use_id": "toolu_c2_3",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[2].content."
+          },
+          {
+            "tool_use_id": "toolu_c2_4",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[3].content."
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[4].content.",
+            "is_error": true,
+            "tool_use_id": "toolu_c2_5"
+          },
+          {
+            "type": "tool_result",
+            "content": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false.\nString: x = 1</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_c2_6"
+          },
+          {
+            "tool_use_id": "toolu_c2_7",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[6].content."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c2_1": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c2_2": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c2_3": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c2_4": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c2_7": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {
+          "toolu_c2_5": {
+            "toolResultFileRefusal": {
+              "reason": "text_not_found"
+            }
+          },
+          "toolu_c2_6": {
+            "toolResultFileRefusal": {
+              "reason": "text_repeated",
+              "matches": 2
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2, 3, 4, 5, 6, 7, 8": {
+            "system": [
+              74,
+              62,
+              7151
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2, 3, 4, 5, 6, 7, 8": 9774
+          },
+          "request 6 messages[12].content[0].text": 139,
+          "requests 7, 8 messages[12].content": 139,
+          "request 2 messages[3].content[0].content": {
+            "length": 198,
+            "markers": [
+              "file state is current"
+            ]
+          },
+          "request 3 messages[5].content[0].content": 13,
+          "request 4 messages[7].content[0].content": {
+            "length": 200,
+            "markers": [
+              "file state is current"
+            ]
+          },
+          "request 5 messages[9].content[0].content": 18,
+          "request 6 messages[11].content[0].content": 89,
+          "request 7 messages[14].content[0].content": {
+            "length": 262,
+            "markers": [
+              "String: x = 1"
+            ]
+          },
+          "request 8 messages[16].content[0].content": {
+            "length": 228,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 8,
+          "result": "BYPASS_DONE",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "unread.txt": "unread replaced\n",
+          "existing.txt": "new line\n",
+          "multi.txt": "x = 2\nx = 2\n"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "In bypassPermissions, calls 1 and 3 match fixtures/authorization/write-over-and-edit-failures-print.json $.expected.writeOverExisting, calls 5 and 6 match $.expected.rule for input checks, and call 7 matches $.expected.replaceAll.",
+    "request": "The first main request carries the prompt in messages[0].content[1]. toolResults lists each result once at its first appearance. Successful results omit is_error. Request 2 replays reply 1 at messages[2].content[0] with its result at messages[3].content[0]. Request 3 replays reply 2 at messages[4].content[0] with its result at messages[5].content[0]. Request 4 replays reply 3 at messages[6].content[0] with its result at messages[7].content[0]. Request 5 replays reply 4 at messages[8].content[0] with its result at messages[9].content[0]. Request 6 replays reply 5 at messages[10].content[0] with its result at messages[11].content[0]. Request 7 replays reply 6 at messages[13].content[0] with its result at messages[14].content[0]. Request 8 replays reply 7 at messages[15].content[0] with its result at messages[16].content[0].",
+    "echoedInput": "The replayed Edit input starts with replace_all, false when omitted, as in fixtures/authorization/write-over-and-edit-failures-print.json expected.echoedInput.",
+    "stdout": "No errors member appeared in stdout.",
+    "toolsOffered": "All main requests match fixtures/authorization/bash-default-deny-print.json expected.toolsOffered.",
+    "inputTypes": "See fixtures/extensions/plugin-dir-hook-data-print.json expected.request.tools[2].properties for Edit, [6] for Read and [13] for Write.",
+    "descriptionLengths": "All main requests use fixtures/authorization/subagent-bash-permissions-print.json expected.descriptionLengths except that Bash.tool is 2415 in bypassPermissions.",
+    "transcriptNote": "transcriptDecisions gives permissionDecision by tool_use_id in user records. transcript lists toolResultFileRefusal, toolDenialKind and toolDenialBeforeRun where present. Unlisted decision and denial fields are absent.",
+    "loopbackOnly": "The connection samples recorded no non-loopback endpoint.",
+    "processesLeft": "Every launch recorded an empty leftoverProcesses list.",
+    "nudge": "For queues with at least five calls, request 6 adds the system message of fixtures/authorization/write-over-and-edit-failures-print.json expected.nudge. Its position and length are in textLengths."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, its model identifiers and the provider environment names identify the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Absolute paths use backslashes.",
+    "{dummyKey} replaces the disposable credential, {mockPort} the loopback port and {sshStub} the guarded SSH command.",
+    "Each queued reply represents a six-event script in order. Request numbers start at 1. Message and block indices start at 0. Ignore cache_control. Lengths count Unicode characters before substitutions. system lists system[i].text lengths.",
+    "Only listed fields are compared. filesAfterExit gives UTF-8 bytes as text. Null means absent.",
+    "For request 7 messages[14].content[0].content, textLengths counts all 262 characters. The error omits 148 characters of guidance between the first sentence and the newline before String, including the leading space."
+  ],
+  "coverage": "One run inside a command sandbox. No repeat runs to compare. The bypass outcomes match fixtures/authorization/write-over-and-edit-failures-print.json cases[1] after changing the unread.txt seed and final text. No explicit false was sent."
+}
