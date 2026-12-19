@@ -8614,13 +8614,18 @@ printf '{{"hookSpecificOutput":{{"hookEventName":"PreToolUse","permissionDecisio
         used
     }
 
-    /// The stdout user record of the call `id`'s result.
+    /// The stdout user record of the call `id`'s result. A foreground sub-agent's prompt is a
+    /// user record too, a text block with no tool_use_id
+    /// (fixtures/print/forward-subagent-text.json).
     fn user_record<'a>(records: &'a [Json], id: &str) -> &'a Json {
         records
             .iter()
             .find(|record| {
                 record["type"].str() == "user"
-                    && record["message"]["content"][0]["tool_use_id"].str() == id
+                    && record["message"]["content"][0]
+                        .get("tool_use_id")
+                        .map(Json::str)
+                        == Some(id)
             })
             .unwrap_or_else(|| panic!("no user record for {id}"))
     }
