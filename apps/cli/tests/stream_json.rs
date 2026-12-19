@@ -1678,7 +1678,12 @@ fn automatic_compaction_writes_the_recorded_status_records() {
     for variant in compactions {
         let name = variant["name"].str();
         let dirs = FreshDirs::new();
-        let mut plan = vec!["--respond", "reply:EARLY-REPLY", "--respond", "reply:SECOND-REPLY"];
+        let mut plan = vec![
+            "--respond",
+            "reply:EARLY-REPLY",
+            "--respond",
+            "reply:SECOND-REPLY",
+        ];
         if name.contains("fails") {
             plan.extend(["--respond", "status:529"].repeat(3));
         } else {

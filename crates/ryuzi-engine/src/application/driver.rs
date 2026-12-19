@@ -712,10 +712,10 @@ impl TurnHooks {
             reply,
             background,
         };
-        self.run(hook, interrupt, notice)
-            .map_or_else(|_| (Vec::new(), false), |response| {
-                (response.blocks, response.stop_failed)
-            })
+        self.run(hook, interrupt, notice).map_or_else(
+            |_| (Vec::new(), false),
+            |response| (response.blocks, response.stop_failed),
+        )
     }
 
     /// Runs the PreToolUse hooks of `call` and prepares the hooks for its end, until

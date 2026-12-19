@@ -936,7 +936,10 @@ fn a_stop_hook_error_writes_the_recorded_notification() {
         let name = variant["name"].as_str().unwrap();
         let dirs = FreshDirs::new();
         let (handler, texts) = if name.contains("blocks") {
-            (blocker(&dirs, "stop", 1), &["First reply.", "Second reply."][..])
+            (
+                blocker(&dirs, "stop", 1),
+                &["First reply.", "Second reply."][..],
+            )
         } else {
             let fails = "printf 'STOP_FAIL\\n' >&2\nexit 1";
             (handler(&dirs, "stop", ALWAYS, fails), &["First reply."][..])
@@ -956,7 +959,12 @@ fn a_stop_hook_error_writes_the_recorded_notification() {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|record| !record["record"].as_str().unwrap().starts_with("stream_event"))
+            .filter(|record| {
+                !record["record"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("stream_event")
+            })
             .collect();
         let kind = |record: &Value| match record["subtype"].as_str() {
             Some(subtype) => format!("{}/{subtype}", record["type"].as_str().unwrap()),
