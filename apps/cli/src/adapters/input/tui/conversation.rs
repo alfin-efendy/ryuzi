@@ -146,6 +146,8 @@ pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
 pub struct Conversation {
     pub(super) session_name: Option<String>,
     pub(super) session_title: Option<String>,
+    /// `terminalTitleFromRename`: whether `/rename` names the terminal title too.
+    pub(super) title_from_rename: bool,
     chat: Chat,
     pub(super) memory: super::memory::Memory,
     effort: Effort,
@@ -1669,6 +1671,7 @@ impl Conversation {
             journal: None,
             session_name: None,
             session_title: None,
+            title_from_rename: true,
             attach: None,
             judgement: Default::default(),
             policy: None,
@@ -1957,7 +1960,9 @@ impl Conversation {
             return vec![format!("Couldn't rename session: {error}")];
         }
         self.session_name = Some(name.clone());
-        self.session_title = Some(name);
+        if self.title_from_rename {
+            self.session_title = Some(name);
+        }
         result
     }
 
@@ -2094,6 +2099,14 @@ impl Conversation {
     fn track_interrupted(&mut self, worker: thread::JoinHandle<()>) {
         self.interrupted.retain(|worker| !worker.is_finished());
         self.interrupted.push(worker);
+    }
+
+    /// When the running Turn or background operation started.
+    pub fn busy_since(&self) -> Option<Instant> {
+        self.running
+            .as_ref()
+            .map(|running| running.started)
+            .or_else(|| self.operation.as_ref().map(|op| op.started))
     }
 
     pub fn turn_running(&self) -> bool {

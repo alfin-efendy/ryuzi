@@ -3104,7 +3104,7 @@ fn bare_resume_lists_previews_and_reopens_only_shell_sessions_in_this_project() 
         .find(|&at| at > resumed.snapshot_time("before expiry"))
         .unwrap();
     assert!((9500..=10500).contains(&(expired - first)));
-    assert_eq!(start["title"].str(), format!("✳ {PRODUCT}"));
+    assert_eq!(start["title"].str(), format!("▜ {PRODUCT}"));
     assert_eq!(row(start, 6), "❯ Bravo topic.");
     assert_eq!(row(start, 8), "● Bravo reply.");
     assert_eq!(row(start, 37), "❯ ");

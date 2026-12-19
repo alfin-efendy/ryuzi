@@ -5,14 +5,16 @@
 //! the shell runs, then 0x0007, then the mode it started with.
 
 mod mode;
+mod progress;
 mod reader;
 mod reading;
 
 use std::io::{self, Write};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::view::COMMAND;
 
+use progress::Progress;
 #[cfg(test)]
 pub(super) use reading::scripted;
 pub use reading::{Console, Event};
@@ -38,6 +40,78 @@ pub fn write(text: &str) -> io::Result<()> {
     stdout.flush()
 }
 
+/// Ryuzi's title glyph, the corner block of the header logo (`view::LOGO`), written where the
+/// comparator writes ✳ (ADR 0082).
+const TITLE_GLYPH: char = '▜';
+/// The title frames of a running Turn, written in turn every [`TITLE_FRAME`] as the comparator
+/// writes them (fixtures/terminal/title-and-progress-120x40.json).
+const TITLE_FRAMES: [char; 2] = ['◐', '◑'];
+const TITLE_FRAME: Duration = Duration::from_millis(960);
+/// The comparator marks the title 82-94 ms after the composer's first frame, which carries its
+/// product name until then (fixtures/terminal/title-and-progress-120x40.json, launchTitles).
+const FIRST_TITLE: Duration = Duration::from_millis(80);
+
+/// Whether Ryuzi writes the terminal title: `RYUZI_DISABLE_TERMINAL_TITLE` turns off every title
+/// write, the clearing one at exit included.
+pub fn title_enabled() -> bool {
+    !crate::adapters::input::debug::truthy(std::env::var("RYUZI_DISABLE_TERMINAL_TITLE").ok())
+}
+
+/// The sequence that sets the terminal title to `title`, or nothing when titles are off.
+pub fn title(title: &str) -> String {
+    if title_enabled() {
+        format!("\x1b]0;{title}\x07")
+    } else {
+        String::new()
+    }
+}
+
+/// The title and the progress state the shell writes while it runs.
+pub struct Status {
+    shown: Option<String>,
+    /// When the composer's first frame was drawn, until the first marked title follows it.
+    first_frame: Option<Instant>,
+    progress: Progress,
+}
+
+impl Status {
+    /// Writes the launch's progress clear; `progress_bar` is `terminalProgressBarEnabled`.
+    pub fn start(progress_bar: bool) -> io::Result<Status> {
+        Ok(Status {
+            shown: None,
+            first_frame: None,
+            progress: Progress::start(progress_bar)?,
+        })
+    }
+
+    /// Writes the progress state and the title `name`, marked with Ryuzi's glyph or, while a Turn
+    /// that started at `busy` runs, with its frame, where they changed.
+    /// The first marked title follows the composer's first frame by [`FIRST_TITLE`].
+    pub fn update(&mut self, name: &str, busy: Option<Instant>, now: Instant) -> io::Result<()> {
+        self.progress.update(busy.is_some(), now)?;
+        if self.shown.is_none() && now < *self.first_frame.get_or_insert(now) + FIRST_TITLE {
+            return Ok(());
+        }
+        let mark = busy.map_or(TITLE_GLYPH, |since| {
+            let frame = now.duration_since(since).as_millis() / TITLE_FRAME.as_millis();
+            TITLE_FRAMES[frame as usize % TITLE_FRAMES.len()]
+        });
+        let wanted = format!("{mark} {}", name.replace(char::is_control, ""));
+        if self.shown.as_ref() != Some(&wanted) {
+            write(&title(&wanted))?;
+            self.shown = Some(wanted);
+        }
+        Ok(())
+    }
+
+    /// When the first marked title is due, until it is written.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.first_frame
+            .filter(|_| self.shown.is_none())
+            .map(|drawn| drawn + FIRST_TITLE)
+    }
+}
+
 /// Names the console after Ryuzi's command, as the comparator names its own before it checks an
 /// accepted command line; a launch refused before the shell opens leaves the name
 /// (fixtures/sessions/resume-picker-and-continue-120x40.json, launch 8). For stdout on a
@@ -45,5 +119,5 @@ pub fn write(text: &str) -> io::Result<()> {
 pub fn name_console() {
     #[cfg(windows)]
     crossterm::ansi_support::supports_ansi();
-    let _ = write(&format!("\x1b]0;{COMMAND}\x07"));
+    let _ = write(&title(COMMAND));
 }

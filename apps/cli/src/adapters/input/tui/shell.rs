@@ -86,6 +86,8 @@ pub(super) struct Shell<'a> {
     pub(super) panel_scroll: usize,
     pub(super) list_start: Option<usize>,
     pub(super) boot: &'a mut Boot,
+    /// The terminal title and progress state, written once the composer runs.
+    pub(super) status: Option<terminal::Status>,
 }
 
 pub(super) type Queue = std::collections::VecDeque<Effect>;
@@ -1224,9 +1226,19 @@ impl Shell<'_> {
                 }
             }
         }
+        // After the frame: the title follows the Session's name and the running Turn.
+        if let Some(status) = &mut self.status {
+            let name = self.conversation.session_title.as_deref();
+            status.update(
+                name.unwrap_or(view::PRODUCT),
+                self.conversation.busy_since(),
+                Instant::now(),
+            )?;
+        }
         let deadline = [
             self.composer.deadline(),
             self.conversation.deadline(Instant::now()),
+            self.status.as_ref().and_then(terminal::Status::deadline),
         ]
         .into_iter()
         .flatten()
@@ -1305,14 +1317,10 @@ impl Shell<'_> {
         // screen. Switching renderers later keeps the current transcript position.
         drawing.printed = 0;
         let mut first = picked;
-        let mut title = None;
+        let terminal_settings = settings::terminal_settings(&self.workspace);
+        self.conversation.title_from_rename = terminal_settings.title_from_rename;
+        self.status = Some(terminal::Status::start(terminal_settings.progress_bar)?);
         loop {
-            if title != self.conversation.session_title {
-                title.clone_from(&self.conversation.session_title);
-                let name = title.as_deref().unwrap_or(view::PRODUCT);
-                let safe = name.replace(char::is_control, "");
-                terminal::write(&format!("\x1b]0;✳ {safe}\x07"))?;
-            }
             let rewinding = self.conversation.rewind_open();
             let input = if let Some(prompt) = initial_prompt.take() {
                 let (width, height) = drawing.size()?;

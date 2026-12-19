@@ -909,6 +909,44 @@ impl Capture {
         &self.raw[start as usize..end as usize]
     }
 
+    /// The events of `kind` the harness parsed from the output, in order, each with the arrival
+    /// time of the output chunk that carried it, in milliseconds from start.
+    fn events(&self, kind: &str) -> Vec<(i64, &Json)> {
+        self.records
+            .iter()
+            .flat_map(|record| record["events"].array())
+            .filter(|event| event["kind"].str() == kind)
+            .map(|event| {
+                let offset = event["offset"].integer();
+                let at = self
+                    .chunks
+                    .iter()
+                    .take_while(|chunk| chunk["offset"].integer() <= offset)
+                    .last()
+                    .map_or(0, |chunk| chunk["atMs"].integer());
+                (at, &event["detail"])
+            })
+            .collect()
+    }
+
+    /// The terminal title changes (OSC 0 and 2), in order, with their arrival times.
+    pub fn titles(&self) -> Vec<(i64, String)> {
+        self.events("title")
+            .into_iter()
+            .map(|(at, title)| (at, title.str().to_owned()))
+            .collect()
+    }
+
+    /// The payloads of the OSC strings numbered `number` (the text after `<number>;`), in order,
+    /// with their arrival times. OSC 8 links are not among them.
+    pub fn osc(&self, number: &str) -> Vec<(i64, String)> {
+        self.events("osc")
+            .into_iter()
+            .filter(|(_, detail)| matches!(&detail["number"], Json::String(n) if n == number))
+            .map(|(at, detail)| (at, detail["payload"].str().to_owned()))
+            .collect()
+    }
+
     /// The harness time, in milliseconds from start, of the snapshot of step `label`.
     pub fn snapshot_time(&self, label: &str) -> i64 {
         self.record(label)["atMs"].integer()

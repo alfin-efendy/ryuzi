@@ -480,6 +480,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         panel_scroll: 0,
         list_start: None,
         boot,
+        status: None,
     }
 }
 
