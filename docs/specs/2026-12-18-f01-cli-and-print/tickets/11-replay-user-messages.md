@@ -2,7 +2,7 @@
 id: f01-cli-and-print/11
 type: story
 title: "Print re-emits user records with --replay-user-messages"
-status: ready-for-agent
+status: in-progress
 blocked_by: []
 covers: [R25]
 areas: [print/replay-user-messages]

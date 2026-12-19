@@ -1336,6 +1336,44 @@ fn temporary_root_case(fixture: &Json, case: &Json) {
     }
 }
 
+/// Test infrastructure: the profile of one print run can still hold the Session's lock file
+/// `{sessionId}.lock` beside its journal (crates/ryuzi-engine/src/adapters/output/journal.rs).
+/// Setting the journal aside sets its lock file aside with it, in `config` and in home's
+/// `.ryuzi/`, and leaves no entry over.
+#[test]
+fn without_journal_sets_the_lock_file_aside_with_the_journal() {
+    let session = "0b5e2a1c-7d4f-4e8a-9c3b-1f2e3d4c5b6a";
+    for prefix in ["", ".ryuzi/"] {
+        let mut entries = vec![
+            format!("{prefix}projects/"),
+            format!("{prefix}projects/D--work-app/"),
+            format!("{prefix}projects/D--work-app/{session}.jsonl"),
+            format!("{prefix}projects/D--work-app/{session}.lock"),
+        ];
+        if !prefix.is_empty() {
+            entries.insert(0, prefix.to_string());
+        }
+        assert!(
+            common::without_journal(&entries, prefix).is_empty(),
+            "{prefix:?}"
+        );
+    }
+}
+
+/// Test infrastructure: only the lock file of the journal's own Session is set aside with it.
+#[test]
+#[should_panic(expected = "not the journal of one Session")]
+fn without_journal_keeps_rejecting_another_sessions_lock_file() {
+    let entries = [
+        "projects/",
+        "projects/D--work-app/",
+        "projects/D--work-app/0b5e2a1c-7d4f-4e8a-9c3b-1f2e3d4c5b6a.jsonl",
+        "projects/D--work-app/9f8e7d6c-5b4a-4321-8fed-cba987654321.lock",
+    ]
+    .map(String::from);
+    common::without_journal(&entries, "");
+}
+
 /// Test infrastructure (`test-root-drive-root.json`): the root every test's fresh directories
 /// are made in is never a drive root, as `Scratch` in the profile adapter's unit tests requires.
 /// Creating a drive root that exists writes nothing.
