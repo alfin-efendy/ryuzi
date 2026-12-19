@@ -298,6 +298,9 @@ fn name(event: &Event) -> String {
         Event::Delta(_) => "Delta".into(),
         Event::AccountRefused(..) => "AccountRefused".into(),
         Event::AgentReply(text, _) => format!("AgentReply({text})"),
+        Event::AgentStarted(started) => format!("AgentStarted({})", started.call),
+        Event::AgentPart(_) => "AgentPart".into(),
+        Event::AgentAnswered(called, _) => format!("AgentAnswered({})", called.call.id),
         Event::Ask(call, ..) => format!("Ask({})", call.name),
         Event::Collect(..) => "Collect".into(),
         Event::Plan(..) => "Plan".into(),
@@ -314,6 +317,7 @@ fn name(event: &Event) -> String {
         Event::Fallback(model) => format!("Fallback({model})"),
         Event::StopBlock(text) => format!("StopBlock({text})"),
         Event::StopCapped(text) => format!("StopCapped({text})"),
+        Event::Reminded(text) => format!("Reminded({text})"),
         Event::Hook(hook) => format!("Hook({})", hook.name),
         Event::End { .. } => "End".into(),
     }

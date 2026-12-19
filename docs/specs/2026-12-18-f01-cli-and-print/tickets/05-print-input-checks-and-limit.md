@@ -2,7 +2,7 @@
 id: f01-cli-and-print/05
 type: story
 title: "Print input checks and the stdin limit match their fixtures"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R13, R14]
 areas: [print/input-checks]
