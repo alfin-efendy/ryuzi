@@ -11,14 +11,16 @@ use super::decode::decode_records;
 use super::encode::{encode_review, encode_tool};
 use super::owner_lock::{acquire, owner, NOT_OWNER};
 use super::projects::{backups_of, profile_of};
-use super::record::{blocks_json, record_from, with_checksum};
+use super::record::{blocks_json, record_from, with_checksum, API_ERROR};
 use super::{backups, session_of, Entrypoint, OpenError};
 use crate::application::session::{MessageDetail, ToolRecord};
 use crate::domain::action::Content;
 use crate::domain::context::{Count, Reading};
 use crate::domain::journal::{self, ModeOrigin, Record, Reopened, SavedMode, NO_RESPONSE};
 use crate::domain::permission::Mode;
+use crate::domain::retry::Retrying;
 use crate::domain::session::{ContextAnchor, Message};
+use crate::domain::turn::Answer;
 
 /// The Model a reply the reopened Session wrote itself names, as the comparator's synthetic reply
 /// does.
@@ -589,6 +591,22 @@ impl Writer {
         object.insert("type".into(), json!(kind));
         object.insert("uuid".into(), json!(uuid));
         object.insert("parentUuid".into(), json!(self.leaf));
+        self.envelope(&mut object);
+        if let Some(prompt_id) = self
+            .prompt_id
+            .as_ref()
+            .filter(|_| matches!(record, Record::Prompt { .. }))
+        {
+            object.insert("promptId".into(), json!(prompt_id));
+        }
+        for (name, value) in members {
+            object.insert(name.into(), value);
+        }
+        with_checksum(object)
+    }
+
+    /// The members every row names its Session, time, place and writer with.
+    fn envelope(&self, object: &mut Map<String, Value>) {
         object.insert("sessionId".into(), json!(self.session));
         object.insert(
             "timestamp".into(),
@@ -603,17 +621,55 @@ impl Writer {
             object.insert("recipient".into(), json!(recipient));
         }
         object.insert("version".into(), json!(crate::identity::VERSION));
-        if let Some(prompt_id) = self
-            .prompt_id
-            .as_ref()
-            .filter(|_| matches!(record, Record::Prompt { .. }))
-        {
-            object.insert("promptId".into(), json!(prompt_id));
+    }
+
+    /// Appends the `system` `api_error` row of an error status a request is sent again after, as
+    /// the comparator writes it (fixtures/print/retry-after-http-date-529-500.json): on the chain
+    /// after the last row, but no record of the conversation, so it takes no record position.
+    pub(super) fn write_api_error(
+        &mut self,
+        answer: &Answer,
+        retrying: &Retrying,
+    ) -> io::Result<()> {
+        self.own_new()?;
+        self.publish_fork()?;
+        let uuid = history::new_session_id();
+        let mut object = Map::new();
+        object.insert("parentUuid".into(), json!(self.leaf));
+        self.envelope(&mut object);
+        object.insert("type".into(), json!("system"));
+        object.insert("subtype".into(), json!(API_ERROR));
+        object.insert("level".into(), json!("error"));
+        object.insert(
+            "error".into(),
+            json!({
+                "message": sdk_message(answer.status, &answer.body),
+                "status": answer.status,
+                "requestId": answer.request_id,
+                "formatted": format!("{} {}", answer.status, answer.message),
+                "connection": null,
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null,
+            }),
+        );
+        object.insert(
+            "retryInMs".into(),
+            json!(u64::try_from(retrying.delay.as_millis()).unwrap_or(u64::MAX)),
+        );
+        object.insert("retryAttempt".into(), json!(retrying.attempt));
+        object.insert("maxRetries".into(), json!(retrying.max_retries));
+        object.insert("source".into(), json!("request_retry"));
+        object.insert("uuid".into(), json!(uuid));
+        let mut bytes = Vec::new();
+        if self.open_line {
+            bytes.push(b'\n');
         }
-        for (name, value) in members {
-            object.insert(name.into(), value);
-        }
-        with_checksum(object)
+        bytes.extend_from_slice(with_checksum(object).as_bytes());
+        bytes.push(b'\n');
+        self.append_bytes(&bytes)?;
+        self.last_parent = self.leaf.replace(uuid);
+        Ok(())
     }
 
     fn turn_parent(&self) -> Option<String> {
@@ -774,6 +830,15 @@ impl Writer {
         file.sync_data()?;
         self.open_line = false;
         Ok(())
+    }
+}
+
+/// The message the comparator's API client gives an error `status` with `body`: the status, then
+/// the body as compact JSON, or as it came when it is no JSON.
+fn sdk_message(status: u16, body: &str) -> String {
+    match serde_json::from_str::<Value>(body) {
+        Ok(parsed) => format!("{status} {parsed}"),
+        Err(_) => format!("{status} {body}"),
     }
 }
 

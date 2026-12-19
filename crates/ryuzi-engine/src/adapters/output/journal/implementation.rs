@@ -13,7 +13,9 @@ use crate::application::session::{Journal, MessageDetail, ToolRecord};
 use crate::application::tools::Change;
 use crate::domain::journal::{self, Record, Reopened};
 use crate::domain::permission::Mode;
+use crate::domain::retry::Retrying;
 use crate::domain::session::Message;
+use crate::domain::turn::TurnError;
 
 impl Journal for Writer {
     /// rewind-conversation-120x40.json: the old branch stays in the journal.
@@ -230,6 +232,15 @@ impl Journal for Writer {
 
     fn append(&mut self, record: &Record) -> Result<(), String> {
         self.append_prompt(record, None)
+    }
+
+    /// Only an error status has the comparator's row; the retry record reports the others.
+    fn provider_error(&mut self, retrying: &Retrying) -> Result<(), String> {
+        let TurnError::Answered(answer) = &retrying.error else {
+            return Ok(());
+        };
+        self.write_api_error(answer, retrying)
+            .map_err(|error| failure(&self.journal, error))
     }
 
     fn append_prompt(&mut self, record: &Record, mode: Option<Mode>) -> Result<(), String> {

@@ -194,6 +194,15 @@ pub(super) fn record_from(record: &Map<String, Value>) -> Option<Record> {
     Some(decoded)
 }
 
+/// The subtype of the row an error status a request is sent again after writes.
+pub(super) const API_ERROR: &str = "api_error";
+
+/// Whether `record` is an `api_error` row: on the chain, but no record of the conversation.
+pub(super) fn is_api_error(record: &Map<String, Value>) -> bool {
+    record.get("type").and_then(Value::as_str) == Some("system")
+        && record.get("subtype").and_then(Value::as_str) == Some(API_ERROR)
+}
+
 pub(super) fn with_checksum(record: Map<String, Value>) -> String {
     let body = Value::Object(record).to_string();
     format!(

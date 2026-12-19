@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use super::chat::{AutoCompact, CompactionMetadata, Delta, Outgoing};
 use super::hooks::{self, Hook, Input, Meta, Progress, PromptHooks};
 use super::pricing::{self, Spending, Usd};
-use super::retry::Interrupt;
+use super::retry::{Interrupt, Retrying};
 use super::session::{CompactionBoundary, MessageDetail, Recorder, ToolRecord};
 use super::tools::{
     self, plan, question, Actions, Answer, Background, Cancel, Effects, Notification, Question,
@@ -465,6 +465,25 @@ impl TurnLog {
         };
         self.records.push(record);
         Ok(())
+    }
+
+    /// Records in `journal` the Provider error a request is sent again after, unless the log is
+    /// closed. It joins none of the Turn's records.
+    pub fn provider_error(
+        &self,
+        journal: Option<&SharedRecorder>,
+        retrying: &Retrying,
+    ) -> Result<(), String> {
+        if self.closed {
+            return Err("Turn replaced".into());
+        }
+        match journal {
+            Some(journal) => journal
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .provider_error(retrying),
+            None => Ok(()),
+        }
     }
 }
 
@@ -1031,6 +1050,7 @@ fn run<E: Effects>(
         // Adapters announce an empty reply's follow-up before they expose the first
         // request's usage. A metered Turn stops there, with or without Actions.
         let mut unmetered = false;
+        let mut announced = None;
         (environment.request)(&destination);
         let reply = dispatch(
             out,
@@ -1038,6 +1058,18 @@ fn run<E: Effects>(
             fallback.take(),
             &mut delta,
             &mut |part| {
+                // A retry's first announcement records its error; a long wait announces it again.
+                announced = match &part {
+                    Part::Retry(retrying) => {
+                        if announced != Some(retrying.attempt) {
+                            let log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
+                            // A journal that cannot take the row fails the Turn's next record.
+                            let _ = log.provider_error(journal.as_ref(), retrying);
+                        }
+                        Some(retrying.attempt)
+                    }
+                    _ => None,
+                };
                 // Report background commands that ended during the request before its next part.
                 if !options.defer_background_ends {
                     for ended in ends() {

@@ -396,6 +396,8 @@ pub struct Answer {
     pub account_refused: bool,
     /// The error's message, or the response's body when it names none.
     pub message: String,
+    /// The response's body, as received.
+    pub body: String,
     /// The error's type, as the body names it.
     pub kind: Option<String>,
     /// The request's ID, as the response's headers name it.

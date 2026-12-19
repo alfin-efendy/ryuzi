@@ -3150,6 +3150,203 @@ fn unified_rate_limit_headers_change_nothing_in_print_mode() {
     }
 }
 
+/// `print/rate-limit-unified-200.json` (evidence 07296b63-5a11-4912-a834-b401bdfda1ad): with an
+/// API key a reply that carries `anthropic-ratelimit-unified-*` headers writes the same stdout as
+/// the reply without them, and no `rate_limit_event` record.
+#[test]
+fn unified_rate_limit_headers_on_a_reply_write_no_rate_limit_event() {
+    let fixture = common::fixture("print/rate-limit-unified-200.json");
+    let argv = fixture["argv"].strings();
+    let variants = fixture["expected"]["variants"].array();
+    let runs: Vec<Run> = thread::scope(|scope| {
+        let runs: Vec<_> = variants
+            .iter()
+            .map(|variant| {
+                let (fixture, argv) = (&fixture, &argv);
+                scope.spawn(move || {
+                    let args = plan_args(fixture, variant);
+                    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                    Run::new(argv, fixture["stdinUtf8"].str(), &args, &[])
+                })
+            })
+            .collect();
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    });
+    for (variant, run) in variants.iter().zip(&runs) {
+        assert_retry_variant(variant, run);
+        let events = run
+            .records()
+            .iter()
+            .filter(|record| record["type"].str() == "rate_limit_event")
+            .count();
+        assert_eq!(
+            events,
+            variant["expected"]["rateLimitEventRecords"].integer() as usize,
+            "{}",
+            variant["variant"].str()
+        );
+    }
+}
+
+/// The rows of the run's Session journal, in the file's order.
+fn journal_rows(run: &Run) -> Vec<Json> {
+    let config = run.dirs.dir("config");
+    let journal = run
+        .dirs
+        .entries("config")
+        .into_iter()
+        .find(|entry| entry.ends_with(".jsonl"))
+        .expect("a journal");
+    fs::read_to_string(config.join(journal))
+        .unwrap()
+        .lines()
+        .map(Json::parse)
+        .collect()
+}
+
+/// `row` without the envelope members the fixtures leave out of a Session file's conversation
+/// rows, and without Ryuzi's own envelope: the journal checksum and the recipient binding.
+fn without_envelope(row: &Json, envelope: &[&str]) -> Json {
+    let Json::Object(members) = row else {
+        panic!("not an object: {row:?}");
+    };
+    Json::Object(
+        members
+            .iter()
+            .filter(|(name, _)| !envelope.contains(&name.as_str()))
+            .cloned()
+            .collect(),
+    )
+}
+
+/// `print/retry-after-http-date-529-500.json` and `print/x-should-retry-true-529.json` (evidence
+/// 8154651c-421f-41c1-9bf1-021eafc58799): a 529 or a 500 that is retried writes one `system`
+/// `api_error` row into the Session journal, between the user row and the assistant row of the
+/// retried request, with the status's own `error`; stdout keeps its `api_retry` record and holds no
+/// `api_error` record.
+#[test]
+fn a_retried_error_status_writes_an_api_error_row_into_the_session_journal() {
+    const ENVELOPE: [&str; 17] = [
+        "userType",
+        "entrypoint",
+        "cwd",
+        "sessionId",
+        "version",
+        "gitBranch",
+        "timestamp",
+        "isSidechain",
+        "permissionMode",
+        "promptSource",
+        "sentAtMs",
+        "rowSource",
+        "turnOrigin",
+        "turnPosition",
+        "slug",
+        "recipient",
+        "crc",
+    ];
+    let cases = [
+        (
+            "print/retry-after-http-date-529-500.json",
+            "529-retry-after-http-date-text",
+        ),
+        (
+            "print/retry-after-http-date-529-500.json",
+            "529-retry-after-http-date-sj",
+        ),
+        (
+            "print/retry-after-http-date-529-500.json",
+            "500-retry-after-http-date-text",
+        ),
+        (
+            "print/retry-after-http-date-529-500.json",
+            "500-retry-after-http-date-sj",
+        ),
+        (
+            "print/x-should-retry-true-529.json",
+            "529-x-should-retry-true-text",
+        ),
+        (
+            "print/x-should-retry-true-529.json",
+            "529-x-should-retry-true-sj",
+        ),
+    ];
+    let runs: Vec<(Json, Run)> = thread::scope(|scope| {
+        let runs: Vec<_> = cases
+            .iter()
+            .map(|(file, name)| {
+                scope.spawn(move || {
+                    let fixture = common::fixture(file);
+                    let variant = variant(&fixture, name).clone();
+                    let args: Vec<String> = variant["providerArgs"]
+                        .strings()
+                        .iter()
+                        .map(|arg| fill_dates(arg))
+                        .collect();
+                    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                    let run = Run::new(
+                        &variant["argv"].strings(),
+                        variant["stdinUtf8"].str(),
+                        &args,
+                        &[],
+                    );
+                    (variant, run)
+                })
+            })
+            .collect();
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    });
+    for (variant, run) in &runs {
+        let name = variant["variant"].str();
+        let expected = &variant["expected"];
+        assert_eq!(run.stderr, "", "{name}");
+        assert_eq!(run.code, Some(0), "{name}: {}", run.stdout);
+        assert_eq!(run.requests.len(), 2, "{name}");
+        let template = expected["sessionFile"]["conversation"]
+            .array()
+            .iter()
+            .find(|row| row.get("subtype").map(Json::str) == Some("api_error"))
+            .expect("an api_error row in the fixture");
+        let rows = journal_rows(run);
+        let errors: Vec<usize> = (0..rows.len())
+            .filter(|&at| rows[at].get("subtype").map(Json::str) == Some("api_error"))
+            .collect();
+        assert_eq!(errors.len(), 1, "{name}: {rows:?}");
+        let at = errors[0];
+        let user = rows.iter().position(|row| row["type"].str() == "user");
+        let assistant = rows.iter().position(|row| row["type"].str() == "assistant");
+        assert!(
+            user.is_some_and(|user| user < at) && assistant.is_some_and(|assistant| at < assistant),
+            "{name}: rows {user:?}, {at}, {assistant:?}"
+        );
+        let row = &rows[at];
+        assert_like(
+            &without_envelope(row, &ENVELOPE),
+            template,
+            "",
+            "",
+            &no_extra,
+        );
+        assert_eq!(row["parentUuid"], rows[at - 1]["uuid"], "{name}");
+        assert_eq!(
+            rows[assistant.unwrap()]["parentUuid"],
+            row["uuid"],
+            "{name}"
+        );
+        if let Some(records) = expected.get("records") {
+            let records_run = run.records();
+            let kinds_run = kinds(&records_run);
+            let kinds_expected: Vec<&str> = records
+                .array()
+                .iter()
+                .map(|record| record["record"].str())
+                .collect();
+            assert_eq!(kinds_run, kinds_expected, "{name}");
+            assert!(!kinds_run.iter().any(|kind| kind.ends_with("api_error")));
+        }
+    }
+}
+
 /// `print/retry-after-529-500.json` (evidence 3152df38-b23c-42bb-bd0e-3a7f0377df45) and
 /// `print/retry-after-529-long-and-short.json` (evidence 566e7210-2249-4f0c-aaa4-47ced321e4db):
 /// `retry-after` replaces the backoff where it asks for longer and is ignored where the backoff
