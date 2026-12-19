@@ -218,6 +218,7 @@ impl Composer {
             | Key::CtrlO
             | Key::SendNow
             | Key::Meta(_)
+            | Key::Modified(_)
             | Key::Other(_) => {}
         }
         Vec::new()

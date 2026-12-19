@@ -778,7 +778,7 @@ impl Conversation {
     }
 
     /// The next stop of the running Turn keeps its prompt, with the interruption row, as
-    /// Ctrl+C with a draft waiting stops it.
+    /// Esc or Ctrl+C with a draft waiting stops it.
     pub(in super::super) fn keep_prompt_on_stop(&mut self) {
         if let Some(running) = &mut self.running {
             running.keep_prompt = true;

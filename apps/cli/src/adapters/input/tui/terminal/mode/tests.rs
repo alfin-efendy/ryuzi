@@ -67,6 +67,21 @@ fn ctrl_b_escape_order() {
 }
 
 #[test]
+fn waiting_chord_ends_on_resize() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = history_shell(&mut boot, false);
+    let mut console = console();
+    let mut screen = drawing(40);
+    deliver(&console, "\x18");
+    console.wake.send(Received::Resize).unwrap();
+    deliver(&console, "z");
+    for _ in 0..3 {
+        step(&mut shell, &mut console, &mut screen);
+    }
+    assert_eq!(shell.composer.draft().text(), "z");
+}
+
+#[test]
 fn waiting_buffered_chord_uses_read_times() {
     // Ctrl+X and Ctrl+S handled at once, but read `seconds` apart: a chord that waited 3 s or
     // more is over before Ctrl+S, with its notice (fixtures/terminal/key-chords-120x40.json).

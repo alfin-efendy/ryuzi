@@ -173,7 +173,7 @@ impl Composer {
         self.chords.press(keybindings::table(), focused, key, at)
     }
 
-    /// A paste ends a waiting chord and is pasted.
+    /// A paste, a resize or a change of input owner ends a waiting chord.
     pub(in super::super) fn cancel_chord(&mut self) {
         self.chords.cancel();
     }
@@ -186,6 +186,6 @@ impl Composer {
     /// Whether a list (the command menu, the @ list or a command's choices) is open under the
     /// draft: the Autocomplete context.
     pub(in super::super) fn list_open(&self) -> bool {
-        self.list.is_some()
+        !matches!(self.list, None | Some(List::NoMatch))
     }
 }

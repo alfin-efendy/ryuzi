@@ -191,5 +191,5 @@
     "Only listed rows are compared. Rows and columns count from zero. The after field names the capture step. The drawnCursor pair gives the row and column of the inverse cell. Compare U+00A0 as a space and ignore trailing spaces. {ruleFullWidth} is 120 copies of ─. {padToN} pads with spaces to column N.",
     "Times are milliseconds after the write of the key the entry names, read from the capture's input log and snapshot times: firstSeenMs and lastSeenMs bound the snapshots that show the text, lastBeforeMs is the last snapshot before it and firstGoneMs the first after it."
   ],
-  "coverage": "One run of each case. Only a Turn without reply content was interrupted; a Turn with reply content, a tool call, a queued prompt or a permission prompt open was not. The spinner word on row 34 varies between runs."
+  "coverage": "One run of each case. Only a Turn without reply content was interrupted; a Turn with reply content, a tool call, a queued prompt or a permission prompt open was not. The spinner word on row 34 varies between runs. Esc with a draft and Ctrl+C with a queued prompt are built from the source, not recorded. Both keys use the same stop-turn row of KH in chunk-7efwbsvy.js before the queued-prompt and draft rows."
 }

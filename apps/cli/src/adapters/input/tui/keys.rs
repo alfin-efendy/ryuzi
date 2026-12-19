@@ -58,6 +58,8 @@ pub enum Key {
     MetaEnter,
     /// ESC DEL within the hold.
     MetaBackspace,
+    /// A modified cursor key or Return whose original handler takes the plain key.
+    Modified(Decoded),
     /// A decoded key that none of the others is, such as Ctrl+X, Ctrl+K, Ctrl+T or Cmd+K. Only the
     /// action table reads it; a handler never sees it.
     Other(Decoded),
@@ -73,7 +75,7 @@ impl Key {
         let ctrl = |letter| Decoded::new(Name::Char(letter), 5);
         let meta = |name| Decoded::new(name, 3);
         Some(match self {
-            Self::Other(decoded) => decoded,
+            Self::Other(decoded) | Self::Modified(decoded) => decoded,
             Self::Char(' ') => plain(Name::Space),
             Self::Char(c) => Decoded::new(
                 Name::Char(c.to_lowercase().next().unwrap_or(c)),
@@ -117,6 +119,14 @@ impl Key {
             Self::MetaEnter => meta(Name::Return),
             Self::MetaBackspace => meta(Name::Backspace),
         })
+    }
+
+    /// The fallback for a key whose modifiers only matter to the binding table.
+    pub(super) fn handler(self) -> Key {
+        match self {
+            Self::Modified(decoded) => Decoded::new(decoded.name, 1).key(None).unwrap_or(self),
+            _ => self,
+        }
     }
 
     /// Move a viewport measured from the top of its content.
@@ -302,7 +312,16 @@ impl Parser {
                         Some(Token::Key(decoded, action)) if !self.discarding => {
                             report(decoded);
                             // Chords, such as Ctrl+X Ctrl+S, are the action table's.
-                            inputs.push(Input::Key(action.unwrap_or(Key::Other(decoded))));
+                            let key = match action {
+                                Some(plain @ (Key::Up | Key::Down | Key::Enter))
+                                    if plain.decoded() != Some(decoded) =>
+                                {
+                                    Key::Modified(decoded)
+                                }
+                                Some(key) => key,
+                                None => Key::Other(decoded),
+                            };
+                            inputs.push(Input::Key(key));
                         }
                         Some(Token::PasteStart) => self.paste = Some(String::new()),
                         _ => {}
@@ -959,6 +978,10 @@ mod tests {
             "\x1b[F",
             "\x1b[1;5H",
             "\x1b[1;5F",
+            "\x1b[1;2A",
+            "\x1b[1;5B",
+            "\x1b[1;3A",
+            "\x1b[13;5u",
             "\x1b[5~",
             "\x1b[6~",
             "\x1b[<64;1;1M",
@@ -1266,7 +1289,11 @@ mod tests {
             ("\x1b[97u", Key::Char('a')),
         ];
         for (sequence, expected) in cases {
-            assert_eq!(keys(sequence), [Input::Key(expected)], "{sequence:?}");
+            let inputs = keys(sequence);
+            let [Input::Key(key)] = inputs.as_slice() else {
+                panic!("{sequence:?}: {inputs:?}")
+            };
+            assert_eq!(key.handler(), expected, "{sequence:?}");
         }
         for sequence in [
             "\x1b[13;1:1u",

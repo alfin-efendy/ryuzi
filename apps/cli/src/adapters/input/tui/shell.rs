@@ -376,6 +376,9 @@ impl Shell<'_> {
             // Esc before any reply content withdraws the Turn and gives its prompt back to the
             // composer.
             Input::Key(Key::Esc) if self.conversation.busy() => {
+                if !self.composer.draft().is_empty() {
+                    self.conversation.keep_prompt_on_stop();
+                }
                 if let Some((prompt, invocation)) = self.conversation.withdraw(&mut self.transcript)
                 {
                     self.composer
@@ -529,12 +532,15 @@ impl Shell<'_> {
             return Some(input);
         };
         // A key with no key of its own reaches no handler.
-        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key));
+        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key.handler()));
         let focused = self.focused_contexts();
+        if !focused.contains(&Context::Chat) {
+            self.composer.cancel_chord();
+        }
         match self.composer.bind(&focused, decoded, read) {
             Resolved::Started | Resolved::Cancelled => None,
             Resolved::Unbound => pass(key),
-            Resolved::Action { action, chord } => match self.run_action(action, now) {
+            Resolved::Action { action, chord } => match self.run_action(action, chord, now) {
                 Ran::Done => None,
                 Ran::Key(bound) => pass(bound),
                 Ran::Nothing if chord => None,
@@ -544,7 +550,7 @@ impl Shell<'_> {
     }
 
     /// The effect of `action`: the handler of the key it is run as, or its own.
-    fn run_action(&mut self, action: &str, now: Instant) -> Ran {
+    fn run_action(&mut self, action: &str, chord: bool, now: Instant) -> Ran {
         Ran::Key(match action {
             // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
             // with a draft waiting, the Turn keeps its prompt and shows its interruption row
@@ -556,17 +562,20 @@ impl Shell<'_> {
                     && !self.conversation.modal()
                     && !self.composer.exit_armed(now) =>
             {
-                if !self.composer.draft().is_empty() {
-                    self.conversation.keep_prompt_on_stop();
-                }
                 Key::Esc
             }
             "app:interrupt" => Key::CtrlC,
             "app:exit" => Key::CtrlD,
             "app:toggleTranscript" => Key::CtrlO,
-            "chat:cancel" | "autocomplete:dismiss" => Key::Esc,
+            "chat:cancel" => Key::Esc,
+            "autocomplete:dismiss" => {
+                self.composer.dismiss_list(now);
+                return Ran::Done;
+            }
             "chat:cycleMode" => Key::BackTab,
             "chat:submit" => Key::Enter,
+            // With text to submit, keep Ctrl+Enter's existing draft handler.
+            "chat:sendNow" if !chord && !self.composer.draft().is_empty() => Key::Enter,
             "chat:sendNow" => Key::SendNow,
             "chat:newline" => Key::Newline,
             "chat:externalEditor" => Key::CtrlG,
@@ -1082,12 +1091,14 @@ impl Shell<'_> {
     }
 
     pub(super) fn poll(&mut self, now: Instant, input_pending: bool) -> bool {
+        let running = self.conversation.turn_running();
         if let Some(done) = self.conversation.poll_stop(
             now,
             &mut self.transcript,
             &mut self.queue,
             &mut self.composer,
         ) {
+            self.composer.cancel_chord();
             return done;
         }
         let took =
@@ -1104,6 +1115,9 @@ impl Shell<'_> {
             self.scroll = 0;
         }
         self.tick_skills(now);
+        if self.conversation.modal() || running != self.conversation.turn_running() {
+            self.composer.cancel_chord();
+        }
         took
     }
 
@@ -1328,6 +1342,9 @@ impl Shell<'_> {
         // last: the menu a '/' would open is not drawn for a whole command line, and a
         // permission prompt the Turn opens during the batch takes none of its keys.
         self.conversation.show_waiting_prompt();
+        if self.conversation.modal() || console.take_resize() {
+            self.composer.cancel_chord();
+        }
         if self.export.is_none()
             && (self.conversation.undrawn_prompt() || self.conversation.history_frame().is_some())
         {
@@ -1372,6 +1389,7 @@ impl Shell<'_> {
         match event {
             None => self.composer.expire(now),
             Some(Event::Resize) => {
+                self.composer.cancel_chord();
                 if self.conversation.history_frame().is_some() {
                     drawing.invalidate()?;
                 } else {
@@ -1382,6 +1400,7 @@ impl Shell<'_> {
             Some(Event::Input(input)) => {
                 let escape_for_turn = self.conversation.turn_running()
                     && !self.conversation.modal()
+                    && !self.composer.list_open()
                     && !self.composer.shortcuts
                     && self.export.is_none()
                     && input == Input::Key(Key::Esc);

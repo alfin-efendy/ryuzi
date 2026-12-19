@@ -12,8 +12,8 @@ mod common;
 use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
-    exit_by_ctrl_c_twice, fixture_rows, keys, quick, raw, row, sleep, text, wait_for, Capture,
-    Probe, Step, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, fixture_rows, inverse_cells, keys, quick, raw, row, sleep, text,
+    wait_for, Capture, Probe, Step, PRODUCT, VERSION,
 };
 
 const MODEL: &str = "claude-opus-5-5";
@@ -176,18 +176,22 @@ fn a_chord_waits_three_seconds_for_its_next_key() {
     let (probe, ws, mock) = probe();
     let mut steps = vec![
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-        // As chord-timing does: the effort notice and the agents suffix are over first.
+        // Match chord-timing's 12 s window. The reference restores the effort indicator
+        // after a notice, Ryuzi does not, so compare row 35 after both hints have expired.
         sleep("hints-go", 12_000),
         quick(keys("x", &["Ctrl+X"])),
         quick(sleep("x-wait", 2500)),
     ];
-    steps.extend(polls("x-in", 100, 10));
+    steps.extend(polls("x-before", 100, 3));
+    steps.push(quick(wait_for("x-shown", timeout)));
+    steps.extend(polls("x-in", 100, 4));
     steps.push(quick(sleep("x-mid", 2000)));
     steps.extend(polls("x-out", 100, 8));
     steps.extend([
         quick(keys("xk-x", &["Ctrl+X"])),
         quick(sleep("xk-gap", 300)),
         quick(keys("xk-k", &["Ctrl+K"])),
+        quick(wait_for("k-shown", none)),
     ]);
     steps.extend(polls("k-in", 100, 4));
     steps.push(quick(sleep("k-mid", 1300)));
@@ -195,35 +199,38 @@ fn a_chord_waits_three_seconds_for_its_next_key() {
     steps.extend([
         quick(keys("xz-x", &["Ctrl+X"])),
         quick(sleep("xz-gap", 300)),
-        quick(keys("xz-z", &["z"])),
-        sleep("xz", 500),
+        keys("xz-z", &["z"]),
+        wait_for("xz", "for shortcuts"),
         quick(keys("xx-1", &["Ctrl+X"])),
         quick(sleep("xx-gap-1", 300)),
         quick(keys("xx-2", &["Ctrl+X"])),
         quick(sleep("xx-gap-2", 600)),
-        quick(keys("xx-k", &["Ctrl+K"])),
-        sleep("xx", 500),
-        text("draft", "abc"),
+        keys("xx-k", &["Ctrl+K"]),
+        wait_for("xx", "for shortcuts"),
+        text("type-draft", "abc"),
+        wait_for("draft", "abc"),
         quick(keys("ce-x", &["Ctrl+X"])),
         quick(sleep("ce-gap", 300)),
-        quick(keys("ce-esc", &["Escape"])),
-        sleep("ce", 900),
+        keys("ce-esc", &["Escape"]),
+        wait_for("ce", "abc"),
         quick(keys("cc-x", &["Ctrl+X"])),
         quick(sleep("cc-gap", 300)),
-        quick(keys("cc-c", &["Ctrl+C"])),
-        sleep("cc", 900),
+        keys("cc-c", &["Ctrl+C"]),
+        wait_for("cc", "abc"),
         quick(keys("cc2-x", &["Ctrl+X"])),
         quick(sleep("cc2-gap", 300)),
         quick(keys("cc2-c1", &["Ctrl+C"])),
         quick(sleep("cc2-gap-2", 250)),
-        quick(keys("cc2-c2", &["Ctrl+C"])),
-        sleep("after", 1500),
+        quick(keys("cc2-press", &["Ctrl+C"])),
+        quick(wait_for("cc2-c2", "Press Ctrl-C again to exit")),
+        wait_for("after", "for shortcuts"),
         text("late-text", "late kill"),
         keys("late-home", &["Home"]),
         quick(keys("late-x", &["Ctrl+X"])),
-        quick(sleep("late-wait", 3500)),
+        quick(sleep("late-gap", 3500)),
+        quick(wait_for("late-wait", timeout)),
         quick(keys("late-k", &["Ctrl+K"])),
-        sleep("late", 300),
+        wait_for("late", timeout),
     ]);
     steps.extend(exit_by_ctrl_c_twice());
     let capture = launch(&probe, &ws, &mock, &steps);
@@ -242,18 +249,20 @@ fn a_chord_waits_three_seconds_for_its_next_key() {
         &recorded(timed, "t-x-pre")["rows"],
         "waiting",
     );
-    let times = seen(&capture, "x", "x-in", 10, timeout)
+    let times = seen(&capture, "x", "x-before", 3, timeout)
         .into_iter()
+        .chain(seen(&capture, "x", "x-in", 4, timeout))
         .chain(seen(&capture, "x", "x-out", 8, timeout))
         .collect::<Vec<_>>();
     assert_shown(&times, 3000, 3000, "chord timeout");
-    let first = (1..=10)
-        .map(|n| format!("x-in-{n}"))
-        .find(|label| row(capture.screen(label), 35).contains(timeout))
-        .expect("the timeout notice");
+    let appeared = capture.snapshot_time("x-shown") - capture.input_times("x")[0];
+    assert!(
+        (2850..=3150).contains(&appeared),
+        "timeout at {appeared} ms"
+    );
     assert_step(
         &capture,
-        &first,
+        "x-shown",
         &recorded(timed, "t-x-04")["rows"],
         "chord timeout",
     );
@@ -272,7 +281,7 @@ fn a_chord_waits_three_seconds_for_its_next_key() {
     assert_shown(&times, 0, 2000, "kill agents");
     assert_step(
         &capture,
-        "k-in-2",
+        "k-shown",
         &recorded(timed, "t-xk-k-01")["rows"],
         "kill agents",
     );
@@ -359,15 +368,21 @@ fn meta_p_opens_the_model_picker() {
         "\x1b[18;56;0;1;2;1_\x1b[80;25;80;1;2;1_\x1b[80;25;80;0;2;1_\x1b[18;56;0;0;0;1_";
     for (run, key) in [("run-1", alt_shift_p), ("run-2", "\x1bp")] {
         let (probe, ws, mock) = probe();
+        let view = |label| {
+            if run == "run-2" {
+                wait_for(label, "Select model")
+            } else {
+                wait_for(label, "for shortcuts")
+            }
+        };
         let mut steps = vec![
             wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-            sleep("start", 1500),
             raw("alt-p", key),
-            sleep("alt-p-idle", 1500),
+            view("alt-p-idle"),
             keys("down", &["Down"]),
-            sleep("down-idle", 1500),
+            view("down-idle"),
             keys("escape", &["Escape"]),
-            sleep("escape-idle", 1500),
+            wait_for("escape-idle", "for shortcuts"),
         ];
         steps.extend(exit_by_ctrl_c_twice());
         let capture = launch(&probe, &ws, &mock, &steps);
@@ -416,6 +431,118 @@ fn meta_p_opens_the_model_picker() {
     }
 }
 
+/// Send both encodings through the console and compare the rows and selection after each
+/// key. The kitty arrow codes are the keypad arrows in chunk-ajg1nr7c.js.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn kitty_keys_reach_the_same_handlers_as_legacy_keys() {
+    let play = |kitty: bool| {
+        let (probe, ws, mock) = probe();
+        let mut steps = vec![wait_for("composer", "for shortcuts")];
+        let mut labels = Vec::new();
+        let mut key = |steps: &mut Vec<Step>, label: &str, legacy: &str, encoded: &str| {
+            labels.push(label.to_owned());
+            steps.push(raw(label, if kitty { encoded } else { legacy }));
+        };
+        for context in ["composer", "menu", "panel", "turn"] {
+            match context {
+                "menu" => steps.extend([text("filter", "/he"), wait_for("menu-open", "/help")]),
+                "panel" => steps.push(wait_for("panel-open", "Esc to close")),
+                "turn" => steps.extend([
+                    text("prompt", "Say hi."),
+                    keys("submit", &["Enter"]),
+                    wait_for("running", "esc to interrupt"),
+                    text("draft", "abc"),
+                ]),
+                _ => steps.push(text("type", "abc")),
+            }
+            for (name, legacy, encoded) in [
+                ("down", "\x1b[B", "\x1b[57420u"),
+                ("up", "\x1b[A", "\x1b[57419u"),
+                ("left", "\x1b[D", "\x1b[57417u"),
+                ("right", "\x1b[C", "\x1b[57418u"),
+                ("backspace", "\x7f", "\x1b[127u"),
+                ("tab", "\t", "\x1b[9u"),
+            ] {
+                key(&mut steps, &format!("{context}-{name}"), legacy, encoded);
+            }
+            if context == "menu" {
+                steps.extend([
+                    keys("clear-tab", &["Ctrl+U"]),
+                    text("filter-again", "/he"),
+                    wait_for("filtered", "/help"),
+                ]);
+            }
+            if matches!(context, "composer" | "panel") {
+                if context == "composer" {
+                    steps.push(keys("empty", &["Ctrl+U"]));
+                }
+                key(&mut steps, &format!("{context}-enter"), "\r", "\x1b[13u");
+            }
+            // Conhost buffers a bare ESC write. The down/up pair from lone-esc-hold-120x40
+            // delivers the legacy Escape byte to the parser without a following key.
+            key(
+                &mut steps,
+                &format!("{context}-esc"),
+                "\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_",
+                "\x1b[27u",
+            );
+            match context {
+                "menu" => steps.extend([text("extend", "l"), wait_for("reopened", "/help")]),
+                "panel" => steps.extend([
+                    text("help", "/help"),
+                    keys("show", &["Enter"]),
+                    wait_for("help-again", "Esc to close"),
+                ]),
+                "turn" => steps.push(wait_for("stopped", "Interrupted")),
+                _ => {}
+            }
+            if context == "turn" {
+                // Submit the draft, then queue another prompt while the new Turn runs.
+                steps.extend([
+                    keys("resubmit", &["Enter"]),
+                    wait_for("again", "esc to interrupt"),
+                    text("queue", "Next."),
+                ]);
+                key(&mut steps, "turn-enter", "\r", "\x1b[13u");
+                steps.push(wait_for("queued", "Queued"));
+            }
+            key(
+                &mut steps,
+                &format!("{context}-ctrl-c"),
+                "\x03",
+                "\x1b[99;5u",
+            );
+            if context == "turn" {
+                steps.push(wait_for("replacement", "esc to interrupt"));
+                steps.push(keys("stop-replacement", &["Escape"]));
+            } else {
+                steps.push(wait_for(&format!("{context}-idle"), "for shortcuts"));
+            }
+            if context == "menu" {
+                steps.extend([text("choose", "/he"), wait_for("choice", "/help")]);
+                key(&mut steps, "menu-enter", "\r", "\x1b[13u");
+            }
+        }
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture = launch(&probe, &ws, &mock, &steps);
+        assert_eq!(capture.exit_code(), 0);
+        mock.finish();
+        (capture, labels)
+    };
+    let (legacy, labels) = play(false);
+    let (kitty, _) = play(true);
+    for label in labels {
+        let left = legacy.screen(&label);
+        let right = kitty.screen(&label);
+        assert_eq!(inverse_cells(left), inverse_cells(right), "{label}");
+        // Skip the header path, spinner, and timed effort indicator.
+        for at in (6..40).filter(|&at| at != 34 && at != 35) {
+            assert_eq!(shown(left, at), shown(right, at), "{label} row {at}");
+        }
+    }
+}
+
 /// fixtures/terminal/ctrlc-during-turn-120x40.json: Ctrl+C while a Turn runs with no reply
 /// content stops it as Esc does (the prompt back in an empty draft; with a draft, the
 /// interruption row and the draft kept), and does not arm the exit: a second Ctrl+C, apart or
@@ -438,15 +565,23 @@ fn ctrl_c_stops_a_running_turn_without_arming_the_exit() {
             wait_for("running", "esc to interrupt"),
         ];
         if let Some(draft) = draft {
-            steps.push(text("draft", draft));
+            steps.push(text("type-draft", draft));
+            steps.push(wait_for("draft", draft));
         }
         steps.extend([
-            keys("key-cc1", &["Ctrl+C"]),
+            quick(keys("press-cc1", &["Ctrl+C"])),
+            quick(wait_for(
+                "key-cc1",
+                if draft.is_some() {
+                    "Interrupted"
+                } else {
+                    "❯\u{a0}Say hi."
+                },
+            )),
             quick(sleep("cc-gap", gap)),
             quick(keys("key-cc2", &["Ctrl+C"])),
-            sleep("cc2", 300),
-            // Still running well after the exit window.
-            sleep("after", 2500),
+            quick(wait_for("cc2", "Press Ctrl-C again to exit")),
+            wait_for("after", "for shortcuts"),
         ]);
         steps.extend(exit_by_ctrl_c_twice());
         let capture = launch(&probe, &ws, &mock, &steps);
@@ -471,7 +606,7 @@ fn ctrl_c_stops_a_running_turn_without_arming_the_exit() {
             check("draft", "draft", &[34]);
         }
         check("key-cc1", "key-cc1", &[]);
-        let second = capture.input_times("key-cc2")[0] - capture.input_times("key-cc1")[0];
+        let second = capture.input_times("key-cc2")[0] - capture.input_times("press-cc1")[0];
         if case == "ctrlc-turn-quick" {
             assert!(second < 800, "{case}: the second press {second} ms later");
         }
