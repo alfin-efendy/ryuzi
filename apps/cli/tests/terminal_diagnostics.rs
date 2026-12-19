@@ -54,7 +54,10 @@ fn an_unopenable_frame_timing_log_leaves_the_shell_unchanged() {
     let probe = Probe::new();
     let directory = probe.dir("run");
     let control = launch(&[], 0);
-    let launched = launch(&[("RYUZI_FRAME_TIMING_LOG", directory.display().to_string())], 0);
+    let launched = launch(
+        &[("RYUZI_FRAME_TIMING_LOG", directory.display().to_string())],
+        0,
+    );
     assert_same_as_control(&recorded("timing-unset"), &control, &launched);
     assert!(tree(&directory).is_empty());
 }
