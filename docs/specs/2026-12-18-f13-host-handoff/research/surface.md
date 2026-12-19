@@ -13,7 +13,6 @@
 | `/copy` | slash-command | chunk-apeq4vjx.js: "name:"copy",description:"Copy the last response to clipboard (/copy 2 for the one before)"" | R1 |
 | `/desktop` | slash-command | chunk-apeq4vjx.js: "name:"desktop",aliases:["app"],description:"Continue the current session in Claude Desktop"" | R13 |
 | `/ide` | slash-command | chunk-apeq4vjx.js: "name:"ide",description:"Manage IDE integrations and show status",argumentHint:"[open]"" | R8 |
-| `copyOnSelect` | setting-key | chunk-48dbct1s.js: ""copyOnSelect","leftArrowOpensAgents","defaultToAgentsView","prStatusFoote" | R3 |
 | `disableDeepLinkRegistration` | setting-key | chunk-w5hzhzjk.js: "disableDeepLinkRegistration:B(["disable"]).optional().describe("Prevent claude-cli:// protocol handler registration with the OS")" | R5 |
 | `sshConfigs` | setting-key | chunk-w5hzhzjk.js: ",sshConfigs:()=>P(u({id:n().describe("Unique identifier for this SSH config. Used to match configs across" | R16 |
 | `sshHostCommands` | setting-key | chunk-w5hzhzjk.js: ",sshHostCommands:()=>ce().meta({type:"array"}).optional().describe("SSH connections in Claude Desktop whose ho" | R16 |
@@ -114,7 +113,7 @@ Searched, on 2026-12-18, with the commands of the root spec from the reference's
 - `subcommand`: 77. F13 takes the hidden `edit-memory-settings` and `worktree-hook`, which the editor extension and the desktop app run (R17). `mcp add-from-claude-desktop` imports tool servers (F11), `remote-control` is a remotely owned Session (F14), and `edit-chrome-settings` is the browser (F14).
 - `slash-command`: 101 names. F13 takes `/copy`, `/desktop` and `/ide`. Reading the 23 files that `rg -l 'type:"(local|local-jsx|prompt)"' .` lists found `/chrome` (name after other fields; F14). `/terminal-setup` is F02's (spec D4).
 - `keybinding-action`: 178. None is F13's: `selection:copy`, `chat:externalEditor`, `chat:imagePaste` and `app:toggleTerminal` are F02's.
-- `setting-key`: 237 lines. F13 takes `copyOnSelect` (R3), `sshConfigs` and `sshHostCommands` (R16); `editorMode` and `terminalProgressBarEnabled` are F02's, `desktopSessionCleanupPeriodDays` F06's, `desktopMcpServersListScope` F11's and `allowClaudeInChromeWithManagedMcp` F14's. `disableDeepLinkRegistration` is not returned by the search (spec, "Ownership in this family"); it was read in `chunk-w5hzhzjk.js` and listed.
+- `setting-key`: 237 lines. F13 takes `sshConfigs` and `sshHostCommands` (R16). `copyOnSelect` (f02/R22), `editorMode` and `terminalProgressBarEnabled` are F02's, `desktopSessionCleanupPeriodDays` F06's, `desktopMcpServersListScope` F11's and `allowClaudeInChromeWithManagedMcp` F14's. `disableDeepLinkRegistration` is not returned by the search (spec, "Ownership in this family"); it was read in `chunk-w5hzhzjk.js` and listed.
 - `env-var`: 1427 registry names and 390 `process.env` names (1547 distinct). The names of the filter of spec D7 were read one by one in the chunks that use them. F13 takes 28.
 - `hook-event`: 35 names. None is F13's.
 - `tool`: 52 files and 93 definitions. None is F13's: the editor's tools come from the tool server its extension runs (F11), so `tool-input-key` was not read for F13.
