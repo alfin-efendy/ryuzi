@@ -2,7 +2,7 @@
 id: f01-cli-and-print/22
 type: story
 title: "Print reports local plugin startup in stream-json"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R38]
 areas: [stream/extension-records]
