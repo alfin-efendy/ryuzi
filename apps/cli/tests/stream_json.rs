@@ -3811,6 +3811,11 @@ fn assert_summary_case(case: &Json) {
         .map(|request| request["model"].str())
         .collect();
     assert_eq!(models, recorded, "{name}");
+    let Json::Object(usage) = &records.last().unwrap()["modelUsage"] else {
+        panic!("{name}: expected usage by Model")
+    };
+    let keys: Vec<_> = usage.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(keys, expected["modelUsageKeys"].strings(), "{name}");
     let workspace = quote(&run.dirs.workspace.to_string_lossy());
     let workspace = &workspace[1..workspace.len() - 1];
     for (index, (body, request)) in bodies.iter().zip(wanted).enumerate() {

@@ -129,6 +129,8 @@ pub enum Event {
     ToolUseSummary {
         summary: String,
         ids: Vec<String>,
+        model: ModelRef,
+        usage: Box<Usage>,
     },
     /// The Turn ended: with the Session's Actions, the Turn and the messages it added; the
     /// Turn's `Outgoing` when it launched sub-agents to run after it; whether the request
@@ -1286,7 +1288,15 @@ fn run<E: Effects>(
                                         &reply.usage,
                                     );
                                     let summary = reply.text.trim();
-                                    (!summary.is_empty()).then(|| (summary.to_owned(), batch.ids))
+                                    (!summary.is_empty()).then(|| Event::ToolUseSummary {
+                                        summary: summary.to_owned(),
+                                        ids: batch.ids,
+                                        model: ModelRef {
+                                            provider: helper.recipient().to_owned(),
+                                            id: reply.model,
+                                        },
+                                        usage: Box::new(reply.usage),
+                                    })
                                 });
                             sent_main = true;
                             let reply = conversation(
@@ -1301,8 +1311,8 @@ fn run<E: Effects>(
                                 }
                             });
                             let reply = reply?;
-                            if let Some((summary, ids)) = summary {
-                                let _ = send.send(Event::ToolUseSummary { summary, ids });
+                            if let Some(event) = summary {
+                                let _ = send.send(event);
                             }
                             rounds.set(rounds.get() + 1);
                             let charged = spending().charge(

@@ -222,6 +222,7 @@ impl Records {
         notified: Option<&Notification>,
     ) -> Result<End, ExitCode> {
         let mut thinking = 0.0;
+        let mut summary_usage = Vec::new();
         let original = run.model.id.clone();
         let outcome = run.finish(pending, &mut |event| match event {
             driver::Event::Part(event) => match event {
@@ -238,7 +239,15 @@ impl Records {
                 }
             },
             driver::Event::Fallback(model) => self.model_fallback(&original, &model),
-            driver::Event::ToolUseSummary { summary, ids } => self.tool_use_summary(&summary, &ids),
+            driver::Event::ToolUseSummary {
+                summary,
+                ids,
+                model,
+                usage,
+            } => {
+                self.tool_use_summary(&summary, &ids);
+                summary_usage.push((model, usage));
+            }
             driver::Event::CompactionStarted => compaction_started(&self.session),
             driver::Event::CompactionFinished(result) => compaction_finished(&self.session, result),
             driver::Event::Stopped(stopped) => self.stopped(&stopped),
@@ -332,6 +341,10 @@ impl Records {
         match &outcome {
             Ok(turn) => self.count(model, &turn.spent()),
             Err(_) => self.count(model, usage),
+        }
+        // The conversation used its Model before the first summary request.
+        for (helper, usage) in summary_usage {
+            self.count(&helper, &usage);
         }
         let turn = Turn {
             stats: actions.agents.stats.clone(),
