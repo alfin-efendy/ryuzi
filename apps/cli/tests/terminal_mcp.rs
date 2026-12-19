@@ -2047,7 +2047,6 @@ fn plugin_mcp_shell_replays_recording() {
         ],
     );
     assert_eq!(cap.exit_code(), 0);
-    let server = fixture["panel"]["server"]["name"].str();
     let tool = fixture["request"]["deferredToolsInclude"][0].str();
     let requests = model_requests(mock);
     assert!(
@@ -2056,13 +2055,16 @@ fn plugin_mcp_shell_replays_recording() {
             .is_some_and(|request| request["messages"].to_string().contains(tool)),
         "plugin tool {tool} was not offered"
     );
-    let screen = cap.screen("settled-panel");
-    let expected = format!("  ❯ ✔ {server}   1 tool");
-    assert!(
-        (0..40).any(|i| row(screen, i).trim_end() == expected),
-        "connected plugin server missing from /mcp"
-    );
-    assert!((0..40).any(|i| row(screen, i).contains("Plugin MCPs (/plugin to manage)")));
+    // The panel row for row as recorded, except comparator row 37 as recorded:
+    //   "  Learn more: https://code.claude.com/docs/en/mcp"
+    // Ryuzi has no documentation address, so the row is not drawn.
+    let panel: Vec<(usize, String)> = fixture["panel"]["rows"]
+        .array()
+        .iter()
+        .map(|recorded| (recorded["row"].integer() as usize, recorded["text"].str()))
+        .map(|(index, text)| (index, if index == 37 { "" } else { text }.to_owned()))
+        .collect();
+    assert_recorded(&cap, "settled-panel", &panel);
     let log = stopped_peer(&ws, "c10-peer.jsonl");
     assert_eq!(log[0]["ryuziEntrypoint"], "cli");
     assert_eq!(log.last().unwrap()["type"], "eof");
