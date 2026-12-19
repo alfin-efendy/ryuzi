@@ -4,8 +4,9 @@
 //! stream-json-thinking-and-tool.json and stream-json-input.json), the task records of a
 //! background command's start, stop and end (fixtures/background/bg-start-1-print.json,
 //! bk-stop-print.json) and of a background sub-agent's launch and end
-//! (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent); and the user
-//! records stream-json input reads.
+//! (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent), of a
+//! foreground sub-agent's start and end and of each sub-agent's tool uses
+//! (fixtures/background/task-records-print.json); and the user records stream-json input reads.
 
 use std::cell::RefCell;
 use std::env;
@@ -228,6 +229,8 @@ impl Records {
             driver::Event::Stopped(stopped) => self.stopped(&stopped),
             driver::Event::Began(began) => self.began(&began),
             driver::Event::Ended(ended) => self.ended(&ended),
+            driver::Event::Delegated(task) => self.delegated(&task),
+            driver::Event::Progress(progress) => self.progress(&progress),
             driver::Event::Answered { report, called, .. } => {
                 self.tool_result(&called.call, &called.result, &report, called.meta)
             }
@@ -416,6 +419,56 @@ impl Records {
     /// as its failure's message, the Provider's error alone for a failed request, and no usage
     /// (the comparator's failure also has details, which Ryuzi has no source for).
     fn task_ended(&self, ended: &Background, (updated, notified): (&str, &str), summary: &str) {
+        self.task_end(ended, (updated, notified), summary, true);
+        self.tasks_changed(&ended.running, process::now_ms());
+    }
+
+    /// Writes the records of a foreground sub-agent's start or, once `task` holds its end, of
+    /// that end: as a background sub-agent's, but not backgrounded, without the list of
+    /// background tasks and with a summary that is not marked as a report
+    /// (fixtures/background/task-records-print.json, fg-read).
+    fn delegated(&self, task: &Background) {
+        let launched = task.launched.as_ref().expect("a sub-agent's task");
+        let Some(end) = &launched.end else {
+            let mut record = json!({"type":"system","subtype":"task_started",
+                "task_id":task.task.id,"run_id":self.run_id(&task.task.id)});
+            record["tool_use_id"] = json!(task.call);
+            record["description"] = json!(task.shell.description);
+            record["subagent_type"] = json!(launched.kind);
+            record["is_backgrounded"] = json!(false);
+            record["spawn_depth"] = json!(1);
+            record["task_type"] = json!("local_agent");
+            record["prompt"] = json!(launched.prompt);
+            system(record, &self.session);
+            return;
+        };
+        let status = if end.is_ok() { "completed" } else { "failed" };
+        self.task_end(task, (status, status), "", false);
+    }
+
+    /// Writes a sub-agent's task_progress record for the tool use `progress` tells
+    /// (fixtures/background/task-records-print.json, task_progress).
+    fn progress(&self, progress: &agent::Progress) {
+        let mut record = json!({"type":"system","subtype":"task_progress",
+            "task_id":progress.task,"run_id":self.run_id(&progress.task)});
+        record["tool_use_id"] = json!(progress.call);
+        record["description"] = json!(activity(&progress.tool));
+        record["subagent_type"] = json!(progress.kind);
+        record["usage"] = json!({"total_tokens":progress.tokens,
+            "tool_uses":progress.tool_uses,"duration_ms":progress.duration_ms});
+        record["last_tool_name"] = json!(progress.tool.name);
+        system(record, &self.session);
+    }
+
+    /// Writes a task's change and its notification, as [`Records::task_ended`] tells them; a
+    /// background sub-agent's summary is marked as a report when `report` says so.
+    fn task_end(
+        &self,
+        ended: &Background,
+        (updated, notified): (&str, &str),
+        summary: &str,
+        report: bool,
+    ) {
         let now = process::now_ms();
         let task = &ended.task.id;
         let run = self.run_id(task);
@@ -430,11 +483,13 @@ impl Records {
         notification["output_file"] = json!(ended.task.file.display().to_string());
         let launched = ended.launched.as_ref();
         match launched.and_then(|launched| launched.end.as_ref()) {
-            Some(Ok(report)) => {
-                notification["summary"] = json!(report.text);
-                notification["summary_is_report"] = json!(true);
-                notification["usage"] = json!({"total_tokens":report.tokens,
-                    "tool_uses":report.tool_uses,"duration_ms":report.duration_ms});
+            Some(Ok(end)) => {
+                notification["summary"] = json!(end.text);
+                if report {
+                    notification["summary_is_report"] = json!(true);
+                }
+                notification["usage"] = json!({"total_tokens":end.tokens,
+                    "tool_uses":end.tool_uses,"duration_ms":end.duration_ms});
             }
             Some(Err(reason)) => {
                 patch["error"] = json!(reason);
@@ -453,7 +508,6 @@ impl Records {
             "run_id":run,"patch":patch});
         system(record, &self.session);
         system(notification, &self.session);
-        self.tasks_changed(&ended.running, now);
     }
 
     /// Writes the records of a background command the main conversation or foreground Agent started,
@@ -1173,6 +1227,30 @@ pub(super) fn missing_resume(id: &str, message: &str) {
 }
 
 /// The milliseconds since the background command `shell` started.
+/// What a sub-agent's tool use does, as its task_progress record describes it: the measured
+/// forms for Read and Write, with their file's name, and Bash, with its description or else its
+/// command; the tool's name for any other, which no recording shows
+/// (fixtures/background/task-records-print.json, task_progress description).
+fn activity(call: &ToolUse) -> String {
+    let file = || {
+        let path = call.text("file_path").unwrap_or_default();
+        let name = std::path::Path::new(path).file_name();
+        name.map_or(path.into(), |name| name.to_string_lossy().into_owned())
+    };
+    match call.name.as_str() {
+        "Read" => format!("Reading {}", file()),
+        "Write" => format!("Writing {}", file()),
+        "Bash" => {
+            let described = call.text("description").filter(|text| !text.is_empty());
+            let shown = described
+                .or_else(|| call.text("command"))
+                .unwrap_or_default();
+            format!("Running {shown}")
+        }
+        name => name.to_owned(),
+    }
+}
+
 fn elapsed(shell: &tools::RunningShell) -> u64 {
     shell.started.elapsed().as_millis() as u64
 }
@@ -1767,6 +1845,26 @@ mod tests {
         for (before, event, after, reported) in steps {
             assert_eq!(estimate(before, &event), (after, reported), "{event:?}");
         }
+    }
+
+    /// The recorded descriptions of a sub-agent's tool uses
+    /// (fixtures/background/task-records-print.json, task_progress description).
+    #[test]
+    fn a_sub_agents_tool_use_is_described_as_recorded() {
+        let call = |name: &str, input: Value| ToolUse {
+            id: "toolu_1".into(),
+            name: name.into(),
+            input: input.as_object().unwrap().clone(),
+        };
+        let read = call("Read", json!({"file_path": "ws/note.txt"}));
+        assert_eq!(activity(&read), "Reading note.txt");
+        let write = call(
+            "Write",
+            json!({"file_path": "ws/written.txt", "content": "W"}),
+        );
+        assert_eq!(activity(&write), "Writing written.txt");
+        let bash = json!({"command": "echo MADE > made.txt", "description": "Make a file"});
+        assert_eq!(activity(&call("Bash", bash)), "Running Make a file");
     }
 
     /// fixtures/print/stream-json-thinking-and-tool.json reports a user file's rule as

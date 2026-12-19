@@ -308,6 +308,8 @@ fn name(event: &Event) -> String {
         Event::Stopped(_) => "Stopped".into(),
         Event::Began(began) => format!("Began({})", began.task.id),
         Event::Ended(ended) => format!("Ended({})", ended.ended.task.id),
+        Event::Delegated(task) => format!("Delegated({})", task.task.id),
+        Event::Progress(progress) => format!("Progress({})", progress.tool.id),
         Event::TakePrompts(_) => "TakePrompts".into(),
         Event::Unrecorded(_) => "Unrecorded".into(),
         Event::Part(_) => "Part".into(),

@@ -99,6 +99,11 @@ pub enum Event {
     /// monitor's stop or a background sub-agent's end, while a request streamed, after a call or
     /// before the Stop hooks.
     Ended(Notification),
+    /// Under print mode's entrypoint: a foreground Agent call's sub-agent started, without an end
+    /// in its `launched`, or ended, with it.
+    Delegated(Background),
+    /// Under print mode's entrypoint: a sub-agent's reply asked for this tool use.
+    Progress(tools::agent::Progress),
     /// The Turn takes the prompts waiting in the client's queue, through the handoff.
     TakePrompts(Handoff),
     /// The prompt was blocked or could not be recorded, and nothing was sent.
@@ -1426,6 +1431,8 @@ fn run<E: Effects>(
                         // Turn and tells no start.
                         Step::Began(began) => Event::Began(began.clone()),
                         Step::Ended(ended) => Event::Ended(ended.clone()),
+                        Step::Delegated(task) => Event::Delegated(task.clone()),
+                        Step::Progress(progress) => Event::Progress(progress.clone()),
                         Step::TakePrompts(prompts) => {
                             let (reply, waiting) = mpsc::channel();
                             if steps.send(Event::TakePrompts(reply)).is_ok() {
