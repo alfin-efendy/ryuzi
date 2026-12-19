@@ -889,10 +889,13 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     // after the Session's title and its running state
     // (fixtures/print/stream-json-session-state-records.json, name-emit). Plugin start-up, when
     // asked for, is started before them and completed after them
-    // (fixtures/print/stream-json-plugin-install.json, sync-name-emit).
+    // (fixtures/print/stream-json-plugin-install.json, sync-name-emit). In simple mode
+    // system/ui_invalidate comes just before system/init
+    // (fixtures/print/stream-json-ui-invalidate.json, simple and simple-name-emit).
     let (model, id) = (run.model.clone(), session.id.clone());
     let states = StateEvents::from(|name| env::var_os(name));
     let installs = records::installs_plugins(|name| env::var(name).ok());
+    let simple = records::simple(|name| env::var(name).ok());
     let mut written = None;
     let mut init = |actions: &Actions<E>, key_source: &str| {
         if options.output == OutputFormat::StreamJson {
@@ -905,6 +908,9 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
             states.write(&id, "running");
             if installs {
                 records::plugin_install(&id, "completed");
+            }
+            if simple {
+                records::ui_invalidate(&id);
             }
             let records = Records::new(model.clone(), actions.mode(), id.clone(), plugins);
             let mut records = records
@@ -1431,6 +1437,10 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
     let mut prompts = prompts.into_iter();
     let mut next = prompts.next();
     input.wait(prompts);
+    // In simple mode system/ui_invalidate comes before the first Turn's system/init only
+    // (fixtures/print/stream-json-ui-invalidate.json, simple-stream-in).
+    let id = session.id.clone();
+    let mut invalidate = records::simple(|name| env::var(name).ok());
     let mut index = 0;
     while let Some(prompt) = next {
         let started = if index == 0 { started } else { Instant::now() };
@@ -1442,6 +1452,9 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
         }
         let replay = prompt.content.as_ref().filter(|_| options.replay);
         let mut init = |actions: &Actions<E>, key_source: &str| {
+            if std::mem::take(&mut invalidate) {
+                records::ui_invalidate(&id);
+            }
             records.init(actions, key_source);
             if let Some(content) = replay {
                 records.replay(content);
