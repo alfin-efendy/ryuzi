@@ -1098,8 +1098,8 @@ fn print_input_and_value_errors_as_measured() {
 
 /// ADR 0036 and print-submit.json: a configured Model that names no Model is reported with
 /// the resolver's reason on stderr, exit 1, before any request and before print mode's set-up,
-/// as ADR 0020's line is. Without a key in JSON or stream-json output, which the fixture did not
-/// measure, the dispatch check's refusal goes to stderr after the set-up, with no record. A
+/// as ADR 0020's line is. Without a key, JSON and stream-json output answer with the error result
+/// of fixtures/print/no-key-json-and-stream-json.json after the set-up, and stderr stays empty. A
 /// Provider print mode does not have is either one this build lacks or the OpenAI Provider without
 /// OPENAI_API_KEY (openai-adapter.json: print mode has it only with a key).
 #[test]
@@ -1157,13 +1157,16 @@ fn print_reports_a_selection_that_names_no_model_before_any_request() {
                 Some("claude-opus-5-5"),
                 &[("ANTHROPIC_API_KEY", key)],
             );
+            assert_eq!(run.stderr(), "", "{argv:?} {key:?}");
+            assert_eq!(run.output.status.code(), Some(1), "{argv:?} {key:?}");
+            let last = run.stdout().lines().last().unwrap_or_default();
+            let result = Json::parse(last);
+            assert_eq!(result["result"].str(), "Not logged in · Please run /login");
             assert_eq!(
-                run.stderr(),
-                "Error: Not logged in · Please run /login\n",
+                result["api_error"].str(),
+                "no_credential",
                 "{argv:?} {key:?}"
             );
-            assert_eq!(run.output.status.code(), Some(1), "{argv:?} {key:?}");
-            assert_eq!(run.stdout(), "", "{argv:?} {key:?}");
             run.assert_no_request();
             assert_eq!(run.dirs.entries("temp"), ["ryuzi/"], "{argv:?} {key:?}");
         }

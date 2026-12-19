@@ -5713,7 +5713,10 @@ fn tracked_local_grants_before_dispatch() {
         let start = Instant::now();
         let output = cli.output().unwrap();
         let errors = String::from_utf8_lossy(&output.stderr);
-        assert!(errors.contains("Not logged in"), "{name}: {output:?}");
+        // json output answers the refusal with its error result on stdout
+        // (fixtures/print/no-key-json-and-stream-json.json).
+        let answer = String::from_utf8_lossy(&output.stdout);
+        assert!(answer.contains("Not logged in"), "{name}: {output:?}");
         assert!(!ws.join("planted.txt").exists());
         if name == "probe environment" {
             assert!(ws.join("checked.txt").is_file());

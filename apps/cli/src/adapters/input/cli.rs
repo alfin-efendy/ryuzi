@@ -55,6 +55,10 @@ pub enum Invocation {
     },
     /// One prompt, answered on stdout in a Session.
     Print(PrintOptions),
+    /// The root's prompt operand without `-p`, which the reference runs as print mode when
+    /// stdout is not on a terminal. Only `help` with an optional second word is answered yet
+    /// (fixtures/cli/help-command.json).
+    RootPrompt(PrintOptions),
     /// A start-up check of an option failed, of one hidden from help or of print mode's input
     /// format: `message` on stderr, nothing on stdout, and `status`. With `set_up`, the comparator
     /// checks after start-up has set up its temporary directory.
@@ -412,6 +416,12 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
         // The version query wins over help in either order and over the operands around it.
         Some(args) if parses_version(args) => version(false),
         Some(["--help" | "-h"]) => Ok(Invocation::Help),
+        // The root has a prompt action, so the parser adds no `help [command]`: `help` is the
+        // prompt and a second word, even a command's name, is dropped (fixtures/cli/
+        // help-command.json).
+        Some(["help"] | ["help", _]) if !args[1..].iter().any(|word| word.starts_with('-')) => {
+            help_prompt()
+        }
         // The root fast paths answer before the debug log starts (fixtures/print/
         // debug-to-stderr.json, the root queries).
         Some(["--debug-to-stderr" | "-d2e", "--version"]) => version(false),
@@ -813,6 +823,17 @@ fn mcp_path<'a>(
     }
     *path = Some(value.to_owned());
     Ok(())
+}
+
+/// The root prompt `help` with print mode's defaults.
+fn help_prompt() -> Result<Invocation, UsageError> {
+    match print(&["-p"])? {
+        Invocation::Print(mut options) => {
+            options.prompt = Some("help".to_owned());
+            Ok(Invocation::RootPrompt(options))
+        }
+        other => Ok(other),
+    }
 }
 
 /// Print options may come before or after the prompt. The comparator registers `-p, --print`
