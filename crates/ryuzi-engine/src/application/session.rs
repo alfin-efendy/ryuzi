@@ -91,7 +91,7 @@ pub trait Journal: Send {
         self.append(record)
     }
 
-    /// Store the shell mode with the prompt, under the same checksum and parent.
+    /// Store the permission mode with the prompt, under the same checksum and parent.
     fn append_prompt(&mut self, record: &Record, _mode: Option<Mode>) -> Result<(), String> {
         self.append(record)
     }

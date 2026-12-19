@@ -183,7 +183,6 @@ fn print_inputs(trusted: bool, plugins: &Inventory) -> Inputs<'_> {
         },
         provider_access: Box::new(|| Ok(access(Vec::new()))),
         journal: None,
-        record_prompt_mode: false,
         fail_sub_agent_calls: true,
     }
 }
@@ -614,20 +613,6 @@ fn strict_servers_declare_nothing_and_a_background_start_starts_nothing() {
     assert_eq!(notices, []);
 }
 
-#[test]
-fn print_modes_session_counts_saved_results_and_leaves_the_mode_out_of_its_prompts() {
-    let files = Files::default();
-    let plugins = Inventory::default();
-    let (session, _) = open(
-        print_inputs(true, &plugins),
-        ClientCapabilities::none(),
-        Bare,
-        &mut files.ports(&mut Servers::default()),
-    )
-    .unwrap();
-    assert!(!session.record_prompt_mode);
-}
-
 /// What a journal was given: its records and the recipient it was bound to.
 #[derive(Default)]
 struct Log {
@@ -772,7 +757,7 @@ fn replacing_the_chat_starts_no_tool_server_again() {
 
 /// The shell's launch inputs in `WORKSPACE`, as the shell gives them: a trusted Workspace, the
 /// agents of installed plugins, no saved-output discard, its tool servers started later, a Chat
-/// with no Provider and no Model option, and the prompt's mode record on.
+/// with no Provider and no Model option.
 fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
     Inputs {
         entrypoint: Entrypoint::Shell,
@@ -804,13 +789,12 @@ fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
             None,
         ),
         journal: None,
-        record_prompt_mode: true,
         fail_sub_agent_calls: false,
     }
 }
 
 /// The shell's Session offers the question and plan tools, and a Bash call its policy asks about
-/// becomes a permission question. It records the mode with each prompt.
+/// becomes a permission question.
 #[test]
 fn the_shells_session_offers_the_question_tools_and_asks_about_an_asking_bash_call() {
     let files = Files::default();
@@ -823,7 +807,6 @@ fn the_shells_session_offers_the_question_tools_and_asks_about_an_asking_bash_ca
     )
     .unwrap();
     assert_eq!(notices, []);
-    assert!(session.record_prompt_mode);
     let mut actions = session.actions.lock().unwrap();
     let listed = names(&actions);
     for name in [question::SPEC.name, "EnterPlanMode", "ExitPlanMode"] {

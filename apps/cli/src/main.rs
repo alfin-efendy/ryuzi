@@ -319,7 +319,6 @@ fn main() -> ExitCode {
                 },
                 provider_access: Box::new(provider_access),
                 journal,
-                record_prompt_mode: false,
                 fail_sub_agent_calls: true,
             };
             let effects = Local::new(|name| env::var(name).ok(), true);

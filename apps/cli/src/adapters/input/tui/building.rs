@@ -580,7 +580,6 @@ pub(super) fn session<P: Profile>(
             public: public(),
         },
         journal: None,
-        record_prompt_mode: true,
         fail_sub_agent_calls: false,
     };
     let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(environment, false));
@@ -612,7 +611,6 @@ pub(super) fn session<P: Profile>(
     let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
     let inputs = driver::Inputs {
-        record_prompt_mode: assembled.record_prompt_mode,
         fail_sub_agent_calls: assembled.fail_sub_agent_calls,
     };
     let mut conversation = conversation(chat, selected, pin, save)

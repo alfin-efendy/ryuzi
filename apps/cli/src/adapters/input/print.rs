@@ -729,7 +729,6 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     // inputs and prices the Session's requests with the user's table.
     let turns = Handle::new(TURNS);
     turns.follow(driver::Inputs {
-        record_prompt_mode: run.session.record_prompt_mode,
         fail_sub_agent_calls: run.session.fail_sub_agent_calls,
     });
     turns.price_with(prices);

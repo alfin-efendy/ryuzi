@@ -154,14 +154,12 @@ pub struct Options {
     pub defer_background_ends: bool,
 }
 
-/// What the driver follows of the Session's launch inputs: whether a prompt's record carries
-/// the permission mode (D9). The shell records the mode; print mode leaves it out.
+/// What the driver follows of the Session's launch inputs (D9).
 /// `fail_sub_agent_calls` says how a failed sub-agent request other than an interrupt ends: as
 /// the failure of the sub-agent's call, and the Turn goes on, as in print mode, or as the
 /// Turn's error, as in the shell (D55).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Inputs {
-    pub record_prompt_mode: bool,
     pub fail_sub_agent_calls: bool,
 }
 
@@ -935,9 +933,8 @@ fn run<E: Effects>(
         }
         if let Some(journal) = &journal {
             let mut journal = journal.lock().unwrap_or_else(|p| p.into_inner());
-            let recorded_mode = inputs.record_prompt_mode.then_some(mode);
             journal
-                .prompt_message(&attached, &recorded, &outgoing.model(), recorded_mode)
+                .prompt_message(&attached, &recorded, &outgoing.model(), Some(mode))
                 .map_err(PromptFailure::Journal)?;
             for note in &notes {
                 journal.message(note).map_err(PromptFailure::Journal)?;
