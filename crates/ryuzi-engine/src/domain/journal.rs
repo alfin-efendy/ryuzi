@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::action::{Content, Outcome, ToolResult, ToolUse};
-use super::context::RestoredSkills;
+use super::context::{Attachment, Count, Reading, RestoredSkills};
 use super::permission::Mode;
 use super::session::{ContextAnchor, Message};
 
@@ -356,9 +356,12 @@ fn project(
     let mut skills = RestoredSkills::default();
     let mut starts = Starts::new();
     let mut prefix = false;
+    // A compaction's restored reads stay before the next prompt, unlike a prompt's own files.
+    let mut restored = None;
     for (id, record) in records.iter().enumerate() {
         let message = match record {
             Record::RewindSummary(boundary) => {
+                restored = None;
                 boundary.apply(&mut history, &mut starts);
                 prefix |= boundary.before;
                 continue;
@@ -366,6 +369,7 @@ fn project(
             Record::Message(Message::Summary(summary)) => {
                 skills.collect_loads(&history);
                 compact(&mut history, summary.clone());
+                restored = history.len().checked_sub(1);
                 starts.clear();
                 prefix = false;
                 continue;
@@ -429,10 +433,9 @@ fn project(
         };
         let prompt = matches!(record, Record::Prompt { .. });
         if prompt || matches!(message, Message::User(_) | Message::ExpandedPrompt { .. }) {
-            starts.insert(
-                id,
-                history.len() - usize::from(matches!(history.last(), Some(Message::Attached(_)))),
-            );
+            let attached = matches!(history.last(), Some(Message::Attached(_)))
+                && restored.take() != Some(history.len() - 1);
+            starts.insert(id, history.len() - usize::from(attached));
         }
         if prompt {
             super::session::push_prompt(&mut history, message);
@@ -470,7 +473,7 @@ pub fn compact(history: &mut Vec<Message>, summary: String) {
     history.push(Message::Summary(summary));
     history.extend(last);
     if !restored.is_empty() {
-        history.push(Message::UserBlocks(restored));
+        history.push(Message::Attached(restored));
     }
 }
 
@@ -492,11 +495,12 @@ pub fn completed_tool_reply(history: &[Message]) -> bool {
     text_reply && paired_tool_tail(earlier).is_some()
 }
 
-/// Rebuild the Read attachments from the completed calls and their recorded results.
-/// The newest successful read of each file supplies its text without repeating the Action.
-fn restored_reads(history: &[Message]) -> Vec<Content> {
+/// Rebuild the Read attachments from the completed calls and their recorded results, as a
+/// prompt's mentioned files are attached (followup/manual-tool, request 8). The newest
+/// successful read of each file supplies its text without repeating the Action.
+fn restored_reads(history: &[Message]) -> Vec<Attachment> {
     let mut calls = HashMap::new();
-    let mut files = Vec::new();
+    let mut files: Vec<Attachment> = Vec::new();
     for message in history {
         match message {
             Message::AssistantBlocks(blocks) => {
@@ -505,7 +509,15 @@ fn restored_reads(history: &[Message]) -> Vec<Content> {
                     _ => None,
                 }) {
                     if let Some(path) = call.file_path() {
-                        calls.insert(call.id.as_str(), path);
+                        let number = |key: &str| call.input.get(key)?.as_f64().map(Count);
+                        let reading = match (number("offset"), number("limit")) {
+                            (None, None) => Reading::Whole,
+                            (offset, limit) => Reading::Lines {
+                                offset: offset.unwrap_or(Count(1.0)),
+                                limit: limit.unwrap_or(Count(f64::INFINITY)),
+                            },
+                        };
+                        calls.insert(call.id.as_str(), (path, reading));
                     }
                 }
             }
@@ -519,9 +531,13 @@ fn restored_reads(history: &[Message]) -> Vec<Content> {
                     }
                     _ => None,
                 }) {
-                    if let Some(path) = calls.remove(result.tool_use_id.as_str()) {
-                        files.retain(|(previous, _)| *previous != path);
-                        files.push((path, result.content.as_str()));
+                    if let Some((path, reading)) = calls.remove(result.tool_use_id.as_str()) {
+                        files.retain(|file| file.path.as_os_str() != path);
+                        files.push(Attachment {
+                            path: path.into(),
+                            reading,
+                            numbered: result.content.clone(),
+                        });
                     }
                 }
             }
@@ -529,13 +545,6 @@ fn restored_reads(history: &[Message]) -> Vec<Content> {
         }
     }
     files
-        .into_iter()
-        .map(|(_, content)| {
-            Content::Text(super::turn::reminder(&format!(
-                "The Read tool returned:\n{content}"
-            )))
-        })
-        .collect()
 }
 
 /// The assistant call and its complete results, with any subsequent system notes.
@@ -668,6 +677,49 @@ mod tests {
 
     fn text(text: &str) -> Content {
         Content::Text(text.into())
+    }
+
+    /// followup/manual-tool/run-1, request 8: after the kept reply, the file the conversation
+    /// read comes back as a Read call in a message of its own, then its result, which joins the
+    /// next prompt. The next prompt starts after it.
+    #[test]
+    fn compaction_restores_a_finished_read_as_an_attachment_before_the_next_prompt() {
+        let mut input = Map::new();
+        input.insert("file_path".into(), "D:\\ws\\notes.txt".into());
+        let read = Content::ToolUse(ToolUse {
+            id: "r1".into(),
+            name: "Read".into(),
+            input,
+        });
+        let records = vec![
+            prompt("Read notes.txt"),
+            reply(vec![read]),
+            results(vec![Content::ToolResult(ToolResult::ran(
+                "r1",
+                "1\tTOOL-CONTENT\n2\t",
+                Some(false),
+            ))]),
+            reply(vec![text("TOOL-DONE")]),
+            Record::Message(Message::Summary("Summary".into())),
+            prompt("After"),
+            reply(vec![text("AFTER-DONE")]),
+        ];
+        let reopened = reopen(records);
+        assert_eq!(
+            reopened.history,
+            [
+                Message::Summary("Summary".into()),
+                Message::AssistantBlocks(vec![text("TOOL-DONE")]),
+                Message::Attached(vec![crate::domain::context::Attachment {
+                    path: "D:\\ws\\notes.txt".into(),
+                    reading: crate::domain::context::Reading::Whole,
+                    numbered: "1\tTOOL-CONTENT\n2\t".into(),
+                }]),
+                Message::User("After".into()),
+                Message::AssistantBlocks(vec![text("AFTER-DONE")]),
+            ]
+        );
+        assert_eq!(reopened.starts.get(&5), Some(&3));
     }
 
     #[test]

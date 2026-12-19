@@ -1608,6 +1608,15 @@ fn compact_after_read_restores_the_attachment_on_resume() {
             .contains("SUMMARY-MARKER"));
         assert_eq!(messages[2]["role"], "assistant");
         assert!(messages[2]["content"].to_string().contains("TOOL-DONE"));
+        // followup/manual-tool request 8: the Read call in a user message of its own.
+        assert_eq!(messages[3]["role"], "user");
+        let call = messages[3]["content"].to_string();
+        assert!(
+            call.contains("The Read tool was called with this input:")
+                && call.contains("notes.txt")
+                && !call.contains("TOOL-CONTENT"),
+            "restored call: {call}"
+        );
         let blocks: Vec<_> = messages
             .iter()
             .filter(|message| message["role"] == "user")
