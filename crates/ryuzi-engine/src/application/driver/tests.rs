@@ -318,6 +318,7 @@ fn name(event: &Event) -> String {
         Event::StopBlock(text) => format!("StopBlock({text})"),
         Event::StopCapped(text) => format!("StopCapped({text})"),
         Event::Hook(hook) => format!("Hook({})", hook.name),
+        Event::ToolUseSummary { summary, .. } => format!("ToolUseSummary({summary})"),
         Event::End { .. } => "End".into(),
     }
 }
