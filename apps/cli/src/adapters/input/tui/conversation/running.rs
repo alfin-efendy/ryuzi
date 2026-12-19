@@ -872,13 +872,15 @@ impl Call {
     }
 
     /// The rows of the call's group while the Turn runs, its first two cells blinking at `now`
-    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json, bash-prompt-deny-120x40.json).
+    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json, bash-prompt-deny-120x40.json),
+    /// or held at '● ' when `still` (reduced-motion-120x40.json).
     pub(super) fn rows(
         &self,
         now: Instant,
         cancel: &Cancel,
         width: usize,
         batch: bool,
+        still: bool,
     ) -> Vec<String> {
         let shown = now.saturating_duration_since(self.started);
         if self.tool == "Agent" && self.phase == Phase::Running {
@@ -886,10 +888,7 @@ impl Call {
             rows.extend(self.agent_calls.iter().map(|line| format!("  ⎿  {line}")));
             return rows;
         }
-        let blink = match (shown.as_millis() / BLINK.as_millis()) % 2 {
-            0 => "● ",
-            _ => "  ",
-        };
+        let blink = super::bullet(shown, still);
         if let Some(server) = &self.server {
             if let Some(result) = &self.result {
                 return Entry::Answered {

@@ -749,6 +749,23 @@ pub fn project_values(workspace: &Path) -> ProjectValues {
         .unwrap_or_default()
 }
 
+/// Whether `prefersReducedMotion` is true in the local, project or user settings file, the first
+/// file that sets it as true or false deciding. Unset, it is false
+/// (fixtures/terminal/reduced-motion-120x40.json).
+pub fn reduced_motion(workspace: &Path) -> bool {
+    let project = workspace.join(".ryuzi");
+    [
+        Some(project.join("settings.local.json")),
+        Some(project.join("settings.json")),
+        user_settings_file(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|file| serde_json::from_slice::<Value>(&fs::read(file).ok()?).ok())
+    .find_map(|settings| settings["prefersReducedMotion"].as_bool())
+    .unwrap_or(false)
+}
+
 /// The `model` setting of the local settings file of `workspace`, `.ryuzi/settings.local.json`,
 /// of its project settings file and of the user settings file, in that order. A missing,
 /// unreadable or invalid file, and a value that is not a string, set nothing.

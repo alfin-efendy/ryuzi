@@ -1,0 +1,1537 @@
+{
+  "case": "reduced-motion-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "d99271c4-2944-4a4b-b250-6dc8be4d5705",
+  "platform": "Windows",
+  "host": "conpty-capture with WT_SESSION set, on the inbox Windows pseudo console (conhost). Rows come from the capture's screen model.",
+  "comparator": {
+    "product": "Claude Code",
+    "version": "2.1.337",
+    "sha256": "22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "A Turn whose reply is held 9 s, then a Turn that runs a Bash call of about 11 s, snapshotted every 250 ms, with prefersReducedMotion false and true. With it false the spinner glyph changes from one snapshot to the next and the running call's bullet blinks; with it true the spinner glyph is a fixed '●' and the call's bullet stays. The spinner's verb, its counters, the call's seconds and the tip row are drawn the same in both.",
+  "conditions": [
+    "Pin 22c67de30d21ccd5. One interactive launch per variant with a fresh home, profile, app data and temporary directory, under the harness of the comparator's probe folder. The profile is onboarded, the dummy key approved and {ws} trusted. The loopback mock (driver/pymock.py) receives the requests; both proxy variables name a dead loopback port. No inherited environment: the Windows system variables, a PATH limited to the system folders, HOME and USERPROFILE at {home}, CLAUDE_CONFIG_DIR={profile}, ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 and WT_SESSION={wtSession}. TZ is not set.",
+    "{profile}\\settings.json holds each variant's userSettings. The default renderer (alternate screen) unless userSettings names tui default, the classic renderer.",
+    "{ws}\\.claude\\settings.local.json allows Bash(ping:*).",
+    "Steps: wait for the composer as message-timestamps-120x40.json does, 1500 ms, snapshot 'start'. Type 'Hold on.', Enter ('submit-held'), wait for 'Hold on.', then 24 steps of 250 ms each ('held-00' to 'held-23'), each with a snapshot. Wait for RM-HELD-DONE. Type 'Run it.', Enter ('submit-tool'), wait for 'ping', then 36 steps of 250 ms each ('tool-00' to 'tool-35'). Wait for RM-TOOL-DONE, Ctrl+C twice, wait for the exit.",
+    "A key step and a wait step end once the output has been quiet for 400 ms, or after 4 s: with the spinner moving (false) they took about 4 s, with it still (true) under half a second. msAfterSubmit counts from the Enter step's end."
+  ],
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "driver/pymock.py",
+    "args": "The queue for claude-opus-5-5: RM-HELD-DONE sent 9000 ms after its request arrived; a Bash call 'ping -n 12 127.0.0.1' (description 'Ping the loopback'); RM-TOOL-DONE. Requests of other kinds get ok."
+  },
+  "variants": [
+    {
+      "variant": "false",
+      "runs": [
+        "rm-false/run-2"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "prefersReducedMotion": false
+      },
+      "note": "prefersReducedMotion false: the spinner glyph runs through · ✢ * ✶ ✻ ✽ and back; the running tool call's first two cells blink between '● ' and two spaces.",
+      "heldTurn": [
+        {
+          "step": "submit-held",
+          "msAfterSubmit": 0,
+          "spinner": {
+            "row": 34,
+            "glyph": "✽",
+            "text": "✽ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "wait-held",
+          "msAfterSubmit": 1008,
+          "spinner": {
+            "row": 34,
+            "glyph": "·",
+            "text": "· {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-00",
+          "msAfterSubmit": 1276,
+          "spinner": {
+            "row": 34,
+            "glyph": "*",
+            "text": "* {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-01",
+          "msAfterSubmit": 1529,
+          "spinner": {
+            "row": 34,
+            "glyph": "✻",
+            "text": "✻ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-02",
+          "msAfterSubmit": 1796,
+          "spinner": {
+            "row": 34,
+            "glyph": "✽",
+            "text": "✽ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-03",
+          "msAfterSubmit": 2063,
+          "spinner": {
+            "row": 34,
+            "glyph": "✻",
+            "text": "✻ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-04",
+          "msAfterSubmit": 2316,
+          "spinner": {
+            "row": 34,
+            "glyph": "*",
+            "text": "* {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-05",
+          "msAfterSubmit": 2569,
+          "spinner": {
+            "row": 34,
+            "glyph": "✢",
+            "text": "✢ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-06",
+          "msAfterSubmit": 2836,
+          "spinner": {
+            "row": 34,
+            "glyph": "·",
+            "text": "· {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-07",
+          "msAfterSubmit": 3087,
+          "spinner": {
+            "row": 34,
+            "glyph": "✢",
+            "text": "✢ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-08",
+          "msAfterSubmit": 3354,
+          "spinner": {
+            "row": 34,
+            "glyph": "✶",
+            "text": "✶ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-09",
+          "msAfterSubmit": 3607,
+          "spinner": {
+            "row": 34,
+            "glyph": "✻",
+            "text": "✻ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-10",
+          "msAfterSubmit": 3860,
+          "spinner": {
+            "row": 34,
+            "glyph": "✽",
+            "text": "✽ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-11",
+          "msAfterSubmit": 4113,
+          "spinner": {
+            "row": 34,
+            "glyph": "✻",
+            "text": "✻ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-12",
+          "msAfterSubmit": 4365,
+          "spinner": {
+            "row": 34,
+            "glyph": "*",
+            "text": "* {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-13",
+          "msAfterSubmit": 4621,
+          "spinner": {
+            "row": 34,
+            "glyph": "✢",
+            "text": "✢ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-14",
+          "msAfterSubmit": 4879,
+          "spinner": {
+            "row": 34,
+            "glyph": "·",
+            "text": "· {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-15",
+          "msAfterSubmit": 5137,
+          "spinner": {
+            "row": 34,
+            "glyph": "✢",
+            "text": "✢ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-16",
+          "msAfterSubmit": 5404,
+          "spinner": {
+            "row": 34,
+            "glyph": "✶",
+            "text": "✶ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-17",
+          "msAfterSubmit": 5656,
+          "spinner": {
+            "row": 34,
+            "glyph": "✽",
+            "text": "✽ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-18",
+          "msAfterSubmit": 5922,
+          "spinner": {
+            "row": 34,
+            "glyph": "✽",
+            "text": "✽ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-19",
+          "msAfterSubmit": 6189,
+          "spinner": {
+            "row": 34,
+            "glyph": "✻",
+            "text": "✻ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-20",
+          "msAfterSubmit": 6441,
+          "spinner": {
+            "row": 34,
+            "glyph": "✢",
+            "text": "✢ {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-21",
+          "msAfterSubmit": 6707,
+          "spinner": {
+            "row": 34,
+            "glyph": "·",
+            "text": "· {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-22",
+          "msAfterSubmit": 6970,
+          "spinner": {
+            "row": 34,
+            "glyph": "·",
+            "text": "· {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-23",
+          "msAfterSubmit": 7223,
+          "spinner": {
+            "row": 34,
+            "glyph": "*",
+            "text": "* {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "wait-held-done",
+          "msAfterSubmit": 8639,
+          "styles": []
+        },
+        {
+          "step": "held-done-idle",
+          "msAfterSubmit": 10154,
+          "styles": []
+        },
+        {
+          "step": "held-done",
+          "msAfterSubmit": 10566,
+          "styles": []
+        }
+      ],
+      "toolTurn": [
+        {
+          "step": "submit-tool",
+          "msAfterSubmit": 0,
+          "spinner": {
+            "row": 33,
+            "glyph": "✢",
+            "text": "✢ {verb}… (4s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "  Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "wait-tool",
+          "msAfterSubmit": 4014,
+          "spinner": {
+            "row": 33,
+            "glyph": "✢",
+            "text": "✢ {verb}… (8s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "  Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-00",
+          "msAfterSubmit": 4288,
+          "spinner": {
+            "row": 33,
+            "glyph": "✶",
+            "text": "✶ {verb}… (8s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-01",
+          "msAfterSubmit": 4554,
+          "spinner": {
+            "row": 33,
+            "glyph": "✻",
+            "text": "✻ {verb}… (8s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-02",
+          "msAfterSubmit": 4807,
+          "spinner": {
+            "row": 33,
+            "glyph": "✽",
+            "text": "✽ {verb}… (8s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "  Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-03",
+          "msAfterSubmit": 5071,
+          "spinner": {
+            "row": 33,
+            "glyph": "✻",
+            "text": "✻ {verb}… (9s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "  Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-04",
+          "msAfterSubmit": 5337,
+          "spinner": {
+            "row": 33,
+            "glyph": "*",
+            "text": "* {verb}… (9s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-05",
+          "msAfterSubmit": 5604,
+          "spinner": {
+            "row": 33,
+            "glyph": "✢",
+            "text": "✢ {verb}… (9s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-06",
+          "msAfterSubmit": 5871,
+          "spinner": {
+            "row": 33,
+            "glyph": "·",
+            "text": "· {verb}… (9s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "  Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-07",
+          "msAfterSubmit": 6124,
+          "spinner": {
+            "row": 33,
+            "glyph": "✢",
+            "text": "✢ {verb}… (10s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "  Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-08",
+          "msAfterSubmit": 6390,
+          "spinner": {
+            "row": 33,
+            "glyph": "✻",
+            "text": "✻ {verb}… (10s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "  Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-09",
+          "msAfterSubmit": 6657,
+          "spinner": {
+            "row": 33,
+            "glyph": "✽",
+            "text": "✽ {verb}… (10s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-10",
+          "msAfterSubmit": 6918,
+          "spinner": {
+            "row": 33,
+            "glyph": "✽",
+            "text": "✽ {verb}… (10s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-11",
+          "msAfterSubmit": 7176,
+          "spinner": {
+            "row": 33,
+            "glyph": "✶",
+            "text": "✶ {verb}… (11s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "  Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-12",
+          "msAfterSubmit": 7429,
+          "spinner": {
+            "row": 33,
+            "glyph": "✢",
+            "text": "✢ {verb}… (11s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "  Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-13",
+          "msAfterSubmit": 7695,
+          "spinner": {
+            "row": 33,
+            "glyph": "·",
+            "text": "· {verb}… (11s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-14",
+          "msAfterSubmit": 7962,
+          "styles": []
+        },
+        {
+          "step": "tool-15",
+          "msAfterSubmit": 8216,
+          "styles": []
+        },
+        {
+          "step": "tool-16",
+          "msAfterSubmit": 8469,
+          "styles": []
+        },
+        {
+          "step": "tool-17",
+          "msAfterSubmit": 8736,
+          "styles": []
+        },
+        {
+          "step": "tool-18",
+          "msAfterSubmit": 8989,
+          "styles": []
+        },
+        {
+          "step": "tool-19",
+          "msAfterSubmit": 9242,
+          "styles": []
+        },
+        {
+          "step": "tool-20",
+          "msAfterSubmit": 9496,
+          "styles": []
+        },
+        {
+          "step": "tool-21",
+          "msAfterSubmit": 9749,
+          "styles": []
+        },
+        {
+          "step": "tool-22",
+          "msAfterSubmit": 10014,
+          "styles": []
+        },
+        {
+          "step": "tool-23",
+          "msAfterSubmit": 10281,
+          "styles": []
+        },
+        {
+          "step": "tool-24",
+          "msAfterSubmit": 10537,
+          "styles": []
+        },
+        {
+          "step": "tool-25",
+          "msAfterSubmit": 10806,
+          "styles": []
+        },
+        {
+          "step": "tool-26",
+          "msAfterSubmit": 11071,
+          "styles": []
+        },
+        {
+          "step": "tool-27",
+          "msAfterSubmit": 11336,
+          "styles": []
+        },
+        {
+          "step": "tool-28",
+          "msAfterSubmit": 11592,
+          "styles": []
+        },
+        {
+          "step": "tool-29",
+          "msAfterSubmit": 11858,
+          "styles": []
+        },
+        {
+          "step": "tool-30",
+          "msAfterSubmit": 12111,
+          "styles": []
+        },
+        {
+          "step": "tool-31",
+          "msAfterSubmit": 12364,
+          "styles": []
+        },
+        {
+          "step": "tool-32",
+          "msAfterSubmit": 12616,
+          "styles": []
+        },
+        {
+          "step": "tool-33",
+          "msAfterSubmit": 12869,
+          "styles": []
+        },
+        {
+          "step": "tool-34",
+          "msAfterSubmit": 13122,
+          "styles": []
+        },
+        {
+          "step": "tool-35",
+          "msAfterSubmit": 13376,
+          "styles": []
+        },
+        {
+          "step": "wait-tool-done",
+          "msAfterSubmit": 13781,
+          "styles": []
+        },
+        {
+          "step": "tool-done-idle",
+          "msAfterSubmit": 15292,
+          "styles": []
+        },
+        {
+          "step": "tool-done",
+          "msAfterSubmit": 15704,
+          "styles": []
+        }
+      ],
+      "glyphsSeen": [
+        "*",
+        "·",
+        "✢",
+        "✶",
+        "✻",
+        "✽"
+      ],
+      "toolRowFirstCellsSeen": [
+        "  ",
+        "● "
+      ]
+    },
+    {
+      "variant": "true",
+      "runs": [
+        "rm-true/run-2"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "prefersReducedMotion": true
+      },
+      "note": "prefersReducedMotion true: the spinner glyph is a fixed ●; the running tool call's first two cells stay '● '.",
+      "heldTurn": [
+        {
+          "step": "submit-held",
+          "msAfterSubmit": 0,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "wait-held",
+          "msAfterSubmit": 411,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-00",
+          "msAfterSubmit": 665,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-01",
+          "msAfterSubmit": 918,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-02",
+          "msAfterSubmit": 1185,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-03",
+          "msAfterSubmit": 1438,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-04",
+          "msAfterSubmit": 1690,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-05",
+          "msAfterSubmit": 1958,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-06",
+          "msAfterSubmit": 2212,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-07",
+          "msAfterSubmit": 2464,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-08",
+          "msAfterSubmit": 2715,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-09",
+          "msAfterSubmit": 2969,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-10",
+          "msAfterSubmit": 3235,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-11",
+          "msAfterSubmit": 3487,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-12",
+          "msAfterSubmit": 3753,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-13",
+          "msAfterSubmit": 4019,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-14",
+          "msAfterSubmit": 4272,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-15",
+          "msAfterSubmit": 4525,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-16",
+          "msAfterSubmit": 4778,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-17",
+          "msAfterSubmit": 5045,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-18",
+          "msAfterSubmit": 5312,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-19",
+          "msAfterSubmit": 5579,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-20",
+          "msAfterSubmit": 5846,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-21",
+          "msAfterSubmit": 6113,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-22",
+          "msAfterSubmit": 6379,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "held-23",
+          "msAfterSubmit": 6644,
+          "spinner": {
+            "row": 34,
+            "glyph": "●",
+            "text": "● {verb}…"
+          },
+          "styles": []
+        },
+        {
+          "step": "wait-held-done",
+          "msAfterSubmit": 9062,
+          "styles": []
+        },
+        {
+          "step": "held-done-idle",
+          "msAfterSubmit": 10570,
+          "styles": []
+        },
+        {
+          "step": "held-done",
+          "msAfterSubmit": 10976,
+          "styles": []
+        }
+      ],
+      "toolTurn": [
+        {
+          "step": "submit-tool",
+          "msAfterSubmit": 0,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback"
+          },
+          "styles": []
+        },
+        {
+          "step": "wait-tool",
+          "msAfterSubmit": 405,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-00",
+          "msAfterSubmit": 670,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-01",
+          "msAfterSubmit": 936,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-02",
+          "msAfterSubmit": 1202,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-03",
+          "msAfterSubmit": 1469,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-04",
+          "msAfterSubmit": 1721,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-05",
+          "msAfterSubmit": 1974,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-06",
+          "msAfterSubmit": 2226,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-07",
+          "msAfterSubmit": 2478,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-08",
+          "msAfterSubmit": 2731,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-09",
+          "msAfterSubmit": 2996,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-10",
+          "msAfterSubmit": 3263,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-11",
+          "msAfterSubmit": 3518,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-12",
+          "msAfterSubmit": 3771,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-13",
+          "msAfterSubmit": 4027,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-14",
+          "msAfterSubmit": 4292,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-15",
+          "msAfterSubmit": 4545,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-16",
+          "msAfterSubmit": 4811,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-17",
+          "msAfterSubmit": 5065,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-18",
+          "msAfterSubmit": 5331,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-19",
+          "msAfterSubmit": 5584,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-20",
+          "msAfterSubmit": 5850,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-21",
+          "msAfterSubmit": 6117,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-22",
+          "msAfterSubmit": 6383,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-23",
+          "msAfterSubmit": 6636,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-24",
+          "msAfterSubmit": 6902,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-25",
+          "msAfterSubmit": 7168,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-26",
+          "msAfterSubmit": 7433,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-27",
+          "msAfterSubmit": 7700,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-28",
+          "msAfterSubmit": 7965,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-29",
+          "msAfterSubmit": 8228,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-30",
+          "msAfterSubmit": 8490,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-31",
+          "msAfterSubmit": 8745,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-32",
+          "msAfterSubmit": 8998,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-33",
+          "msAfterSubmit": 9264,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-34",
+          "msAfterSubmit": 9530,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "tool-35",
+          "msAfterSubmit": 9797,
+          "spinner": {
+            "row": 33,
+            "glyph": "●",
+            "text": "● {verb}… (0s · ↓ 5 tokens)"
+          },
+          "toolRow": {
+            "row": 18,
+            "text": "● Pinging the loopback · {seconds}s"
+          },
+          "styles": []
+        },
+        {
+          "step": "wait-tool-done",
+          "msAfterSubmit": 11823,
+          "styles": []
+        },
+        {
+          "step": "tool-done-idle",
+          "msAfterSubmit": 13334,
+          "styles": []
+        },
+        {
+          "step": "tool-done",
+          "msAfterSubmit": 13740,
+          "styles": []
+        }
+      ],
+      "glyphsSeen": [
+        "●"
+      ],
+      "toolRowFirstCellsSeen": [
+        "● "
+      ]
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "stepFailures": []
+  },
+  "normalizations": [
+    "{verb} replaces the spinner's verb and {seconds} the call's seconds: individual observations.",
+    "Rows are zero-based. styles lists [row, first column, cells, style] on rows 9-35 of each snapshot; it held none (NO_COLOR=1), so a colour shimmer of the spinner's verb is not observable here."
+  ],
+  "coverage": "One run per variant, two launches, both exited 0 with no step failure, no leftover process and no non-loopback connection. prefersReducedMotion unset is the existing spinner recording (turn-spinner-row-120x40.json). Colour (the verb's shimmer) is not covered: the harness runs with NO_COLOR=1. The thinking row's blink, the screen-reader mode and 80x24 are not covered."
+}

@@ -525,6 +525,7 @@ pub(super) fn session<P: Profile>(
     let mut conversation = conversation(chat, selected, pin, save)
         .with_fallback(fallback)
         .with_effort(launch.models.effort)
+        .with_reduced_motion(settings::reduced_motion(&workspace))
         .with_actions(assembled.actions, rule_saver(&workspace))
         .with_attach(Box::new(move |prompt| {
             files::attachments(prompt, &mentioned)
