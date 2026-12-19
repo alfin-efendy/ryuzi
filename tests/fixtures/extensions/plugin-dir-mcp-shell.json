@@ -1,0 +1,147 @@
+{
+  "case": "plugin-dir-mcp-shell",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "comparator": "Claude Code 2.1.337 (sha256 pin 22c67de30d21ccd5)",
+  "host": "conpty-capture, 120x40; trusted synthetic profile, loopback harness mock Provider, dummy key",
+  "contributions": {
+    "c10-plugin/.claude-plugin/plugin.json": {
+      "name": "c10-plugin",
+      "version": "0.0.1",
+      "description": "C10 probe plugin"
+    },
+    "c10-plugin/.mcp.json": {
+      "mcpServers": {
+        "c10-peer": {
+          "command": "${CLAUDE_PLUGIN_ROOT}/bin/mcp-peer.exe",
+          "args": [
+            "--name",
+            "c10-peer",
+            "--log",
+            "${CLAUDE_PLUGIN_ROOT}/../c10-peer.jsonl"
+          ]
+        }
+      }
+    },
+    "c10-plugin/bin/mcp-peer.exe": "tools/mcp-peer, one echo tool"
+  },
+  "argv": [
+    "--plugin-dir",
+    "./c10-plugin"
+  ],
+  "steps": [
+    "Wait for composer and startup to settle",
+    "Submit /mcp and snapshot panel",
+    "Escape",
+    "Submit Reply with one line. and wait for PLUGIN-DONE",
+    "Ctrl+C twice"
+  ],
+  "panel": {
+    "rows": [
+      {
+        "row": 31,
+        "text": "  MCP servers"
+      },
+      {
+        "row": 32,
+        "text": "  1 server"
+      },
+      {
+        "row": 33,
+        "text": ""
+      },
+      {
+        "row": 34,
+        "text": "    Plugin MCPs (/plugin to manage)"
+      },
+      {
+        "row": 35,
+        "text": "  ❯ ✔ plugin:c10-plugin:c10-peer   1 tool"
+      },
+      {
+        "row": 36,
+        "text": ""
+      },
+      {
+        "row": 37,
+        "text": "  Learn more: https://code.claude.com/docs/en/mcp"
+      },
+      {
+        "row": 38,
+        "text": ""
+      },
+      {
+        "row": 39,
+        "text": "  Enter to view · Esc to close"
+      }
+    ],
+    "server": {
+      "name": "plugin:c10-plugin:c10-peer",
+      "status": "connected",
+      "tools": 1
+    }
+  },
+  "request": {
+    "model": "claude-opus-5-5",
+    "toolsOffered": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+    ],
+    "deferredToolsInclude": [
+      "mcp__plugin_c10-plugin_c10-peer__echo"
+    ],
+    "deferredAnnouncement": {
+      "text": "<comparator prose>",
+      "length": 10893
+    },
+    "system": [
+      {
+        "text": "<comparator prose>",
+        "length": 70
+      },
+      {
+        "text": "<comparator prose>",
+        "length": 57
+      },
+      {
+        "text": "<comparator prose>",
+        "length": 7400
+      }
+    ],
+    "notes": "The first network request is auxiliary (Haiku, no tools). The first Turn request uses Opus and advertises the plugin tool in the deferred-tools announcement."
+  },
+  "mcpServerProcess": {
+    "methodsIn": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+    ],
+    "environmentNamesInclude": [
+      "CLAUDECODE",
+      "CLAUDE_CODE_ENTRYPOINT",
+      "CLAUDE_PLUGIN_DATA",
+      "CLAUDE_PLUGIN_ROOT",
+      "CLAUDE_PROJECT_DIR"
+    ]
+  },
+  "exitCode": 0,
+  "stepFailures": [],
+  "leftoverProcesses": [],
+  "nonLoopback": [],
+  "coverage": "One shell run. Strict configuration, marketplace plugins and remote plugin servers were not measured."
+}
