@@ -240,24 +240,20 @@ impl Theme {
 
     /// The frame follows the picker, including unsaved edits, or the saved theme.
     pub fn colours(&self, preview: Option<Previewed<'_>>) -> Colours {
-        // Only built-in themes retain their recorded transcript diff colours at level zero.
-        let custom = |theme: &Custom| (self.level != Level::None).then(|| custom_palette(theme));
         let mut palette = match preview.unwrap_or(Previewed::Theme(self.setting())) {
-            Previewed::Custom(theme) => custom(theme),
+            Previewed::Custom(theme) => custom_palette(theme),
             Previewed::Theme(value) => match self.custom(value) {
-                Some(theme) => custom(theme),
-                None => Some(*palette(value, self.colorfgbg.as_deref())),
+                Some(theme) => custom_palette(theme),
+                None => *palette(value, self.colorfgbg.as_deref()),
             },
         };
         // The recorded transcript styles are for highlighted diffs only. The picker
         // has its own plain diff backgrounds when highlighting is disabled.
         if self.syntax.off() {
-            if let Some(palette) = &mut palette {
-                palette.transcript = None;
-            }
+            palette.transcript = None;
         }
         Colours {
-            palette,
+            palette: Some(palette),
             level: self.level,
             struck: self.struck,
         }
@@ -461,7 +457,11 @@ struct TranscriptDiff {
 impl TranscriptDiff {
     /// Override both the sign and the line, retaining their recorded foregrounds.
     fn background(&mut self, sign: usize, colour: Color) {
-        for styles in [&mut self.true_colour, &mut self.palette_256] {
+        // The transcript also uses the indexed styles at level zero.
+        for (styles, colour) in [
+            (&mut self.true_colour, colour),
+            (&mut self.palette_256, palette_256(colour)),
+        ] {
             for style in &mut styles[sign..sign + 2] {
                 *style = style.bg(colour);
             }
@@ -1251,7 +1251,7 @@ impl Palette {
 
 /// Paints the rows of `area` by their `roles` and the reply cells' `marks` in `colours`: the
 /// palette's colours with colours, in the 256-colour palette at that level, and the transcript's
-/// built-in diff rows at every level. The composer's rules take the Session colour `bar`.
+/// diff rows at every level. The composer's rules take the Session colour `bar`.
 pub(super) fn paint(
     buf: &mut Buffer,
     area: Rect,
@@ -1273,7 +1273,7 @@ pub(super) fn paint(
         };
         paint_diff(buf, area, roles, styles);
     }
-    // Include panel swatches and custom diff backgrounds in the final conversion.
+    // Include panel swatches in the final conversion.
     if colours.level == Level::Palette256 {
         for cell in &mut buf.content {
             cell.fg = palette_256(cell.fg);
@@ -1682,7 +1682,7 @@ mod tests {
         for (level, red, blue) in [
             (Level::TrueColour, rgb(0xff0000), rgb(0x0000ff)),
             (Level::Palette256, Color::Indexed(196), Color::Indexed(21)),
-            (Level::None, Color::Reset, Color::Reset),
+            (Level::None, Color::Indexed(196), Color::Indexed(21)),
         ] {
             let buf = paint_custom(level);
             for x in [8, 9, 32] {
@@ -1693,11 +1693,21 @@ mod tests {
     }
 
     #[test]
-    fn custom_no_colour_leaves_the_whole_frame_uncoloured() {
-        assert!(paint_custom(Level::None)
-            .content
-            .iter()
-            .all(|cell| cell.fg == Color::Reset && cell.bg == Color::Reset));
+    fn custom_no_colour_keeps_only_indexed_transcript_diffs() {
+        let buf = paint_custom(Level::None);
+        for y in 0..5 {
+            for x in 0..40 {
+                let expected = match (y, x) {
+                    (3, 5..=8) => (Color::Indexed(167), Color::Indexed(21)),
+                    (3, 9..=32) => (Color::Indexed(231), Color::Indexed(21)),
+                    (4, 5..=8) => (Color::Indexed(77), Color::Indexed(196)),
+                    (4, 9..=32) => (Color::Indexed(231), Color::Indexed(196)),
+                    _ => (Color::Reset, Color::Reset),
+                };
+                let cell = &buf[(x, y)];
+                assert_eq!((cell.fg, cell.bg), expected, "({x}, {y})");
+            }
+        }
     }
 
     #[test]
