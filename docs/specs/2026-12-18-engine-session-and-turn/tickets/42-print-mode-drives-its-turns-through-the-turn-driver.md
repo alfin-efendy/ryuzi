@@ -35,7 +35,7 @@ Consumes (exists at this ticket's base):
 - Turn options gain a fallback Model, and events gain the fallback notice, the Stop-hook block and the hook events print mode writes in `stream-json` (from 41)
 - Two Session inputs the driver follows: whether saved tool-server results are counted, and whether the prompt record carries the permission mode. (from 41)
 - A Session call that runs the Session's SessionStart hooks for a source (startup, resume or clear), on the client's thread. (from 38)
-- Driver events for the background task ends the Turn takes up and the background task starts, with the information print mode records today. `Event::Stopped` carries the whole `Background`. (from 53)
+- Driver events for the background task ends the Turn takes up and the background task starts, with the information print mode records today. (from 53)
 - A debug request hook in the Environment, called before each request with the dispatch destination. (from 53)
 - The final Model with the Turn's end event, including the Model that answered after a Combo or a fallback. (from 53)
 - A Session call that charges a client's own request to the Session's running total, using the answering Model and its usage. (from 53)

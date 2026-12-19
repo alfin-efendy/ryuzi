@@ -3,10 +3,10 @@ id: engine-session-and-turn/00
 type: epic
 title: "Engine Session and Turn: one engine opens a Session and drives a Turn for print mode and the shell"
 status: in-progress
-approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: ticket 40's pricing path after the move, 39-41 done)"
-approved_digest: "sha256:bf35f8653770aebe4da7f71ec8de59fbd7c35ea4fdfb37819fdda44f8dac89ed"
+approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: D57, print mode keeps its run-wide console Interrupt, after the chain 53-42 needs-decision report)"
+approved_digest: "sha256:890bd3f3c31629eb700d205cde248e982bc90210d6d4d924224c27bf489f5ab0"
 spec: docs/specs/2026-12-18-engine-session-and-turn/spec.md
-spec_digest: "sha256:3f4f8ece4815ac384bb14eb9e8c30e43159be09bc0c11c980fd4c7db9c27d07d"
+spec_digest: "sha256:07847856b212b76138bdd09a25413799e0299f3f10b9814ff35bfc9b49f3e329"
 method: flow
 tracker: local
 tracker_container: ""
