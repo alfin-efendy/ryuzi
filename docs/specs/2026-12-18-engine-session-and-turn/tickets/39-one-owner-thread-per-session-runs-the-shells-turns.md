@@ -2,7 +2,7 @@
 id: engine-session-and-turn/39
 type: task
 title: "One owner thread per Session runs the shell's Turns"
-status: ready-for-agent
+status: done
 blocked_by: [38]
 covers: [R11, R13, SC1, SC4, R21]
 areas: [engine/turn-driver, shell/conversation]

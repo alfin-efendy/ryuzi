@@ -2,7 +2,7 @@
 id: engine-session-and-turn/40
 type: task
 title: "The Turn driver enforces the budget and the turn limit"
-status: ready-for-agent
+status: done
 blocked_by: [39]
 covers: [R12, SC1, SC4, R21]
 areas: [engine/turn-driver]
@@ -47,7 +47,7 @@ Produces (exact, because 42 builds on it):
 - [ ] AC4 Given a Turn with a budget and a WebFetch call whose helper reply costs more than the budget left, when the helper's reply arrives, then the driver charges it and ends the Turn with `Error: Exceeded USD budget (<limit>)`. Given a helper Model without verified pricing, the call fails with `Cannot enforce --max-budget-usd without verified helper Model pricing.` Verify: a new unit test at the handle, one case each, pinned first against print mode's result at this ticket's base, as in AC3.
 - [ ] AC5 Given a Turn with a budget on a metered recipient, when the conversation's request or a sub-agent's request makes an automatic follow-up without usage, then the driver interrupts it and the Turn fails with `Cannot enforce --max-budget-usd before an automatic follow-up without usage.`. A sub-agent's follow-up on `opencode-free` outside a Combo is not refused, as today. Verify: a new unit test at the handle, one case each. The conversation case uses the values of `print_budget_refuses_an_automatic_follow_up_without_a_usage_checkpoint` in `apps/cli/tests/print.rs`; the sub-agent cases are pinned first against print mode at this ticket's base, as in AC3.
 - [ ] AC6 Given a Turn that launches a sub-agent in the background, when the sub-agent's run spends tokens, then they come with the Turn's result apart from the Turn's own usage, with the figures print mode reports today. Verify: a new unit test at the handle, with the values of `a_background_sub_agent_is_told_with_the_comparators_records_in_their_order` in `apps/cli/tests/print/agents.rs` (24 input tokens in the Turn's usage, 48 in the run's). The recording `tests/fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json` holds only the sub-agent's 17 tokens and does not compare usage.
-- [ ] AC7 Given the code after this ticket, then `apps/cli/src/adapters/input/print/pricing.rs` no longer exists, and print mode reads the pricing, the total and the cost of a usage from the engine. Verify: the file is gone; `apps/cli/tests/print.rs` passes unchanged.
+- [ ] AC7 Given the code after this ticket, then print mode's own pricing module no longer exists (the pricing lives in `crates/ryuzi-engine/src/application/pricing.rs`), and print mode reads the pricing, the total and the cost of a usage from the engine. Verify: the file is gone; `apps/cli/tests/print.rs` passes unchanged.
 - [ ] AC8 Given a Turn with a budget, when its first reply costs part of the budget and a tool round follows, then the second request carries the reminder with the new total and the remaining amount, in place of the first. Verify: a new unit test at the handle, with the values of `print_budget_stops_before_tool_results_and_updates_the_remaining_amount` in `apps/cli/tests/print.rs`.
 - [ ] AC9 Given two Turns submitted one after the other, the first costing part of the budget, when the second reply arrives, then the budget check counts both and the second Turn ends when the sum reaches the limit. Verify: a new unit test at the handle, with the values of `print_budget_is_shared_across_queued_turns_and_prices_only_the_fallback_that_answered`.
 - [ ] AC10 Given a budget and a Model with no verified price, when the pricing check runs before dispatch, then it returns the refusal text above, and with a priced Model it returns none. Verify: a new unit test of the check, with the values of `print_limits_reject_invalid_numbers_and_unpriced_budgets_before_dispatch`.
@@ -70,7 +70,7 @@ Out of scope: the fallback Model and print mode's events (41); moving print mode
 
 ## Hints (may be stale)
 
-- Print mode checks the budget and the turn limit inside the `send` closure of `Configured::send` in `apps/cli/src/adapters/input/print.rs`; the pricing is `Spending` in `apps/cli/src/adapters/input/print/pricing.rs`.
+- Print mode checks the budget and the turn limit inside the `send` closure of `Configured::send` in `apps/cli/src/adapters/input/print.rs`; the pricing is `Spending` in print mode's pricing module, which this ticket moves to `crates/ryuzi-engine/src/application/pricing.rs`.
 
 ## Open questions
 
