@@ -50,8 +50,8 @@ use crate::adapters::output::settings::ModelEdit;
 use crate::adapters::output::{enrollment, mcp, plan, process};
 use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
-    replacement, BareLogout, Chat, Credential, Delta, LoginError, LogoutError, Outgoing, Source,
-    USER_INTERRUPT,
+    replacement, AutomaticSummary, BareLogout, Chat, Credential, Delta, LoginError, LogoutError,
+    Outgoing, Source, USER_INTERRUPT,
 };
 use crate::application::driver::{
     self, Handoff, Interrupted, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
@@ -243,6 +243,7 @@ struct AutomaticSubmission {
 
 enum OperationResult {
     Compacted(String),
+    Automatic(AutomaticSummary),
     Summarized(RewindSummary),
     Context {
         counts: crate::application::chat::Counts,
@@ -1305,26 +1306,22 @@ impl Conversation {
         if op.automatic.is_some() {
             let op = self.operation.take().unwrap();
             let pending = op.automatic.unwrap();
-            if let Ok(OperationResult::Compacted(summary)) = response {
-                let saved = self.journal.as_ref().map_or(Ok(()), |journal| {
-                    let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());
-                    recorder.protect(self.credential_mask());
-                    recorder.message_with(
-                        &Message::Summary(summary.clone()),
-                        MessageDetail::Compaction(self.chat.compaction_metadata(
-                            &summary,
-                            true,
-                            op.started.elapsed(),
-                            crate::application::chat::pending_bytes(
-                                &pending.submission.request,
-                                &pending.mentioned.attached,
-                            ),
-                        )),
-                    )
-                });
+            if let Ok(OperationResult::Automatic(summary)) = response {
+                let mut recorder = self
+                    .journal
+                    .as_ref()
+                    .map(|journal| journal.lock().unwrap_or_else(|p| p.into_inner()));
+                if let Some(recorder) = &mut recorder {
+                    recorder.protect(self.chat.credential_mask());
+                }
+                let saved = summary.apply(
+                    &mut self.chat,
+                    recorder.as_deref_mut(),
+                    op.started.elapsed(),
+                );
+                drop(recorder);
                 match saved {
-                    Ok(()) => {
-                        self.chat.compact(summary.clone());
+                    Ok((summary, _)) => {
                         self.compact_reads();
                         for point in &mut self.points {
                             point.history = None;
@@ -1379,6 +1376,9 @@ impl Conversation {
                 let result = self.memory.usage(counts, all, self.chat.active(), skills);
                 self.record(|recorder| recorder.command(&op.line, &result));
                 result.join("\n")
+            }
+            Ok(OperationResult::Automatic(_)) => {
+                unreachable!("an automatic summary has a pending prompt")
             }
             Ok(OperationResult::Compacted(summary)) => {
                 let mut journal = self

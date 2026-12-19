@@ -31,12 +31,12 @@ use crate::adapters::output::hooks::Commands;
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{journal, profile, temporary};
 use crate::application::assembly::{self, Journal, Notice};
-use crate::application::chat::{self, Chat, Outgoing, Refused};
+use crate::application::chat::{Chat, Outgoing, Refused};
 use crate::application::driver::{self, Ending, Handle, PromptFailure, SessionHooks, TurnLog};
 use crate::application::hooks::{Blocked, Hook};
 use crate::application::pricing::{self, Usd};
 use crate::application::retry::{Interrupt, Retrying};
-use crate::application::session::{MessageDetail, Recorder};
+use crate::application::session::Recorder;
 use crate::application::tools::Notification;
 use crate::application::tools::{agent, monitor, Actions, Answer, Background, Effects, Told};
 use crate::domain::action::ToolUse;
@@ -244,7 +244,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         let mut initialized = false;
         let settings = crate::adapters::output::settings::auto_compact(root.as_deref());
         let pending = Message::User(prompt.to_owned());
-        if let Some(summary) = self
+        if let Some(compaction) = self
             .session
             .chat
             .automatic_compaction(&settings, &pending, attached)
@@ -258,56 +258,36 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                 records::compaction_started(&session.id);
             }
             let mut result = Err("No usable summary returned.".to_owned());
-            let interrupt = &self.interrupt;
-            let run = || summary.run(&mut |_| {}, interrupt);
-            let reply = if stream {
-                let id = session.id.clone();
-                chat::heartbeat(
-                    chat::COMPACTING_STATUS_EVERY,
-                    || records::compaction_started(&id),
-                    run,
-                )
-            } else {
-                run()
-            };
+            let beat = || records::compaction_started(&session.id);
+            let reply = compaction.run(path.as_deref(), &self.interrupt, stream.then_some(&beat));
             match reply {
-                Ok(reply) => {
+                Ok((summary, reply)) => {
                     // The Session's running total counts the compaction, as a Turn's request.
                     let exhausted = session
                         .turns
                         .charge(
-                            summary.recipient(),
+                            compaction.recipient(),
                             &reply.model,
                             &reply.usage,
                             session.budget,
                         )
                         .map_err(|error| cli::refuse(&failure::reason(&error), 1))?;
-                    self.preparation_usage = reply.usage.clone();
+                    self.preparation_usage = reply.usage;
                     if let Some(limit) = exhausted {
                         return Err(cli::refuse(
                             &format!("Error: Exceeded USD budget ({limit})"),
                             1,
                         ));
                     }
-                    if let Some(text) = crate::domain::context::summary_message(
-                        &reply.text,
-                        path.as_deref(),
-                        &summary.request.messages,
-                    ) {
-                        let metadata = self.session.chat.compaction_metadata(
-                            &text,
-                            true,
-                            started.elapsed(),
-                            chat::pending_bytes(&pending, attached),
-                        );
+                    if let Some(summary) = summary {
                         let mut recorder = session.recorder();
-                        recorder
-                            .message_with(
-                                &Message::Summary(text.clone()),
-                                MessageDetail::Compaction(metadata),
+                        let (_, metadata) = summary
+                            .apply(
+                                &mut self.session.chat,
+                                Some(&mut recorder),
+                                started.elapsed(),
                             )
                             .map_err(record_failure)?;
-                        self.session.chat.compact(text);
                         result = Ok(recorder.compaction_boundary(metadata));
                     }
                 }

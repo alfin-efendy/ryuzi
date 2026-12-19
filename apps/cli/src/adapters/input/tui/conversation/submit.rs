@@ -79,22 +79,18 @@ impl Conversation {
         let settings = crate::adapters::output::settings::auto_compact(
             self.places.as_ref().and_then(Places::root),
         );
-        if let Some(outgoing) =
+        if let Some(compaction) =
             self.chat
                 .automatic_compaction(&settings, &submission.request, &mentioned.attached)
         {
             let path = self.journal.as_ref().and_then(transcript_path);
             self.start_operation(line, "Compacting conversation…".into(), move |stop| {
-                let reply = outgoing
-                    .run(&mut |_| {}, &stop)
+                let (summary, _) = compaction
+                    .run(path.as_deref(), &stop, None)
                     .map_err(|error| failure::reason(&error).into_owned())?;
-                crate::domain::context::summary_message(
-                    &reply.text,
-                    path.as_deref(),
-                    &outgoing.request.messages,
-                )
-                .map(OperationResult::Compacted)
-                .ok_or_else(|| "No usable summary returned. The conversation is unchanged.".into())
+                summary.map(OperationResult::Automatic).ok_or_else(|| {
+                    "No usable summary returned. The conversation is unchanged.".into()
+                })
             });
             self.operation.as_mut().unwrap().automatic = Some(Box::new(AutomaticSubmission {
                 submission,
