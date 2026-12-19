@@ -769,7 +769,7 @@ fn colour_frame(fixture: &Json, launch: &Json) -> Json {
     let ws = workspace(&probe);
     probe.write_settings(&fixture["userSettings"].to_text());
     let mock = colour_provider(&probe, &ws, fixture["reply"].str());
-    let mut steps = start();
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
     steps.extend([
         text("type-reply", "Show the styles."),
         keys("send-reply", &["Enter"]),
@@ -777,9 +777,7 @@ fn colour_frame(fixture: &Json, launch: &Json) -> Json {
         wait_for("reply-done", " · done "),
         text("type-edit", "Edit the note."),
         keys("send-edit", &["Enter"]),
-        wait_for("edit", "STYLE_DONE"),
-        // The recording's pause before its snapshot.
-        sleep("final", 1500),
+        wait_for("final", "STYLE_DONE"),
     ]);
     steps.extend(exit_by_ctrl_c_twice());
     let (mut extra, unset) = colour_environment(launch);
