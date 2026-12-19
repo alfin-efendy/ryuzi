@@ -3,8 +3,8 @@ id: f01-cli-and-print/00
 type: epic
 title: "Cut the open work of F01 CLI and print into tickets"
 status: in-progress
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:f48d86a0d31a3b751193cc22e837a7972bf936126dffb8678659380954e3d66a"
+approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: ticket 17's edge case follows the landed sub-agent background command fix 9c68cda8)"
+approved_digest: "sha256:f3b0a204e3b76ab4f6eca8697e3010cbcd07ec811836d17ea802b0ae64e8d0a0"
 spec: docs/specs/2026-12-18-f01-cli-and-print/spec.md
 spec_digest: "sha256:d26b2cbec98929cd438938781da395a5999914600d808fb2e20e395e325e6b4d"
 method: flow

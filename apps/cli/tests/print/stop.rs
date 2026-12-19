@@ -1,7 +1,7 @@
 //! Stop print cases: fixtures/extensions/stop-hook-print.json and the Stop run of
 //! subagent-stop-and-stop-print.json. What they do not record follows a reading of the
 //! comparator's code.
-use super::pre_tool::{mkdir, notice, workspace_settings, ALLOWED, ID, LOCAL, PROJECT};
+use super::pre_tool::{keys, mkdir, notice, workspace_settings, ALLOWED, ID, LOCAL, PROJECT};
 use super::*;
 use crate::common::mock::{text_script, tool_use_script};
 
@@ -627,12 +627,12 @@ fn stream_records(include: bool) {
     let records = stream(&dirs, &mock, include);
     requests(mock, 2);
     let hooks = if include { 2 } else { 0 };
-    assert_eq!(records.len(), 5 + 2 * hooks);
+    assert_eq!(records.len(), 6 + 2 * hooks);
     assert_eq!(records[0]["subtype"], "init");
     assert_eq!(records[1]["message"]["content"][0]["text"], "First reply.");
     if include {
         pair(&records[2..], "Stop", "", "STOP_ETA\r\n", 2, "error");
-        pair(&records[6..], "Stop", "", "", 0, "success");
+        pair(&records[7..], "Stop", "", "", 0, "success");
     }
     let feedback = &records[2 + hooks];
     let mut expected = json!({"type":"user","message":{"role":"user","content":[{"type":"text",
@@ -643,7 +643,8 @@ fn stream_records(include: bool) {
     }
     expected["isSynthetic"] = json!(true);
     assert_eq!(feedback.to_string(), expected.to_string());
-    let second = &records[3 + hooks];
+    assert_eq!(records[3 + hooks]["subtype"], "notification");
+    let second = &records[4 + hooks];
     assert_eq!(second["type"], "assistant");
     assert_eq!(second["message"]["content"][0]["text"], "Second reply.");
     let result = records.last().unwrap();
@@ -790,4 +791,197 @@ fn h2_subagent_stop() {
     input["cwd"] = json!(dirs.workspace);
     input["prompt_id"] = runs[0]["prompt_id"].clone();
     assert_eq!(runs[0].to_string(), input.to_string());
+}
+
+const STREAM_RECORDED: &str =
+    include_str!("../../../../tests/fixtures/extensions/stop-hook-stream-json-print.json");
+
+/// `actual` equals `expected`, where a generated value of the fixture's `normalizations` is
+/// compared by type, and the recorded hook command stands for `command`.
+fn same_shape(actual: &Value, expected: &Value, command: &str) {
+    const RECORDED_COMMAND: &str = "bash .claude/hooks/stop-once.sh";
+    match expected {
+        Value::String(text) if text.starts_with('{') && text.ends_with('}') => {
+            let value = actual
+                .as_str()
+                .unwrap_or_else(|| panic!("{text}: {actual}"));
+            match text.as_str() {
+                "{sessionId}" | "{uuid}" => assert_eq!(value.len(), 36, "{text}: {value}"),
+                "{writtenAt}" | "{timestamp}" | "{isoTime}" => {
+                    assert!(value.ends_with('Z'), "{text}: {value}")
+                }
+                _ => assert!(!value.is_empty(), "{text}"),
+            }
+        }
+        Value::String(text) => assert_eq!(*actual, json!(text.replace(RECORDED_COMMAND, command))),
+        // A message's `keys` lists its members in order; the others are compared too.
+        Value::Object(members) if members.contains_key("keys") => {
+            assert_eq!(json!(keys(actual)), members["keys"]);
+            for (key, value) in members.iter().filter(|(key, _)| *key != "keys") {
+                same_shape(&actual[key], value, command);
+            }
+        }
+        Value::Object(members) => {
+            assert_eq!(keys(actual), keys(expected));
+            for (key, value) in members {
+                same_shape(&actual[key], value, command);
+            }
+        }
+        Value::Array(items) => {
+            let actual = actual.as_array().unwrap();
+            assert_eq!(actual.len(), items.len());
+            for (actual, item) in actual.iter().zip(items) {
+                same_shape(actual, item, command);
+            }
+        }
+        _ => assert_eq!(actual, expected),
+    }
+}
+
+/// stop-hook-stream-json-print.json: the stream of a Stop hook that blocks once, with and
+/// without --include-hook-events, holds the recorded hook records in the recorded places and no
+/// `system/stop_hook_summary` record.
+#[test]
+fn stop_hook_stream_records_match_the_recording() {
+    let fixture: Value = serde_json::from_str(STREAM_RECORDED).unwrap();
+    let expected = &fixture["expected"];
+    assert_eq!(expected["stopHookSummaryOnStdout"], false);
+    for recorded in expected["runs"].as_array().unwrap() {
+        let dirs = FreshDirs::new();
+        let handler = blocker(&dirs, "stop", 1);
+        let command = handler["command"].as_str().unwrap().to_owned();
+        user(&dirs, &stop(json!([handler])));
+        let mock = replies(&dirs, &["First reply.", "Second reply."]);
+        let records = lines(&print(&dirs, &mock, &argv(recorded)));
+        requests(
+            mock,
+            recorded["providerRequests"].as_u64().unwrap() as usize,
+        );
+        let wanted: Vec<_> = recorded["records"].as_array().unwrap().iter().collect();
+        let kind = |record: &Value| (record["type"].clone(), record["subtype"].clone());
+        assert_eq!(
+            records.iter().map(kind).collect::<Vec<_>>(),
+            wanted.iter().map(|record| kind(record)).collect::<Vec<_>>(),
+            "{}",
+            recorded["name"]
+        );
+        let mut hook_ids = Vec::new();
+        for (record, want) in records.iter().zip(&wanted) {
+            match want["type"].as_str().unwrap() {
+                "assistant" => assert_eq!(
+                    record["message"]["content"],
+                    want["values"]["message"]["content"]
+                ),
+                "system" if want["subtype"] == "init" => {}
+                "result" => {
+                    for (key, value) in want["values"].as_object().unwrap() {
+                        assert_eq!(record[key], *value, "{key}");
+                    }
+                }
+                _ => {
+                    let mut shape = want["values"].clone();
+                    shape
+                        .as_object_mut()
+                        .unwrap()
+                        .insert("type".into(), want["type"].clone());
+                    if let Some(subtype) = want.get("subtype") {
+                        shape["subtype"] = subtype.clone();
+                    }
+                    assert_eq!(json!(keys(record)), want["keys"]);
+                    let ordered: serde_json::Map<String, Value> = want["keys"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|key| {
+                            (
+                                key.as_str().unwrap().to_owned(),
+                                shape[key.as_str().unwrap()].clone(),
+                            )
+                        })
+                        .collect();
+                    same_shape(record, &Value::Object(ordered), &command);
+                    if record.get("hook_id").is_some() {
+                        hook_ids.push(record["hook_id"].clone());
+                    }
+                }
+            }
+        }
+        // One hook id for each invocation's hook_started and hook_response.
+        let pairs: Vec<_> = hook_ids.chunks(2).collect();
+        assert!(pairs.iter().all(|pair| pair[0] == pair[1]));
+        assert!(pairs.windows(2).all(|two| two[0][0] != two[1][0]));
+        assert_eq!(active(&inputs(&dirs, "stop")), [false, true]);
+    }
+}
+
+const STATUS_RECORDED: &str =
+    include_str!("../../../../tests/fixtures/print/stream-json-status-and-notification.json");
+
+/// stream-json-status-and-notification.json, the Stop hook variants: a Stop hook that blocks
+/// once, with and without --include-partial-messages, and one that fails without blocking. Each
+/// writes the recorded records, stream_event records left out, and its system/notification and
+/// system/status records have the recorded members in their order and the recorded values
+/// (f01-cli-and-print R31).
+#[test]
+fn a_stop_hook_error_writes_the_recorded_notification() {
+    let fixture: Value = serde_json::from_str(STATUS_RECORDED).unwrap();
+    let variants: Vec<&Value> = fixture["expected"]["variants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|variant| variant["situation"] == "Stop hook error")
+        .collect();
+    assert_eq!(variants.len(), 3);
+    for variant in variants {
+        let name = variant["name"].as_str().unwrap();
+        let dirs = FreshDirs::new();
+        let (handler, texts) = if name.contains("blocks") {
+            (
+                blocker(&dirs, "stop", 1),
+                &["First reply.", "Second reply."][..],
+            )
+        } else {
+            let fails = "printf 'STOP_FAIL\\n' >&2\nexit 1";
+            (handler(&dirs, "stop", ALWAYS, fails), &["First reply."][..])
+        };
+        user(&dirs, &stop(json!([handler])));
+        let mock = replies(&dirs, texts);
+        let launch = &variant["launches"][0];
+        let output = self::launch(&dirs, &mock, &argv(launch), None);
+        requests(mock, texts.len());
+        assert_eq!(output.status.code(), Some(0), "{name}");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "", "{name}");
+        let records: Vec<Value> = lines(&String::from_utf8(output.stdout).unwrap())
+            .into_iter()
+            .filter(|record| record["type"] != "stream_event")
+            .collect();
+        let wanted: Vec<&Value> = launch["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|record| {
+                !record["record"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("stream_event")
+            })
+            .collect();
+        let kind = |record: &Value| match record["subtype"].as_str() {
+            Some(subtype) => format!("{}/{subtype}", record["type"].as_str().unwrap()),
+            None => record["type"].as_str().unwrap().to_owned(),
+        };
+        assert_eq!(
+            records.iter().map(kind).collect::<Vec<_>>(),
+            wanted
+                .iter()
+                .map(|record| record["record"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            "{name}"
+        );
+        for (record, want) in records.iter().zip(&wanted) {
+            if let Some(template) = want.get("template") {
+                same_shape(record, template, "");
+            }
+        }
+    }
 }

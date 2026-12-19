@@ -642,18 +642,27 @@ enum Event {
 
 /// The events of the engine's Turn driver as the shell draws them: a sub-agent's reply with the
 /// rows of its calls, AskUserQuestion's questions as their dialog, and a Stop hook's feedback and
-/// warning as notices. The shell draws nothing of the stream's parts, a fallback or a hook's
-/// progress (R19 withdrawn).
+/// warning as notices. The shell draws nothing of the stream's parts, a request's start, a
+/// foreground sub-agent's print records, a fallback, a hook's progress (R19 withdrawn) or print
+/// mode's notification of a Stop hook's error.
 impl Event {
     pub(super) fn shown(event: driver::Event) -> Option<Self> {
         Some(match event {
             // An automatic compaction's failure shows nothing (chunk-apeq4vjx.js, Dyo).
-            driver::Event::CompactionStarted
+            driver::Event::Requesting
+            | driver::Event::StopHookError
+            | driver::Event::CompactionStarted
             | driver::Event::CompactionFinished(_)
             | driver::Event::Part(_)
+            | driver::Event::AgentStarted(_)
+            | driver::Event::AgentPart(_)
+            | driver::Event::AgentAnswered(..)
             | driver::Event::Fallback(_)
+            | driver::Event::ToolUseSummary { .. }
             | driver::Event::Hook(_) => return None,
-            driver::Event::StopBlock(text) | driver::Event::StopCapped(text) => Event::Notice(text),
+            driver::Event::StopBlock(text)
+            | driver::Event::StopCapped(text)
+            | driver::Event::Reminded(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
             driver::Event::AgentReply(text, content) => Event::AgentReply(
@@ -681,8 +690,12 @@ impl Event {
             driver::Event::Notice(text) => Event::Notice(text),
             driver::Event::Loaded(id, files) => Event::Loaded(id, files),
             driver::Event::Stopped(stopped) => Event::Stopped(stopped.running),
-            // The shell's Actions take up no end within a Turn and tell no start.
-            driver::Event::Began(_) | driver::Event::Ended(_) => return None,
+            // The shell's Actions take up no end within a Turn and tell no start, and only print
+            // mode tells a sub-agent's progress.
+            driver::Event::Began(_)
+            | driver::Event::Ended(_)
+            | driver::Event::Delegated(_)
+            | driver::Event::Progress(_) => return None,
             driver::Event::TakePrompts(reply) => Event::TakePrompts(reply),
             driver::Event::Unrecorded(why) => Event::Unrecorded(why),
             driver::Event::End {

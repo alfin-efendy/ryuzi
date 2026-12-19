@@ -5,7 +5,7 @@ use std::path::Path;
 use serde_json::{Map, Value};
 
 use super::projects::same_folder;
-use super::record::{checked, record_from, recorded_mode};
+use super::record::{checked, is_api_error, record_from, recorded_mode};
 use crate::domain::action::Content;
 use crate::domain::journal::{ModeOrigin, Record, SavedMode};
 use crate::domain::permission::Mode;
@@ -80,6 +80,12 @@ pub(super) fn decode_through(
     let mut positions = std::collections::HashMap::new();
     for (index, ((uuid, object), read)) in objects.into_iter().zip(read).enumerate() {
         if !read {
+            continue;
+        }
+        // An api_error row links the chain but bears on no record, mode or recipient.
+        if is_api_error(&object) {
+            copy(object, last_mode, context_anchor);
+            leaf = Some(uuid);
             continue;
         }
         let recipient = object
@@ -552,6 +558,73 @@ mod tests {
         let reopened = store.open(&saved).unwrap().1;
         assert_eq!(reopened.saved_mode, Some(PromptOrKey(Mode::AcceptEdits)));
         assert_eq!(reopened.records.last(), Some(&context));
+    }
+
+    /// An api_error row links the reply to the prompt but is no record: a reopened Session keeps
+    /// its records and mode, and its next record follows the reply
+    /// (fixtures/print/retry-after-http-date-529-500.json).
+    #[test]
+    fn an_api_error_row_links_the_chain_but_is_no_record() {
+        let scratch = Scratch::new("mode-api-error");
+        let store = mode_store(&scratch);
+        let saved = save_accept(&store, "parent");
+        let before = store.open(&saved).unwrap().1.records;
+        let (mut writer, _) = store.open(&saved).unwrap();
+        let body = r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#;
+        let retrying = crate::domain::retry::Retrying {
+            attempt: 1,
+            max_retries: 10,
+            delay: std::time::Duration::from_millis(512),
+            error: crate::domain::turn::TurnError::Answered(Box::new(
+                crate::domain::turn::Answer {
+                    status: 529,
+                    message: "Overloaded".into(),
+                    body: body.into(),
+                    request_id: Some("req_1".into()),
+                    ..Default::default()
+                },
+            )),
+        };
+        writer.provider_error(&retrying).unwrap();
+        let reply = Record::Message(Message::AssistantBlocks(vec![Content::Text(
+            "Hello.".into(),
+        )]));
+        writer.append(&reply).unwrap();
+        drop(writer);
+        let text = fs::read_to_string(&saved.location).unwrap();
+        let rows: Vec<Value> = text
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let at = rows
+            .iter()
+            .position(|row| row["subtype"] == "api_error")
+            .unwrap();
+        let row = &rows[at];
+        assert_eq!(row["parentUuid"], rows[at - 1]["uuid"]);
+        assert_eq!(rows[at + 1]["parentUuid"], row["uuid"]);
+        assert_eq!(
+            row["error"],
+            json!({"message": format!("529 {body}"), "status": 529, "requestId": "req_1",
+                "formatted": "529 Overloaded", "connection": null, "isNetworkDown": false,
+                "rateLimits": null, "noResponse": null})
+        );
+        assert_eq!(
+            (
+                &row["retryInMs"],
+                &row["retryAttempt"],
+                &row["maxRetries"],
+                &row["source"]
+            ),
+            (&json!(512), &json!(1), &json!(10), &json!("request_retry"))
+        );
+        let (mut writer, reopened) = store.open(&saved).unwrap();
+        assert_eq!(reopened.saved_mode, Some(PromptOrKey(Mode::AcceptEdits)));
+        assert_eq!(reopened.records, [before, vec![reply]].concat());
+        writer.append(&Record::Title("Next".into())).unwrap();
+        let text = fs::read_to_string(&saved.location).unwrap();
+        let last: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+        assert_eq!(last["parentUuid"], rows[at + 1]["uuid"]);
     }
 
     #[test]

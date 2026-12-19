@@ -1,5 +1,6 @@
 //! A sub-agent reuses the Turn loop, with its own messages and tool discovery: in the foreground
 //! within its Agent call, or in the background once the Turn that launched it has ended.
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ use super::{
     ToolResult, ToolSpec, ToolUse, TurnError, TurnRequest,
 };
 use crate::application::chat::{AgentTurn, Request};
+use crate::domain::action::Content;
 use crate::domain::agent::{normalized, tool_name, Agent, Tools};
 use crate::domain::context::{attribution_reminder, Context};
 use crate::domain::session::Entrypoint;
@@ -207,11 +209,13 @@ impl<E: Effects> Actions<E> {
     }
 }
 
-/// A sub-agent ready to run: its turn with its ID, when its call started it, its type, its
-/// prompt, the context and the judgement of its conversation, whether it has a shell, and the
-/// most rounds it may take.
+/// A sub-agent ready to run: its turn with its ID, the call that started it and that call's
+/// description, when its call started it, its type, its prompt, the context and the judgement of
+/// its conversation, whether it has a shell, and the most rounds it may take.
 struct Child {
     turn: AgentTurn,
+    call: String,
+    description: String,
     started: Instant,
     kind: String,
     built_in: bool,
@@ -251,6 +255,33 @@ pub struct Final {
     pub duration_ms: u64,
 }
 
+/// A sub-agent's tool use as print mode's task_progress record tells it
+/// (fixtures/background/task-records-print.json): the sub-agent's task and the Agent call that
+/// started it, its type, the tokens of the reply that asked for the call, the sub-agent's tool
+/// uses so far, this one included, the milliseconds since its call started it, and the call.
+#[derive(Debug, Clone)]
+pub struct Progress {
+    pub task: String,
+    pub call: String,
+    pub kind: String,
+    pub tokens: u64,
+    pub tool_uses: usize,
+    pub duration_ms: u64,
+    pub tool: ToolUse,
+}
+
+/// A foreground sub-agent as print mode tags the records of its conversation
+/// (fixtures/print/forward-subagent-text.json): its ID, the Agent call that started it, its
+/// agent type, that call's description and its prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Subagent {
+    pub id: String,
+    pub call: String,
+    pub kind: String,
+    pub description: String,
+    pub prompt: String,
+}
+
 /// How a sub-agent's run ended: with its final message, the tokens of its last reply and the
 /// number of its answered calls; without one, for this reason; ended by a failed request, with
 /// the comparator's reason ([`TERMINATED`]); or stopped by a refused call or an interrupt.
@@ -264,31 +295,54 @@ enum Ended {
 impl Queued {
     /// The sub-agent as a background task among `running`, whose end `end` tells when it ended.
     fn task(&self, end: Option<Result<Final, String>>, running: Vec<RunningShell>) -> Background {
+        let mut task = self
+            .child
+            .task(&self.call, &self.description, self.file.clone(), end);
+        task.running = running;
+        task
+    }
+
+    /// The sub-agent as the list of running background tasks names it: it runs no command.
+    pub(super) fn shell(&self) -> RunningShell {
+        self.child.shell(&self.description)
+    }
+}
+
+impl Child {
+    /// The sub-agent as the task of the Agent call `call` described as `description`, with its
+    /// output file `file`, whose end `end` tells when it ended.
+    fn task(
+        &self,
+        call: &str,
+        description: &str,
+        file: PathBuf,
+        end: Option<Result<Final, String>>,
+    ) -> Background {
         Background {
             task: Task {
-                id: self.child.turn.id.clone(),
-                file: self.file.clone(),
+                id: self.turn.id.clone(),
+                file,
             },
-            call: self.call.clone(),
-            shell: self.shell(),
-            running,
+            call: call.to_owned(),
+            shell: self.shell(description),
+            running: Vec::new(),
             launched: Some(Launched {
-                kind: self.child.kind.clone(),
-                built_in: self.child.built_in,
-                prompt: self.child.prompt.clone(),
+                kind: self.kind.clone(),
+                built_in: self.built_in,
+                prompt: self.prompt.clone(),
                 end,
             }),
             owner: None,
         }
     }
 
-    /// The sub-agent as the list of running background tasks names it: it runs no command.
-    pub(super) fn shell(&self) -> RunningShell {
+    /// The sub-agent as a task described as `description`: it runs no command.
+    fn shell(&self, description: &str) -> RunningShell {
         RunningShell {
-            id: self.child.turn.id.clone(),
-            description: self.description.clone(),
+            id: self.turn.id.clone(),
+            description: description.to_owned(),
             command: String::new(),
-            started: self.child.started,
+            started: self.started,
         }
     }
 }
@@ -607,6 +661,8 @@ fn prepare<E: Effects>(actions: &mut Actions<E>, call: &ToolUse) -> Result<Child
     }
     Ok(Child {
         turn,
+        call: call.id.clone(),
+        description: call.text("description").unwrap_or_default().to_owned(),
         started,
         kind: name.to_owned(),
         built_in: file.is_none(),
@@ -639,14 +695,17 @@ pub(super) struct Owner {
 
 type Ask<'a> = dyn FnMut(&ToolUse, super::Inquiry<'_>) -> Answer + 'a;
 
-/// Runs `child` to its end through the Turn loop, on the Actions with the child's judgement in
-/// the place of the main conversation's, and counts how it ended. `apart` says that it runs once
-/// the Turn that launched it has ended, not within its call. The calls it was denied join
-/// `denials`.
+/// Runs `child`, which the Agent call `call` started, to its end through the Turn loop, on the
+/// Actions with the child's judgement in the place of the main conversation's, and counts how it
+/// ended. `apart` says that it runs once the Turn that launched it has ended, not within its
+/// call. The calls it was denied join `denials`. Under print mode's entrypoint each tool use its
+/// replies ask for is told to `observe` as the reply arrives, before the call runs
+/// (fixtures/background/task-records-print.json, task_progress).
 #[allow(clippy::too_many_arguments)]
 fn drive<E: Effects>(
     actions: &mut Actions<E>,
     child: &Child,
+    call: &str,
     apart: bool,
     send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
     cancel: &Cancel,
@@ -666,6 +725,9 @@ fn drive<E: Effects>(
         (judged.capabilities.permission_question, judged.entrypoint)
     };
     let swap = entrypoint == Entrypoint::Shell && actions.agents.live.is_none();
+    let print = entrypoint == Entrypoint::Print;
+    let observe = RefCell::new(observe);
+    let mut uses = 0;
     let parent = actions.judgement();
     if swap {
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
@@ -673,6 +735,16 @@ fn drive<E: Effects>(
         actions.judgement = child.judgement.clone();
     }
     let inventory = actions.judgement();
+    if !apart {
+        let started = Subagent {
+            id: child.turn.id.clone(),
+            call: child.call.clone(),
+            kind: child.kind.clone(),
+            description: child.description.clone(),
+            prompt: child.prompt.clone(),
+        };
+        (observe.borrow_mut())(Step::AgentStarted(&started), Meta::Ordinary);
+    }
     // Preserve the stale-write checks, but a file in the parent's context must
     // still be read in full here. Child reads cannot authorize a later parent write.
     let reads = actions.read.clone();
@@ -735,6 +807,23 @@ fn drive<E: Effects>(
                 _ => error,
             })?;
             last = reply.usage.clone();
+            let requested = reply.content.iter().filter_map(|content| match content {
+                Content::ToolUse(tool) if conversation && print => Some(tool),
+                _ => None,
+            });
+            for tool in requested {
+                uses += 1;
+                let progress = Progress {
+                    task: child.turn.id.clone(),
+                    call: call.to_owned(),
+                    kind: child.kind.clone(),
+                    tokens: tokens(&reply.usage),
+                    tool_uses: uses,
+                    duration_ms: child.started.elapsed().as_millis() as u64,
+                    tool: tool.clone(),
+                };
+                (observe.borrow_mut())(Step::Progress(&progress), Meta::Ordinary);
+            }
             Ok(reply)
         },
         &mut |call, question| {
@@ -745,11 +834,14 @@ fn drive<E: Effects>(
             }
         },
         &mut |step, meta| match step {
-            Step::Began(_) | Step::Stopped(_) => observe(step, meta),
-            Step::Answered(tool, _, report) => {
+            Step::Began(_) | Step::Stopped(_) => (observe.borrow_mut())(step, meta),
+            Step::Answered(tool, result, report) => {
                 calls += 1;
                 if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
                     denials.push(tool.clone());
+                }
+                if !apart {
+                    (observe.borrow_mut())(Step::AgentAnswered(tool, result, report), meta);
                 }
             }
             _ => {}
@@ -763,7 +855,7 @@ fn drive<E: Effects>(
     // park and resume), so its commands are left to the background task loop.
     if !apart {
         for stopped in actions.stop_owned_commands(&child.turn.id) {
-            observe(Step::Stopped(&stopped), Meta::Ordinary);
+            (observe.borrow_mut())(Step::Stopped(&stopped), Meta::Ordinary);
         }
     }
     actions.agent_owner = parent_owner;
@@ -875,9 +967,14 @@ pub(super) fn run_with_questions<E: Effects>(
             Err(text) => refused(text),
         };
     }
-    let result = match drive(
+    let delegated = delegated(actions, &child, call);
+    if let Some(started) = &delegated {
+        observe(Step::Delegated(started), Meta::Ordinary);
+    }
+    let ended = drive(
         actions,
         &child,
+        &call.id,
         false,
         send,
         cancel,
@@ -886,7 +983,24 @@ pub(super) fn run_with_questions<E: Effects>(
         ask,
         &mut |_, _| Ok(()),
         observe,
-    )? {
+    )?;
+    let end = match &ended {
+        Ended::Stopped => None,
+        Ended::Completed(text, tokens, calls) => Some(Ok(Final {
+            text: text.clone(),
+            tokens: *tokens,
+            tool_uses: *calls,
+            duration_ms: child.started.elapsed().as_millis() as u64,
+        })),
+        Ended::Failed(reason) | Ended::Terminated(reason) => Some(Err(reason.clone())),
+    };
+    if let (Some(mut task), Some(end)) = (delegated, end) {
+        if let Some(launched) = &mut task.launched {
+            launched.end = Some(end);
+        }
+        observe(Step::Delegated(&task), Meta::Ordinary);
+    }
+    let result = match ended {
         Ended::Stopped => {
             return Ok((
                 ToolResult::not_run(&call.id, super::REJECTED),
@@ -906,6 +1020,36 @@ pub(super) fn run_with_questions<E: Effects>(
         Ended::Terminated(reason) => ToolResult::ran(&call.id, reason, Some(true)),
     };
     Ok((result, ran))
+}
+
+/// Under print mode's entrypoint, the sub-agent `child` that the foreground Agent `call` starts,
+/// as the task its records tell, with an output file among the Session's background output
+/// (fixtures/background/task-records-print.json, fg-read: task_started, task_updated and
+/// task_notification, with no list of background tasks). Without a temporary directory its
+/// output file is named by an empty path.
+fn delegated<E: Effects>(
+    actions: &mut Actions<E>,
+    child: &Child,
+    call: &ToolUse,
+) -> Option<Background> {
+    if actions.judged().entrypoint != Entrypoint::Print {
+        return None;
+    }
+    let session = actions.session.as_ref().map(|(id, _)| id.clone());
+    let cwd = actions.cwd();
+    let session = session.as_deref().unwrap_or_default();
+    let id = &child.turn.id;
+    // The foreground call can finish without the empty file. Its notification still names
+    // the path (chunk-aqsawjv1.js, Sk, and chunk-7667f2b3.js, Ay and P4a).
+    let file = match actions.effects.agent_output(id, &cwd, session) {
+        Ok(file) => file,
+        Err(_) => actions
+            .effects
+            .agent_output_path(id, &cwd, session)
+            .unwrap_or_default(),
+    };
+    let description = call.text("description").unwrap_or_default();
+    Some(child.task(&call.id, description, file, None))
 }
 
 /// Runs the sub-agents the main conversation's Turn launched in the background, once its last
@@ -928,7 +1072,17 @@ pub(super) fn run_launched<E: Effects>(
     while let Some(queued) = actions.agents.queued.pop_front() {
         let child = &queued.child;
         let end = match drive(
-            actions, child, true, send, cancel, denials, before, ask, record, observe,
+            actions,
+            child,
+            &queued.call,
+            true,
+            send,
+            cancel,
+            denials,
+            before,
+            ask,
+            record,
+            observe,
         ) {
             Ok(Ended::Completed(text, tokens, calls)) => Ok(Final {
                 text,

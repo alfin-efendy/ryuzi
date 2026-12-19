@@ -147,7 +147,7 @@ pub fn keeps(filter: Option<&Filter>, message: &str) -> bool {
 }
 
 /// Whether a variable's value turns something on.
-fn truthy(value: Option<String>) -> bool {
+pub(super) fn truthy(value: Option<String>) -> bool {
     value.is_some_and(|value| {
         matches!(
             value.trim().to_ascii_lowercase().as_str(),
@@ -351,7 +351,24 @@ pub fn turn_end(turn: usize) {
 /// Writes `message` at `level` when the log is on, the level is not below the lowest and the
 /// filter keeps it.
 pub fn log(level: Level, message: &str) {
-    let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
+    write(
+        LOG.lock().unwrap_or_else(|e| e.into_inner()),
+        level,
+        message,
+    );
+}
+
+/// Like [`log`], without waiting for the log: a panic hook may run on the thread that holds it,
+/// so the message is dropped when the log is busy.
+pub fn try_log(level: Level, message: &str) {
+    match LOG.try_lock() {
+        Ok(log) => write(log, level, message),
+        Err(std::sync::TryLockError::Poisoned(e)) => write(e.into_inner(), level, message),
+        Err(std::sync::TryLockError::WouldBlock) => {}
+    }
+}
+
+fn write(mut log: std::sync::MutexGuard<'_, Option<Log>>, level: Level, message: &str) {
     let Some(log) = log.as_mut() else {
         return;
     };

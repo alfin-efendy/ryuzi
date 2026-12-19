@@ -18,10 +18,20 @@ pub enum Step<'a> {
     /// delivers. A background sub-agent ended: its notification is the prompt of a Turn of its
     /// own.
     Ended(&'a Notification),
+    /// Under print mode's entrypoint: a foreground Agent call's sub-agent starts, without an end
+    /// in its `launched`, or ended, with it; the call's Answered follows.
+    Delegated(&'a Background),
+    /// Under print mode's entrypoint: a sub-agent's reply asked for this tool use.
+    Progress(&'a agent::Progress),
     /// A call ran or was refused: its result, and how it is reported.
     Answered(&'a ToolUse, &'a ToolResult, &'a Report),
     /// The read that just ran attached these files, named relative to the working directory.
     Loaded(&'a str, &'a [String]),
+    /// A foreground sub-agent's conversation starts with this prompt; its calls' Answered
+    /// follow as [`Step::AgentAnswered`], and the Agent call's own Answered ends it.
+    AgentStarted(&'a agent::Subagent),
+    /// A call of the running foreground sub-agent ran or was refused.
+    AgentAnswered(&'a ToolUse, &'a ToolResult, &'a Report),
     /// The interactive Turn is ready to send its results. Take submitted
     /// prompts only here, after all the calls have been decided.
     TakePrompts(&'a mut Result<Vec<WaitingPrompt>, String>),
@@ -738,6 +748,16 @@ pub fn run_with_hooks<E: Effects>(
                     )
                 } else if tasks::is_task(&call.name) {
                     actions.judged().run_task(call, grant, &mut tool_record)
+                } else if let Some(structured) = actions
+                    .structured()
+                    .filter(|_| call.name == structured_output::NAME)
+                {
+                    let report = Report::Ran {
+                        grant,
+                        shell: None,
+                        change: None,
+                    };
+                    (structured.run(call), report)
                 } else if call.name == bash::STOP.name {
                     let (result, report, stopped) = actions.run_stop(call, grant);
                     // The stop is told as soon as it happened, before the result an interruption

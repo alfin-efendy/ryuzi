@@ -2,7 +2,7 @@
 id: f01-cli-and-print/23
 type: story
 title: "Print writes the prompt suggestion, summary and host records"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R43, R44]
 areas: [stream/top-level-records]
