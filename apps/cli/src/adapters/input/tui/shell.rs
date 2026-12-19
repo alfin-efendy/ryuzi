@@ -1496,12 +1496,16 @@ impl Shell<'_> {
             (Screen::Classic(mut drawn), Renderer::Fullscreen) => {
                 // The comparator relaunches itself here. The main screen keeps its last classic
                 // frame: the command echoed above the emptied composer, and a blank row below the
-                // cursor, as its exit and the new process's start leave it.
+                // cursor, as its exit and the new process's start leave it; the input modes are
+                // reset there and set again below the frame
+                // (fixtures/terminal/kept-classic-frame-after-tui.json).
                 let (width, height) = size()?;
                 let (_, frame) = self.frame(drawing.message, width, height);
                 let rows = view::classic_frame(width, height, &frame);
                 rewrite_inline(&mut drawn, &view::echo(command), &rows)?;
+                console.reset_modes()?;
                 terminal::write(terminal::SPARE_ROW)?;
+                console.set_modes()?;
                 self.open(console, Renderer::Fullscreen, Some(view::FULLSCREEN_ON))
             }
             // /tui naming the renderer that is running stays in it and says so

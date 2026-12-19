@@ -1028,6 +1028,169 @@ fn console_modes_around_an_interactive_launch() {
     }
 }
 
+/// console-mode-classic-80x24.json: the classic renderer's console modes and exit status under
+/// the wrapper, and the screen each exit leaves. Ryuzi does not draw the comparator's auto-mode
+/// notice (ADR 0018), which takes rows 5-9 at 80 columns and the blank row after them, nor the
+/// effort indicator, which waits for a Model.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn console_modes_in_the_classic_renderer() {
+    let fixture = common::fixture("terminal/console-mode-classic-80x24.json");
+    let hex = |text: &str| u32::from_str_radix(text.trim_start_matches("0x"), 16).unwrap();
+    let columns = 80;
+    for (index, exit) in [(0, "ctrlc"), (1, "exit")] {
+        let observed = &fixture["wrappers"][index]["observed"];
+        let input_before = hex(observed["inputBefore"].str());
+        let during = hex(observed["inputDuring"].str());
+        let output = hex(observed["outputDuring"].str());
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
+        let shown = workspace.to_string_lossy().into_owned();
+        let report = probe.dir("report").join("modes.txt");
+        let mut steps = vec![composer(), sleep("idle", 2500)];
+        match exit {
+            "ctrlc" => steps.push(keys_apart("ctrl-c", &["Ctrl+C", "Ctrl+C"], 310)),
+            _ => steps.extend([
+                text("command", "/exit"),
+                sleep("pause", 700),
+                keys("enter", &["Enter"]),
+            ]),
+        }
+        steps.push(wait_exit("exit"));
+        let wrapper = env::current_exe().unwrap();
+        let mut args = vec![WRAPPER_TEST];
+        args.extend(WRAPPER_FLAGS);
+        let capture = probe.launch_program(
+            &wrapper.to_string_lossy(),
+            &args,
+            &workspace,
+            (columns, 24),
+            &steps,
+            &[
+                (REPORT, report.to_string_lossy().into_owned()),
+                (TARGET, env!("CARGO_BIN_EXE_ryuzi").to_owned()),
+                (LABEL, exit.to_owned()),
+            ],
+        );
+        let context = format!("classic, exit by {exit}");
+        assert_eq!(capture.exit_code(), 0, "{context}: the wrapper");
+        let report = read_report(&report);
+        let before = (input_before, hex(observed["outputBefore"].str()));
+        assert_eq!(report.before, before, "{context}: before");
+        let after = (
+            hex(observed["inputAfter"].str()),
+            hex(observed["outputAfter"].str()),
+        );
+        assert_eq!(report.after, after, "{context}: after");
+        assert_eq!(
+            report.code,
+            observed["exitCode"].integer() as i32,
+            "{context}: ryuzi's exit code"
+        );
+        assert!(
+            report.samples.iter().all(|(_, out)| *out == output),
+            "{context}: output mode changed: {:?}",
+            report.samples
+        );
+        let inputs: Vec<u32> = report.samples.iter().map(|(input, _)| *input).collect();
+        let mut expected = vec![input_before];
+        expected.extend(observed["inputOnExit"].strings().iter().map(|v| hex(v)));
+        let without_step = vec![input_before, during, input_before];
+        assert!(
+            inputs == expected || inputs == without_step,
+            "{context}: input modes {inputs:x?}, expected {expected:x?}"
+        );
+        if inputs == without_step {
+            eprintln!("{context}: the sampler did not see the 0x0007 step");
+        }
+
+        // The wrapper runs under the test harness, whose own lines follow the wrapper's, so the
+        // screen is compared through the main screen's lines from the wrapper's first line.
+        let screen = capture.screen("exit");
+        let member =
+            &fixture["expected"]["screenAfterExit"][if exit == "ctrlc" { "ctrlC" } else { "exit" }];
+        assert_eq!(screen["buffer"].str(), member["buffer"].str(), "{context}");
+        assert_restored(screen, &context);
+        let rows = &member["rows"];
+        // A fixture row with Ryuzi's identity, without the effort indicator, with the prompt's
+        // U+00A0 written as a space, as the transcript below is.
+        let theirs = |index: usize| {
+            let text = substitute(rows[index.to_string().as_str()].str(), columns, &shown);
+            match text.find("{padTo") {
+                Some(at) => text[..at].to_owned(),
+                None => text,
+            }
+            .trim_end()
+            .to_owned()
+        };
+        let transcript: Vec<String> = capture
+            .transcript()
+            .iter()
+            .map(|line| line.replace('\u{a0}', " ").trim_end().to_owned())
+            .collect();
+        let after_line = format!(
+            "[conmode {exit}-after] in={} out={}",
+            observed["inputAfter"].str(),
+            observed["outputAfter"].str()
+        );
+        let after_at = transcript
+            .iter()
+            .position(|line| *line == after_line)
+            .unwrap_or_else(|| panic!("{context}: {transcript:?}"));
+        assert_eq!(
+            transcript[after_at + 1],
+            format!("[conmode {exit}] child exit Some(0)"),
+            "{context}"
+        );
+        match exit {
+            "ctrlc" => {
+                let before_at = transcript
+                    .iter()
+                    .position(|line| *line == theirs(0))
+                    .unwrap_or_else(|| panic!("{context}: {transcript:?}"));
+                let mut expected: Vec<String> = composer_header(0, columns, &shown)
+                    .into_iter()
+                    .map(|(_, text)| text)
+                    .collect();
+                expected.extend([String::new(), String::new()]);
+                expected.extend((11..=15).map(theirs));
+                assert_eq!(
+                    transcript[before_at + 1..after_at + 1],
+                    expected[..],
+                    "{context}: the frame between the wrapper's lines"
+                );
+            }
+            _ => {
+                // The frame and the menu rows below it, then blank rows down to the wrapper's
+                // lines.
+                let echo = transcript
+                    .iter()
+                    .position(|line| *line == theirs(7))
+                    .unwrap_or_else(|| panic!("{context}: {transcript:?}"));
+                // The menu's description column follows the longest name of the command
+                // catalog, which is F03's: the menu rows are compared by their words.
+                let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+                let want: Vec<String> = [6, 7, 8, 9, 10]
+                    .into_iter()
+                    .map(|index| words(&theirs(index)))
+                    .collect();
+                let got: Vec<String> = transcript[echo - 1..echo + 4]
+                    .iter()
+                    .map(|line| words(line))
+                    .collect();
+                assert_eq!(got, want, "{context}: the frame and the menu");
+                assert!(
+                    transcript[echo + 4..after_at].iter().all(String::is_empty),
+                    "{context}: {:?}",
+                    &transcript[echo + 4..after_at]
+                );
+            }
+        }
+    }
+}
+
 /// The wrapper side of the console-mode test. It does nothing unless that test starts it on the
 /// pseudo console with the report path, the program and a label in the environment. While the
 /// program runs, a sampler reads both modes on its own handles as often as it can and records
