@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
+use self::session_setup::{shell_actions, shell_permissions, shell_policy};
 use super::building::{
-    confirm_bypass, launched, requested_folders, resumed_mode, rule_saver, shell_actions,
-    shell_permissions, shell_policy, unsaved, ModeOpening, SettingsFiles, WorkspaceFiles,
+    confirm_bypass, launched, requested_folders, rule_saver, unsaved, SettingsFiles, WorkspaceFiles,
 };
 use super::composer::{Paths, Resume};
 use super::conversation::{Conversation, Pin, Save, SaveRule};
@@ -33,6 +33,7 @@ use crate::adapters::output::journal::{Entrypoint, Writer};
 use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::recording::Recording;
 use crate::adapters::output::{agents, mcp, plugins, tools};
+use crate::application::assembly::{resumed_mode, Opening as ModeOpening};
 use crate::application::chat::{Credential, CredentialStore, Delta, Provider, Request};
 use crate::application::client::ClientCapabilities;
 use crate::application::retry::Retrying;
@@ -75,6 +76,7 @@ mod permission_recordings;
 mod project_mcp;
 mod question_recordings;
 mod session_recordings;
+mod session_setup;
 mod shell_hooks;
 mod shortcuts;
 mod skill_panel;
