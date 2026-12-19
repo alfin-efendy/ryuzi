@@ -844,8 +844,7 @@ fn start(
 }
 
 /// The launch inputs the shell's Session gives the Turn driver (D9): the mode with each prompt's
-/// record. The Session the assembly opens sets the
-/// same ([`Conversation::with_session_inputs`]).
+/// record. The Session the assembly opens sets the same ([`Conversation::with_session_inputs`]).
 pub(super) const SHELL: driver::Inputs = driver::Inputs {
     record_prompt_mode: true,
     fail_sub_agent_calls: false,
