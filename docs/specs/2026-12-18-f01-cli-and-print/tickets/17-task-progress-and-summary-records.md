@@ -48,7 +48,7 @@ A new recording is made offline, as the fixtures beside it were: the pinned refe
 
 ## Edge cases to pin
 
-- A sub-agent that runs a background command writes no task records of its own in Ryuzi today (the test `a_sub_agents_background_command_has_no_task_records`). The recording says whether the reference does, and the test follows it.
+- A foreground sub-agent's running background command writes `task_started`, `task_updated` (killed) and `task_notification` (stopped) before the Agent hand-back (the test `a_sub_agents_background_command_stops_with_its_owner`). A background sub-agent can keep its own command alive and resume after the command ends in the reference; Ryuzi still needs parity for those records.
 
 ## Scope
 
