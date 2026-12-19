@@ -1176,6 +1176,10 @@ fn private_context() {
     assert_eq!(child["messages"][0]["content"][1]["text"], args["prompt"]);
 }
 
+/// A sub-agent's round is no record of the main conversation. Stream-json tells it only as
+/// records of its Agent call, the tool use and its result, each with that call as
+/// parent_tool_use_id (fixtures/print/forward-subagent-text.json, plain-tool), and the journal
+/// holds none of it.
 #[test]
 fn stream_hides_child_rounds() {
     let run = ToolRun::new(
@@ -1195,7 +1199,20 @@ fn stream_hides_child_rounds() {
             ]
         },
     );
-    assert!(!run.stdout().contains("HIDDEN_CHILD_ID"));
+    let child: Vec<Value> = run
+        .stdout()
+        .lines()
+        .filter(|line| line.contains("HIDDEN_CHILD_ID"))
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let kinds: Vec<&str> = child
+        .iter()
+        .map(|record| record["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["assistant", "user"]);
+    for record in &child {
+        assert_eq!(record["parent_tool_use_id"], "toolu_sa_pr_1", "{record}");
+    }
     assert!(run.stdout().contains("MAIN_DONE"));
     let journals = run
         .dirs

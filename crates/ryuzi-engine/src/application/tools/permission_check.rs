@@ -987,6 +987,13 @@ impl<E: Effects> Actions<E> {
                 (name, ..) if tasks::is_task(name) && tasks::valid(call) => {
                     Decision::Allow(Grant::Mode)
                 }
+                (name, ..)
+                    if judged
+                        .structured_spec()
+                        .is_some_and(|tool| tool.name == name) =>
+                {
+                    Decision::Allow(Grant::Mode)
+                }
                 (name, ..) if name.starts_with("mcp__") => match judged.mcp_server(name) {
                     Some(server) => decide(Call::Mcp { name, server }),
                     // The availability check above lets no such name through; a tool with no

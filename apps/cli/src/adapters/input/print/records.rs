@@ -4,11 +4,15 @@
 //! stream-json-thinking-and-tool.json and stream-json-input.json), the task records of a
 //! background command's start, stop and end (fixtures/background/bg-start-1-print.json,
 //! bk-stop-print.json) and of a background sub-agent's launch and end
-//! (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent); and the user
-//! records stream-json input reads.
+//! (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent), of a
+//! foreground sub-agent's start and end and of each sub-agent's tool uses
+//! (fixtures/background/task-records-print.json); the user records stream-json input reads; and
+//! with `--include-partial-messages` a stream_event record for each event of a reply's stream
+//! (fixtures/print/stream-json-partial-messages.json).
 
 use std::cell::RefCell;
 use std::env;
+use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -27,20 +31,25 @@ use crate::application::hooks::{Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
 use crate::application::session::CompactionBoundary;
 use crate::application::tools::{
-    self, agent, bash, monitor, Actions, Background, Effects, Notification, Report, Told,
+    self, agent, bash, monitor, structured_output, Actions, Background, Effects, Notification,
+    Report, ShellRun, Told,
 };
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{Grant, Mode, Source};
 use crate::domain::plugin::Inventory;
-use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, TurnError, Usage};
+use crate::domain::turn::{
+    is_blank, is_whitespace, Block, Event, Part, Streamed, TurnError, Usage,
+};
+use crate::domain::vcs;
 
 /// One run's records: its session, the Model ID as sent and its Provider, the permission mode,
 /// the plugins it loaded and those that failed, the results written or held so far with their
 /// usage, the usage since the last result written, the results held back and whether the run
 /// holds any, the run ID each background task its task records named has, the background tasks
-/// whose start they told, those whose end they told, and the Model ID of the reply whose blocks
-/// were written last.
+/// whose start they told, those whose end they told, the Model ID of the reply whose blocks
+/// were written last, whether a sub-agent's text and thinking blocks are forwarded, and the
+/// foreground sub-agent running now.
 pub struct Records {
     mcp_tools: Vec<(String, String, String)>,
     session: String,
@@ -58,6 +67,11 @@ pub struct Records {
     began: RefCell<Vec<Background>>,
     ended: RefCell<Vec<String>>,
     answering: RefCell<String>,
+    partial: bool,
+    streaming: RefCell<Streaming>,
+    begun: RefCell<Vec<String>>,
+    forward: bool,
+    agent: RefCell<Option<agent::Subagent>>,
 }
 
 impl Records {
@@ -83,7 +97,27 @@ impl Records {
             began: RefCell::default(),
             ended: RefCell::default(),
             answering: RefCell::default(),
+            partial: false,
+            streaming: RefCell::default(),
+            begun: RefCell::default(),
+            forward: false,
+            agent: RefCell::default(),
         }
+    }
+
+    /// The records of a run with `--include-partial-messages` when `on`: a stream_event record
+    /// for each event of a reply's stream (fixtures/print/stream-json-partial-messages.json).
+    pub fn partial(mut self, on: bool) -> Records {
+        self.partial = on;
+        self
+    }
+
+    /// The records of a run with `--forward-subagent-text` when `forward` is true: a foreground
+    /// sub-agent's text and thinking blocks are written as its tool_use blocks are
+    /// (fixtures/print/forward-subagent-text.json, runs forwarded and plain).
+    pub fn forwarding(mut self, forward: bool) -> Records {
+        self.forward = forward;
+        self
     }
 
     /// The records of a run that waits for its notification Turns: the result of a Turn is held
@@ -195,6 +229,22 @@ impl Records {
         write(&object(&members));
     }
 
+    /// Writes the user record of a Turn begun from user records, with `content`, the content
+    /// they were written with, after the Turn's system/init (`--replay-user-messages`;
+    /// fixtures/print/replay-user-messages.json).
+    pub fn replay(&self, content: &Value) {
+        let message = object(&[("role", string("user")), ("content", content.to_string())]);
+        write(&object(&[
+            ("type", string("user")),
+            ("message", message),
+            ("session_id", string(&self.session)),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+            ("isReplay", "true".to_owned()),
+        ]));
+    }
+
     /// Writes records as the Turn runs, then exactly one result, with the origin of a Turn the
     /// end `notified` started. A dropped connection writes the comparator's synthetic assistant
     /// record before the error result. The ends of background commands are told as they are
@@ -209,12 +259,21 @@ impl Records {
         notified: Option<&Notification>,
     ) -> Result<End, ExitCode> {
         let mut thinking = 0.0;
+        let mut summary_usage = Vec::new();
+        let mut aborted = None;
+        let original = run.model.id.clone();
         let outcome = run.finish(pending, &mut |event| match event {
             driver::Event::Part(event) => match event {
-                Event::Block(part) => self.part(&part, false),
-                Event::Aborted(part) => self.part(&part, true),
+                Event::Block(part) => self.part(&part, false, None),
+                Event::Aborted(part) => {
+                    self.part(&part, true, None);
+                    if self.partial {
+                        aborted = Some(part);
+                    }
+                }
                 Event::FollowUp(text) => self.follow_up(text),
                 Event::Retry(retrying) => self.api_retry(&retrying),
+                Event::Streamed(streamed) => self.streamed(&streamed),
                 event => {
                     let (estimate, count) = estimate(thinking, &event);
                     thinking = estimate;
@@ -223,13 +282,50 @@ impl Records {
                     }
                 }
             },
+            driver::Event::Fallback(model) => self.model_fallback(&original, &model),
+            driver::Event::Requesting if self.partial => requesting(&self.session),
+            driver::Event::ToolUseSummary {
+                summary,
+                ids,
+                model,
+                usage,
+            } => {
+                self.tool_use_summary(&summary, &ids);
+                summary_usage.push((model, usage));
+            }
             driver::Event::CompactionStarted => compaction_started(&self.session),
             driver::Event::CompactionFinished(result) => compaction_finished(&self.session, result),
             driver::Event::Stopped(stopped) => self.stopped(&stopped),
             driver::Event::Began(began) => self.began(&began),
             driver::Event::Ended(ended) => self.ended(&ended),
+            driver::Event::Delegated(task) => self.delegated(&task),
+            driver::Event::Progress(progress) => self.progress(&progress),
             driver::Event::Answered { report, called, .. } => {
-                self.tool_result(&called.call, &called.result, &report, called.meta)
+                let mut running = self.agent.borrow_mut();
+                if running
+                    .as_ref()
+                    .is_some_and(|sub| sub.call == called.call.id)
+                {
+                    *running = None;
+                }
+                drop(running);
+                self.tool_result(&called.call, &called.result, &report, called.meta, None)
+            }
+            driver::Event::AgentStarted(started) => self.agent_started(started),
+            driver::Event::AgentPart(Event::Block(part)) => {
+                let running = self.agent.borrow();
+                let forwarded = match &part.block {
+                    Block::ToolUse(_) => true,
+                    Block::Text(_) | Block::Thinking { .. } => self.forward,
+                };
+                if let Some(sub) = running.as_ref().filter(|_| forwarded) {
+                    self.part(&part, false, Some(sub));
+                }
+            }
+            driver::Event::AgentAnswered(called, report) => {
+                let running = self.agent.borrow();
+                let sub = running.as_ref();
+                self.tool_result(&called.call, &called.result, &report, called.meta, sub)
             }
             _ => {}
         });
@@ -273,7 +369,19 @@ impl Records {
                 return Err(self.failed(error, started, (&mut run.actions(), prices), origin))
             }
             Err(TurnError::Interrupted) => {
-                return Err(self.interrupted(started, (&mut run.actions(), prices), origin))
+                if let Some(part) = aborted {
+                    // Only the result's Model counts estimate unfinished text. The assistant
+                    // and closing message_delta keep the Provider's counts. For the recorded
+                    // Model the estimate rounds UTF-16 length divided by three (chunk-apeq4vjx.js,
+                    // Loe and F4s; chunk-qj361kxn.js, gc; chunk-48dbct1s.js, tv).
+                    if let Block::Text(text) = part.block {
+                        let mut usage = part.usage;
+                        let estimate = (text.encode_utf16().count() as u64 + 1) / 3;
+                        usage.output_tokens = usage.output_tokens.max(estimate);
+                        self.count(&run.model, &usage);
+                    }
+                }
+                return Err(self.interrupted(started, (&mut run.actions(), prices), origin));
             }
             Err(error) => {
                 self.release(prices, &run.actions().agents.stats);
@@ -293,6 +401,10 @@ impl Records {
             Ok(turn) => self.count(model, &turn.spent()),
             Err(_) => self.count(model, usage),
         }
+        // The conversation used its Model before the first summary request.
+        for (helper, usage) in summary_usage {
+            self.count(&helper, &usage);
+        }
         let turn = Turn {
             stats: actions.agents.stats.clone(),
             model_usage: by_model(&self.totals, prices),
@@ -303,11 +415,16 @@ impl Records {
             origin,
             started,
             denials: denied,
+            structured: outcome
+                .as_ref()
+                .ok()
+                .and_then(|turn| turn.structured.as_ref()),
         };
-        let members = turn.result(
+        let mut members = turn.result(
             ended.as_ref().map(|reply| *reply).map_err(String::as_str),
             end,
         );
+        self.begun_messages(&mut members);
         let completed = outcome.is_ok() && matches!(end, End::Completed(_));
         if self.holds && completed && actions.awaits_agent_turn() {
             self.held.push(members);
@@ -316,7 +433,7 @@ impl Records {
             self.write_result(members, prices);
         }
         self.results += 1;
-        if outcome.is_err() || matches!(end, End::MaxTurns(_) | End::Budget(_)) {
+        if outcome.as_ref().map_or(true, super::Printed::failed) {
             Err(ExitCode::FAILURE)
         } else {
             Ok(end)
@@ -416,6 +533,56 @@ impl Records {
     /// as its failure's message, the Provider's error alone for a failed request, and no usage
     /// (the comparator's failure also has details, which Ryuzi has no source for).
     fn task_ended(&self, ended: &Background, (updated, notified): (&str, &str), summary: &str) {
+        self.task_end(ended, (updated, notified), summary, true);
+        self.tasks_changed(&ended.running, process::now_ms());
+    }
+
+    /// Writes the records of a foreground sub-agent's start or, once `task` holds its end, of
+    /// that end: as a background sub-agent's, but not backgrounded, without the list of
+    /// background tasks and with a summary that is not marked as a report
+    /// (fixtures/background/task-records-print.json, fg-read).
+    fn delegated(&self, task: &Background) {
+        let launched = task.launched.as_ref().expect("a sub-agent's task");
+        let Some(end) = &launched.end else {
+            let mut record = json!({"type":"system","subtype":"task_started",
+                "task_id":task.task.id,"run_id":self.run_id(&task.task.id)});
+            record["tool_use_id"] = json!(task.call);
+            record["description"] = json!(task.shell.description);
+            record["subagent_type"] = json!(launched.kind);
+            record["is_backgrounded"] = json!(false);
+            record["spawn_depth"] = json!(1);
+            record["task_type"] = json!("local_agent");
+            record["prompt"] = json!(launched.prompt);
+            system(record, &self.session);
+            return;
+        };
+        let status = if end.is_ok() { "completed" } else { "failed" };
+        self.task_end(task, (status, status), "", false);
+    }
+
+    /// Writes a sub-agent's task_progress record for the tool use `progress` tells
+    /// (fixtures/background/task-records-print.json, task_progress).
+    fn progress(&self, progress: &agent::Progress) {
+        let mut record = json!({"type":"system","subtype":"task_progress",
+            "task_id":progress.task,"run_id":self.run_id(&progress.task)});
+        record["tool_use_id"] = json!(progress.call);
+        record["description"] = json!(activity(&progress.tool));
+        record["subagent_type"] = json!(progress.kind);
+        record["usage"] = json!({"total_tokens":progress.tokens,
+            "tool_uses":progress.tool_uses,"duration_ms":progress.duration_ms});
+        record["last_tool_name"] = json!(progress.tool.name);
+        system(record, &self.session);
+    }
+
+    /// Writes a task's change and its notification, as [`Records::task_ended`] tells them; a
+    /// background sub-agent's summary is marked as a report when `report` says so.
+    fn task_end(
+        &self,
+        ended: &Background,
+        (updated, notified): (&str, &str),
+        summary: &str,
+        report: bool,
+    ) {
         let now = process::now_ms();
         let task = &ended.task.id;
         let run = self.run_id(task);
@@ -430,11 +597,13 @@ impl Records {
         notification["output_file"] = json!(ended.task.file.display().to_string());
         let launched = ended.launched.as_ref();
         match launched.and_then(|launched| launched.end.as_ref()) {
-            Some(Ok(report)) => {
-                notification["summary"] = json!(report.text);
-                notification["summary_is_report"] = json!(true);
-                notification["usage"] = json!({"total_tokens":report.tokens,
-                    "tool_uses":report.tool_uses,"duration_ms":report.duration_ms});
+            Some(Ok(end)) => {
+                notification["summary"] = json!(end.text);
+                if report {
+                    notification["summary_is_report"] = json!(true);
+                }
+                notification["usage"] = json!({"total_tokens":end.tokens,
+                    "tool_uses":end.tool_uses,"duration_ms":end.duration_ms});
             }
             Some(Err(reason)) => {
                 patch["error"] = json!(reason);
@@ -453,7 +622,6 @@ impl Records {
             "run_id":run,"patch":patch});
         system(record, &self.session);
         system(notification, &self.session);
-        self.tasks_changed(&ended.running, now);
     }
 
     /// Writes the records of a background command the main conversation or foreground Agent started,
@@ -536,7 +704,20 @@ impl Records {
     /// it ran or did not. Keep MCP text blocks intact even on a text-only Provider path
     /// (fixtures/print/stream-json-thinking-and-tool.json, variant tool-then-text;
     /// interrupt-during-tool-call.json).
-    fn tool_result(&self, call: &ToolUse, result: &ToolResult, report: &Report, hook: Meta) {
+    fn tool_result(
+        &self,
+        call: &ToolUse,
+        result: &ToolResult,
+        report: &Report,
+        hook: Meta,
+        subagent: Option<&agent::Subagent>,
+    ) {
+        if let Report::Ran {
+            shell: Some(run), ..
+        } = report
+        {
+            self.vcs_state_changed(call, run);
+        }
         let mcp = call.name.starts_with("mcp__");
         let mut block = tool_result_json(result);
         if let Report::Mcp {
@@ -589,6 +770,17 @@ impl Records {
                     .and_then(|s| s.strip_suffix("</tool_use_error>"))
                     .unwrap_or(&result.content);
                 (string(text), String::new())
+            }
+            // Only a call that ran has the configuration's acceptance, even when its input
+            // failed validation. Without --json-schema this is an ordinary unknown tool.
+            Report::Ran { .. } if call.name == structured_output::NAME => {
+                let used = match result.outcome {
+                    crate::domain::action::Outcome::Ran(_) => string(&result.content),
+                    _ => string(&format!("Error: {}", result.content)),
+                };
+                let decision =
+                    object(&[("decision", string("accept")), ("source", string("config"))]);
+                (used, entry(("permission_decision", decision)))
             }
             Report::Ran { grant, shell, .. } => {
                 let used = match shell {
@@ -718,12 +910,54 @@ impl Records {
             ("session_id", string(&self.session)),
             ("uuid", string(&uuid_v4())),
             ("timestamp", string(&now())),
-            ("tool_use_result", used),
         ];
+        // A sub-agent's result has no tool_use_result
+        // (fixtures/print/forward-subagent-text.json, forwarded-tool).
+        if subagent.is_none() {
+            members.push(("tool_use_result", used));
+        }
         if !meta.is_empty() {
             members.push(("tool_result_meta", meta));
         }
-        write(&object(&members));
+        write(&tagged(members, subagent));
+    }
+
+    /// Writes the user record of a foreground sub-agent's prompt, whose records follow until its
+    /// Agent call is answered (fixtures/print/forward-subagent-text.json: with the option and
+    /// without it).
+    fn agent_started(&self, started: agent::Subagent) {
+        let content = object(&[("type", string("text")), ("text", string(&started.prompt))]);
+        let message = object(&[
+            ("role", string("user")),
+            ("content", format!("[{content}]")),
+        ]);
+        let members = vec![
+            ("type", string("user")),
+            ("message", message),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+        ];
+        write(&tagged(members, Some(&started)));
+        *self.agent.borrow_mut() = Some(started);
+    }
+
+    /// Writes system/vcs_state_changed for each change the Bash call `call` made to a Git
+    /// repository, as `run` printed it, before the call's user record
+    /// (fixtures/print/stream-json-session-state-records.json, the shell cases). The comparator
+    /// names the folder the command ran in; Ryuzi's Bash runs in the run's working folder.
+    fn vcs_state_changed(&self, call: &ToolUse, run: &ShellRun) {
+        let command = call.text("command").unwrap_or_default();
+        for change in vcs::changes(command, &run.output, run.code) {
+            let mut record =
+                json!({"type":"system","subtype":"vcs_state_changed","kind":change.kind});
+            if let Some(branch) = change.branch {
+                record["branch"] = json!(branch);
+            }
+            record["cwd"] = json!(self.cwd);
+            system(record, &self.session);
+        }
     }
 
     /// Writes the user record of an interruption, `text`: after an interrupted tool call, or
@@ -742,6 +976,139 @@ impl Records {
             ("uuid", string(&uuid_v4())),
             ("timestamp", string(&now())),
         ]));
+    }
+
+    /// With partial messages, writes the stream_event record of a stream's event as the Provider
+    /// sent it: message_start's with the time to it and the thinking display, a thinking block's
+    /// start and thinking deltas with the thinking display, each with the message's ID
+    /// (fixtures/print/stream-json-partial-messages.json and
+    /// stream-json-partial-thinking-and-tool.json).
+    fn streamed(&self, streamed: &Streamed) {
+        if !self.partial {
+            return;
+        }
+        let event = &streamed.event;
+        let mut streaming = self.streaming.borrow_mut();
+        streaming.follow(event);
+        if event["type"] == "message_start" {
+            self.begun.borrow_mut().push(streaming.message.clone());
+        }
+        let display = || ("thinking_display", string("updates"));
+        let extra = match event["type"].as_str() {
+            Some("message_start") => vec![
+                ("ttft_ms", streamed.after.as_millis().to_string()),
+                display(),
+            ],
+            Some("content_block_start") if event["content_block"]["type"] == "thinking" => {
+                vec![display()]
+            }
+            Some("content_block_delta") if event["delta"]["type"] == "thinking_delta" => {
+                vec![display()]
+            }
+            _ => vec![],
+        };
+        self.stream_event(event.to_string(), extra, &streaming.message, None);
+    }
+
+    /// With partial messages, closes the stream the user interrupted as the comparator does: after
+    /// the interruption's user record, content_block_stop for the open block, a message_delta
+    /// with no stop reason and the usage so far, and message_stop with the blocks it abandoned
+    /// (fixtures/print/stream-json-partial-interrupt.json, after-text-delta). A stream that did
+    /// not start, or that stopped, has none.
+    fn abandoned(&self) {
+        let streaming = std::mem::take(&mut *self.streaming.borrow_mut());
+        if !self.partial || !streaming.open_message {
+            return;
+        }
+        let message = &streaming.message;
+        if let Some(index) = streaming.open_block {
+            let stop = object(&[
+                ("type", string("content_block_stop")),
+                ("index", index.to_string()),
+            ]);
+            self.stream_event(stop, vec![], message, None);
+        }
+        let counts = &streaming.counts;
+        let null = || "null".to_owned();
+        let usage = object(&[
+            (
+                "output_tokens_details",
+                object(&[("thinking_tokens", counts.thinking.to_string())]),
+            ),
+            (
+                "cache_creation_input_tokens",
+                counts.cache_creation.to_string(),
+            ),
+            ("cache_read_input_tokens", counts.cache_read.to_string()),
+            ("input_tokens", counts.input.to_string()),
+            ("iterations", "[]".to_owned()),
+            ("output_tokens", counts.output.to_string()),
+            (
+                "server_tool_use",
+                object(&[
+                    ("web_search_requests", counts.web_search.to_string()),
+                    ("web_fetch_requests", counts.web_fetch.to_string()),
+                ]),
+            ),
+            ("fallback_credit", null()),
+        ]);
+        let delta = object(&[
+            ("type", string("message_delta")),
+            ("context_management", null()),
+            (
+                "delta",
+                object(&[
+                    ("container", null()),
+                    ("stop_details", null()),
+                    ("stop_reason", null()),
+                    ("stop_sequence", null()),
+                ]),
+            ),
+            ("usage", usage),
+        ]);
+        self.stream_event(delta, vec![], message, None);
+        let abandoned = object(&[
+            ("api_message_id", string(message)),
+            ("from_block_index", streaming.blocks.to_string()),
+        ]);
+        let stop = object(&[("type", string("message_stop"))]);
+        self.stream_event(stop, vec![], message, Some(abandoned));
+    }
+
+    /// With partial messages, adds the IDs of the messages the Turn's streams began, in order,
+    /// to the Turn's result `members`, after its uuid
+    /// (fixtures/print/stream-json-partial-messages.json and stream-json-partial-interrupt.json:
+    /// none before the first event).
+    fn begun_messages(&self, members: &mut Vec<(&'static str, String)>) {
+        let begun = std::mem::take(&mut *self.begun.borrow_mut());
+        if !self.partial {
+            return;
+        }
+        let at = members.iter().position(|(name, _)| *name == "uuid");
+        let at = at.map_or(members.len(), |at| at + 1);
+        members.insert(at, ("begun_message_ids", json!(begun).to_string()));
+    }
+
+    /// Writes a stream_event record of `event`, with `extra` members before the ID of the message
+    /// it belongs to, and the blocks a closed stream abandoned after it.
+    fn stream_event(
+        &self,
+        event: String,
+        extra: Vec<(&'static str, String)>,
+        message: &str,
+        abandoned: Option<String>,
+    ) {
+        let mut members = vec![
+            ("type", string("stream_event")),
+            ("event", event),
+            ("session_id", string(&self.session)),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("uuid", string(&uuid_v4())),
+        ];
+        members.extend(extra);
+        members.push(("api_message_id", string(message)));
+        members.extend(abandoned.map(|blocks| ("abandoned_blocks", blocks)));
+        write(&object(&members));
     }
 
     /// Writes system/thinking_tokens with the thinking block's estimate so far and its change.
@@ -765,8 +1132,10 @@ impl Records {
     /// Writes the assistant record of a completed block; a text block with nothing but whitespace
     /// has none (fixtures/print/no-content-block-follow-up.json, whitespace-only-text-sj).
     /// request_id is there only when the response named its request, as on the comparator.
-    fn part(&self, part: &Part, aborted: bool) {
-        part.model.clone_into(&mut self.answering.borrow_mut());
+    fn part(&self, part: &Part, aborted: bool, subagent: Option<&agent::Subagent>) {
+        if subagent.is_none() {
+            part.model.clone_into(&mut self.answering.borrow_mut());
+        }
         let (content, extra) = match &part.block {
             Block::Text(text) if is_blank(text) => return,
             Block::Text(text) => (
@@ -862,8 +1231,12 @@ impl Records {
                 members.push(("tool_use_meta", json!([meta]).to_string()));
             }
         }
-        members.extend(extra);
-        write(&object(&members));
+        // A sub-agent's thinking record has no thinking duration or display
+        // (fixtures/print/forward-subagent-text.json, forwarded).
+        if subagent.is_none() {
+            members.extend(extra);
+        }
+        write(&tagged(members, subagent));
     }
 
     /// Writes system/api_retry before a wait: the retry's number, the most retries, the time left
@@ -897,6 +1270,43 @@ impl Records {
         ]));
     }
 
+    /// Writes system/model_fallback as the Turn's first request goes to the `fallback` Model
+    /// after the `original` Model was overloaded
+    /// (fixtures/print/stream-json-model-change-records.json). The comparator names both Models
+    /// by its own catalog's display names and adds their context windows; Ryuzi has no built-in
+    /// model list (ADR 0001), so the notice names their IDs.
+    fn model_fallback(&self, original: &str, fallback: &str) {
+        write(&object(&[
+            ("type", string("system")),
+            ("subtype", string("model_fallback")),
+            ("uuid", string(&uuid_v4())),
+            ("trigger", string("overloaded")),
+            ("original_model", string(original)),
+            ("fallback_model", string(fallback)),
+            (
+                "content",
+                string(&format!(
+                    "Switched to {fallback} due to high demand for {original}"
+                )),
+            ),
+            ("session_id", string(&self.session)),
+            ("written_at", string(&now())),
+        ]));
+    }
+
+    /// Writes the helper Model's summary of the batch of calls `ids`
+    /// (fixtures/print/stream-json-tool-use-summary.json).
+    fn tool_use_summary(&self, summary: &str, ids: &[String]) {
+        write(&object(&[
+            ("type", string("tool_use_summary")),
+            ("summary", string(summary)),
+            ("preceding_tool_use_ids", json!(ids).to_string()),
+            ("uuid", string(&uuid_v4())),
+            ("session_id", string(&self.session)),
+            ("written_at", string(&now())),
+        ]));
+    }
+
     /// Writes the records of the ends taken up by now that no record told yet
     /// ([`Actions::ended_now`]), as the last records before a Turn's result.
     fn ended_now<E: Effects>(&self, actions: &mut Actions<E>) {
@@ -916,6 +1326,7 @@ impl Records {
         (actions, prices): (&mut Actions<E>, &dyn Priced),
         origin: Option<String>,
     ) -> ExitCode {
+        self.begun.borrow_mut().clear();
         self.synthetic(error);
         self.ended_now(actions);
         self.release(prices, &actions.agents.stats);
@@ -930,11 +1341,9 @@ impl Records {
         ExitCode::FAILURE
     }
 
-    /// Writes the records of a Turn the user interrupted before any reply content: the user
-    /// record that says so, the records of the ends taken up by then and the error result, in the
-    /// order and with the values of fixtures/print/interrupt-before-first-event.json and
-    /// interrupt-during-retry-wait.json, with the `origin` of a notification Turn and after the
-    /// results held back; the run succeeds.
+    /// Writes the interruption, any closing stream events and the error result. The result's
+    /// usage stays empty even when Model counts include the aborted block
+    /// (fixtures/print/stream-json-partial-interrupt.json).
     fn interrupted<E: Effects>(
         &mut self,
         started: Instant,
@@ -942,17 +1351,23 @@ impl Records {
         origin: Option<String>,
     ) -> ExitCode {
         self.interruption(INTERRUPTED);
+        self.abandoned();
         self.ended_now(actions);
         self.release(prices, &actions.agents.stats);
         let zero = || "0".to_owned();
         let diagnostic = "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null";
+        let models = if self.partial {
+            by_model(&self.totals, prices)
+        } else {
+            "{}".to_owned()
+        };
         let mut members = vec![
             ("duration_api_ms", zero()),
             ("stop_reason", "null".to_owned()),
             ("session_id", string(&self.session)),
             ("total_cost_usd", zero()),
             ("usage", failure_usage()),
-            ("modelUsage", "{}".to_owned()),
+            ("modelUsage", models),
             ("permission_denials", "[]".to_owned()),
             ("terminal_reason", string("aborted_streaming")),
             ("fast_mode_state", string("off")),
@@ -968,11 +1383,10 @@ impl Records {
             ("uuid", string(&uuid_v4())),
             ("queued_turn_count", zero()),
             ("result_index", self.results.to_string()),
-            ("model_usage_since_last_result", "{}".to_owned()),
-            ("written_at", string(&now())),
         ];
+        self.begun_messages(&mut members);
         with_origin(&mut members, origin);
-        write(&object(&members));
+        self.write_result(members, prices);
         self.results += 1;
         ExitCode::SUCCESS
     }
@@ -1070,6 +1484,23 @@ fn by_model(totals: &[(ModelRef, Usage)], prices: &dyn Priced) -> String {
 /// Gives the error result `members` of a notification Turn that failed or was interrupted its
 /// `origin`, after fast_mode_disabled_reason. No recording shows such a Turn: the form follows
 /// Ryuzi's other results of a notification Turn (a point to measure).
+/// The JSON object of a record's `members`; a foreground sub-agent's record names its Agent call
+/// as the parent, its ID after it, and its type and the call's description last
+/// (fixtures/print/forward-subagent-text.json).
+fn tagged(mut members: Vec<(&'static str, String)>, subagent: Option<&agent::Subagent>) -> String {
+    if let Some(agent) = subagent {
+        let parent = members
+            .iter()
+            .position(|(name, _)| *name == "parent_tool_use_id")
+            .expect("a conversation record");
+        members[parent].1 = string(&agent.call);
+        members.insert(parent + 1, ("agent_id", string(&agent.id)));
+        members.push(("subagent_type", string(&agent.kind)));
+        members.push(("task_description", string(&agent.description)));
+    }
+    object(&members)
+}
+
 fn with_origin(members: &mut Vec<(&'static str, String)>, origin: Option<String>) {
     let Some(origin) = origin else {
         return;
@@ -1105,6 +1536,80 @@ fn accepted(source: &str, reason: &str) -> String {
         ("source", string(source)),
         ("reason_type", string(reason)),
     ])
+}
+
+/// What partial messages keep of the message being streamed, to close it if the user interrupts
+/// it: its ID, whether it started and has not stopped, how many blocks started, the block that is
+/// open, and its usage so far.
+#[derive(Default)]
+struct Streaming {
+    message: String,
+    open_message: bool,
+    blocks: u64,
+    open_block: Option<u64>,
+    counts: Counts,
+}
+
+/// The counts of a streamed message's usage: message_start's, each replaced by a message_delta
+/// that reports it.
+#[derive(Default)]
+struct Counts {
+    input: u64,
+    cache_creation: u64,
+    cache_read: u64,
+    output: u64,
+    thinking: u64,
+    web_search: u64,
+    web_fetch: u64,
+}
+
+impl Streaming {
+    fn follow(&mut self, event: &Value) {
+        match event["type"].as_str() {
+            Some("message_start") => {
+                let message = &event["message"];
+                *self = Streaming {
+                    message: message["id"].as_str().unwrap_or_default().to_owned(),
+                    open_message: true,
+                    ..Streaming::default()
+                };
+                self.counts.take(&message["usage"]);
+            }
+            Some("content_block_start") => {
+                self.blocks += 1;
+                self.open_block = event["index"].as_u64();
+            }
+            Some("content_block_stop") => self.open_block = None,
+            Some("message_delta") => self.counts.take(&event["usage"]),
+            Some("message_stop") => self.open_message = false,
+            _ => {}
+        }
+    }
+}
+
+impl Counts {
+    fn take(&mut self, usage: &Value) {
+        let tools = &usage["server_tool_use"];
+        for (count, value) in [
+            (&mut self.input, &usage["input_tokens"]),
+            (
+                &mut self.cache_creation,
+                &usage["cache_creation_input_tokens"],
+            ),
+            (&mut self.cache_read, &usage["cache_read_input_tokens"]),
+            (&mut self.output, &usage["output_tokens"]),
+            (
+                &mut self.thinking,
+                &usage["output_tokens_details"]["thinking_tokens"],
+            ),
+            (&mut self.web_search, &tools["web_search_requests"]),
+            (&mut self.web_fetch, &tools["web_fetch_requests"]),
+        ] {
+            if let Some(value) = value.as_u64() {
+                *count = value;
+            }
+        }
+    }
 }
 
 /// A thinking estimate system/thinking_tokens reports: the block's tokens so far, and how many
@@ -1172,9 +1677,78 @@ pub(super) fn missing_resume(id: &str, message: &str) {
     ]));
 }
 
+/// What a sub-agent's tool use does, as its task_progress record describes it: the measured
+/// forms for Read and Write, with their file's name, and Bash, with its description or else its
+/// command; the tool's name for any other, which no recording shows
+/// (fixtures/background/task-records-print.json, task_progress description).
+fn activity(call: &ToolUse) -> String {
+    let file = || {
+        let path = call.text("file_path").unwrap_or_default();
+        let name = std::path::Path::new(path).file_name();
+        name.map_or(path.into(), |name| name.to_string_lossy().into_owned())
+    };
+    match call.name.as_str() {
+        "Read" => format!("Reading {}", file()),
+        "Write" => format!("Writing {}", file()),
+        "Bash" => {
+            let described = call.text("description").filter(|text| !text.is_empty());
+            let shown = described
+                .or_else(|| call.text("command"))
+                .unwrap_or_default();
+            format!("Running {shown}")
+        }
+        name => name.to_owned(),
+    }
+}
+
 /// The milliseconds since the background command `shell` started.
 fn elapsed(shell: &tools::RunningShell) -> u64 {
     shell.started.elapsed().as_millis() as u64
+}
+
+/// Which system/session_state_changed records a run writes: none, each state, or each state
+/// with `sdk_host_only` when only the host reads them (chunk-3c7cc3zk.js offset 9855). The
+/// comparator's variables are named after Ryuzi (ADR 0004); a set variable is one that is not
+/// empty, and the first wins when both are set
+/// (fixtures/print/stream-json-session-state-records.json, the switch cases).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum StateEvents {
+    Off,
+    Emit,
+    HostOnly,
+}
+
+impl StateEvents {
+    /// The records the variables `var` gives set ask for.
+    pub(super) fn from(var: impl Fn(&str) -> Option<OsString>) -> StateEvents {
+        let set = |name| var(name).is_some_and(|value| !value.is_empty());
+        if set("RYUZI_EMIT_SESSION_STATE_EVENTS") {
+            StateEvents::Emit
+        } else if set("RYUZI_SDK_READS_SESSION_STATE") {
+            StateEvents::HostOnly
+        } else {
+            StateEvents::Off
+        }
+    }
+
+    /// Writes that the Session `session` is now in `state`: `running` before system/init, `idle`
+    /// after the run's last result.
+    pub(super) fn write(self, session: &str, state: &str) {
+        let mut record = json!({"type":"system","subtype":"session_state_changed","state":state});
+        match self {
+            StateEvents::Off => return,
+            StateEvents::Emit => {}
+            StateEvents::HostOnly => record["sdk_host_only"] = json!(true),
+        }
+        system(record, session);
+    }
+}
+
+/// Writes system/session_title_changed for the Session `session` titled `title`, the run's first
+/// record (fixtures/print/stream-json-session-state-records.json, the name cases).
+pub(super) fn session_title_changed(session: &str, title: &str) {
+    let record = json!({"type":"system","subtype":"session_title_changed","title":title});
+    system(record, session);
 }
 
 fn system(mut record: Value, session: &str) {
@@ -1342,6 +1916,24 @@ impl Hooks {
     pub(super) fn warning(&self, content: &str) {
         warning(self.output, &self.session, content);
     }
+
+    /// Writes the notification of a Stop hook that blocked or failed; only stream-json output has
+    /// it (fixtures/print/stream-json-status-and-notification.json, Stop hook error;
+    /// chunk-7pst6nva.js, S_).
+    pub(super) fn stop_hook_error(&self) {
+        if self.output == cli::OutputFormat::StreamJson {
+            write(&object(&[
+                ("type", string("system")),
+                ("subtype", string("notification")),
+                ("key", string("stop-hook-error")),
+                ("text", string("stop hook problem \u{b7} ctrl+o to see")),
+                ("priority", string("immediate")),
+                ("session_id", string(&self.session)),
+                ("uuid", string(&uuid_v4())),
+                ("written_at", string(&now())),
+            ]));
+        }
+    }
 }
 
 fn denial_meta(session: &str, call: &ToolUse, result: &ToolResult, kind: Meta) -> String {
@@ -1375,6 +1967,19 @@ fn denial_meta(session: &str, call: &ToolUse, result: &ToolResult, kind: Meta) -
             "permission_decision":{"decision":"reject","source":"config"}}])
         .to_string(),
     }
+}
+
+/// Writes the status of a request about to go out, with `--include-partial-messages`
+/// (fixtures/print/stream-json-partial-messages.json; chunk-nnhbb6n2.js, stream_request_start).
+pub(super) fn requesting(session: &str) {
+    write(&object(&[
+        ("type", string("system")),
+        ("subtype", string("status")),
+        ("status", string("requesting")),
+        ("session_id", string(session)),
+        ("uuid", string(&uuid_v4())),
+        ("written_at", string(&now())),
+    ]));
 }
 
 /// Writes one record, escaped as the comparator's writer escapes it, and LF in one write; a
@@ -1472,10 +2077,29 @@ pub enum Unread {
     Unsupported,
 }
 
+/// A prompt print mode answers, and the content its user records were written with: the
+/// record's own content, as written, for one record; the joined text for records joined into one
+/// Turn; none for a prompt that no user record gave (fixtures/print/replay-user-messages.json).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prompt {
+    pub text: String,
+    pub content: Option<Value>,
+}
+
+impl Prompt {
+    /// A prompt that no user record gave.
+    pub fn of(text: String) -> Prompt {
+        Prompt {
+            text,
+            content: None,
+        }
+    }
+}
+
 /// The prompts of the user records in `input`, one per line, in order. Blank lines are skipped.
 /// Any line that is not JSON refuses the whole input, before any Turn
 /// (fixtures/print/stream-json-input.json).
-pub fn read_prompts(input: &str) -> Result<Vec<String>, Unread> {
+pub fn read_prompts(input: &str) -> Result<Vec<Prompt>, Unread> {
     let mut prompts = Vec::new();
     for line in input.split('\n').filter(|line| !line.trim().is_empty()) {
         let record: Value =
@@ -1483,7 +2107,10 @@ pub fn read_prompts(input: &str) -> Result<Vec<String>, Unread> {
         let message = &record["message"];
         match (record["type"].as_str(), message["role"].as_str()) {
             (Some("user"), Some("user")) => match text_content(&message["content"]) {
-                Some(text) => prompts.push(text.to_owned()),
+                Some(text) => prompts.push(Prompt {
+                    text: text.to_owned(),
+                    content: Some(message["content"].clone()),
+                }),
                 None => return Err(Unread::Unsupported),
             },
             _ => return Err(Unread::Unsupported),
@@ -1510,14 +2137,42 @@ fn text_content(content: &Value) -> Option<&str> {
 /// as it is read, then, as every later record is queued while that Turn runs, theirs joined with
 /// LF, as written, into one more Turn, as the comparator joins a batch of queued prompts
 /// (chunk-7pst6nva.js).
-pub fn turns(prompts: Vec<String>) -> Vec<String> {
-    let mut prompts = prompts.into_iter();
-    let first = prompts.next();
-    let queued: Vec<String> = prompts.collect();
-    first
-        .into_iter()
-        .chain((!queued.is_empty()).then(|| queued.join("\n")))
-        .collect()
+pub fn turns(mut prompts: Vec<Prompt>) -> Vec<Prompt> {
+    if prompts.len() <= 2 {
+        return prompts;
+    }
+    let queued = prompts.split_off(1);
+    let texts: Vec<&str> = queued.iter().map(|prompt| prompt.text.as_str()).collect();
+    let text = texts.join("\n");
+    let content = if queued.iter().any(|p| p.content.is_none()) {
+        None
+    } else if queued
+        .iter()
+        .any(|p| matches!(p.content, Some(Value::Array(_))))
+    {
+        Some(replay_blocks(&queued))
+    } else {
+        Some(Value::String(text.clone()))
+    };
+    prompts.push(Prompt { text, content });
+    prompts
+}
+
+/// When any queued message uses blocks, each prompt contributes one text block.
+/// The separator belongs to the preceding block (chunk-apeq4vjx.js, KRa).
+fn replay_blocks(queued: &[Prompt]) -> Value {
+    let mut blocks = Vec::with_capacity(queued.len());
+    for (index, prompt) in queued.iter().enumerate() {
+        let mut block = match &prompt.content {
+            Some(Value::Array(blocks)) => blocks[0].clone(),
+            _ => json!({"type":"text","text":prompt.text}),
+        };
+        if index + 1 < queued.len() {
+            block["text"] = Value::String(format!("{}\n", prompt.text));
+        }
+        blocks.push(block);
+    }
+    Value::Array(blocks)
 }
 
 /// The comparator's message for a line that is not JSON: the type the line names, or `unknown`,
@@ -1648,11 +2303,15 @@ mod tests {
     fn user_records_give_their_prompts_and_a_malformed_line_refuses_all() {
         let user = r#"{"type":"user","message":{"role":"user","content":"Say hello."}}"#;
         let input = format!("{user}\n\n{user}\n");
+        let texts = |input: &str| {
+            let prompts = read_prompts(input).ok()?;
+            Some(prompts.into_iter().map(|p| p.text).collect::<Vec<_>>())
+        };
         assert_eq!(
-            read_prompts(&input).ok(),
+            texts(&input),
             Some(vec!["Say hello.".to_owned(), "Say hello.".to_owned()])
         );
-        assert_eq!(read_prompts("").ok(), Some(vec![]));
+        assert_eq!(texts(""), Some(vec![]));
         let Err(Unread::Malformed(message)) = read_prompts(&format!("{user}\nthis is not json\n"))
         else {
             panic!("a malformed line was read");
@@ -1677,7 +2336,10 @@ mod tests {
     /// 86ddc7f9-361b-4d5f-9466-1a56d1fa8512, b-three and b-four; static: chunk-7pst6nva.js).
     #[test]
     fn the_records_queued_behind_the_first_join_into_one_turn() {
-        let turns_of = |prompts: &[&str]| turns(prompts.iter().map(|p| p.to_string()).collect());
+        let turns_of = |prompts: &[&str]| -> Vec<String> {
+            let prompts = prompts.iter().map(|p| Prompt::of(p.to_string())).collect();
+            turns(prompts).into_iter().map(|p| p.text).collect()
+        };
         assert!(turns_of(&[]).is_empty());
         assert_eq!(turns_of(&["a"]), ["a"]);
         assert_eq!(turns_of(&["a", "b"]), ["a", "b"]);
@@ -1767,6 +2429,26 @@ mod tests {
         for (before, event, after, reported) in steps {
             assert_eq!(estimate(before, &event), (after, reported), "{event:?}");
         }
+    }
+
+    /// The recorded descriptions of a sub-agent's tool uses
+    /// (fixtures/background/task-records-print.json, task_progress description).
+    #[test]
+    fn a_sub_agents_tool_use_is_described_as_recorded() {
+        let call = |name: &str, input: Value| ToolUse {
+            id: "toolu_1".into(),
+            name: name.into(),
+            input: input.as_object().unwrap().clone(),
+        };
+        let read = call("Read", json!({"file_path": "ws/note.txt"}));
+        assert_eq!(activity(&read), "Reading note.txt");
+        let write = call(
+            "Write",
+            json!({"file_path": "ws/written.txt", "content": "W"}),
+        );
+        assert_eq!(activity(&write), "Writing written.txt");
+        let bash = json!({"command": "echo MADE > made.txt", "description": "Make a file"});
+        assert_eq!(activity(&call("Bash", bash)), "Running Make a file");
     }
 
     /// fixtures/print/stream-json-thinking-and-tool.json reports a user file's rule as

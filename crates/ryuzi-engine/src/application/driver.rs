@@ -23,11 +23,11 @@ use std::time::{Duration, Instant};
 use super::chat::{AutoCompact, CompactionMetadata, Delta, Outgoing};
 use super::hooks::{self, Hook, Input, Meta, Progress, PromptHooks};
 use super::pricing::{self, Spending, Usd};
-use super::retry::Interrupt;
+use super::retry::{Interrupt, Retrying};
 use super::session::{CompactionBoundary, MessageDetail, Recorder, ToolRecord};
 use super::tools::{
-    self, plan, question, Actions, Answer, Background, Cancel, Effects, Notification, Question,
-    Report, RunningShell, Step, TurnRequest, WaitingPrompt,
+    self, plan, question, structured_output, Actions, Answer, Background, Cancel, Effects,
+    Notification, Question, Report, RunningShell, Step, TurnRequest, WaitingPrompt,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Attachment;
@@ -56,6 +56,9 @@ pub enum PromptFailure {
 
 /// What a Turn sends its client, in the order it happens.
 pub enum Event {
+    /// A request of the Turn's conversation is about to go out; before the compaction that goes
+    /// first, when one does, and then not again for that request.
+    Requesting,
     CompactionStarted,
     CompactionFinished(Result<CompactionBoundary, String>),
     /// A piece of the streamed reply, a retry, or a refused account.
@@ -65,6 +68,15 @@ pub enum Event {
     AccountRefused(String, Sender<()>),
     /// A sub-agent's reply of the Turn: its text and its blocks.
     AgentReply(String, Vec<Content>),
+    /// A foreground sub-agent's conversation starts with its prompt; what its stream reports
+    /// and its answered calls follow, until the Agent call's own Answered, for print mode's
+    /// records (fixtures/print/forward-subagent-text.json).
+    AgentStarted(tools::agent::Subagent),
+    /// What the running foreground sub-agent's stream reported as it arrived.
+    AgentPart(Part),
+    /// A call of the running foreground sub-agent was answered, as [`Event::Answered`]'s
+    /// `called` holds it.
+    AgentAnswered(Box<Called>, Report),
     /// A call needs approval; the answer goes back on the sender.
     Ask(ToolUse, Question, Sender<Answer>),
     /// AskUserQuestion's questions; the answer goes back on the sender.
@@ -99,6 +111,11 @@ pub enum Event {
     /// monitor's stop or a background sub-agent's end, while a request streamed, after a call or
     /// before the Stop hooks.
     Ended(Notification),
+    /// Under print mode's entrypoint: a foreground Agent call's sub-agent started, without an end
+    /// in its `launched`, or ended, with it.
+    Delegated(Background),
+    /// Under print mode's entrypoint: a sub-agent's reply asked for this tool use.
+    Progress(tools::agent::Progress),
     /// The Turn takes the prompts waiting in the client's queue, through the handoff.
     TakePrompts(Handoff),
     /// The prompt was blocked or could not be recorded, and nothing was sent.
@@ -113,8 +130,22 @@ pub enum Event {
     StopBlock(String),
     /// Stop hooks blocked too many times in a row: the warning, and the Turn ends.
     StopCapped(String),
+    /// A Stop hook blocked or failed in a Stop run that no block of the Turn started, after the
+    /// feedback of its blocks.
+    StopHookError,
+    /// The Turn ended with text before its structured output, and goes on with this reminder as
+    /// the user's message.
+    Reminded(String),
     /// What a hook reported as it ran, as print mode writes it in stream-json.
     Hook(HookProgress),
+    /// The helper Model's summary of the batch of calls with these IDs, told after the reply
+    /// that followed the batch (fixtures/print/stream-json-tool-use-summary.json).
+    ToolUseSummary {
+        summary: String,
+        ids: Vec<String>,
+        model: ModelRef,
+        usage: Box<Usage>,
+    },
     /// The Turn ended: with the Session's Actions, the Turn and the messages it added; the
     /// Turn's `Outgoing` when it launched sub-agents to run after it; whether the request
     /// itself failed; what it spent besides its reply's usage, and how it ended; and the Model
@@ -154,6 +185,10 @@ pub struct Options {
     /// Leave background ends for the tool loop or the wait after the Turn when the client
     /// writes no records during a request (print mode's text and json output).
     pub defer_background_ends: bool,
+    /// After each batch of tool calls of the conversation, ask the helper Model for a summary
+    /// of the batch before the next request, and tell its answer once that request's reply has
+    /// streamed ([`Event::ToolUseSummary`]).
+    pub tool_use_summaries: bool,
 }
 
 /// What a Session's Turns share besides their Actions: the pricing and the running total.
@@ -299,6 +334,9 @@ pub enum Ending {
     MaxTurns(usize),
     /// A call was refused or interrupted, which stopped the Turn.
     Interrupted,
+    /// A StructuredOutput call was accepted, or the calls failed until the retries ran out
+    /// ([`Spent::structured`]).
+    StructuredOutput,
 }
 
 /// What a Turn spent besides the usage of its replies, and how it ended: the usage of its
@@ -310,6 +348,8 @@ pub struct Spent {
     pub ending: Ending,
     pub isolated: Usage,
     pub apart: Usage,
+    /// How the structured output ended the Turn, when it did.
+    pub structured: Option<structured_output::Outcome>,
 }
 
 impl Default for Spent {
@@ -318,6 +358,7 @@ impl Default for Spent {
             ending: Ending::Completed(0),
             isolated: Usage::default(),
             apart: Usage::default(),
+            structured: None,
         }
     }
 }
@@ -465,6 +506,25 @@ impl TurnLog {
         };
         self.records.push(record);
         Ok(())
+    }
+
+    /// Records in `journal` the Provider error a request is sent again after, unless the log is
+    /// closed. It joins none of the Turn's records.
+    fn provider_error(
+        &self,
+        journal: Option<&SharedRecorder>,
+        retrying: &Retrying,
+    ) -> Result<(), String> {
+        if self.closed {
+            return Err("Turn replaced".into());
+        }
+        match journal {
+            Some(journal) => journal
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .provider_error(retrying),
+            None => Ok(()),
+        }
     }
 }
 
@@ -688,7 +748,7 @@ impl TurnHooks {
         background: &[RunningShell],
         interrupt: &Interrupt,
         notice: &mut dyn FnMut(String),
-    ) -> Vec<String> {
+    ) -> (Vec<String>, bool) {
         let hook = Hook::Stop {
             prompt_id: &self.prompt_id,
             mode,
@@ -697,8 +757,10 @@ impl TurnHooks {
             reply,
             background,
         };
-        self.run(hook, interrupt, notice)
-            .map_or_else(|_| Vec::new(), |response| response.blocks)
+        self.run(hook, interrupt, notice).map_or_else(
+            |_| (Vec::new(), false),
+            |response| (response.blocks, response.stop_failed),
+        )
     }
 
     /// Runs the PreToolUse hooks of `call` and prepares the hooks for its end, until
@@ -1034,10 +1096,17 @@ fn run<E: Effects>(
             let _ = parts.send(Event::Delta(other));
         }
     };
+    // Whether the compaction before a request already told the client of the request.
+    let requested = AtomicBool::new(false);
     let mut conversation = |out: &mut Outgoing, wire: &[Message], ends: &mut tools::EndsNow<'_>| {
+        if !requested.swap(false, Ordering::Relaxed) {
+            let _ = send.send(Event::Requesting);
+        }
         // Adapters announce an empty reply's follow-up before they expose the first
         // request's usage. A metered Turn stops there, with or without Actions.
         let mut unmetered = false;
+        let mut announced = None;
+        let mut recorded = Ok(());
         (environment.request)(&destination);
         let reply = dispatch(
             out,
@@ -1045,6 +1114,17 @@ fn run<E: Effects>(
             fallback.take(),
             &mut delta,
             &mut |part| {
+                // A retry's first announcement records its error; a long wait announces it again.
+                announced = match &part {
+                    Part::Retry(retrying) => {
+                        if announced != Some(retrying.attempt) && recorded.is_ok() {
+                            let log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
+                            recorded = log.provider_error(journal.as_ref(), retrying);
+                        }
+                        Some(retrying.attempt)
+                    }
+                    _ => None,
+                };
                 // Report background commands that ended during the request before its next part.
                 if !options.defer_background_ends {
                     for ended in ends() {
@@ -1064,6 +1144,7 @@ fn run<E: Effects>(
             &ended,
         )
         .inspect_err(&mut sent_error);
+        recorded.map_err(TurnError::Failed)?;
         if unmetered {
             return Err(TurnError::Invalid(pricing::UNMETERED_FOLLOW_UP.into()));
         }
@@ -1125,9 +1206,17 @@ fn run<E: Effects>(
             // What the Turn's limits need: the requests of the conversation it sent, the replies
             // of its tool rounds while a limit can stop it, and the end a limit reached, with the
             // reply, messages and denials the Turn keeps then.
-            let bounded = options.max_turns.is_some() || options.budget.is_some();
+            // A Session that offers StructuredOutput ends the Turn once a call is accepted or the
+            // retries ran out, before the next request, as a limit does.
+            let structured = actions.structured_turn();
+            let bounded =
+                options.max_turns.is_some() || options.budget.is_some() || structured.is_some();
             let rounds = Cell::new(0);
             let partial = RefCell::new(None::<Reply>);
+            // The usage of the tool rounds before the last, which a Turn whose structured output
+            // ran out of retries reports (fixtures/print/json-schema-structured-output.json,
+            // facts.exhausted).
+            let before_last = RefCell::new(Usage::default());
             let mut reached: Option<Reached> = None;
             let mut helper_error: Option<String> = None;
             let reminders = outgoing.request.context.reminders.len();
@@ -1137,6 +1226,7 @@ fn run<E: Effects>(
                 bounded,
                 rounds: &rounds,
                 partial: &partial,
+                structured: structured.as_ref(),
             };
             let outcome = tool_rounds(
                 &mut actions,
@@ -1182,6 +1272,20 @@ fn run<E: Effects>(
                                     "Error: Reached max turns ({count})"
                                 )));
                             }
+                            if structured
+                                .as_ref()
+                                .is_some_and(|turn| turn.outcome().is_some())
+                            {
+                                reached = partial.take().map(|reply| {
+                                    (
+                                        reply,
+                                        added.to_vec(),
+                                        denials.to_vec(),
+                                        Ending::StructuredOutput,
+                                    )
+                                });
+                                return Err(TurnError::Invalid("structured output".into()));
+                            }
                             if let Some(reminder) = spending().reminder() {
                                 let context = Arc::make_mut(&mut outgoing.request.context);
                                 context.reminders.truncate(reminders);
@@ -1202,6 +1306,9 @@ fn run<E: Effects>(
                                     summary_path.as_deref(),
                                     &ended,
                                     || {
+                                        if !requested.swap(true, Ordering::Relaxed) {
+                                            let _ = send.send(Event::Requesting);
+                                        }
                                         let _ = send.send(Event::CompactionStarted);
                                     },
                                 );
@@ -1257,6 +1364,33 @@ fn run<E: Effects>(
                                     }
                                 }
                             }
+                            // The comparator asks for the batch's summary right after the
+                            // batch, before the next request, and a failed or empty answer
+                            // tells nothing (chunk-7pst6nva.js, emitToolUseSummaries).
+                            let summary = options
+                                .tool_use_summaries
+                                .then(|| summary::last_batch(added))
+                                .flatten()
+                                .and_then(|batch| {
+                                    let helper =
+                                        outgoing.helper_for("tool-use-summary", &batch.prompt)?;
+                                    let reply = helper.send(&ended).ok()?;
+                                    let _ = spending().charge(
+                                        helper.recipient(),
+                                        &reply.model,
+                                        &reply.usage,
+                                    );
+                                    let summary = reply.text.trim();
+                                    (!summary.is_empty()).then(|| Event::ToolUseSummary {
+                                        summary: summary.to_owned(),
+                                        ids: batch.ids,
+                                        model: ModelRef {
+                                            provider: helper.recipient().to_owned(),
+                                            id: reply.model,
+                                        },
+                                        usage: Box::new(reply.usage),
+                                    })
+                                });
                             sent_main = true;
                             let reply = conversation(
                                 &mut outgoing,
@@ -1270,6 +1404,9 @@ fn run<E: Effects>(
                                 }
                             });
                             let reply = reply?;
+                            if let Some(event) = summary {
+                                let _ = send.send(event);
+                            }
                             rounds.set(rounds.get() + 1);
                             let charged = spending().charge(
                                 outgoing.answering(),
@@ -1293,7 +1430,10 @@ fn run<E: Effects>(
                             if bounded && reply.stop_reason.as_deref() == Some("tool_use") {
                                 let mut partial = partial.borrow_mut();
                                 *partial = Some(match partial.take() {
-                                    Some(previous) => previous.followed_by(reply.clone()),
+                                    Some(previous) => {
+                                        before_last.replace(previous.usage.clone());
+                                        previous.followed_by(reply.clone())
+                                    }
                                     None => reply.clone(),
                                 });
                             }
@@ -1310,6 +1450,8 @@ fn run<E: Effects>(
                                     if metered && matches!(part, Part::FollowUp(_)) {
                                         helper_error = Some(pricing::UNMETERED_FOLLOW_UP.into());
                                         ended.set();
+                                    } else if agent.is_some() && !apart {
+                                        let _ = send.send(Event::AgentPart(part));
                                     }
                                 },
                                 &ended,
@@ -1428,11 +1570,22 @@ fn run<E: Effects>(
                             }),
                         },
                         Step::Loaded(id, files) => Event::Loaded(id.to_owned(), files.to_vec()),
+                        Step::AgentStarted(started) => Event::AgentStarted(started.clone()),
+                        Step::AgentAnswered(call, result, report) => Event::AgentAnswered(
+                            Box::new(Called {
+                                call: call.clone(),
+                                result: result.clone(),
+                                meta,
+                            }),
+                            report.clone(),
+                        ),
                         Step::Stopped(stopped) => Event::Stopped(stopped.clone()),
                         // Only under print mode's entrypoint: the shell takes up no end within a
                         // Turn and tells no start.
                         Step::Began(began) => Event::Began(began.clone()),
                         Step::Ended(ended) => Event::Ended(ended.clone()),
+                        Step::Delegated(task) => Event::Delegated(task.clone()),
+                        Step::Progress(progress) => Event::Progress(progress.clone()),
                         Step::TakePrompts(prompts) => {
                             let (reply, waiting) = mpsc::channel();
                             if steps.send(Event::TakePrompts(reply)).is_ok() {
@@ -1490,6 +1643,12 @@ fn run<E: Effects>(
                             _ => Ok(()),
                         };
                         spent.ending = end;
+                        if end == Ending::StructuredOutput {
+                            spent.structured = structured.as_ref().and_then(|turn| {
+                                turn.outcome()
+                                    .map(|outcome| outcome.reporting(before_last.take()))
+                            });
+                        }
                         recorded
                             .map_err(|why| {
                                 TurnError::Failed(format!(
@@ -1631,6 +1790,8 @@ struct Limits<'a> {
     bounded: bool,
     rounds: &'a Cell<usize>,
     partial: &'a RefCell<Option<Reply>>,
+    /// The attempts of the Turn's structured output, when the Session offers StructuredOutput.
+    structured: Option<&'a structured_output::Turn>,
 }
 
 /// How often a Turn waiting for an answer looks whether it was interrupted.
@@ -1704,7 +1865,38 @@ fn tool_rounds<E: Effects>(
         if let Some(previous) = total.take() {
             turn.reply = previous.followed_by(turn.reply);
         }
-        let blocks = match hooks {
+        // A Turn that ends with text before its structured output is reminded once to give it,
+        // and goes on (fixtures/print/json-schema-structured-output.json, facts.textReply).
+        let remind = !turn.stopped
+            && !cancel.stopped()
+            && limits
+                .structured
+                .is_some_and(structured_output::Turn::remind);
+        if remind {
+            let _ = events.send(Event::Reminded(structured_output::REMINDER.into()));
+            let reminder =
+                Message::UserBlocks(vec![Content::Text(structured_output::REMINDER.into())]);
+            if let Err(why) = record(&reminder, None) {
+                let why = TurnError::Failed(format!("the Session could not be recorded: {why}"));
+                return Err((why, messages.split_off(prompted)));
+            }
+            turn.messages.push(reminder);
+            if limits.max_turns != Some(limits.rounds.get()) {
+                *limits.partial.borrow_mut() = Some(turn.reply.clone());
+                messages.extend(turn.messages);
+                denials.extend(turn.denials);
+                total = Some(turn.reply);
+                continue;
+            }
+            ending = Some(Ending::MaxTurns(limits.rounds.get()));
+            messages.extend(turn.messages);
+            turn.messages = messages.split_off(prompted);
+            denials.append(&mut turn.denials);
+            turn.denials = denials;
+            return Ok((turn, ending));
+        }
+        let active = blocked.active();
+        let (blocks, failed) = match hooks {
             Some(hooks) if submitted && !turn.stopped && !cancel.stopped() => {
                 // No request is out: an end that came since the last one is taken up here, so
                 // that the hooks are told only of what still runs.
@@ -1714,19 +1906,23 @@ fn tool_rounds<E: Effects>(
                 }
                 hooks.stop(
                     actions.mode(),
-                    blocked.active(),
+                    active,
                     &turn.reply.text,
                     &actions.shells().cloned().collect::<Vec<_>>(),
                     hooks_stop,
                     notice,
                 )
             }
-            _ => Vec::new(),
+            _ => (Vec::new(), false),
         };
+        for block in &blocks {
+            let _ = events.send(Event::StopBlock(hooks::stop_feedback(block)));
+        }
+        // Told only of a Stop run that no block of the Turn started (chunk-7pst6nva.js, S_).
+        if failed && !active {
+            let _ = events.send(Event::StopHookError);
+        }
         if !blocks.is_empty() {
-            for block in &blocks {
-                let _ = events.send(Event::StopBlock(hooks::stop_feedback(block)));
-            }
             let reminder = hooks::stop_reminder(&blocks);
             if let Err(why) = record(&reminder, None) {
                 let why = TurnError::Failed(format!("the Session could not be recorded: {why}"));
@@ -2185,5 +2381,6 @@ fn interrupt(shared: &Mutex<Shared>) -> Interrupted {
     Interrupted::Saved(saved)
 }
 
+mod summary;
 #[cfg(test)]
 mod tests;

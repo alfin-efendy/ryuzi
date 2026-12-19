@@ -1008,6 +1008,7 @@ impl PromptHooks for Commands {
                 // Every handler runs, and each block is kept. A command that could not open
                 // its script is a broken installation, not a block (a reading of the
                 // comparator's code, as is the JSON answer).
+                responses.stop_failed |= exit_code != 0;
                 match exit_code {
                     2 if is_blank(&String::from_utf8_lossy(&output.stdout))
                         && missing_script(&stderr) => {}
@@ -1021,6 +1022,7 @@ impl PromptHooks for Commands {
                     0 if !output.stdout_cut => {
                         let (end, block) = stop_answer(&output.stdout, report);
                         ended |= end;
+                        responses.stop_failed |= block.is_some();
                         responses.blocks.extend(block);
                     }
                     _ => {}
@@ -1316,6 +1318,14 @@ fn invoke(
                 return Err(io::ErrorKind::Interrupted.into());
             }
             if remaining.is_zero() {
+                // A heartbeat due at the deadline is still written before the
+                // cancellation (pretooluse-hook-bounds-and-json-print.json: 20 at 600 s).
+                if let Some(report) = progress
+                    .as_mut()
+                    .filter(|_| poll % 30 == 0 && start.elapsed().as_secs() >= poll)
+                {
+                    report(Progress::Heartbeat(poll));
+                }
                 return Err(io::ErrorKind::TimedOut.into());
             }
             if let Some(status) = tree.child.try_wait()? {

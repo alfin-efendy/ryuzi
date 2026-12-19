@@ -13,7 +13,9 @@ use crate::domain::context::Attachment;
 use crate::domain::journal::{self, Record, Reopened};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{Grant, Mode, Source};
+use crate::domain::retry::Retrying;
 use crate::domain::session::Message;
+use crate::domain::turn::TurnError;
 
 /// A new approval and a subsequent use of its saved rule have different journal fields.
 pub enum SkillDecision {
@@ -123,6 +125,12 @@ pub trait Journal: Send {
 
     fn append_checkpoint(&mut self, record: &Record) -> Result<(), String> {
         self.append(record)
+    }
+
+    /// Appends the Provider error a request of the Turn is sent again after, as a row that is no
+    /// record of the conversation (fixtures/print/retry-after-http-date-529-500.json).
+    fn provider_error(&mut self, _retrying: &Retrying) -> Result<(), String> {
+        Ok(())
     }
 
     /// Select the parent for the next prompt without writing (rewind-conversation-120x40.json).
@@ -771,6 +779,19 @@ impl Recorder {
             self.append(record.clone())?;
             self.owed.remove(0);
         }
+        Ok(())
+    }
+
+    /// The request is sent again after `retrying`'s error, recorded with the error status's
+    /// message and body masked.
+    pub fn provider_error(&mut self, retrying: &Retrying) -> Result<(), String> {
+        let mut retrying = retrying.clone();
+        if let TurnError::Answered(answer) = &mut retrying.error {
+            answer.message = self.mask.redact(&answer.message);
+            answer.body = self.mask.redact(&answer.body);
+        }
+        self.journal.provider_error(&retrying)?;
+        self.kept |= self.journal.keeps();
         Ok(())
     }
 
