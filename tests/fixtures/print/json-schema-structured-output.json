@@ -1,0 +1,2205 @@
+{
+  "case": "json-schema-structured-output",
+  "family": "F01",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "recording": "the comparator harness's case file f01_09_schema.py, label f01-09, one run per case; each launch printed the pin above before it ran. Fields were picked by f01_09_extract.py, f01_09_records.py and f01_09_fixture.py",
+  "conditions": [
+    "Each run has a fresh home, profile, temporary directory and workspace. HOME and USERPROFILE name the run's directory, CLAUDE_CONFIG_DIR names the profile, TEMP and TMP name the run's temp directory, and the working directory is the workspace.",
+    "System PATH, color off, telemetry, nonessential traffic and updates disabled. HTTP_PROXY and HTTPS_PROXY point at a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. No connection other than loopback was seen in any run, and no process was left after any run.",
+    "Dummy API key and a loopback mock (target model claude-opus-5-5, usage 12 input and 5 output tokens per reply) answering the main Model's requests with the case's queue in order, and 'ok' once the queue is empty. CLAUDE_CODE_DISABLE_CLAUDE_MDS=1.",
+    "argv is -p 'Give a name.', the output format (json; stream-json with --verbose; or none, text), then --json-schema and the schema as one argument. Stdin is empty and closed."
+  ],
+  "schema": "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]} unless a case's argv gives another",
+  "offeredTool": {
+    "name": "StructuredOutput",
+    "keysInOrder": [
+      "name",
+      "description",
+      "input_schema"
+    ],
+    "inputSchema": "the --json-schema value as parsed, unchanged (valid-json: {\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]})",
+    "descriptionLength": 178,
+    "position": 10,
+    "toolNames": [
+      "Agent",
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "StructuredOutput",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+    ],
+    "everyRequest": true,
+    "toolChoice": null,
+    "note": "The comparator's own tools sorted by name, with its deferred-tool placeholder before Write; StructuredOutput takes its place by name among them. The description is the comparator's own prose (178 characters, asking for one call at the end of the response); Ryuzi words its own (ADR 0025, ADR 0079)."
+  },
+  "facts": {
+    "accepted": "A StructuredOutput call whose input satisfies the schema gets the tool result 'Structured output provided successfully' (no is_error) and ends the run at once: no further request. The result is success, stop_reason tool_use, terminal_reason completed, num_turns the requests sent plus one, result the accepted input as compact JSON in its key order, and structured_output that input, after result.",
+    "rejected": "A call whose input fails the schema gets an error tool result (is_error true, the not-run key order type, content, is_error, tool_use_id): 'Output does not match required schema: ' and each failure as '<path>: <message>', joined by ', '. The path is the JSON pointer of the failing value, 'root' for the input itself. The stream-json user record's tool_use_result is 'Error: ' and that text.",
+    "retryLimit": 5,
+    "failedAttemptsBeforeGivingUp": 5,
+    "exhausted": "After the fifth failed call the run ends without another request: subtype error_max_structured_output_retries, is_error true, terminal_reason structured_output_retry_exhausted, stop_reason tool_use, num_turns the requests sent plus one, errors ['Failed to provide valid structured output after 5 attempts — last StructuredOutput error: ' and the last tool result's text], no result key, usage the requests before the last (48 input and 20 output tokens after five requests) while modelUsage and the cost count all five, exit status 1. Text output writes 'Error: ' and that error with no final LF.",
+    "toolResultMeta": "Every StructuredOutput call, accepted or not, has the meta [{id, permission_decision: {decision: accept, source: config}}], with no reason_type.",
+    "textReply": "A reply that ends the Turn with text before any accepted call is answered once in the run with a user text message that tells the Model to call StructuredOutput now (stream-json: a user record with isSynthetic true and that text). A second such reply ends the run: success, its text as result, no structured_output key (text-repeat, text-then-bad). The text is the comparator's own prose; Ryuzi words its own (ADR 0025).",
+    "coercion": "Before validation, a top-level member whose property schema has type number or integer and whose value is a string that reads as a number becomes that number, and one whose type is boolean and whose value is 'true' or 'false' becomes the boolean; the accepted output holds the converted values (coerce-json). Numbers and booleans are not turned into strings, and 'null' stays a string.",
+    "invalidJson": "A schema that is not valid JSON: stderr 'Error: --json-schema is not valid JSON: ' and the runtime JSON parser's words, then LF; exit status 1; no request, nothing on stdout, in json and in stream-json.",
+    "invalidSchema": "Valid JSON that is not a valid JSON Schema: stderr 'Error: --json-schema is not a valid JSON Schema: ' and the meta-schema's failures; exit status 1; no request (schema-bad-type-json).",
+    "unknownFormat": "A format keyword is not checked: 'nope' passed format email (words-format-json).",
+    "strictWarning": "A schema the validator's strict type rules question (a minimum under oneOf without a type) prints one warning line on stderr and still runs (words-c-json)."
+  },
+  "cases": [
+    {
+      "name": "valid-json",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 1,
+        "sentBack": [],
+        "stdoutFraming": "one compact JSON object, then LF",
+        "stdoutJson": {
+          "keysInOrder": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "structured_output",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index"
+          ],
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "stop_reason": "tool_use",
+          "terminal_reason": "completed",
+          "result": "{\"name\":\"Ada\"}",
+          "structured_output": {
+            "name": "Ada"
+          },
+          "permission_denials": [],
+          "total_cost_usd": 0.00014800000000000002,
+          "usage": {
+            "input_tokens": 12,
+            "output_tokens": 5
+          }
+        }
+      },
+      "queue": "StructuredOutput {\"name\":\"Ada\"} (toolu_ok1), then text 'Done.'"
+    },
+    {
+      "name": "valid-stream",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 1,
+        "sentBack": [],
+        "stdoutRecords": [
+          {
+            "type": "system",
+            "subtype": "init",
+            "toolsIncludeStructuredOutput": true,
+            "structuredOutputAfter": "Skill"
+          },
+          {
+            "type": "assistant",
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "request_id"
+            ],
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ok1",
+                "name": "StructuredOutput",
+                "input": {
+                  "name": "Ada"
+                }
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "tool_use_id": "toolu_ok1",
+                  "type": "tool_result",
+                  "content": "Structured output provided successfully"
+                }
+              ]
+            },
+            "parent_tool_use_id": null,
+            "session_id": "{uuid}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "tool_use_result": "Structured output provided successfully",
+            "tool_result_meta": [
+              {
+                "id": "toolu_ok1",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config"
+                }
+              }
+            ],
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "tool_use_result",
+              "tool_result_meta"
+            ]
+          },
+          {
+            "keysInOrder": [
+              "duration_api_ms",
+              "stop_reason",
+              "session_id",
+              "total_cost_usd",
+              "usage",
+              "modelUsage",
+              "permission_denials",
+              "terminal_reason",
+              "fast_mode_state",
+              "fast_mode_disabled_reason",
+              "subagent_stats",
+              "safety_stops",
+              "is_error",
+              "num_turns",
+              "subtype",
+              "api_error_status",
+              "result",
+              "structured_output",
+              "ttft_ms",
+              "type",
+              "duration_ms",
+              "uuid",
+              "ttft_stream_ms",
+              "time_to_request_ms",
+              "first_content_frame_ms",
+              "queued_turn_count",
+              "result_index",
+              "model_usage_since_last_result",
+              "written_at"
+            ],
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "stop_reason": "tool_use",
+            "terminal_reason": "completed",
+            "result": "{\"name\":\"Ada\"}",
+            "structured_output": {
+              "name": "Ada"
+            },
+            "permission_denials": [],
+            "total_cost_usd": 0.00014800000000000002,
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "queue": "StructuredOutput {\"name\":\"Ada\"} (toolu_ok1), then text 'Done.'"
+    },
+    {
+      "name": "valid-text",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 1,
+        "sentBack": [],
+        "stdoutUtf8": "{\"name\":\"Ada\"}\n"
+      },
+      "queue": "StructuredOutput {\"name\":\"Ada\"} (toolu_ok1), then text 'Done.'"
+    },
+    {
+      "name": "invalid-then-valid-json",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 2,
+        "sentBack": [
+          [
+            {
+              "tool_use_id": "toolu_bad1",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ]
+        ],
+        "stdoutFraming": "one compact JSON object, then LF",
+        "stdoutJson": {
+          "keysInOrder": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "structured_output",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index"
+          ],
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "stop_reason": "tool_use",
+          "terminal_reason": "completed",
+          "result": "{\"name\":\"Ada\"}",
+          "structured_output": {
+            "name": "Ada"
+          },
+          "permission_denials": [],
+          "total_cost_usd": 0.00029600000000000004,
+          "usage": {
+            "input_tokens": 24,
+            "output_tokens": 10
+          }
+        }
+      },
+      "queue": "StructuredOutput {\"name\":5} (toolu_bad1), StructuredOutput {\"name\":\"Ada\"} (toolu_ok2), then text 'Done.'"
+    },
+    {
+      "name": "invalid-then-valid-stream",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 2,
+        "sentBack": [
+          [
+            {
+              "tool_use_id": "toolu_bad1",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ]
+        ],
+        "stdoutRecords": [
+          {
+            "type": "system",
+            "subtype": "init",
+            "toolsIncludeStructuredOutput": true,
+            "structuredOutputAfter": "Skill"
+          },
+          {
+            "type": "assistant",
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "request_id"
+            ],
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_bad1",
+                "name": "StructuredOutput",
+                "input": {
+                  "name": 5
+                }
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "content": "Output does not match required schema: /name: must be string",
+                  "is_error": true,
+                  "tool_use_id": "toolu_bad1"
+                }
+              ]
+            },
+            "parent_tool_use_id": null,
+            "session_id": "{uuid}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "tool_use_result": "Error: Output does not match required schema: /name: must be string",
+            "tool_result_meta": [
+              {
+                "id": "toolu_bad1",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config"
+                }
+              }
+            ],
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "tool_use_result",
+              "tool_result_meta"
+            ]
+          },
+          {
+            "type": "assistant",
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "request_id"
+            ],
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ok2",
+                "name": "StructuredOutput",
+                "input": {
+                  "name": "Ada"
+                }
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "tool_use_id": "toolu_ok2",
+                  "type": "tool_result",
+                  "content": "Structured output provided successfully"
+                }
+              ]
+            },
+            "parent_tool_use_id": null,
+            "session_id": "{uuid}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "tool_use_result": "Structured output provided successfully",
+            "tool_result_meta": [
+              {
+                "id": "toolu_ok2",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config"
+                }
+              }
+            ],
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "tool_use_result",
+              "tool_result_meta"
+            ]
+          },
+          {
+            "keysInOrder": [
+              "duration_api_ms",
+              "stop_reason",
+              "session_id",
+              "total_cost_usd",
+              "usage",
+              "modelUsage",
+              "permission_denials",
+              "terminal_reason",
+              "fast_mode_state",
+              "fast_mode_disabled_reason",
+              "subagent_stats",
+              "safety_stops",
+              "is_error",
+              "num_turns",
+              "subtype",
+              "api_error_status",
+              "result",
+              "structured_output",
+              "ttft_ms",
+              "type",
+              "duration_ms",
+              "uuid",
+              "ttft_stream_ms",
+              "time_to_request_ms",
+              "first_content_frame_ms",
+              "queued_turn_count",
+              "result_index",
+              "model_usage_since_last_result",
+              "written_at"
+            ],
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 3,
+            "stop_reason": "tool_use",
+            "terminal_reason": "completed",
+            "result": "{\"name\":\"Ada\"}",
+            "structured_output": {
+              "name": "Ada"
+            },
+            "permission_denials": [],
+            "total_cost_usd": 0.00029600000000000004,
+            "usage": {
+              "input_tokens": 24,
+              "output_tokens": 10
+            }
+          }
+        ]
+      },
+      "queue": "StructuredOutput {\"name\":5} (toolu_bad1), StructuredOutput {\"name\":\"Ada\"} (toolu_ok2), then text 'Done.'"
+    },
+    {
+      "name": "text-only-json",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 2,
+        "sentBack": [
+          [
+            {
+              "type": "text",
+              "role": "user",
+              "comparatorText": "its own words (ADR 0025)",
+              "length": 113
+            }
+          ]
+        ],
+        "stdoutFraming": "one compact JSON object, then LF",
+        "stdoutJson": {
+          "keysInOrder": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "structured_output",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index"
+          ],
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "stop_reason": "tool_use",
+          "terminal_reason": "completed",
+          "result": "{\"name\":\"Ada\"}",
+          "structured_output": {
+            "name": "Ada"
+          },
+          "permission_denials": [],
+          "total_cost_usd": 0.00029600000000000004,
+          "usage": {
+            "input_tokens": 24,
+            "output_tokens": 10
+          }
+        }
+      },
+      "queue": "text 'Ada.' (msg_text1), StructuredOutput {\"name\":\"Ada\"} (toolu_ok3), then text 'Done.'"
+    },
+    {
+      "name": "text-only-stream",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 2,
+        "sentBack": [
+          [
+            {
+              "type": "text",
+              "role": "user",
+              "comparatorText": "its own words (ADR 0025)",
+              "length": 113
+            }
+          ]
+        ],
+        "stdoutRecords": [
+          {
+            "type": "system",
+            "subtype": "init",
+            "toolsIncludeStructuredOutput": true,
+            "structuredOutputAfter": "Skill"
+          },
+          {
+            "type": "assistant",
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "request_id"
+            ],
+            "content": [
+              {
+                "type": "text",
+                "text": "Ada."
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "[structured-output-enforce] You MUST call the StructuredOutput tool to complete this request. Call this tool now."
+                }
+              ]
+            },
+            "parent_tool_use_id": null,
+            "session_id": "{uuid}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "isSynthetic": true,
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "isSynthetic"
+            ]
+          },
+          {
+            "type": "assistant",
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "request_id"
+            ],
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ok3",
+                "name": "StructuredOutput",
+                "input": {
+                  "name": "Ada"
+                }
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "tool_use_id": "toolu_ok3",
+                  "type": "tool_result",
+                  "content": "Structured output provided successfully"
+                }
+              ]
+            },
+            "parent_tool_use_id": null,
+            "session_id": "{uuid}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "tool_use_result": "Structured output provided successfully",
+            "tool_result_meta": [
+              {
+                "id": "toolu_ok3",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config"
+                }
+              }
+            ],
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "tool_use_result",
+              "tool_result_meta"
+            ]
+          },
+          {
+            "keysInOrder": [
+              "duration_api_ms",
+              "stop_reason",
+              "session_id",
+              "total_cost_usd",
+              "usage",
+              "modelUsage",
+              "permission_denials",
+              "terminal_reason",
+              "fast_mode_state",
+              "fast_mode_disabled_reason",
+              "subagent_stats",
+              "safety_stops",
+              "is_error",
+              "num_turns",
+              "subtype",
+              "api_error_status",
+              "result",
+              "structured_output",
+              "ttft_ms",
+              "type",
+              "duration_ms",
+              "uuid",
+              "ttft_stream_ms",
+              "time_to_request_ms",
+              "first_content_frame_ms",
+              "queued_turn_count",
+              "result_index",
+              "model_usage_since_last_result",
+              "written_at"
+            ],
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 3,
+            "stop_reason": "tool_use",
+            "terminal_reason": "completed",
+            "result": "{\"name\":\"Ada\"}",
+            "structured_output": {
+              "name": "Ada"
+            },
+            "permission_denials": [],
+            "total_cost_usd": 0.00029600000000000004,
+            "usage": {
+              "input_tokens": 24,
+              "output_tokens": 10
+            }
+          }
+        ]
+      },
+      "queue": "text 'Ada.' (msg_text1), StructuredOutput {\"name\":\"Ada\"} (toolu_ok3), then text 'Done.'"
+    },
+    {
+      "name": "text-repeat-json",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 2,
+        "sentBack": [
+          [
+            {
+              "type": "text",
+              "role": "user",
+              "comparatorText": "its own words (ADR 0025)",
+              "length": 113
+            }
+          ]
+        ],
+        "stdoutFraming": "one compact JSON object, then LF",
+        "stdoutJson": {
+          "keysInOrder": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index"
+          ],
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "result": "Text 2.",
+          "permission_denials": [],
+          "total_cost_usd": 0.00029600000000000004,
+          "usage": {
+            "input_tokens": 24,
+            "output_tokens": 10
+          }
+        }
+      },
+      "queue": "seven text replies 'Text 1.' to 'Text 7.' (msg_t1 to msg_t7)"
+    },
+    {
+      "name": "text-repeat-stream",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 2,
+        "sentBack": [
+          [
+            {
+              "type": "text",
+              "role": "user",
+              "comparatorText": "its own words (ADR 0025)",
+              "length": 113
+            }
+          ]
+        ],
+        "stdoutRecords": [
+          {
+            "type": "system",
+            "subtype": "init",
+            "toolsIncludeStructuredOutput": true,
+            "structuredOutputAfter": "Skill"
+          },
+          {
+            "type": "assistant",
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "request_id"
+            ],
+            "content": [
+              {
+                "type": "text",
+                "text": "Text 1."
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "[structured-output-enforce] You MUST call the StructuredOutput tool to complete this request. Call this tool now."
+                }
+              ]
+            },
+            "parent_tool_use_id": null,
+            "session_id": "{uuid}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "isSynthetic": true,
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "isSynthetic"
+            ]
+          },
+          {
+            "type": "assistant",
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "request_id"
+            ],
+            "content": [
+              {
+                "type": "text",
+                "text": "Text 2."
+              }
+            ]
+          },
+          {
+            "keysInOrder": [
+              "duration_api_ms",
+              "stop_reason",
+              "session_id",
+              "total_cost_usd",
+              "usage",
+              "modelUsage",
+              "permission_denials",
+              "terminal_reason",
+              "fast_mode_state",
+              "fast_mode_disabled_reason",
+              "subagent_stats",
+              "safety_stops",
+              "is_error",
+              "num_turns",
+              "subtype",
+              "api_error_status",
+              "result",
+              "ttft_ms",
+              "type",
+              "duration_ms",
+              "uuid",
+              "ttft_stream_ms",
+              "time_to_request_ms",
+              "first_content_frame_ms",
+              "queued_turn_count",
+              "result_index",
+              "model_usage_since_last_result",
+              "written_at"
+            ],
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "Text 2.",
+            "permission_denials": [],
+            "total_cost_usd": 0.00029600000000000004,
+            "usage": {
+              "input_tokens": 24,
+              "output_tokens": 10
+            }
+          }
+        ]
+      },
+      "queue": "seven text replies 'Text 1.' to 'Text 7.' (msg_t1 to msg_t7)"
+    },
+    {
+      "name": "text-then-bad-json",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 3,
+        "sentBack": [
+          [
+            {
+              "type": "text",
+              "role": "user",
+              "comparatorText": "its own words (ADR 0025)",
+              "length": 113
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_b1",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ]
+        ],
+        "stdoutFraming": "one compact JSON object, then LF",
+        "stdoutJson": {
+          "keysInOrder": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index"
+          ],
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "result": "Text.",
+          "permission_denials": [],
+          "total_cost_usd": 0.00044400000000000006,
+          "usage": {
+            "input_tokens": 36,
+            "output_tokens": 15
+          }
+        }
+      },
+      "queue": "text 'Text.', StructuredOutput {\"name\":1} (toolu_b1), text 'Text.', then StructuredOutput calls with names 2 to 6"
+    },
+    {
+      "name": "exhaust-json",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"
+      ],
+      "expect": {
+        "exitCode": 1,
+        "stderrUtf8": "",
+        "providerRequests": 5,
+        "sentBack": [
+          [
+            {
+              "tool_use_id": "toolu_bad01",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_bad02",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_bad03",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_bad04",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ]
+        ],
+        "stdoutFraming": "one compact JSON object, then LF",
+        "stdoutJson": {
+          "keysInOrder": [
+            "is_error",
+            "duration_api_ms",
+            "num_turns",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "subtype",
+            "errors",
+            "type",
+            "duration_ms",
+            "uuid",
+            "queued_turn_count",
+            "result_index"
+          ],
+          "type": "result",
+          "subtype": "error_max_structured_output_retries",
+          "is_error": true,
+          "num_turns": 6,
+          "stop_reason": "tool_use",
+          "terminal_reason": "structured_output_retry_exhausted",
+          "errors": [
+            "Failed to provide valid structured output after 5 attempts — last StructuredOutput error: Output does not match required schema: /name: must be string"
+          ],
+          "permission_denials": [],
+          "total_cost_usd": 0.0007400000000000001,
+          "usage": {
+            "input_tokens": 48,
+            "output_tokens": 20
+          }
+        }
+      },
+      "queue": "ten StructuredOutput calls {\"name\":1} to {\"name\":10} (toolu_bad01 to toolu_bad10), then text 'Done.'"
+    },
+    {
+      "name": "exhaust-stream",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"
+      ],
+      "expect": {
+        "exitCode": 1,
+        "stderrUtf8": "",
+        "providerRequests": 5,
+        "sentBack": [
+          [
+            {
+              "tool_use_id": "toolu_bad01",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_bad02",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_bad03",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_bad04",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ]
+        ],
+        "stdoutRecords": [
+          {
+            "type": "system",
+            "subtype": "init",
+            "toolsIncludeStructuredOutput": true,
+            "structuredOutputAfter": "Skill"
+          },
+          {
+            "type": "assistant",
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "request_id"
+            ],
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_bad01",
+                "name": "StructuredOutput",
+                "input": {
+                  "name": 1
+                }
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "content": "Output does not match required schema: /name: must be string",
+                  "is_error": true,
+                  "tool_use_id": "toolu_bad01"
+                }
+              ]
+            },
+            "parent_tool_use_id": null,
+            "session_id": "{uuid}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "tool_use_result": "Error: Output does not match required schema: /name: must be string",
+            "tool_result_meta": [
+              {
+                "id": "toolu_bad01",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config"
+                }
+              }
+            ],
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "tool_use_result",
+              "tool_result_meta"
+            ]
+          },
+          {
+            "type": "assistant",
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "request_id"
+            ],
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_bad02",
+                "name": "StructuredOutput",
+                "input": {
+                  "name": 2
+                }
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "content": "Output does not match required schema: /name: must be string",
+                  "is_error": true,
+                  "tool_use_id": "toolu_bad02"
+                }
+              ]
+            },
+            "parent_tool_use_id": null,
+            "session_id": "{uuid}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "tool_use_result": "Error: Output does not match required schema: /name: must be string",
+            "tool_result_meta": [
+              {
+                "id": "toolu_bad02",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config"
+                }
+              }
+            ],
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "tool_use_result",
+              "tool_result_meta"
+            ]
+          },
+          {
+            "type": "assistant",
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "request_id"
+            ],
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_bad03",
+                "name": "StructuredOutput",
+                "input": {
+                  "name": 3
+                }
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "content": "Output does not match required schema: /name: must be string",
+                  "is_error": true,
+                  "tool_use_id": "toolu_bad03"
+                }
+              ]
+            },
+            "parent_tool_use_id": null,
+            "session_id": "{uuid}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "tool_use_result": "Error: Output does not match required schema: /name: must be string",
+            "tool_result_meta": [
+              {
+                "id": "toolu_bad03",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config"
+                }
+              }
+            ],
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "tool_use_result",
+              "tool_result_meta"
+            ]
+          },
+          {
+            "type": "assistant",
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "request_id"
+            ],
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_bad04",
+                "name": "StructuredOutput",
+                "input": {
+                  "name": 4
+                }
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "content": "Output does not match required schema: /name: must be string",
+                  "is_error": true,
+                  "tool_use_id": "toolu_bad04"
+                }
+              ]
+            },
+            "parent_tool_use_id": null,
+            "session_id": "{uuid}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "tool_use_result": "Error: Output does not match required schema: /name: must be string",
+            "tool_result_meta": [
+              {
+                "id": "toolu_bad04",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config"
+                }
+              }
+            ],
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "tool_use_result",
+              "tool_result_meta"
+            ]
+          },
+          {
+            "type": "assistant",
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "request_id"
+            ],
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_bad05",
+                "name": "StructuredOutput",
+                "input": {
+                  "name": 5
+                }
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "content": "Output does not match required schema: /name: must be string",
+                  "is_error": true,
+                  "tool_use_id": "toolu_bad05"
+                }
+              ]
+            },
+            "parent_tool_use_id": null,
+            "session_id": "{uuid}",
+            "uuid": "{uuid}",
+            "timestamp": "{timestamp}",
+            "tool_use_result": "Error: Output does not match required schema: /name: must be string",
+            "tool_result_meta": [
+              {
+                "id": "toolu_bad05",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config"
+                }
+              }
+            ],
+            "keysInOrder": [
+              "type",
+              "message",
+              "parent_tool_use_id",
+              "session_id",
+              "uuid",
+              "timestamp",
+              "tool_use_result",
+              "tool_result_meta"
+            ]
+          },
+          {
+            "keysInOrder": [
+              "is_error",
+              "duration_api_ms",
+              "num_turns",
+              "stop_reason",
+              "session_id",
+              "total_cost_usd",
+              "usage",
+              "modelUsage",
+              "permission_denials",
+              "terminal_reason",
+              "fast_mode_state",
+              "fast_mode_disabled_reason",
+              "subagent_stats",
+              "safety_stops",
+              "subtype",
+              "errors",
+              "type",
+              "duration_ms",
+              "uuid",
+              "queued_turn_count",
+              "result_index",
+              "model_usage_since_last_result",
+              "written_at"
+            ],
+            "type": "result",
+            "subtype": "error_max_structured_output_retries",
+            "is_error": true,
+            "num_turns": 6,
+            "stop_reason": "tool_use",
+            "terminal_reason": "structured_output_retry_exhausted",
+            "errors": [
+              "Failed to provide valid structured output after 5 attempts — last StructuredOutput error: Output does not match required schema: /name: must be string"
+            ],
+            "permission_denials": [],
+            "total_cost_usd": 0.0008200000000000001,
+            "usage": {
+              "input_tokens": 48,
+              "output_tokens": 20
+            }
+          }
+        ]
+      },
+      "queue": "ten StructuredOutput calls {\"name\":1} to {\"name\":10} (toolu_bad01 to toolu_bad10), then text 'Done.'"
+    },
+    {
+      "name": "exhaust-text",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"
+      ],
+      "expect": {
+        "exitCode": 1,
+        "stderrUtf8": "",
+        "providerRequests": 5,
+        "sentBack": [
+          [
+            {
+              "tool_use_id": "toolu_bad01",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_bad02",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_bad03",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_bad04",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string"
+            }
+          ]
+        ],
+        "stdoutUtf8": "Error: Failed to provide valid structured output after 5 attempts — last StructuredOutput error: Output does not match required schema: /name: must be string"
+      },
+      "queue": "ten StructuredOutput calls {\"name\":1} to {\"name\":10} (toolu_bad01 to toolu_bad10), then text 'Done.'"
+    },
+    {
+      "name": "bad-schema-json",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{not json"
+      ],
+      "expect": {
+        "exitCode": 1,
+        "stderrUtf8": "Error: --json-schema is not valid JSON: JSON Parse error: Expected '}'\n",
+        "providerRequests": 0,
+        "stdoutFraming": "''",
+        "stdoutJson": null
+      },
+      "queue": "text 'Never.' (never asked for)"
+    },
+    {
+      "name": "bad-schema-stream",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--json-schema",
+        "{not json"
+      ],
+      "expect": {
+        "exitCode": 1,
+        "stderrUtf8": "Error: --json-schema is not valid JSON: JSON Parse error: Expected '}'\n",
+        "providerRequests": 0,
+        "stdoutRecords": []
+      },
+      "queue": "text 'Never.' (never asked for)"
+    },
+    {
+      "name": "words-a-json",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"age\":{\"type\":\"integer\",\"minimum\":0},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"name\",\"age\"],\"additionalProperties\":false}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 5,
+        "sentBack": [
+          [
+            {
+              "tool_use_id": "toolu_w1",
+              "is_error": true,
+              "content": "Output does not match required schema: root: must have required property 'name', root: must have required property 'age'"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_w2",
+              "is_error": true,
+              "content": "Output does not match required schema: /name: must be string, /age: must be >= 0"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_w3",
+              "is_error": true,
+              "content": "Output does not match required schema: /age: must be integer"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_w4",
+              "is_error": true,
+              "content": "Output does not match required schema: root: must NOT have additional properties ('x' is not allowed)"
+            }
+          ]
+        ],
+        "stdoutFraming": "one compact JSON object, then LF",
+        "stdoutJson": {
+          "keysInOrder": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "structured_output",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index"
+          ],
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 6,
+          "stop_reason": "tool_use",
+          "terminal_reason": "completed",
+          "result": "{\"name\":\"Ada\",\"age\":36}",
+          "structured_output": {
+            "name": "Ada",
+            "age": 36
+          },
+          "permission_denials": [],
+          "total_cost_usd": 0.0007400000000000001,
+          "usage": {
+            "input_tokens": 60,
+            "output_tokens": 25
+          }
+        }
+      },
+      "queue": "the StructuredOutput calls the case's sentBack answers, then a valid call and text 'Done.'"
+    },
+    {
+      "name": "words-b-json",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"age\":{\"type\":\"integer\",\"minimum\":0},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"name\",\"age\"],\"additionalProperties\":false}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 3,
+        "sentBack": [
+          [
+            {
+              "tool_use_id": "toolu_w6",
+              "is_error": true,
+              "content": "Output does not match required schema: /tags/0: must be string, /tags/2: must be string"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_w7",
+              "is_error": true,
+              "content": "Output does not match required schema: root: must have required property 'age'"
+            }
+          ]
+        ],
+        "stdoutFraming": "one compact JSON object, then LF",
+        "stdoutJson": {
+          "keysInOrder": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "structured_output",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index"
+          ],
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 4,
+          "stop_reason": "tool_use",
+          "terminal_reason": "completed",
+          "result": "{\"name\":\"Ada\",\"age\":36}",
+          "structured_output": {
+            "name": "Ada",
+            "age": 36
+          },
+          "permission_denials": [],
+          "total_cost_usd": 0.00044400000000000006,
+          "usage": {
+            "input_tokens": 36,
+            "output_tokens": 15
+          }
+        }
+      },
+      "queue": "the StructuredOutput calls the case's sentBack answers, then a valid call and text 'Done.'"
+    },
+    {
+      "name": "words-c-json",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"s\":{\"type\":\"string\",\"minLength\":2,\"maxLength\":3,\"pattern\":\"^a\"},\"n\":{\"type\":\"number\",\"maximum\":10,\"exclusiveMinimum\":0,\"multipleOf\":2},\"e\":{\"enum\":[\"x\",\"y\"]},\"c\":{\"const\":\"k\"},\"a\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":2,\"uniqueItems\":true},\"u\":{\"type\":[\"string\",\"null\"]},\"o\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"integer\"},\"minProperties\":1},\"any\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"integer\"}]},\"one\":{\"oneOf\":[{\"type\":\"integer\"},{\"minimum\":0}]},\"b\":{\"type\":\"boolean\"}}}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "strict mode: missing type \"number\" for keyword \"minimum\" at \"#/properties/one/oneOf/1\" (strictTypes)\n",
+        "providerRequests": 5,
+        "sentBack": [
+          [
+            {
+              "tool_use_id": "toolu_k1",
+              "is_error": true,
+              "content": "Output does not match required schema: /s: must NOT have fewer than 2 characters (got 1), /s: must match pattern \"^a\", /n: must be <= 10, /n: must be multiple of 2, /e: must be equal to one of the allowed values: [\"x\",\"y\"], /c: must be equal to constant: \"k\""
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_k2",
+              "is_error": true,
+              "content": "Output does not match required schema: /s: must NOT have more than 3 characters (got 4), /n: must be > 0, /a: must NOT have fewer than 1 items (got 0), /u: must be string,null"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_k3",
+              "is_error": true,
+              "content": "Output does not match required schema: /a: must NOT have more than 2 items (got 3), /a: must NOT have duplicate items (items ## 1 and 2 are identical), /o: must NOT have fewer than 1 properties (got 0), /any: must be string, /any: must be integer, /any: must match a schema in anyOf, /one: must match exactly one schema in oneOf"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_k4",
+              "is_error": true,
+              "content": "Output does not match required schema: /n: must be multiple of 2, /o/k: must be integer, /b: must be boolean"
+            }
+          ]
+        ],
+        "stdoutFraming": "one compact JSON object, then LF",
+        "stdoutJson": {
+          "keysInOrder": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "structured_output",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index"
+          ],
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 6,
+          "stop_reason": "tool_use",
+          "terminal_reason": "completed",
+          "result": "{}",
+          "structured_output": {},
+          "permission_denials": [],
+          "total_cost_usd": 0.0007400000000000001,
+          "usage": {
+            "input_tokens": 60,
+            "output_tokens": 25
+          }
+        }
+      },
+      "queue": "the StructuredOutput calls the case's sentBack answers, then a valid call and text 'Done.'"
+    },
+    {
+      "name": "words-format-json",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"f\":{\"type\":\"string\",\"format\":\"email\"}}}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 1,
+        "sentBack": [],
+        "stdoutFraming": "one compact JSON object, then LF",
+        "stdoutJson": {
+          "keysInOrder": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "structured_output",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index"
+          ],
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "stop_reason": "tool_use",
+          "terminal_reason": "completed",
+          "result": "{\"f\":\"nope\"}",
+          "structured_output": {
+            "f": "nope"
+          },
+          "permission_denials": [],
+          "total_cost_usd": 0.00014800000000000002,
+          "usage": {
+            "input_tokens": 12,
+            "output_tokens": 5
+          }
+        }
+      },
+      "queue": "the StructuredOutput calls the case's sentBack answers, then a valid call and text 'Done.'"
+    },
+    {
+      "name": "coerce-json",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"number\"},\"i\":{\"type\":\"integer\"},\"b\":{\"type\":\"boolean\"},\"s\":{\"type\":\"string\"},\"z\":{\"type\":\"null\"},\"arr\":{\"type\":\"array\"}}}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 3,
+        "sentBack": [
+          [
+            {
+              "tool_use_id": "toolu_c1",
+              "is_error": true,
+              "content": "Output does not match required schema: /n: must be number, /i: must be integer, /b: must be boolean, /s: must be string, /z: must be null, /arr: must be array"
+            }
+          ],
+          [
+            {
+              "tool_use_id": "toolu_c2",
+              "is_error": true,
+              "content": "Output does not match required schema: /b: must be boolean, /s: must be string, /z: must be null"
+            }
+          ]
+        ],
+        "stdoutFraming": "one compact JSON object, then LF",
+        "stdoutJson": {
+          "keysInOrder": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "structured_output",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index"
+          ],
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 4,
+          "stop_reason": "tool_use",
+          "terminal_reason": "completed",
+          "result": "{\"n\":4,\"i\":7,\"b\":true}",
+          "structured_output": {
+            "n": 4,
+            "i": 7,
+            "b": true
+          },
+          "permission_denials": [],
+          "total_cost_usd": 0.00044400000000000006,
+          "usage": {
+            "input_tokens": 36,
+            "output_tokens": 15
+          }
+        }
+      },
+      "queue": "the StructuredOutput calls the case's sentBack answers, then a valid call and text 'Done.'"
+    },
+    {
+      "name": "schema-string-json",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{\"type\": \"string\"}"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 3,
+        "sentBack": [
+          [
+            {
+              "tool_use_id": "toolu_n1",
+              "is_error": true,
+              "content": "Output does not match required schema: root: must be string"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "role": "user",
+              "comparatorText": "its own words (ADR 0025)",
+              "length": 113
+            }
+          ]
+        ],
+        "stdoutFraming": "one compact JSON object, then LF",
+        "stdoutJson": {
+          "keysInOrder": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index"
+          ],
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "result": "ok",
+          "permission_denials": [],
+          "total_cost_usd": 0.00044400000000000006,
+          "usage": {
+            "input_tokens": 36,
+            "output_tokens": 15
+          }
+        }
+      },
+      "queue": "the StructuredOutput calls the case's sentBack answers, then a valid call and text 'Done.'"
+    },
+    {
+      "name": "schema-bad-type-json",
+      "argv": [
+        "-p",
+        "Give a name.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{\"type\": \"foo\"}"
+      ],
+      "expect": {
+        "exitCode": 1,
+        "stderrUtf8": "Error: --json-schema is not a valid JSON Schema: data/type must be equal to one of the allowed values, data/type must be array, data/type must match a schema in anyOf\n",
+        "providerRequests": 0,
+        "stdoutFraming": "''",
+        "stdoutJson": null
+      },
+      "queue": "the StructuredOutput calls the case's sentBack answers, then a valid call and text 'Done.'"
+    }
+  ],
+  "normalizations": [
+    "session_id, uuid and timestamps are masked as {uuid} and {timestamp}; JSON timing fields (duration_ms, duration_api_ms, ttft_ms and the other *_ms) are per run and left out; usage keeps only its token counts; the request bodies are not copied, only the tool results and texts their last message sends back."
+  ],
+  "identity": "The tool name, its input schema, the short tool results, the result subtype, terminal reason and errors text are functional and are the comparator's. The tool description and the text that asks for the call are prose sent to the Model: Ryuzi's own (ADR 0025, ADR 0079). The init record's tool list is the comparator's own tool set; only StructuredOutput's presence in it is recorded.",
+  "coverage": "One run per case. Not covered: a schema whose top level is not an object beyond schema-string-json, the retry limit's setting, a reply that holds text and a StructuredOutput call together, nested coercion, --json-schema without -p, stream-json input, and an interactive session."
+}

@@ -3,8 +3,8 @@
 //! falls back to after a failed fullscreen start, of finding a command, an agent or a mention, of
 //! naming a plugin's contributions and deciding whether it loads, of
 //! whether an Action may run, of the context a request carries and the instruction files' text,
-//! of a file change's line diff, of reading a Session back from its journal, and of what a shell
-//! command did to a Git repository.
+//! of a file change's line diff, of checking structured output against its JSON Schema, of
+//! reading a Session back from its journal, and of what a shell command did to a Git repository.
 
 pub mod action;
 pub mod agent;
@@ -13,6 +13,7 @@ pub mod context;
 pub mod fuzzy;
 pub mod instructions;
 pub mod journal;
+pub mod json_schema;
 pub mod mention;
 pub mod model;
 pub mod notebook;

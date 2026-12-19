@@ -139,7 +139,7 @@ fn replay_skill(resume: bool) {
     );
     assert_eq!(requests.len(), 6 + usize::from(resume));
     if resume {
-        assert_eq!(messages(6)[4]["content"], block);
+        assert_eq!(messages(6)[3]["content"], block);
         return;
     }
     let after = messages(5);
@@ -149,7 +149,7 @@ fn replay_skill(resume: bool) {
     let wire = &expected[6]["messages[4].content[0]"];
     assert_eq!(expected[6]["request"], 11);
     assert_eq!(
-        after[4],
+        after[3],
         json!({"role":wire["role"],"content":[
             {"type":wire["type"],"text":block,"cache_control":wire["cache_control"]}
         ]})
@@ -425,21 +425,10 @@ fn compact_changes_future_requests_and_survives_a_restart() {
         .unwrap()
         .contains("\nKeep the outcome.\n"));
     assert_eq!(compact.to_string().matches("Keep the outcome.").count(), 1);
-    assert_eq!(
-        roles(&bodies[3]),
-        ["user", "system", "assistant", "user", "system"]
-    );
+    assert_eq!(roles(&bodies[3]), ["user", "assistant", "user", "system"]);
     assert_eq!(
         roles(&bodies[4]),
-        [
-            "user",
-            "system",
-            "assistant",
-            "user",
-            "system",
-            "assistant",
-            "user"
-        ]
+        ["user", "assistant", "user", "system", "assistant", "user"]
     );
     for body in &bodies[3..] {
         let messages = &body["messages"];
@@ -451,14 +440,10 @@ fn compact_changes_future_requests_and_survives_a_restart() {
             .as_str()
             .unwrap()
             .contains("Full transcript: "));
-        // Effort is a request option in this adapter, never a message field.
-        for i in [1, 4] {
-            assert!(messages[i].get("output_config").is_none());
-        }
-        assert_eq!(messages[1]["role"], "system");
-        assert_eq!(messages[1]["content"], serde_json::json!([]));
-        assert_eq!(messages[2]["content"][0]["text"], "Reply two.");
-        let prompts = messages[3]["content"].to_string();
+        // Effort is a request option, so there is no effort-only system turn.
+        assert!(messages[3].get("output_config").is_none());
+        assert_eq!(messages[1]["content"][0]["text"], "Reply two.");
+        let prompts = messages[2]["content"].to_string();
         assert!(
             prompts.contains("Keep this workspace instruction.")
                 && prompts.contains("Third prompt.")
@@ -1005,15 +990,15 @@ fn compact_before_the_first_reopened_prompt_closes_a_killed_action_once() {
     let live = messages(2);
     let resumed = messages(3);
     assert_eq!(
-        &live.as_array().unwrap()[..3],
-        &resumed.as_array().unwrap()[..3]
+        &live.as_array().unwrap()[..2],
+        &resumed.as_array().unwrap()[..2]
     );
     for body in [live, resumed] {
         assert!(body[0]["content"]
             .as_str()
             .unwrap()
             .contains("Summary:\nNothing was executed."));
-        assert_eq!(body[2]["content"][0]["text"], "No response requested.");
+        assert_eq!(body[1]["content"][0]["text"], "No response requested.");
         let sent = body.to_string();
         assert!(!sent.contains("toolu_unfinished") && !sent.contains("First exchange."));
         assert_eq!(sent.matches("No response requested.").count(), 1);
@@ -1606,11 +1591,11 @@ fn compact_after_read_restores_the_attachment_on_resume() {
         assert!(messages[0]["content"]
             .to_string()
             .contains("SUMMARY-MARKER"));
-        assert_eq!(messages[2]["role"], "assistant");
-        assert!(messages[2]["content"].to_string().contains("TOOL-DONE"));
+        assert_eq!(messages[1]["role"], "assistant");
+        assert!(messages[1]["content"].to_string().contains("TOOL-DONE"));
         // followup/manual-tool request 8: the Read call in a user message of its own.
-        assert_eq!(messages[3]["role"], "user");
-        let call = messages[3]["content"].to_string();
+        assert_eq!(messages[2]["role"], "user");
+        let call = messages[2]["content"].to_string();
         assert!(
             call.contains("The Read tool was called with this input:")
                 && call.contains("notes.txt")

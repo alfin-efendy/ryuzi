@@ -62,6 +62,18 @@ impl Run {
         Self::launch(argv, stdin, mock, files, None, &[], &|_| {})
     }
 
+    /// As [`Run::new`], with the profile's user settings file holding `settings` first.
+    fn with_settings<S: AsRef<str>>(
+        argv: &[S],
+        mock: &[&str],
+        files: &[(&str, &str)],
+        settings: &str,
+    ) -> Run {
+        Self::launch(argv, "", mock, files, None, &[], &|dirs| {
+            fs::write(dirs.dir("config").join("settings.json"), settings).unwrap();
+        })
+    }
+
     fn openai(argv: &[&str], stdin: &str, mock: &[&str], key: &str) -> Run {
         Self::launch(argv, stdin, mock, &[], Some(key), &[], &|_| {})
     }
@@ -130,6 +142,11 @@ impl Run {
     /// The stdout records, after checking their framing.
     fn records(&self) -> Vec<Json> {
         records(&self.stdout)
+    }
+
+    /// The workspace's path, as system/init reports it.
+    fn workspace(&self) -> String {
+        self.dirs.workspace.to_string_lossy().into_owned()
     }
 
     /// The request bodies, in order.
@@ -1502,6 +1519,25 @@ fn stream_json_writes_thinking_tokens_as_each_thinking_delta_arrives() {
 /// written first). system/init must come before the first event; after event N, `after[N]` is the
 /// kind of the one record that follows it, or "" for none. Returns the requests the mock logged.
 fn held(argv: &[String], mock: &[&str], files: &[(&str, &str)], after: &[&str]) -> Vec<Json> {
+    let after: Vec<Vec<&str>> = after
+        .iter()
+        .map(|kind| match *kind {
+            "" => vec![],
+            kind => vec![kind],
+        })
+        .collect();
+    held_each(argv, mock, files, &after)
+}
+
+/// As [`held`], where `after[N]` lists the kinds of the records that follow event N, in order,
+/// before the next tick. system/status records are passed over: f01-cli-and-print/15 writes
+/// them, and no comparison here counts them.
+fn held_each(
+    argv: &[String],
+    mock: &[&str],
+    files: &[(&str, &str)],
+    after: &[Vec<&str>],
+) -> Vec<Json> {
     let dirs = FreshDirs::new();
     for (name, content) in files {
         fs::write(dirs.harness().join(name), content).unwrap();
@@ -1528,7 +1564,12 @@ fn held(argv: &[String], mock: &[&str], files: &[(&str, &str)], after: &[&str]) 
             let _ = sender.send(line.expect("read stdout"));
         }
     });
-    let record = |wait: Duration| lines.recv_timeout(wait).ok().map(|line| Json::parse(&line));
+    let record = |wait: Duration| loop {
+        let record = Json::parse(&lines.recv_timeout(wait).ok()?);
+        if kinds(std::slice::from_ref(&record)) != ["system/status"] {
+            return Some(record);
+        }
+    };
 
     let init = record(Duration::from_secs(30)).expect("system/init");
     assert_eq!(kinds(&[init]), ["system/init"]);
@@ -1543,21 +1584,390 @@ fn held(argv: &[String], mock: &[&str], files: &[(&str, &str)], after: &[&str]) 
     }
     for (event, expected) in after.iter().enumerate() {
         provider.tick(1);
-        match *expected {
-            "" => assert!(
-                record(Duration::from_millis(500)).is_none(),
-                "a record after event {event}"
-            ),
-            kind => {
-                let next = record(Duration::from_secs(10)).expect("a record");
-                assert_eq!(kinds(&[next]), [kind], "after event {event}");
-            }
+        for kind in expected {
+            let next = record(Duration::from_secs(10)).expect("a record");
+            assert_eq!(kinds(&[next]), [*kind], "after event {event}");
         }
+        assert!(
+            record(Duration::from_millis(500)).is_none(),
+            "another record after event {event}"
+        );
     }
     let status = child.wait().expect("wait for the packaged binary");
     reader.join().unwrap();
     assert_eq!(status.code(), Some(0));
     provider.finish()
+}
+
+/// `print/stream-json-partial-messages.json` (evidence 79aaa193-1b05-4489-bf41-7579ba904d48):
+/// with `--include-partial-messages`, one text block of two deltas writes system/init, one
+/// stream_event record for each of the Provider's seven events with the event as sent, the
+/// assistant record before content_block_stop's, and the result; stderr stays empty and the exit
+/// status is 0.
+#[test]
+fn partial_messages_write_a_stream_event_for_each_provider_event() {
+    let fixture = common::fixture("print/stream-json-partial-messages.json");
+    let expected = &fixture["expected"];
+    let mock = ["--target-model", MODEL, "--respond", "reply:Hello world."];
+    let run = Run::new(&fixture["argv"].strings(), "", &mock, &[]);
+
+    assert_eq!(run.stderr, expected["stderrUtf8"].str());
+    assert_eq!(run.code, Some(expected["exitCode"].integer() as i32));
+    assert_partial(&run.stdout, &run.workspace(), &partial_records(expected));
+    assert_eq!(run.requests.len(), 1);
+}
+
+/// The same run with the mock holding each event until a tick releases it: the records of each
+/// event, as the recording's `appears` places them, are on stdout before the next tick, and no
+/// other record is.
+#[test]
+fn partial_messages_are_written_as_each_event_arrives() {
+    let fixture = common::fixture("print/stream-json-partial-messages.json");
+    let mut after: Vec<Vec<String>> = vec![Vec::new(); 7];
+    for record in fixture["expected"]["records"].array() {
+        let appears = record["appears"].str();
+        let Some(event) = appears
+            .split("(event ")
+            .nth(1)
+            .and_then(|rest| rest.strip_suffix(')'))
+        else {
+            continue;
+        };
+        let kind = kinds(std::slice::from_ref(&record["template"])).remove(0);
+        after[event.parse::<usize>().unwrap()].push(kind);
+    }
+    let after: Vec<Vec<&str>> = after
+        .iter()
+        .map(|kinds| kinds.iter().map(String::as_str).collect())
+        .collect();
+    assert_eq!(after[4], ["assistant", "stream_event"]);
+    let mock = [
+        "--manual-ticks",
+        "--target-model",
+        MODEL,
+        "--respond",
+        "reply:Hello world.",
+    ];
+    let requests = held_each(&fixture["argv"].strings(), &mock, &[], &after);
+    assert_eq!(requests.len(), 1);
+}
+
+/// `print/stream-json-partial-thinking-and-tool.json` (evidence
+/// f59eb9f0-2f3c-4020-97d1-b4ca3ae87296), variants thinking and tool-use: each event of a
+/// thinking block, a text block or a tool_use block is written as a stream_event record;
+/// message_start, a thinking block's content_block_start and its thinking delta carry
+/// thinking_display; the thinking estimate comes before the thinking delta's record, and the
+/// tool's user record and the second request's records after the first message_stop.
+#[test]
+fn partial_messages_stream_thinking_and_a_tool_call_as_recorded() {
+    let fixture = common::fixture("print/stream-json-partial-thinking-and-tool.json");
+    for variant in fixture["variants"].array() {
+        let name = variant["variant"].str();
+        let expected = &variant["expected"];
+        let records = partial_records(expected);
+        let run = partial_variant(variant, &records, &variant["argv"].strings());
+
+        assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
+        assert_eq!(run.code, Some(0), "{name}: {}", run.stdout);
+        assert_partial(&run.stdout, &run.workspace(), &records);
+        assert_eq!(
+            run.requests.len() as i64,
+            expected["providerRequests"].integer(),
+            "{name}"
+        );
+    }
+}
+
+/// The same scripts without `--include-partial-messages` write no stream_event record, only the
+/// records of `print/stream-json-thinking-and-tool.json`
+/// (`expected.withoutPartial` of `print/stream-json-partial-thinking-and-tool.json`).
+#[test]
+fn without_partial_messages_the_same_streams_write_no_stream_event() {
+    let fixture = common::fixture("print/stream-json-partial-thinking-and-tool.json");
+    let without = common::fixture("print/stream-json-thinking-and-tool.json");
+    assert!(fixture["expected"]["withoutPartial"]
+        .str()
+        .contains("print/stream-json-thinking-and-tool.json"));
+    for (name, recorded) in [("thinking", "thinking"), ("tool-use", "tool-then-text")] {
+        let partial = variant(&fixture, name);
+        let argv: Vec<String> = partial["argv"]
+            .strings()
+            .into_iter()
+            .filter(|arg| arg != "--include-partial-messages")
+            .collect();
+        let mut records = partial_records(&partial["expected"]);
+        let run = partial_variant(partial, &records, &argv);
+
+        assert_eq!(run.stderr, "", "{name}");
+        assert_eq!(run.code, Some(0), "{name}: {}", run.stdout);
+        assert!(!run.stdout.contains("stream_event"), "{name}");
+        let wanted: Vec<&str> = variant(&without, recorded)["expected"]["records"]
+            .array()
+            .iter()
+            .map(|record| record["record"].str())
+            .collect();
+        assert_eq!(kinds(&run.records()), wanted, "{name}");
+        // The same messages and result, without the events or the list of begun messages.
+        records.retain(|(_, template)| template["type"].str() != "stream_event");
+        let Json::Object(result) = &mut records.last_mut().unwrap().1 else {
+            panic!("missing result");
+        };
+        result.retain(|(key, _)| key != "begun_message_ids");
+        assert_partial(&run.stdout, &run.workspace(), &records);
+    }
+}
+
+/// `print/stream-json-partial-interrupt.json` (evidence 6d31eef5-922f-41d0-83ce-be3e7bae2014):
+/// Ctrl+C on the run's console once the held stream has written message_start, the text block's
+/// start and its first delta, and before its first event: the records of each variant, with the
+/// open block's content_block_stop, a message_delta and a message_stop that names the abandoned
+/// blocks after the interruption's user record in the first; empty stderr and exit status 0. The
+/// run's console is a pseudo console, whose Ctrl+C reaches the program where a raised console
+/// event does not; the program runs under cmd.exe, with its streams redirected to files.
+#[cfg(windows)]
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn partial_messages_close_an_interrupted_stream_as_recorded() {
+    use common::shell::{keys, sleep, wait_exit, Probe};
+    use std::os::windows::process::CommandExt;
+
+    // Ctrl+C handling is process-wide and inherited. Change it only in a hidden child
+    // running this one test, never in the runner that shares a console with other tests.
+    const CHILD: &str = "RYUZI_TEST_PARTIAL_INTERRUPT_CHILD";
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    if std::env::var_os(CHILD).is_none() {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "partial_messages_close_an_interrupted_stream_as_recorded",
+                "--exact",
+                "--ignored",
+                "--test-threads=1",
+            ])
+            .env(CHILD, "1")
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{output:?}"
+        );
+        return;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetConsoleCtrlHandler(
+            handler: Option<unsafe extern "system" fn(u32) -> i32>,
+            add: i32,
+        ) -> i32;
+    }
+    // Ctrl+C processing on, as the recording's shell starts the program: a runner that started
+    // this test with it off would pass that on to every process the test starts.
+    // SAFETY: a plain call on this process's console state.
+    assert_ne!(unsafe { SetConsoleCtrlHandler(None, 0) }, 0);
+    let fixture = common::fixture("print/stream-json-partial-interrupt.json");
+    for variant in fixture["variants"].array() {
+        let name = variant["variant"].str();
+        let released = match name {
+            "after-text-delta" => 3,
+            "before-first-event" => 0,
+            other => panic!("no schedule for {other}"),
+        };
+        let probe = Probe::new();
+        let mut args = vec!["--manual-ticks", "--target-model", MODEL];
+        let plan = variant["providerPlan"].strings();
+        args.extend(plan.iter().map(String::as_str));
+        let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+        // Ticks wait for the stream: these release its first events as soon as it starts.
+        mock.tick(released);
+        let out = probe.dir("out");
+        // cmd.exe reads its line unquoted: each word that needs quotes comes from a variable.
+        let quoted = |text: &str| format!("\"{text}\"");
+        let mut extra: Vec<(&'static str, String)> = vec![
+            ("ANTHROPIC_API_KEY", DUMMY_KEY.into()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            (
+                "RYUZI_PROBE_PROGRAM",
+                quoted(&env!("CARGO_BIN_EXE_ryuzi").replace('/', "\\")),
+            ),
+            (
+                "RYUZI_PROBE_STDOUT",
+                quoted(&out.join("stdout.txt").to_string_lossy()),
+            ),
+            (
+                "RYUZI_PROBE_STDERR",
+                quoted(&out.join("stderr.txt").to_string_lossy()),
+            ),
+        ];
+        const ARGS: [&str; 8] = [
+            "RYUZI_PROBE_ARG0",
+            "RYUZI_PROBE_ARG1",
+            "RYUZI_PROBE_ARG2",
+            "RYUZI_PROBE_ARG3",
+            "RYUZI_PROBE_ARG4",
+            "RYUZI_PROBE_ARG5",
+            "RYUZI_PROBE_ARG6",
+            "RYUZI_PROBE_ARG7",
+        ];
+        let argv = variant["argv"].strings();
+        let mut line = "%RYUZI_PROBE_PROGRAM%".to_owned();
+        for (variable, arg) in ARGS.iter().zip(&argv) {
+            extra.push((*variable, quoted(arg)));
+            line.push_str(&format!(" %{variable}%"));
+        }
+        assert!(argv.len() <= ARGS.len());
+        line.push_str(" <nul >%RYUZI_PROBE_STDOUT% 2>%RYUZI_PROBE_STDERR%");
+        let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let cmd = format!(r"{system_root}\System32\cmd.exe");
+        // As recorded, the interrupt comes a while after the last event written.
+        let steps = [
+            sleep("held", 6000),
+            keys("ctrl-c", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ];
+        let workspace = probe.dir("ws");
+        let capture = probe.launch_program(
+            &cmd,
+            &["/d", "/s", "/c", &line],
+            &workspace,
+            (120, 40),
+            &steps,
+            &extra,
+        );
+        let log = mock.finish_log();
+        let count = |kind: &str| {
+            log.iter()
+                .filter(|record| record["type"].str() == kind)
+                .count()
+        };
+        assert_eq!((count("request"), count("event")), (1, released), "{name}");
+        assert!(
+            !log.iter()
+                .any(|record| record["type"].str() == "response" && record["completed"].bool()),
+            "{name}: {log:?}"
+        );
+        let expected = &variant["expected"];
+        let stdout = fs::read_to_string(out.join("stdout.txt")).unwrap();
+        let stderr = fs::read_to_string(out.join("stderr.txt")).unwrap();
+        assert_eq!(stderr, expected["stderrUtf8"].str(), "{name}");
+        assert_eq!(
+            capture.exit_code(),
+            expected["exitCode"].integer(),
+            "{name}"
+        );
+        assert_partial(
+            &stdout,
+            &workspace.to_string_lossy(),
+            &partial_records(expected),
+        );
+    }
+}
+
+/// Runs a variant of `print/stream-json-partial-thinking-and-tool.json` with `argv`: the first
+/// request is answered with the events of its message's stream_event `records`, as the Provider
+/// sent them; the tool-use variant's follow-up gets the mock's reply 'Done.', and its profile
+/// the variant's allow rule.
+fn partial_variant(variant: &Json, records: &[(String, Json)], argv: &[String]) -> Run {
+    let (message, reply) = match variant["variant"].str() {
+        "thinking" => ("msg_c05w3_thinking", None),
+        "tool-use" => ("msg_c05w3_tool_echo", Some("Done.")),
+        other => panic!("no variant {other}"),
+    };
+    let script = partial_script(records, message);
+    let mut mock = vec!["--target-model", MODEL];
+    if let Some(reply) = reply {
+        mock.extend(["--reply", reply]);
+    }
+    mock.extend(["--queue-events", "{dir}/first.sse"]);
+    let files = [("first.sse", script.as_str())];
+    match reply {
+        None => Run::new(argv, "", &mock, &files),
+        // The variant's condition: the profile's settings.json holds this allow rule.
+        Some(_) => Run::with_settings(
+            argv,
+            &mock,
+            &files,
+            r#"{"permissions":{"allow":["Bash(ping -n 30 127.0.0.1)","Bash(echo c05w3-marker)"]}}"#,
+        ),
+    }
+}
+
+/// The records a partial-messages fixture expects, each with its name and template, without the
+/// system/status records, which f01-cli-and-print/15 writes; system/init's template is
+/// `print/stream-json-partial-messages.json`'s where a fixture refers to it.
+fn partial_records(expected: &Json) -> Vec<(String, Json)> {
+    let messages = common::fixture("print/stream-json-partial-messages.json");
+    let init = &messages["expected"]["records"].array()[0]["template"];
+    expected["records"]
+        .array()
+        .iter()
+        .filter(|record| record["record"].str() != "system/status")
+        .map(|record| {
+            let template = match &record["template"] {
+                Json::String(_) => init.clone(),
+                template => template.clone(),
+            };
+            (record["record"].str().to_owned(), template)
+        })
+        .collect()
+}
+
+/// The SSE script of the message `message`: the event of each of `records`' stream_event records
+/// that names it, in order.
+fn partial_script(records: &[(String, Json)], message: &str) -> String {
+    records
+        .iter()
+        .map(|(_, template)| template)
+        .filter(|template| {
+            template["type"].str() == "stream_event" && template["api_message_id"].str() == message
+        })
+        .map(|template| {
+            let event = &template["event"];
+            format!(
+                "event: {}\ndata: {}\n\n",
+                event["type"].str(),
+                event.to_text()
+            )
+        })
+        .collect()
+}
+
+/// The records of `stdout` without system/status, compared with `expected` one by one: the same
+/// kind, the same keys in the same order and equal values, as [`assert_like`] compares them, an
+/// input_json_delta's JSON text as a literal.
+fn assert_partial(stdout: &str, workspace: &str, expected: &[(String, Json)]) {
+    let records: Vec<Json> = records(stdout)
+        .into_iter()
+        .filter(|record| kinds(std::slice::from_ref(record)) != ["system/status"])
+        .collect();
+    let names: Vec<&str> = expected.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(records.len(), expected.len(), "{names:?}\n{stdout}");
+    for (index, (record, (name, template))) in records.iter().zip(expected).enumerate() {
+        let wanted = kinds(std::slice::from_ref(template));
+        assert_eq!(
+            kinds(std::slice::from_ref(record)),
+            wanted,
+            "record {index}, {name}"
+        );
+        if let Some(event) = template.get("event") {
+            assert_eq!(
+                record["event"]["type"], event["type"],
+                "record {index}, {name}"
+            );
+        }
+        let literal = template
+            .get("event")
+            .and_then(|event| event.get("delta"))
+            .and_then(|delta| delta.get("partial_json"))
+            .cloned();
+        let streamed = |path: &str| {
+            literal
+                .clone()
+                .filter(|_| path == "event.delta.partial_json")
+        };
+        assert_like(record, template, "", workspace, &streamed);
+    }
+    assert_one_session(&records);
 }
 
 /// The thinking variant's ten events (`print/stream-json-thinking-and-tool.json`).
@@ -2656,6 +3066,131 @@ fn stream_json_input_with_a_malformed_line_sends_nothing() {
     }
 }
 
+/// The runs of `print/replay-user-messages.json` with stream-json input, or with a prompt
+/// argument and text output.
+fn replay_runs(fixture: &Json, records: bool) -> Vec<&Json> {
+    let runs = fixture["expected"]["runs"].array().iter();
+    runs.filter(|run| run.get("stdinWrites").is_some() == records)
+        .collect()
+}
+
+/// `--replay-user-messages` with both stream-json formats (`print/replay-user-messages.json`):
+/// each Turn writes one user record, the message it was sent, between its system/init and its
+/// first assistant record; records joined into one Turn are replayed as that Turn's one joined
+/// prompt, and a record whose content is a list of one text block keeps it. Ryuzi reads stdin to
+/// its end before the first Turn, so the writes go in the recorded order, at once.
+#[test]
+fn replay_user_messages_writes_each_turns_user_record_after_its_init() {
+    let fixture = common::fixture("print/replay-user-messages.json");
+    let runs = replay_runs(&fixture, true);
+    assert_eq!(runs.len(), 4);
+    for case in runs {
+        let name = case["run"].str();
+        let stdin: String = (case["stdinWrites"].array().iter())
+            .filter_map(|write| write.get("utf8"))
+            .map(Json::str)
+            .collect();
+        let replies: Vec<String> = (case["provider"]["replies"].strings().iter())
+            .map(|reply| format!("reply:{reply}"))
+            .collect();
+        let mut mock = vec!["--reply", "ok", "--target-model", MODEL];
+        for reply in &replies {
+            mock.extend(["--respond", reply.as_str()]);
+        }
+        let run = Run::new(&case["argv"].strings(), &stdin, &mock, &[]);
+
+        let expected = &case["expected"];
+        assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
+        assert_eq!(run.code, Some(0), "{name}: {}", run.stdout);
+        let records = run.records();
+        let templates = expected["records"].array();
+        let want: Vec<&str> = templates.iter().map(|t| t["record"].str()).collect();
+        assert_eq!(kinds(&records), want, "{name}");
+        let workspace = run.dirs.workspace.to_string_lossy().into_owned();
+        for (record, template) in records.iter().zip(templates) {
+            if let Some(template) = template.get("template") {
+                assert_like(record, template, "", &workspace, &no_extra);
+            }
+        }
+        assert_one_session(&records);
+        let sent: Vec<String> = run.bodies().iter().map(last_user_text).collect();
+        let recorded: Vec<String> = (expected["requests"].array().iter())
+            .map(|request| request["lastUserText"].str().to_owned())
+            .collect();
+        assert_eq!(sent, recorded, "{name}");
+    }
+}
+
+/// A queued block stays a block. Mixed batches put LF at the end of each preceding
+/// text block (2.1.337, chunk-7pst6nva.js OC and chunk-apeq4vjx.js KRa).
+#[test]
+fn replay_user_messages_keeps_queued_text_blocks() {
+    let fixture = common::fixture("print/replay-user-messages.json");
+    let argv = fixture["expected"]["runs"][0]["argv"].strings();
+    let first = r#"{"type":"user","message":{"role":"user","content":"First"}}"#;
+    let block =
+        r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Next"}]}}"#;
+    let mut replays = Vec::new();
+    for tail in [block.to_owned(), format!("{block}\n{first}")] {
+        let run = Run::new(
+            &argv,
+            &format!("{first}\n{tail}\n"),
+            &["--reply", "ok", "--target-model", MODEL],
+            &[],
+        );
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
+        let records = run.records();
+        let second = records.iter().filter(|r| r["type"].str() == "user").nth(1);
+        replays.push(second.unwrap()["message"]["content"].clone());
+    }
+    assert_eq!(
+        replays,
+        [
+            Json::parse(r#"[{"type":"text","text":"Next"}]"#),
+            Json::parse(r#"[{"type":"text","text":"Next\n"},{"type":"text","text":"First"}]"#),
+        ]
+    );
+}
+
+/// The text of the last user message of a request body.
+fn last_user_text(body: &Json) -> String {
+    let message = (body["messages"].array().iter())
+        .rev()
+        .find(|message| message["role"].str() == "user")
+        .expect("a user message");
+    match &message["content"] {
+        Json::String(text) => text.clone(),
+        blocks => (blocks.array().iter())
+            .rev()
+            .find(|block| block["type"].str() == "text")
+            .map(|block| block["text"].str().to_owned())
+            .expect("a text block"),
+    }
+}
+
+/// `-p` with a prompt argument, text output and `--replay-user-messages`
+/// (`print/replay-user-messages.json`, prompt-text): the comparator's refusal on stderr, nothing on
+/// stdout, exit 1 and no request.
+#[test]
+fn replay_user_messages_without_both_stream_json_formats_is_refused() {
+    let fixture = common::fixture("print/replay-user-messages.json");
+    let runs = replay_runs(&fixture, false);
+    assert_eq!(runs.len(), 1);
+    let case = runs[0];
+    let expected = &case["expected"];
+    let run = Run::new(
+        &case["argv"].strings(),
+        case["stdinUtf8"].str(),
+        &["--reply", "ok", "--target-model", MODEL],
+        &[],
+    );
+
+    assert_eq!(run.stdout, expected["stdoutUtf8"].str());
+    assert_eq!(run.stderr, expected["stderrUtf8"].str());
+    assert_eq!(run.code, Some(expected["exitCode"].integer() as i32));
+    assert_eq!(run.requests.len(), expected["requests"].integer() as usize);
+}
+
 /// A stream cut after `message_start` (event 1) or after the first text delta (event 3), by a
 /// reset or an orderly close, ends the Turn once and is not re-sent (ADR 0009's deliberate
 /// difference): text output prints the comparator's terminal message on stdout with exit 1;
@@ -3163,6 +3698,252 @@ fn unified_rate_limit_headers_change_nothing_in_print_mode() {
     ];
     for (variant, run) in run_plans(&fixture, &names) {
         assert_retry_variant(&variant, &run);
+    }
+}
+
+/// `print/rate-limit-unified-200.json` (evidence 07296b63-5a11-4912-a834-b401bdfda1ad): with an
+/// API key a reply that carries `anthropic-ratelimit-unified-*` headers writes the same stdout as
+/// the reply without them, and no `rate_limit_event` record.
+#[test]
+fn unified_rate_limit_headers_on_a_reply_write_no_rate_limit_event() {
+    let fixture = common::fixture("print/rate-limit-unified-200.json");
+    let argv = fixture["argv"].strings();
+    let variants = fixture["expected"]["variants"].array();
+    let runs: Vec<Run> = thread::scope(|scope| {
+        let runs: Vec<_> = variants
+            .iter()
+            .map(|variant| {
+                let (fixture, argv) = (&fixture, &argv);
+                scope.spawn(move || {
+                    let args = plan_args(fixture, variant);
+                    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                    Run::new(argv, fixture["stdinUtf8"].str(), &args, &[])
+                })
+            })
+            .collect();
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    });
+    for (variant, run) in variants.iter().zip(&runs) {
+        assert_retry_variant(variant, run);
+        let events = run
+            .records()
+            .iter()
+            .filter(|record| record["type"].str() == "rate_limit_event")
+            .count();
+        assert_eq!(
+            events,
+            variant["expected"]["rateLimitEventRecords"].integer() as usize,
+            "{}",
+            variant["variant"].str()
+        );
+    }
+}
+
+/// The rows of the run's Session journal, in the file's order.
+fn journal_rows(run: &Run) -> Vec<Json> {
+    let config = run.dirs.dir("config");
+    let journal = run
+        .dirs
+        .entries("config")
+        .into_iter()
+        .find(|entry| entry.ends_with(".jsonl"))
+        .expect("a journal");
+    fs::read_to_string(config.join(journal))
+        .unwrap()
+        .lines()
+        .map(Json::parse)
+        .collect()
+}
+
+/// `row` without the envelope members the fixtures leave out of a Session file's conversation
+/// rows, and without Ryuzi's own envelope: the journal checksum and the recipient binding.
+fn without_envelope(row: &Json, envelope: &[&str]) -> Json {
+    let Json::Object(members) = row else {
+        panic!("not an object: {row:?}");
+    };
+    Json::Object(
+        members
+            .iter()
+            .filter(|(name, _)| !envelope.contains(&name.as_str()))
+            .cloned()
+            .collect(),
+    )
+}
+
+const ENVELOPE: [&str; 17] = [
+    "userType",
+    "entrypoint",
+    "cwd",
+    "sessionId",
+    "version",
+    "gitBranch",
+    "timestamp",
+    "isSidechain",
+    "permissionMode",
+    "promptSource",
+    "sentAtMs",
+    "rowSource",
+    "turnOrigin",
+    "turnPosition",
+    "slug",
+    "recipient",
+    "crc",
+];
+
+/// Compare the retry rows for a lost connection before and just after the status line with
+/// the reset and drop rows in print/failures-json-and-stream-json.json.
+#[test]
+fn retried_connections_write_linked_api_error_rows() {
+    let failures = common::fixture("print/failures-json-and-stream-json.json");
+    for (file, name, recorded, count) in [
+        (
+            "print/connection-reset-before-response.json",
+            "reset-twice-then-reply-sj",
+            "json-every-stream-reset",
+            2,
+        ),
+        (
+            "print/connection-reset-after-response-start.json",
+            "close-after-status-line-then-reply-sj",
+            "json-every-stream-dropped",
+            1,
+        ),
+    ] {
+        let fixture = common::fixture(file);
+        let templates = variant(&failures, recorded)["expected"]["sessionFile"]["conversation"]
+            .array()
+            .iter()
+            .filter(|row| row.get("subtype").map(Json::str) == Some("api_error"));
+        let run = run_plan(&fixture, variant(&fixture, name));
+        assert_eq!(run.code, Some(0), "{name}");
+        let rows = journal_rows(&run);
+        assert!(templates.clone().count() >= count);
+        let errors: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.get("subtype").map(Json::str) == Some("api_error"))
+            .collect();
+        assert_eq!(errors.len(), count, "{name}");
+        for ((at, row), template) in errors.into_iter().zip(templates) {
+            assert_like(
+                &without_envelope(row, &ENVELOPE),
+                template,
+                "",
+                "",
+                &no_extra,
+            );
+            assert_eq!(row["parentUuid"], rows[at - 1]["uuid"]);
+            assert_eq!(rows[at + 1]["parentUuid"], row["uuid"]);
+        }
+    }
+}
+
+/// `print/retry-after-http-date-529-500.json` and `print/x-should-retry-true-529.json` (evidence
+/// 8154651c-421f-41c1-9bf1-021eafc58799): a 529 or a 500 that is retried writes one `system`
+/// `api_error` row into the Session journal, between the user row and the assistant row of the
+/// retried request, with the status's own `error`; stdout keeps its `api_retry` record and holds no
+/// `api_error` record.
+#[test]
+fn a_retried_error_status_writes_an_api_error_row_into_the_session_journal() {
+    let cases = [
+        (
+            "print/retry-after-http-date-529-500.json",
+            "529-retry-after-http-date-text",
+        ),
+        (
+            "print/retry-after-http-date-529-500.json",
+            "529-retry-after-http-date-sj",
+        ),
+        (
+            "print/retry-after-http-date-529-500.json",
+            "500-retry-after-http-date-text",
+        ),
+        (
+            "print/retry-after-http-date-529-500.json",
+            "500-retry-after-http-date-sj",
+        ),
+        (
+            "print/x-should-retry-true-529.json",
+            "529-x-should-retry-true-text",
+        ),
+        (
+            "print/x-should-retry-true-529.json",
+            "529-x-should-retry-true-sj",
+        ),
+    ];
+    let runs: Vec<(Json, Run)> = thread::scope(|scope| {
+        let runs: Vec<_> = cases
+            .iter()
+            .map(|(file, name)| {
+                scope.spawn(move || {
+                    let fixture = common::fixture(file);
+                    let variant = variant(&fixture, name).clone();
+                    let args: Vec<String> = variant["providerArgs"]
+                        .strings()
+                        .iter()
+                        .map(|arg| fill_dates(arg))
+                        .collect();
+                    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                    let run = Run::new(
+                        &variant["argv"].strings(),
+                        variant["stdinUtf8"].str(),
+                        &args,
+                        &[],
+                    );
+                    (variant, run)
+                })
+            })
+            .collect();
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    });
+    for (variant, run) in &runs {
+        let name = variant["variant"].str();
+        let expected = &variant["expected"];
+        assert_eq!(run.stderr, "", "{name}");
+        assert_eq!(run.code, Some(0), "{name}: {}", run.stdout);
+        assert_eq!(run.requests.len(), 2, "{name}");
+        let template = expected["sessionFile"]["conversation"]
+            .array()
+            .iter()
+            .find(|row| row.get("subtype").map(Json::str) == Some("api_error"))
+            .expect("an api_error row in the fixture");
+        let rows = journal_rows(run);
+        let errors: Vec<usize> = (0..rows.len())
+            .filter(|&at| rows[at].get("subtype").map(Json::str) == Some("api_error"))
+            .collect();
+        assert_eq!(errors.len(), 1, "{name}: {rows:?}");
+        let at = errors[0];
+        let user = rows.iter().position(|row| row["type"].str() == "user");
+        let assistant = rows.iter().position(|row| row["type"].str() == "assistant");
+        assert!(
+            user.is_some_and(|user| user < at) && assistant.is_some_and(|assistant| at < assistant),
+            "{name}: rows {user:?}, {at}, {assistant:?}"
+        );
+        let row = &rows[at];
+        assert_like(
+            &without_envelope(row, &ENVELOPE),
+            template,
+            "",
+            "",
+            &no_extra,
+        );
+        assert_eq!(row["parentUuid"], rows[at - 1]["uuid"], "{name}");
+        assert_eq!(
+            rows[assistant.unwrap()]["parentUuid"],
+            row["uuid"],
+            "{name}"
+        );
+        if let Some(records) = expected.get("records") {
+            let records_run = run.records();
+            let kinds_run = kinds(&records_run);
+            let kinds_expected: Vec<&str> = records
+                .array()
+                .iter()
+                .map(|record| record["record"].str())
+                .collect();
+            assert_eq!(kinds_run, kinds_expected, "{name}");
+            assert!(!kinds_run.iter().any(|kind| kind.ends_with("api_error")));
+        }
     }
 }
 
