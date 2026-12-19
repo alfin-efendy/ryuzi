@@ -7,6 +7,7 @@
 use std::io;
 use std::time::Instant;
 
+use crossterm::style::{force_color_output, Colored};
 use ratatui::backend::Backend;
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
@@ -62,48 +63,62 @@ pub(super) fn run<P: Profile>(
     opening: &mut Opening<P>,
     keys: &[EnvironmentKey],
 ) -> io::Result<Option<Ending>> {
-    // A profile whose state file cannot be written still goes through the screens; it is asked
-    // again at its next launch.
-    let _ = opening.start_onboarding();
+    opening.start_onboarding()?;
     let (width, height) = size()?;
     let header = welcome(width, height);
     let current = settings::user_theme().unwrap_or_else(|| FIRST_THEME.into());
     let mut picker = Picker::new(&current);
     let theme = Theme::from_environment(Some(current));
-    let tallest = header.len() + picker.first_run_rows(width, None).len();
+    // Reserve the hint's blank line and text, bottom padding and the cursor row.
+    let tallest = (header.len() + picker.first_run_rows(width, None).len() + 4).min(height);
     let viewport = Viewport::Inline(u16::try_from(tallest).unwrap_or(u16::MAX));
     let mut terminal = Terminal::with_options(backend(), TerminalOptions { viewport })?;
 
     let mut drawn = false;
     let chosen = loop {
         let palette = theme.preview(picker.highlighted());
-        draw(
+        // Crossterm suppresses even explicit diff colours under NO_COLOR. Override it for
+        // this frame alone, restoring the prior setting even if the write failed.
+        let disabled = Colored::ansi_color_disabled_memoized();
+        force_color_output(true);
+        let result = draw(
             &mut terminal,
             &header,
             picker.first_run_rows(width, palette),
-        )?;
+            console.dialog_interrupt.is_some(),
+        );
+        force_color_output(!disabled);
+        result?;
         if !drawn {
             console.first_frame()?;
             drawn = true;
         }
         match next_key(console)? {
-            key @ (Key::Up | Key::Down) => {
+            Some(key @ (Key::Up | Key::Down)) => {
                 picker.key(key);
             }
-            Key::Enter => break picker.highlighted(),
-            Key::CtrlC if second_press(console) => return ended(&mut terminal),
+            Some(Key::Enter) => break picker.highlighted(),
+            Some(Key::CtrlC) if second_press(console) => return ended(&mut terminal),
             _ => {}
         }
     };
     console.dialog_interrupt = None;
     // The first launch saves the theme it was shown, the default one too (first-run-120x40.json,
     // the third step's files).
-    let _ = settings::set_user_theme(chosen);
+    let warning = settings::set_user_theme(chosen)
+        .err()
+        .map(|error| format!(" Couldn't save Theme: {error}"));
+    let with_warning = |mut rows: Vec<String>| {
+        if let Some(warning) = &warning {
+            rows.extend([String::new(), warning.clone()]);
+        }
+        rows
+    };
 
     for key in keys {
         let answered = approved_with(console, key, |console, dialog| {
             ask_with(console, &Boot::default(), dialog, |rows| {
-                draw(&mut terminal, &header, rows)
+                draw(&mut terminal, &header, with_warning(rows), false)
             })
         })?;
         console.dialog_interrupt = None;
@@ -113,18 +128,23 @@ pub(super) fn run<P: Profile>(
         }
     }
 
-    draw(&mut terminal, &header, security_notes())?;
     loop {
+        draw(
+            &mut terminal,
+            &header,
+            with_warning(security_notes()),
+            console.dialog_interrupt.is_some(),
+        )?;
         match next_key(console)? {
-            Key::Enter => break,
-            Key::CtrlC if second_press(console) => return ended(&mut terminal),
+            Some(Key::Enter) => break,
+            Some(Key::CtrlC) if second_press(console) => return ended(&mut terminal),
             _ => {}
         }
     }
     console.dialog_interrupt = None;
-    let _ = opening.complete_onboarding(view::VERSION);
     // The trust dialog starts where the first-run screens started, with them erased.
     terminal.clear()?;
+    opening.complete_onboarding(view::VERSION)?;
     Ok(None)
 }
 
@@ -162,25 +182,37 @@ fn security_notes() -> Vec<String> {
 fn draw(
     terminal: &mut Terminal<impl Backend>,
     header: &[String],
-    rows: Vec<String>,
+    rows: Vec<impl Into<Line<'static>>>,
+    armed: bool,
 ) -> io::Result<()> {
     terminal.draw(|frame| {
-        let lines: Vec<Line> = header.iter().cloned().chain(rows).map(Line::raw).collect();
+        let mut lines: Vec<_> = header.iter().cloned().map(Line::raw).collect();
+        lines.extend(rows.into_iter().map(Into::into));
+        if armed {
+            // The padded hint scrolls the welcome line away at 120x40 (c-step-skip, launch 2).
+            lines.extend([
+                Line::default(),
+                Line::raw(format!(" {}", view::CTRL_C_HINT)),
+            ]);
+            let overflow = (lines.len() + 2).saturating_sub(usize::from(frame.area().height));
+            lines.drain(..overflow.min(lines.len()));
+        }
         frame.render_widget(Paragraph::new(lines), frame.area());
     })?;
     Ok(())
 }
 
 /// The next key, keeping a first Ctrl+C armed only for the exit window.
-fn next_key(console: &mut Console) -> io::Result<Key> {
+fn next_key(console: &mut Console) -> io::Result<Option<Key>> {
     loop {
         let armed = console.dialog_interrupt;
         match console.next(armed.map(|pressed| pressed + EXIT_WINDOW))? {
             None => {
                 console.dialog_interrupt =
                     armed.filter(|pressed| Instant::now() < *pressed + EXIT_WINDOW);
+                return Ok(None);
             }
-            Some(Event::Input(Input::Key(key))) => return Ok(key),
+            Some(Event::Input(Input::Key(key))) => return Ok(Some(key)),
             Some(_) => {}
         }
     }
@@ -195,9 +227,8 @@ fn second_press(console: &mut Console) -> bool {
         .is_some_and(|pressed| at < pressed + EXIT_WINDOW)
 }
 
-/// Ctrl+C twice: the screen stays and the cursor goes below it.
+/// Ctrl+C twice clears onboarding and restores the main screen.
 fn ended(terminal: &mut Terminal<impl Backend>) -> io::Result<Option<Ending>> {
-    let area = terminal.get_frame().area();
-    terminal.set_cursor_position((0, area.bottom().saturating_sub(1)))?;
+    terminal.clear()?;
     Ok(Some(quit(1)))
 }

@@ -74,6 +74,16 @@ fn main() -> ExitCode {
             mcp_config,
             strict_mcp_config,
         }) => match open_workspace() {
+            // Reopening a Session requires an onboarded profile, as before first-run setup.
+            Some(opening)
+                if opening.needs_onboarding()
+                    && matches!(
+                        reopen.source(),
+                        Reopen::Continue | Reopen::Resume(_) | Reopen::Pick
+                    ) =>
+            {
+                cli::unsupported()
+            }
             Some(opening) => {
                 let system = match system_options(&system, Entrypoint::Shell) {
                     Ok(system) => system,

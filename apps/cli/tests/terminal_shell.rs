@@ -418,25 +418,237 @@ fn no_arguments_in_a_pipe_stay_unsupported() {
     probe.assert_no_provider_request();
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn first_run_does_not_replace_reopen_refusals() {
+    for args in [
+        &["--continue"][..],
+        &["--resume"],
+        &["--resume", "12345678-1234-4123-8123-123456789abc"],
+    ] {
+        let probe = Probe::new();
+        let ws = probe.dir("ws");
+        let capture = probe.launch_with(args, &ws, SIZE, &[wait_exit("exit")], &[]);
+        assert_eq!(capture.exit_code(), 1);
+        assert_eq!(capture.transcript(), [UNSUPPORTED], "{args:?}");
+        assert!(tree(&probe.profile).is_empty());
+        probe.assert_no_provider_request();
+    }
+}
+
+#[test]
+fn first_run_never_draws_in_a_pipe() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    for args in [&[][..], &["--continue"], &["--resume"]] {
+        let output = probe.run_piped_with(args, &ws, &[]);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert_eq!(output.stderr, format!("{UNSUPPORTED}\n").as_bytes());
+    }
+    assert!(tree(&probe.profile).is_empty());
+    probe.assert_no_provider_request();
+}
+
+fn first_run_interrupt(screen: &str, kitty: bool) {
+    use common::shell::raw;
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    let mut steps = vec![wait_for("theme", "Choose the text style")];
+    if screen != "theme" {
+        steps.extend([
+            raw("choose", if kitty { "\x1b[13u" } else { "\r" }),
+            wait_for("key", "Do you want to use this API key?"),
+        ]);
+    }
+    if screen == "notes" {
+        steps.extend([
+            raw("decline", if kitty { "\x1b[27u" } else { "\x1b" }),
+            wait_for("notes", "Press Enter to continue"),
+        ]);
+    }
+    if screen != "key" {
+        steps.push(raw("escape", if kitty { "\x1b[27u" } else { "\x1b" }));
+    }
+    let interrupt = if kitty { "\x1b[99;5u" } else { "\x03" };
+    steps.extend([
+        quick(raw("arm", interrupt)),
+        quick(wait_for_within("hint", HINT, 600)),
+        raw("quit", interrupt),
+        wait_exit("exit"),
+    ]);
+    let capture = probe.launch(&ws, SIZE, &steps);
+    let hint = capture.screen("hint");
+    match screen {
+        "theme" => {
+            let fx = common::fixture("terminal/powerup-120x40.json");
+            assert_eq!(
+                row(hint, 37),
+                fx["onboarding"]["afterFirstCtrlC"]["37"].str()
+            );
+            assert_eq!(row(hint, 16), " Let's get started.");
+        }
+        "key" => assert_eq!(row(hint, 28), format!(" {HINT}")),
+        _ => {
+            assert_eq!(row(hint, 26), " Press Enter to continue");
+            assert_eq!(row(hint, 28), HINT);
+        }
+    }
+    assert_eq!(capture.exit_code(), 1);
+    let after = capture.screen("after-exit");
+    assert_restored(after, screen);
+    assert_screen(after, &[], screen);
+    assert_eq!(after["cursor"]["row"].integer(), 0);
+    assert_eq!(after["cursor"]["col"].integer(), 0);
+    assert_eq!(probe.global_state().get("hasCompletedOnboarding"), None);
+    if screen == "theme" {
+        assert!(!probe.profile.join("settings.json").exists());
+        assert_eq!(tree(&probe.profile).len(), 3, "state, backups and one copy");
+    } else {
+        assert_eq!(probe.settings()["theme"].str(), "auto");
+    }
+    if screen == "key" {
+        assert_eq!(probe.global_state().get("customApiKeyResponses"), None);
+    }
+    assert_no_key_material(&[&probe.profile, &probe.home, &probe.temp, &ws]);
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn first_run_picker_interrupt() {
+    for kitty in [true, false] {
+        first_run_interrupt("theme", kitty);
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn first_run_notes_interrupt() {
+    for kitty in [true, false] {
+        first_run_interrupt("notes", kitty);
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn first_run_key_interrupt() {
+    for kitty in [true, false] {
+        first_run_interrupt("key", kitty);
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn first_run_kitty_enter_and_escape_with_both_keys() {
+    use common::shell::raw;
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    let capture = probe.launch_with(
+        &[],
+        &ws,
+        SIZE,
+        &[
+            wait_for("theme", "Choose the text style"),
+            raw("choose", "\x1b[13u"),
+            wait_for("anthropic", "ANTHROPIC_API_KEY: sk-ant-..."),
+            raw("decline-first", "\x1b[27u"),
+            wait_for("openai", "OPENAI_API_KEY: ...4321"),
+            raw("decline-second", "\x1b[27u"),
+            wait_for("notes", "Press Enter to continue"),
+            raw("continue", "\x1b[13u"),
+            wait_for("trust", TRUST_HEADING),
+            keys("exit", &["Esc"]),
+            wait_exit("done"),
+        ],
+        &[
+            ("OPENAI_API_KEY", "dummy-openai-4321".into()),
+            ("HTTPS_PROXY", "http://127.0.0.1:9".into()),
+            ("HTTP_PROXY", "http://127.0.0.1:9".into()),
+        ],
+    );
+    // The Security guide on the trust dialog is plain text (ADR 0023).
+    assert_eq!(row(capture.screen("trust"), 11), " Security guide");
+    let output = String::from_utf8_lossy(capture.output_after("continue"));
+    assert!(!output.contains("\x1b]8;"));
+    for label in ["anthropic", "openai"] {
+        assert_eq!(row(capture.screen(label), 26), "  ❯ No (recommended)");
+    }
+    let state = probe.global_state();
+    let answers = &state["customApiKeyResponses"];
+    assert!(answers["approved"].array().is_empty());
+    assert_eq!(answers["rejected"].array().len(), 2);
+    assert_eq!(
+        probe.global_state()["hasCompletedOnboarding"],
+        Json::Bool(true)
+    );
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn first_run_reports_a_failed_theme_save() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.write_settings("[]");
+    let capture = probe.launch(
+        &ws,
+        SIZE,
+        &[
+            wait_for("theme", "Choose the text style"),
+            keys("choose", &["Enter"]),
+            wait_for("key", "Do you want to use this API key?"),
+            keys("decline", &["Esc"]),
+            wait_for("notes", "Press Enter to continue"),
+            keys("quit", &["Ctrl+C", "Ctrl+C"]),
+            wait_exit("exit"),
+        ],
+    );
+    for step in ["key", "notes"] {
+        assert!(capture.screen(step)["rows"]
+            .strings()
+            .iter()
+            .any(|line| line.contains("Couldn't save Theme:")));
+    }
+    assert_eq!(probe.settings(), Json::parse("[]"));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn first_run_reports_a_failed_state_backup() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    fs::write(probe.profile.join("backups"), "keep").unwrap();
+    let capture = probe.launch(&ws, SIZE, &[common::shell::wait_exit_within("exit", 5000)]);
+    assert_eq!(capture.exit_code(), 1);
+    assert!(capture.transcript().join(" ").contains("back up"));
+    assert_eq!(fs::read(probe.profile.join("backups")).unwrap(), b"keep");
+}
+
 /// The first-run keys of fixtures/terminal/first-run-120x40.json and first-run-80x24.json, each
 /// step waiting for the screen it opens: the theme picker, Down, Up, Enter (the key dialog), Up,
 /// Enter (the security notes), Enter (the trust dialog), Down, Enter (the composer), Ctrl+C twice.
 fn first_run_steps() -> Vec<Step> {
     vec![
         wait_for("theme", "Choose the text style"),
-        keys("theme-down", &["Down"]),
-        keys("theme-up", &["Up"]),
+        quick(keys("down", &["Down"])),
+        wait_for("theme-down", "❯   Dark mode"),
+        quick(keys("up", &["Up"])),
+        wait_for("theme-up", "❯ ✔ Auto"),
         keys("theme-enter", &["Enter"]),
         wait_for("key", "Do you want to use this API key?"),
-        keys("key-up", &["Up"]),
+        quick(keys("yes", &["Up"])),
+        wait_for("key-up", "❯ Yes"),
         keys("key-enter", &["Enter"]),
         wait_for("notes", "Press Enter to continue"),
         keys("notes-enter", &["Enter"]),
         wait_for("trust", TRUST_HEADING),
-        keys("trust-down", &["Down"]),
+        quick(keys("trust-yes", &["Down"])),
+        wait_for("trust-down", "❯ Yes, I trust this folder"),
         keys("trust-enter", &["Enter"]),
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-        keys("ctrl-c-1", &["Ctrl+C"]),
+        quick(keys("arm", &["Ctrl+C"])),
+        quick(wait_for("ctrl-c-1", HINT)),
         keys("ctrl-c-2", &["Ctrl+C"]),
         wait_exit("exit"),
     ]
@@ -470,8 +682,26 @@ fn assert_art(screen: &Json, context: &str) {
 }
 
 /// Requires the theme picker's diff preview: two dashed rules from column 1 to the last but one,
-/// on `rule` and five rows below, around four drawn rows (its colours are ticket 17's).
+/// on `rule` and five rows below, around four drawn rows with syntax colours.
 fn assert_preview(screen: &Json, rule: usize, columns: usize, context: &str) {
+    use common::shell::cell_styles;
+    // The diff itself keeps its syntax colours even under NO_COLOR (first-run-120x40).
+    let fx = common::fixture("terminal/powerup-120x40.json");
+    let runs = fx["onboarding"]["previewStyles"].array();
+    for (offset, col) in [(1, 5), (1, 14), (2, 4), (2, 7), (3, 4), (3, 15), (3, 27)] {
+        let recorded = runs
+            .iter()
+            .find(|run| {
+                run[0].integer() == 30 + offset
+                    && (run[1].integer()..run[2].integer()).contains(&col)
+            })
+            .unwrap();
+        assert_eq!(
+            cell_styles(screen, rule + offset as usize)[col as usize],
+            recorded[3].str(),
+            "{context}"
+        );
+    }
     let dashed = format!(" {}", "╌".repeat(columns - 2));
     assert_eq!(row(screen, rule), dashed, "{context}: upper rule");
     assert_eq!(row(screen, rule + 5), dashed, "{context}: lower rule");
@@ -559,6 +789,20 @@ fn a_first_launch_shows_the_first_run_screens_at_120x40() {
     let workspace = probe.dir("ws");
     let shown = workspace.to_string_lossy().into_owned();
     let capture = probe.launch(&workspace, SIZE, &first_run_steps());
+    for label in [
+        "theme",
+        "theme-down",
+        "theme-up",
+        "key",
+        "key-up",
+        "notes",
+        "trust",
+        "trust-down",
+    ] {
+        assert_shell_modes(capture.screen(label), false, label);
+        assert_eq!(capture.screen(label)["buffer"].str(), "main", "{label}");
+        assert_eq!(inverse_cells(capture.screen(label)), [], "{label}");
+    }
     let expect = |index: usize| first_run_rows(&steps[index]["expect"]["rows"], SIZE.0, &shown);
     let welcome: Vec<(usize, String)> =
         expect(0).into_iter().filter(|(row, _)| *row == 0).collect();
@@ -606,6 +850,11 @@ fn a_first_launch_shows_the_first_run_screens_at_120x40() {
 
     // The composer and its drawn cursor, then Ctrl+C twice.
     assert_composer_then_clean_exit(&capture, &shown, "first launch");
+    assert_rows(
+        capture.screen("composer"),
+        &composer_header(1, SIZE.0, &shown),
+        "header",
+    );
     assert_eq!(
         inverse_cells(capture.screen("composer")),
         [(37, 2)],
@@ -726,6 +975,7 @@ fn the_first_run_screens_write_the_profile_step_by_step() {
     assert_eq!(probe.settings(), Json::parse(r#"{"theme": "auto"}"#));
     assert_eq!(probe.global_state().get("hasCompletedOnboarding"), None);
     let kept = backups();
+    assert_no_key_material(&[&probe.profile, &probe.home, &probe.temp, &workspace]);
     assert_eq!(kept.len(), 2, "the backups folder and one copy: {kept:?}");
     let stamp = kept[1].strip_prefix("backups/.ryuzi.json.backup.");
     assert!(
@@ -758,6 +1008,7 @@ fn the_first_run_screens_write_the_profile_step_by_step() {
     assert_eq!(state["hasCompletedOnboarding"], Json::Bool(true));
     assert_eq!(state["lastOnboardingVersion"].str(), VERSION);
     assert!(probe.trusted_projects().is_empty());
+    assert_no_key_material(&[&probe.profile, &probe.home, &probe.temp, &workspace]);
 
     // The trust answer adds the workspace's record; the first backup stays the only one.
     let capture = probe.launch(&workspace, SIZE, &accept_steps());
@@ -788,14 +1039,16 @@ fn a_relaunch_in_an_accepted_workspace_opens_on_the_composer() {
         SIZE,
         &[
             wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-            sleep("idle", 3000),
+            sleep("three-seconds", 3000),
+            wait_for("idle", &format!("{PRODUCT} v{VERSION}")),
             text("type", "/exit"),
-            wait_for("menu", "❯ /exit"),
+            wait_for("menu", "Show what fills the context"),
             keys("submit", &["Enter"]),
             wait_exit("exit"),
         ],
     );
     let first = capture.screen("composer");
+    assert_no_dialog(&capture, "trusted relaunch");
     assert_eq!(first["buffer"].str(), "alternate");
     let mut frame = composer_header(1, SIZE.0, &shown);
     frame.extend(

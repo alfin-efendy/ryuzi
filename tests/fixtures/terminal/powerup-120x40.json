@@ -2415,5 +2415,28 @@
   "input lists the keys and text sent since the previous snapshot. The rows of a demo box move with time and are compared by their frame (the box rules and the label row's right edge), not by their content.",
   "files describe the profile and the working folder after exit against the seeded ones; run-dependent keys of .claude.json are named, not valued."
  ],
- "coverage": "Recorded at 120x40 only, the one size the harness gives: /powerup through every lesson and Esc; banner, step (tour and skip, and a relaunch), another value and unset. Not recorded: Shift+Tab inside the 'try it' box, Up and Esc inside a lesson's demo, a power-up list with some lessons done from an earlier launch, the onboarding offer on a first launch of an empty profile, other sizes, the classic renderer, Windows Terminal itself."
+ "onboarding": {
+  "case": "c-step-skip, launch 2, Auto under NO_COLOR=1",
+  "previewStyles": [
+   [31, 1, 3, "dim"],
+   [31, 5, 13, "fg=81"],
+   [31, 14, 19, "fg=148"],
+   [32, 1, 7, "fg=167,bg=52"],
+   [32, 7, 36, "fg=231,bg=52"],
+   [32, 36, 117, "bg=52"],
+   [33, 1, 7, "fg=77,bg=22"],
+   [33, 7, 15, "fg=231,bg=22"],
+   [33, 15, 18, "fg=148,bg=22"],
+   [33, 18, 19, "fg=231,bg=22"],
+   [33, 19, 27, "fg=186,bg=22"],
+   [33, 27, 33, "fg=186,bg=28"],
+   [33, 33, 35, "fg=186,bg=22"],
+   [33, 35, 37, "fg=231,bg=22"],
+   [33, 37, 117, "bg=22"],
+   [34, 1, 3, "dim"]
+  ],
+  "afterFirstCtrlC": {"37": " Press Ctrl-C again to exit"},
+  "afterSecondCtrlC": { "mainScreen": "empty", "cursor": { "row": 0, "column": 0, "visible": true }, "exitCode": 1 }
+ },
+ "coverage": "Recorded at 120x40 only, the one size the harness gives: /powerup through every lesson and Esc; banner, step (tour and skip, and a relaunch), another value and unset. Not recorded: Shift+Tab inside the 'try it' box, Up and Esc inside a lesson's demo, a power-up list with some lessons done from an earlier launch, the onboarding offer on a first launch of an empty profile, other sizes, the classic renderer, Windows Terminal itself. The onboarding member adds the preview style runs and interrupt frames from the relaunch after skip. Source only for the unrecorded first-run keys (2.1.337): chunk-98y7xn1b.js, chunk-k4y2synw.js and chunk-nc8spxrb.js leave Esc inactive on the introductory picker and security notes and answer No on the key dialog. The notes share the picker’s padded Ctrl-C hint. The key dialog puts it in its footer (chunk-4kww8cxy.js). A second Ctrl-C within 800 ms exits (chunk-vzy3971b.js and chunk-9s2a9ah9.js)."
 }

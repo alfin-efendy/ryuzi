@@ -7,6 +7,7 @@ use std::env;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::Line;
 
 use super::keys::Key;
 use crate::identity::{PRODUCT, VERSION};
@@ -194,6 +195,23 @@ const MONOKAI: Preview = Preview {
     added_function: on(rgb(0xa6e22e), rgb(0x022800)),
     string: on(rgb(0xe6db74), rgb(0x022800)),
     added_word: on(rgb(0xe6db74), rgb(0x044700)),
+};
+
+/// The first launch keeps the diff's indexed syntax colours with NO_COLOR=1. The Auto
+/// preview of the step relaunch (f02-19, c-step-skip, launch 2) gives these cell runs.
+const FIRST_RUN_INDEXED: Preview = Preview {
+    keyword: fg(Color::Indexed(81)),
+    function: fg(Color::Indexed(148)),
+    removed_marker: on(Color::Indexed(167), Color::Indexed(52)),
+    removed: on(Color::Indexed(231), Color::Indexed(52)),
+    removed_word: on(Color::Indexed(231), Color::Indexed(52)),
+    added_marker: on(Color::Indexed(77), Color::Indexed(22)),
+    added: on(Color::Indexed(231), Color::Indexed(22)),
+    support: on(Color::Indexed(231), Color::Indexed(22)),
+    added_function: on(Color::Indexed(148), Color::Indexed(22)),
+    string: on(Color::Indexed(186), Color::Indexed(22)),
+    added_word: on(Color::Indexed(186), Color::Indexed(28)),
+    ..MONOKAI
 };
 
 const GITHUB: Preview = Preview {
@@ -456,7 +474,7 @@ impl Picker {
     /// than /theme's, with an intro and no title, custom row or key hints (rows 17 to 36 of
     /// fixtures/terminal/first-run-120x40.json; rows 2 to 21 at 80x24). `palette` is the
     /// previewed theme's, which names the syntax theme.
-    pub fn first_run_rows(&self, width: usize, palette: Option<&Palette>) -> Vec<String> {
+    pub fn first_run_rows(&self, width: usize, palette: Option<&Palette>) -> Vec<Line<'static>> {
         let mut rows = vec![
             " Let's get started.".to_owned(),
             String::new(),
@@ -475,17 +493,23 @@ impl Picker {
                 }
             ));
         }
-        let syntax = palette.map_or(MONOKAI.syntax, |palette| palette.preview.syntax);
+        let preview = palette.map_or(&FIRST_RUN_INDEXED, |palette| &palette.preview);
         let rule = format!(" {}", "╌".repeat(width.saturating_sub(2)));
         rows.extend([String::new(), rule.clone()]);
-        rows.extend(
-            preview_rows(width)
-                .iter()
-                .map(|segments| line(segments).chars().skip(1).collect()),
-        );
+        let mut rows: Vec<_> = rows.into_iter().map(Line::raw).collect();
+        for mut segments in preview_rows(width) {
+            segments[0].0.pop(); // One column less indentation than /theme.
+            let spans = segments.into_iter().map(|(part, role)| {
+                ratatui::text::Span::styled(part, role.style(preview).unwrap_or_default())
+            });
+            rows.push(Line::from(spans.collect::<Vec<_>>()));
+        }
         rows.extend([
-            rule,
-            format!("  Syntax theme: {syntax} (ctrl+t to disable)"),
+            Line::raw(rule),
+            Line::raw(format!(
+                "  Syntax theme: {} (ctrl+t to disable)",
+                preview.syntax
+            )),
         ]);
         rows
     }
