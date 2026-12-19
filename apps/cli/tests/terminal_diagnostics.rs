@@ -42,6 +42,25 @@ fn frame_timing_log_writes_a_json_line_per_frame_with_the_sampled_members_on_eac
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn frame_timing_sample_every_one_samples_each_appended_line() {
+    let recorded = recorded("timing-every-1");
+    let (lines, _) = frame_timing_log(Some("1"));
+    assert_log(&lines, &recorded["log"], 1);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_unopenable_frame_timing_log_leaves_the_shell_unchanged() {
+    let probe = Probe::new();
+    let directory = probe.dir("run");
+    let control = launch(&[], 0);
+    let launched = launch(&[("RYUZI_FRAME_TIMING_LOG", directory.display().to_string())], 0);
+    assert_same_as_control(&recorded("timing-unset"), &control, &launched);
+    assert!(tree(&directory).is_empty());
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn frame_timing_sample_every_three_adds_the_sampled_members_to_every_third_line() {
     let recorded = recorded("timing-every-3");
     let (lines, _) = frame_timing_log(Some("3"));
@@ -106,6 +125,10 @@ fn recorded(case: &str) -> Json {
 fn frame_timing_log(every: Option<&str>) -> (Vec<Json>, Vec<String>) {
     let probe = Probe::new();
     let log = probe.dir("run").join("frame-timing.log");
+    let existing = if every == Some("1") { "{}\n" } else { "" };
+    if !existing.is_empty() {
+        fs::write(&log, existing).unwrap();
+    }
     let mut env = vec![("RYUZI_FRAME_TIMING_LOG", log.display().to_string())];
     if let Some(every) = every {
         env.push(("RYUZI_FRAME_TIMING_SAMPLE_EVERY", every.to_owned()));
@@ -113,6 +136,7 @@ fn frame_timing_log(every: Option<&str>) -> (Vec<Json>, Vec<String>) {
     let (capture, workspace) = run(&probe, &env, 0);
     assert_eq!(capture.exit_code(), 0);
     let text = fs::read_to_string(&log).expect("the frame timing log after the exit");
+    let text = text.strip_prefix(existing).expect("preserved prior lines");
     assert!(text.ends_with('\n'), "each line ends with a newline");
     (text.lines().map(Json::parse).collect(), tree(&workspace))
 }
