@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/23
 type: story
 title: "A tool call row wider than the screen wraps as the reference wraps it"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R15]
 areas: [screen/tool-call-rows]

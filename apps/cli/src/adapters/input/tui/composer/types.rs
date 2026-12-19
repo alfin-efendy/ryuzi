@@ -84,6 +84,8 @@ pub enum Effect {
         line: String,
     },
     Memory,
+    /// Opens the theme picker of /theme.
+    Theme,
     Help(Vec<menu::HelpCommand>, bool),
     Usage,
     Status,

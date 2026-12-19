@@ -1,0 +1,1464 @@
+{
+  "case": "renderer-variables-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "5acabd49-4f1d-4260-b531-3b4c6af4a7e8",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the reference build 2.1.337 (pin 22c67de30d21ccd5) through the measuring harness (case file driver/f02_15_renderer.py, label f02-15): fresh probe directories per run, the run directory as the home directory and the workspace '<run>\\ws' below it, the workspace trusted and onboarding completed in .claude.json, no arguments, 120x40. ANTHROPIC_BASE_URL names a loopback mock provider; HTTPS_PROXY and HTTP_PROXY name 127.0.0.1:9, where nothing listens. Only the reply launches reached the mock (two requests each)",
+    "settings.json is seeded as each launch's 'settings' states; a launch's 'env' is added to the environment, and no other renderer variable is set",
+    "steps: wait for the composer, 1.5 s, snapshot (the composer's first frame), Ctrl+C twice, wait for the exit, snapshot. The reply launches type 'Write sixty lines.' after the first frame and press Enter; the mock replies with 60 rows 'LINE-01 of the long reply' to 'LINE-60 of the long reply'; the snapshot 1.5 s after 'LINE-60' is shown is their frame",
+    "seed 'deadPending': before the launch the probe adds to .claude.json a fullscreenBootPending entry {startedAt: 60 s before the launch, version '2.1.337', host: this machine's host name, platform 'windows'} for a process of the probe's that has exited. This stands for one failed fullscreen start; the control launch without a variable takes it as one (its strike notice and fullscreenBootStrikes {count: 1})",
+    "killed launches: wait for the composer, 1.5 s, snapshot, then the harness terminates the job with exit code 1, inside the 10 s boot check",
+    "two runs per launch in fresh profiles (three for 'unset' and the seeded (d) launches); the first run of each seeded (d) launch was seeded with the platform 'win32', which the reference did not take as this machine's, and is left out"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "rule": "the renderer variables choose before the boot check and the tui setting. CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 or CLAUDE_CODE_NO_FLICKER=0 starts the classic renderer whatever the tui setting holds, also together with CLAUDE_CODE_NO_FLICKER=1; the boot check still runs, and a failed start becomes a strike silently, as with a classic tui setting (fixtures/terminal/boot-check-classic-settings.json). CLAUDE_CODE_NO_FLICKER=1 starts the fullscreen renderer, also with \"tui\": \"default\" and after a failed start; such a launch neither reads nor writes the boot record: the failed start's entry stays, no strike is counted, no notice is printed, and a launch killed inside the boot check leaves no pending entry. CLAUDE_CODE_NEW_RENDERER=1 and =0, CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL=1 with a 60-row reply and CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1 differ from the launch without them in none of the members: buffer, rows, drawn cursor, modes while running and after the exit, exit code, the boot keys and settings.json after the exit. No launch writes the tui setting",
+    "members": "per launch: 'buffer' and 'rows' of the frame named, 'drawnCursor' (the inverse cell), 'modesWhileRunning' at that frame, 'modesAfterExit' and 'afterExit' at the snapshot after the exit, 'exitCode', the fullscreen* keys of .claude.json after the exit ('bootKeysAfterExit') and settings.json after the exit",
+    "launches": [
+      {
+        "case": "unset",
+        "name": "no renderer variable, no tui key (the unset launch)",
+        "env": {},
+        "settings": {
+          "theme": "auto"
+        },
+        "frame": "the composer's first frame",
+        "buffer": "alternate",
+        "rows": {
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} {activeModelLabel} · {billingLabel}",
+          "3": "{logo} {workspace}",
+          "5": "▎ Auto mode is now {productName}'s default permission mode.",
+          "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "8": "▎ {permissionModesDocsUrl}",
+          "35": "{padTo100}◐ medium · /effort",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": true,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [
+            1000,
+            1002,
+            1003,
+            1006
+          ],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 0,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {},
+        "settingsAfterExit": {
+          "theme": "auto"
+        },
+        "runs": 3
+      },
+      {
+        "case": "unset-tui-default",
+        "name": "no renderer variable, tui default",
+        "env": {},
+        "settings": {
+          "theme": "auto",
+          "tui": "default"
+        },
+        "frame": "the composer's first frame",
+        "buffer": "main",
+        "rows": {
+          "0": "{logo} {productName} v{version}",
+          "1": "{logo} {activeModelLabel} · {billingLabel}",
+          "2": "{logo} {workspace}",
+          "4": "▎ Auto mode is now {productName}'s default permission mode.",
+          "5": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "6": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "7": "▎ {permissionModesDocsUrl}",
+          "9": "{ruleFullWidth}",
+          "10": "❯ ",
+          "11": "{ruleFullWidth}",
+          "12": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo100}◐ medium · /effort"
+        },
+        "drawnCursor": {
+          "row": 10,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": false,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 13,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {},
+        "settingsAfterExit": {
+          "theme": "auto",
+          "tui": "default"
+        },
+        "runs": 2
+      },
+      {
+        "case": "a-noflicker1-tui-default",
+        "name": "(a)",
+        "env": {
+          "CLAUDE_CODE_NO_FLICKER": "1"
+        },
+        "settings": {
+          "theme": "auto",
+          "tui": "default"
+        },
+        "frame": "the composer's first frame",
+        "buffer": "alternate",
+        "rows": {
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} {activeModelLabel} · {billingLabel}",
+          "3": "{logo} {workspace}",
+          "5": "▎ Auto mode is now {productName}'s default permission mode.",
+          "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "8": "▎ {permissionModesDocsUrl}",
+          "35": "{padTo100}◐ medium · /effort",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": true,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [
+            1000,
+            1002,
+            1003,
+            1006
+          ],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 0,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {},
+        "settingsAfterExit": {
+          "theme": "auto",
+          "tui": "default"
+        },
+        "runs": 2
+      },
+      {
+        "case": "b-noflicker0",
+        "name": "(b) no tui key",
+        "env": {
+          "CLAUDE_CODE_NO_FLICKER": "0"
+        },
+        "settings": {
+          "theme": "auto"
+        },
+        "frame": "the composer's first frame",
+        "buffer": "main",
+        "rows": {
+          "0": "{logo} {productName} v{version}",
+          "1": "{logo} {activeModelLabel} · {billingLabel}",
+          "2": "{logo} {workspace}",
+          "4": "▎ Auto mode is now {productName}'s default permission mode.",
+          "5": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "6": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "7": "▎ {permissionModesDocsUrl}",
+          "9": "{ruleFullWidth}",
+          "10": "❯ ",
+          "11": "{ruleFullWidth}",
+          "12": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo100}◐ medium · /effort"
+        },
+        "drawnCursor": {
+          "row": 10,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": false,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 13,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {},
+        "settingsAfterExit": {
+          "theme": "auto"
+        },
+        "runs": 2
+      },
+      {
+        "case": "b-noflicker0-tui-fullscreen",
+        "name": "(b) tui fullscreen",
+        "env": {
+          "CLAUDE_CODE_NO_FLICKER": "0"
+        },
+        "settings": {
+          "theme": "auto",
+          "tui": "fullscreen"
+        },
+        "frame": "the composer's first frame",
+        "buffer": "main",
+        "rows": {
+          "0": "{logo} {productName} v{version}",
+          "1": "{logo} {activeModelLabel} · {billingLabel}",
+          "2": "{logo} {workspace}",
+          "4": "▎ Auto mode is now {productName}'s default permission mode.",
+          "5": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "6": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "7": "▎ {permissionModesDocsUrl}",
+          "9": "{ruleFullWidth}",
+          "10": "❯ ",
+          "11": "{ruleFullWidth}",
+          "12": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo100}◐ medium · /effort"
+        },
+        "drawnCursor": {
+          "row": 10,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": false,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 13,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {},
+        "settingsAfterExit": {
+          "theme": "auto",
+          "tui": "fullscreen"
+        },
+        "runs": 2
+      },
+      {
+        "case": "c-disable-alt1",
+        "name": "(c) alone",
+        "env": {
+          "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1"
+        },
+        "settings": {
+          "theme": "auto"
+        },
+        "frame": "the composer's first frame",
+        "buffer": "main",
+        "rows": {
+          "0": "{logo} {productName} v{version}",
+          "1": "{logo} {activeModelLabel} · {billingLabel}",
+          "2": "{logo} {workspace}",
+          "4": "▎ Auto mode is now {productName}'s default permission mode.",
+          "5": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "6": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "7": "▎ {permissionModesDocsUrl}",
+          "9": "{ruleFullWidth}",
+          "10": "❯ ",
+          "11": "{ruleFullWidth}",
+          "12": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo100}◐ medium · /effort"
+        },
+        "drawnCursor": {
+          "row": 10,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": false,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 13,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {},
+        "settingsAfterExit": {
+          "theme": "auto"
+        },
+        "runs": 2
+      },
+      {
+        "case": "c-disable-alt1-noflicker1",
+        "name": "(c) with CLAUDE_CODE_NO_FLICKER=1",
+        "env": {
+          "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+          "CLAUDE_CODE_NO_FLICKER": "1"
+        },
+        "settings": {
+          "theme": "auto"
+        },
+        "frame": "the composer's first frame",
+        "buffer": "main",
+        "rows": {
+          "0": "{logo} {productName} v{version}",
+          "1": "{logo} {activeModelLabel} · {billingLabel}",
+          "2": "{logo} {workspace}",
+          "4": "▎ Auto mode is now {productName}'s default permission mode.",
+          "5": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "6": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "7": "▎ {permissionModesDocsUrl}",
+          "9": "{ruleFullWidth}",
+          "10": "❯ ",
+          "11": "{ruleFullWidth}",
+          "12": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo100}◐ medium · /effort"
+        },
+        "drawnCursor": {
+          "row": 10,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": false,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 13,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {},
+        "settingsAfterExit": {
+          "theme": "auto"
+        },
+        "runs": 2
+      },
+      {
+        "case": "d-strike-unset",
+        "name": "control of (d): no variable after one failed start",
+        "env": {},
+        "settings": {
+          "theme": "auto"
+        },
+        "seed": "deadPending",
+        "frame": "the composer's first frame",
+        "buffer": "main",
+        "rows": {
+          "0": "{productName}'s fullscreen renderer didn't finish starting last time on this machine, so this launch is using the classic",
+          "1": "renderer. It will try fullscreen again next launch; /tui classic keeps the classic renderer.",
+          "2": "{logo} {productName} v{version}",
+          "3": "{logo} {activeModelLabel} · {billingLabel}",
+          "4": "{logo} {workspace}",
+          "6": "▎ Auto mode is now {productName}'s default permission mode.",
+          "7": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "8": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "9": "▎ {permissionModesDocsUrl}",
+          "11": "{ruleFullWidth}",
+          "12": "❯ ",
+          "13": "{ruleFullWidth}",
+          "14": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo100}◐ medium · /effort"
+        },
+        "drawnCursor": {
+          "row": 12,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": false,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 15,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {
+          "fullscreenBootStrikes": {
+            "count": 1,
+            "version": "{comparatorVersion}"
+          }
+        },
+        "settingsAfterExit": {
+          "theme": "auto"
+        },
+        "runs": 3
+      },
+      {
+        "case": "d-strike-noflicker1",
+        "name": "(d)",
+        "env": {
+          "CLAUDE_CODE_NO_FLICKER": "1"
+        },
+        "settings": {
+          "theme": "auto"
+        },
+        "seed": "deadPending",
+        "frame": "the composer's first frame",
+        "buffer": "alternate",
+        "rows": {
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} {activeModelLabel} · {billingLabel}",
+          "3": "{logo} {workspace}",
+          "5": "▎ Auto mode is now {productName}'s default permission mode.",
+          "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "8": "▎ {permissionModesDocsUrl}",
+          "35": "{padTo100}◐ medium · /effort",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": true,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [
+            1000,
+            1002,
+            1003,
+            1006
+          ],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 0,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {
+          "fullscreenBootPending": {
+            "{seededDeadPid}": {
+              "startedAt": "{seededTime}",
+              "version": "{comparatorVersion}",
+              "host": "{host}",
+              "platform": "windows"
+            }
+          }
+        },
+        "settingsAfterExit": {
+          "theme": "auto"
+        },
+        "runs": 3
+      },
+      {
+        "case": "b-noflicker0-strike",
+        "name": "CLAUDE_CODE_NO_FLICKER=0 after one failed start",
+        "env": {
+          "CLAUDE_CODE_NO_FLICKER": "0"
+        },
+        "settings": {
+          "theme": "auto"
+        },
+        "seed": "deadPending",
+        "frame": "the composer's first frame",
+        "buffer": "main",
+        "rows": {
+          "0": "{logo} {productName} v{version}",
+          "1": "{logo} {activeModelLabel} · {billingLabel}",
+          "2": "{logo} {workspace}",
+          "4": "▎ Auto mode is now {productName}'s default permission mode.",
+          "5": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "6": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "7": "▎ {permissionModesDocsUrl}",
+          "9": "{ruleFullWidth}",
+          "10": "❯ ",
+          "11": "{ruleFullWidth}",
+          "12": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo100}◐ medium · /effort"
+        },
+        "drawnCursor": {
+          "row": 10,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": false,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 13,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {
+          "fullscreenBootStrikes": {
+            "count": 1,
+            "version": "{comparatorVersion}"
+          }
+        },
+        "settingsAfterExit": {
+          "theme": "auto"
+        },
+        "runs": 2
+      },
+      {
+        "case": "c-disable-alt1-strike",
+        "name": "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 after one failed start",
+        "env": {
+          "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1"
+        },
+        "settings": {
+          "theme": "auto"
+        },
+        "seed": "deadPending",
+        "frame": "the composer's first frame",
+        "buffer": "main",
+        "rows": {
+          "0": "{logo} {productName} v{version}",
+          "1": "{logo} {activeModelLabel} · {billingLabel}",
+          "2": "{logo} {workspace}",
+          "4": "▎ Auto mode is now {productName}'s default permission mode.",
+          "5": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "6": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "7": "▎ {permissionModesDocsUrl}",
+          "9": "{ruleFullWidth}",
+          "10": "❯ ",
+          "11": "{ruleFullWidth}",
+          "12": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo100}◐ medium · /effort"
+        },
+        "drawnCursor": {
+          "row": 10,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": false,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 13,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {
+          "fullscreenBootStrikes": {
+            "count": 1,
+            "version": "{comparatorVersion}"
+          }
+        },
+        "settingsAfterExit": {
+          "theme": "auto"
+        },
+        "runs": 2
+      },
+      {
+        "case": "c-disable-alt1-noflicker1-strike",
+        "name": "both variables of (c) after one failed start",
+        "env": {
+          "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+          "CLAUDE_CODE_NO_FLICKER": "1"
+        },
+        "settings": {
+          "theme": "auto"
+        },
+        "seed": "deadPending",
+        "frame": "the composer's first frame",
+        "buffer": "main",
+        "rows": {
+          "0": "{logo} {productName} v{version}",
+          "1": "{logo} {activeModelLabel} · {billingLabel}",
+          "2": "{logo} {workspace}",
+          "4": "▎ Auto mode is now {productName}'s default permission mode.",
+          "5": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "6": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "7": "▎ {permissionModesDocsUrl}",
+          "9": "{ruleFullWidth}",
+          "10": "❯ ",
+          "11": "{ruleFullWidth}",
+          "12": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo100}◐ medium · /effort"
+        },
+        "drawnCursor": {
+          "row": 10,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": false,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 13,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {
+          "fullscreenBootStrikes": {
+            "count": 1,
+            "version": "{comparatorVersion}"
+          }
+        },
+        "settingsAfterExit": {
+          "theme": "auto"
+        },
+        "runs": 2
+      },
+      {
+        "case": "e-new-renderer1",
+        "name": "(e)",
+        "env": {
+          "CLAUDE_CODE_NEW_RENDERER": "1"
+        },
+        "settings": {
+          "theme": "auto"
+        },
+        "frame": "the composer's first frame",
+        "buffer": "alternate",
+        "rows": {
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} {activeModelLabel} · {billingLabel}",
+          "3": "{logo} {workspace}",
+          "5": "▎ Auto mode is now {productName}'s default permission mode.",
+          "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "8": "▎ {permissionModesDocsUrl}",
+          "35": "{padTo100}◐ medium · /effort",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": true,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [
+            1000,
+            1002,
+            1003,
+            1006
+          ],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 0,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {},
+        "settingsAfterExit": {
+          "theme": "auto"
+        },
+        "runs": 2
+      },
+      {
+        "case": "e-new-renderer0",
+        "name": "(e)",
+        "env": {
+          "CLAUDE_CODE_NEW_RENDERER": "0"
+        },
+        "settings": {
+          "theme": "auto"
+        },
+        "frame": "the composer's first frame",
+        "buffer": "alternate",
+        "rows": {
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} {activeModelLabel} · {billingLabel}",
+          "3": "{logo} {workspace}",
+          "5": "▎ Auto mode is now {productName}'s default permission mode.",
+          "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "8": "▎ {permissionModesDocsUrl}",
+          "35": "{padTo100}◐ medium · /effort",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": true,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [
+            1000,
+            1002,
+            1003,
+            1006
+          ],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 0,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {},
+        "settingsAfterExit": {
+          "theme": "auto"
+        },
+        "runs": 2
+      },
+      {
+        "case": "e-unset-60",
+        "name": "control of (e): no variable, the 60-line reply",
+        "env": {},
+        "settings": {
+          "theme": "auto"
+        },
+        "frame": "the reply's frame",
+        "buffer": "alternate",
+        "rows": {
+          "0": "  LINE-28 of the long reply",
+          "1": "  LINE-29 of the long reply",
+          "2": "  LINE-30 of the long reply",
+          "3": "  LINE-31 of the long reply",
+          "4": "  LINE-32 of the long reply",
+          "5": "  LINE-33 of the long reply",
+          "6": "  LINE-34 of the long reply",
+          "7": "  LINE-35 of the long reply",
+          "8": "  LINE-36 of the long reply",
+          "9": "  LINE-37 of the long reply",
+          "10": "  LINE-38 of the long reply",
+          "11": "  LINE-39 of the long reply",
+          "12": "  LINE-40 of the long reply",
+          "13": "  LINE-41 of the long reply",
+          "14": "  LINE-42 of the long reply",
+          "15": "  LINE-43 of the long reply",
+          "16": "  LINE-44 of the long reply",
+          "17": "  LINE-45 of the long reply",
+          "18": "  LINE-46 of the long reply",
+          "19": "  LINE-47 of the long reply",
+          "20": "  LINE-48 of the long reply",
+          "21": "  LINE-49 of the long reply",
+          "22": "  LINE-50 of the long reply",
+          "23": "  LINE-51 of the long reply",
+          "24": "  LINE-52 of the long reply",
+          "25": "  LINE-53 of the long reply",
+          "26": "  LINE-54 of the long reply",
+          "27": "  LINE-55 of the long reply",
+          "28": "  LINE-56 of the long reply",
+          "29": "  LINE-57 of the long reply",
+          "30": "  LINE-58 of the long reply",
+          "31": "  LINE-59 of the long reply",
+          "32": "  LINE-60 of the long reply",
+          "34": "✻ {spinnerVerb} for 0s · done {clockTime}",
+          "35": "{padTo100}◐ medium · /effort",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": true,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [
+            1000,
+            1002,
+            1003,
+            1006
+          ],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 3,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {},
+        "settingsAfterExit": {
+          "theme": "auto"
+        },
+        "runs": 2
+      },
+      {
+        "case": "e-disable-virtual-scroll1-60",
+        "name": "(e)",
+        "env": {
+          "CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL": "1"
+        },
+        "settings": {
+          "theme": "auto"
+        },
+        "frame": "the reply's frame",
+        "buffer": "alternate",
+        "rows": {
+          "0": "  LINE-28 of the long reply",
+          "1": "  LINE-29 of the long reply",
+          "2": "  LINE-30 of the long reply",
+          "3": "  LINE-31 of the long reply",
+          "4": "  LINE-32 of the long reply",
+          "5": "  LINE-33 of the long reply",
+          "6": "  LINE-34 of the long reply",
+          "7": "  LINE-35 of the long reply",
+          "8": "  LINE-36 of the long reply",
+          "9": "  LINE-37 of the long reply",
+          "10": "  LINE-38 of the long reply",
+          "11": "  LINE-39 of the long reply",
+          "12": "  LINE-40 of the long reply",
+          "13": "  LINE-41 of the long reply",
+          "14": "  LINE-42 of the long reply",
+          "15": "  LINE-43 of the long reply",
+          "16": "  LINE-44 of the long reply",
+          "17": "  LINE-45 of the long reply",
+          "18": "  LINE-46 of the long reply",
+          "19": "  LINE-47 of the long reply",
+          "20": "  LINE-48 of the long reply",
+          "21": "  LINE-49 of the long reply",
+          "22": "  LINE-50 of the long reply",
+          "23": "  LINE-51 of the long reply",
+          "24": "  LINE-52 of the long reply",
+          "25": "  LINE-53 of the long reply",
+          "26": "  LINE-54 of the long reply",
+          "27": "  LINE-55 of the long reply",
+          "28": "  LINE-56 of the long reply",
+          "29": "  LINE-57 of the long reply",
+          "30": "  LINE-58 of the long reply",
+          "31": "  LINE-59 of the long reply",
+          "32": "  LINE-60 of the long reply",
+          "34": "✻ {spinnerVerb} for 0s · done {clockTime}",
+          "35": "{padTo100}◐ medium · /effort",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": true,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [
+            1000,
+            1002,
+            1003,
+            1006
+          ],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 3,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {},
+        "settingsAfterExit": {
+          "theme": "auto"
+        },
+        "runs": 2
+      },
+      {
+        "case": "e-alt-full-repaint1",
+        "name": "(e)",
+        "env": {
+          "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT": "1"
+        },
+        "settings": {
+          "theme": "auto"
+        },
+        "frame": "the composer's first frame",
+        "buffer": "alternate",
+        "rows": {
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} {activeModelLabel} · {billingLabel}",
+          "3": "{logo} {workspace}",
+          "5": "▎ Auto mode is now {productName}'s default permission mode.",
+          "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "8": "▎ {permissionModesDocsUrl}",
+          "35": "{padTo100}◐ medium · /effort",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "modesWhileRunning": {
+          "alternateScreen": true,
+          "bracketedPaste": true,
+          "cursorVisible": false,
+          "focusReporting": true,
+          "kittyKeyboardStack": [
+            5
+          ],
+          "modifyOtherKeys": [
+            4,
+            2
+          ],
+          "mouse": [
+            1000,
+            1002,
+            1003,
+            1006
+          ],
+          "otherDecModes": {
+            "2031": true
+          }
+        },
+        "modesAfterExit": {
+          "alternateScreen": false,
+          "bracketedPaste": false,
+          "cursorVisible": true,
+          "focusReporting": true,
+          "kittyKeyboardStack": [],
+          "modifyOtherKeys": [
+            4
+          ],
+          "mouse": [],
+          "otherDecModes": {
+            "2031": false
+          }
+        },
+        "afterExit": {
+          "buffer": "main",
+          "cursor": {
+            "row": 0,
+            "column": 0,
+            "visible": true
+          }
+        },
+        "exitCode": 0,
+        "bootKeysAfterExit": {},
+        "settingsAfterExit": {
+          "theme": "auto"
+        },
+        "runs": 2
+      }
+    ],
+    "killed": [
+      {
+        "case": "d-unset-killed",
+        "env": {},
+        "settings": {
+          "theme": "auto"
+        },
+        "buffer": "alternate",
+        "exitCode": 1,
+        "bootKeysAfterExit": {
+          "fullscreenBootPending": {
+            "{pid}": {
+              "startedAt": "{time}",
+              "version": "{comparatorVersion}",
+              "host": "{host}",
+              "platform": "windows"
+            }
+          }
+        },
+        "runs": 2
+      },
+      {
+        "case": "d-noflicker1-killed",
+        "env": {
+          "CLAUDE_CODE_NO_FLICKER": "1"
+        },
+        "settings": {
+          "theme": "auto"
+        },
+        "buffer": "alternate",
+        "exitCode": 1,
+        "bootKeysAfterExit": {},
+        "runs": 2
+      }
+    ]
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json: {logo} is the mark with its gap (columns 0-9), {productName}, {assistantName}, {version}, {activeModelLabel}, {billingLabel}, {ruleFullWidth}; {workspace} is the workspace as the reference shows it, home-relative ('~\\ws'); {permissionModesDocsUrl} is the link of the auto-mode notice; {padToN} pads with spaces so that the text after it starts at cell N (counted from 0); {spinnerVerb} and {clockTime} are the completion row's verb and local time, which vary per run. The composer prompt is ❯ followed by U+00A0, written '❯ ' and compared as a space; trailing spaces are ignored. Rows not listed are blank",
+    "bootKeysAfterExit: {seededDeadPid} and {seededTime} are the seed's process id and time, unchanged after the exit; {pid} and {time} are the killed launch's own; {comparatorVersion} is '2.1.337'; {host} is this machine's host name. The hidden terminal cursor of the frame is not a member: it varied between runs"
+  ],
+  "coverage": "Every valid run of a launch agreed on every member (driver/f02_15_build_json.py). Not covered: values other than 1 and 0 (true, yes, on, false and the like), /tui under a variable, scrolling the 60-row reply by key or wheel under CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL, the bytes of a repaint under CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT (not compared), a second failed start, other sizes, Windows Terminal itself."
+}

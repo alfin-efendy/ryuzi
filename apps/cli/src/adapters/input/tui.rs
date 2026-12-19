@@ -38,6 +38,7 @@ mod skill_panel;
 mod skills;
 mod status;
 mod terminal;
+mod theme;
 mod tool_hooks;
 mod view;
 mod wrap;

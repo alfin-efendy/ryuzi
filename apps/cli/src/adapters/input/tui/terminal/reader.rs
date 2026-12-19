@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use super::super::keys::is_interrupt;
 use super::reading::{Read, Reader, Received};
 
 #[cfg(not(windows))]
@@ -202,7 +203,7 @@ mod windows {
         if units.len() == prefix {
             return true;
         }
-        let lone_interrupt = units[prefix..] == [3];
+        let lone_interrupt = super::is_interrupt(&String::from_utf16_lossy(&units[prefix..]));
         let text = String::from_utf16_lossy(&units[..keep]);
         units.drain(..keep);
         sender
@@ -318,7 +319,11 @@ mod other {
                 .send(Received::Text(
                     frame,
                     text,
-                    super::Read::new(!pending.is_empty(), read == 1 && buffer[0] == 3),
+                    super::Read::new(
+                        !pending.is_empty(),
+                        std::str::from_utf8(&buffer[..read as usize])
+                            .is_ok_and(super::is_interrupt),
+                    ),
                 ))
                 .is_err()
             {
