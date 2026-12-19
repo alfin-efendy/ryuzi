@@ -240,8 +240,6 @@ pub struct Inputs<'a, A = Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 
     pub system: SystemOptions,
     /// The plugins the launch loaded.
     pub plugins: &'a Inventory,
-    /// Whether the agents of installed plugins are offered.
-    pub plugin_agents: bool,
     /// The turn limit of a sub-agent.
     pub agent_turns: Option<usize>,
     /// Whether the outputs the Session saves are removed when the process exits.
@@ -392,7 +390,6 @@ pub fn open<E: Effects, A: Access>(
         saved_mode,
         system,
         plugins,
-        plugin_agents,
         agent_turns,
         discard_outputs,
         skills,
@@ -510,9 +507,7 @@ pub fn open<E: Effects, A: Access>(
         actions.attach_with(attachments);
     }
     let mut user = ports.agents.user();
-    if plugin_agents {
-        user.extend(plugins.agents());
-    }
+    user.extend(plugins.agents());
     let agents = agent::merged(user, ports.agents.project(&workspace));
     actions.enable_agents(&context, agents, agent_turns);
     let (chat, selection) = provider_access.chat()?;

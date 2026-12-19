@@ -2,7 +2,7 @@
 id: engine-session-and-turn/44
 type: story
 title: "Print mode offers the agents of installed plugins"
-status: ready-for-agent
+status: done
 blocked_by: [43]
 covers: [R15, SC1, SC2, SC4, R21, R22]
 areas: [engine/session-assembly, print/launch]

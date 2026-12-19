@@ -171,7 +171,6 @@ fn print_inputs(trusted: bool, plugins: &Inventory) -> Inputs<'_> {
         saved_mode: None,
         system: SystemOptions::default(),
         plugins,
-        plugin_agents: false,
         agent_turns: None,
         discard_outputs: true,
         skills: None,
@@ -755,9 +754,9 @@ fn replacing_the_chat_starts_no_tool_server_again() {
     assert_eq!(servers.starts.len(), 1);
 }
 
-/// The shell's launch inputs in `WORKSPACE`, as the shell gives them: a trusted Workspace, the
-/// agents of installed plugins, no saved-output discard, its tool servers started later, a Chat
-/// with no Provider and no Model option.
+/// The shell's launch inputs in `WORKSPACE`, as the shell gives them: a trusted Workspace, no
+/// saved-output discard, its tool servers started later, and a Chat with no Provider and no Model
+/// option.
 fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
     Inputs {
         entrypoint: Entrypoint::Shell,
@@ -773,7 +772,6 @@ fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
         saved_mode: None,
         system: SystemOptions::default(),
         plugins,
-        plugin_agents: true,
         agent_turns: None,
         discard_outputs: false,
         skills: None,

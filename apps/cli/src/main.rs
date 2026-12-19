@@ -307,7 +307,6 @@ fn main() -> ExitCode {
                 saved_mode,
                 system,
                 plugins: &plugins,
-                plugin_agents: false,
                 agent_turns: options.limits.max_turns.filter(|&n| n > 0),
                 discard_outputs: !options.persist,
                 skills,
