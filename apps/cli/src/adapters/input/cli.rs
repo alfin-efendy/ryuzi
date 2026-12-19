@@ -1424,15 +1424,17 @@ pub fn refuse(message: &str, status: u8) -> ExitCode {
 }
 
 /// `--pool` with a self-hosted environment ID and stdout not on a terminal. Its prompt is read as
-/// print mode reads its input, after which start-up sets up the temporary directory. Without a
-/// prompt the use is refused; with one it would start a session in a hosted environment, which
-/// Ryuzi does not have (ADR 0022). With no prompt argument and stdin on a terminal it is not
-/// implemented yet.
+/// print mode reads its input, its stdin limit included, after which start-up sets up the
+/// temporary directory. Without a prompt the use is refused; with one it would start a session
+/// in a hosted environment, which Ryuzi does not have (ADR 0022). With no prompt argument and
+/// stdin on a terminal it is not implemented yet.
 pub fn environment(prompt: Option<String>) -> ExitCode {
     if prompt.is_none() && io::stdin().is_terminal() {
         return unsupported();
     }
-    let prompt = print::read_input(prompt.as_deref());
+    let Ok(prompt) = print::read_input(prompt.as_deref()) else {
+        return refuse(print::STDIN_TOO_LARGE, 1);
+    };
     temporary::create_directory();
     match print::is_blank(&prompt) {
         true => refuse(hidden::ENVIRONMENT_NEEDS_PROMPT, 1),
