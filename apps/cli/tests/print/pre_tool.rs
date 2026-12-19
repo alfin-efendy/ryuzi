@@ -955,10 +955,7 @@ fn filled(template: &Value, actual: &Value, denial: &str, session: &Value) -> Va
             members
                 .iter()
                 .map(|(name, member)| {
-                    (
-                        name.clone(),
-                        filled(member, &actual[name], denial, session),
-                    )
+                    (name.clone(), filled(member, &actual[name], denial, session))
                 })
                 .collect(),
         ),
@@ -999,7 +996,8 @@ fn decision_case(index: usize) {
         .records
         .iter()
         .any(|record| record["subtype"] == "permission_retry"));
-    let tool_use = &replay.records[call["record"].as_u64().unwrap() as usize]["message"]["content"][0];
+    let tool_use =
+        &replay.records[call["record"].as_u64().unwrap() as usize]["message"]["content"][0];
     assert_eq!(tool_use["type"], "tool_use");
     assert_eq!(tool_use["id"], call["id"]);
     assert_eq!(tool_use["name"], call["name"]);
@@ -1026,7 +1024,11 @@ fn decision_case(index: usize) {
         .unwrap()
         .map(|entry| {
             let entry = entry.unwrap();
-            let slash = if entry.file_type().unwrap().is_dir() { "/" } else { "" };
+            let slash = if entry.file_type().unwrap().is_dir() {
+                "/"
+            } else {
+                ""
+            };
             format!("{}{slash}", entry.file_name().to_string_lossy())
         })
         .collect();
