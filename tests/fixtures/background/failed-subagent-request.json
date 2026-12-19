@@ -1,0 +1,107 @@
+{
+  "case": "failed-subagent-request",
+  "family": "engine-session-and-turn",
+  "status": "characterized",
+  "comparator": "2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "platform": "Windows",
+  "conditions": [
+    "Fresh trusted workspace, home, config and temporary directories; dummy API key, loopback mock Provider and refusing loopback proxy.",
+    "Print runs directly with stream-json output. Shells run through conpty-capture at 120x40.",
+    "The same Agent input explicitly requests foreground execution. The comparator and Ryuzi launch it in the background in their ordinary shells. The comparator additionally runs with CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 to expose the foreground shell outcome at the Turn seam.",
+    "The comparator removes request features and tries again on HTTP 400 (six requests for this body, also recorded in print/bad-request-output.json). Ryuzi makes one child request, as its existing retry policy prescribes. Each run fails every child request and answers the main requests successfully."
+  ],
+  "provider": {
+    "tool": "stock harness pymock.py (tools/mock-provider interface)",
+    "model": "claude-opus-5-5",
+    "failure": {
+      "status": 400,
+      "message": "CHILD-FAIL-FIFTY-FOUR"
+    }
+  },
+  "prompt": "Run the failing agent.",
+  "agent": {
+    "id": "toolu_agent54",
+    "name": "Agent",
+    "input": {
+      "description": "Run failing agent",
+      "prompt": "Return CHILD-FIFTY-FOUR",
+      "subagent_type": "general-purpose",
+      "run_in_background": false
+    }
+  },
+  "mainReply": "MAIN-DONE-FIFTY-FOUR",
+  "notificationReply": "NOTICE-DONE-FIFTY-FOUR",
+  "comparatorPrint": {
+    "requests": ["main Agent call", "child HTTP 400 (six attempts)", "main Agent result"],
+    "agentResult": {
+      "is_error": true,
+      "content": "Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR (error type unknown, HTTP 400, request id <request>, model sent to the API: claude-opus-5-5)"
+    },
+    "stdoutRecords": ["system/init", "assistant", "system/task_started", "user", "system/task_updated", "system/task_notification", "user (error tool_result)", "assistant", "result/success"],
+    "result": {
+      "subtype": "success",
+      "is_error": false,
+      "result": "MAIN-DONE-FIFTY-FOUR",
+      "failed": 1
+    },
+    "journal": ["main user error tool_result", "main assistant MAIN-DONE-FIFTY-FOUR", "child assistant API Error: 400 CHILD-FAIL-FIFTY-FOUR"],
+    "exitCode": 0
+  },
+  "ryuziPrintBefore": {
+    "requests": ["main Agent call", "child HTTP 400", "main Agent result"],
+    "agentResult": {
+      "is_error": true,
+      "content": "The sub-agent ended without a final message: API Error: 400 CHILD-FAIL-FIFTY-FOUR"
+    },
+    "stdoutRecords": ["system/init", "assistant", "user (error tool_result)", "assistant", "result/success"],
+    "result": {
+      "subtype": "success",
+      "is_error": false,
+      "result": "MAIN-DONE-FIFTY-FOUR",
+      "failed": 1
+    },
+    "journal": ["main user error tool_result", "main assistant MAIN-DONE-FIFTY-FOUR"],
+    "exitCode": 0
+  },
+  "comparatorShell": {
+    "requests": ["title", "main Agent call", "main launch result", "child HTTP 400 (six attempts)", "main failure notification"],
+    "agentResult": {
+      "is_error": false,
+      "prefix": "Async agent launched successfully."
+    },
+    "notification": {
+      "status": "failed",
+      "contains": "CHILD-FAIL-FIFTY-FOUR"
+    },
+    "screen": ["Agent(Run failing agent)", "MAIN-DONE-FIFTY-FOUR", "Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR", "NOTICE-DONE-FIFTY-FOUR"],
+    "journal": ["main user launch tool_result", "main assistant MAIN-DONE-FIFTY-FOUR", "main API request with failure notification", "main assistant NOTICE-DONE-FIFTY-FOUR", "child assistant API Error: 400 CHILD-FAIL-FIFTY-FOUR"],
+    "exitCode": 0
+  },
+  "ryuziShellBefore": {
+    "requests": ["main Agent call", "main launch result", "child HTTP 400"],
+    "agentResult": {
+      "is_error": false,
+      "prefix": "Async agent launched successfully."
+    },
+    "notification": null,
+    "screen": ["Agent(Run failing agent)", "MAIN-DONE-FIFTY-FOUR"],
+    "journal": ["main user launch tool_result", "main assistant MAIN-DONE-FIFTY-FOUR"],
+    "exitCode": 0
+  },
+  "comparatorForegroundShell": {
+    "env": {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"},
+    "requests": ["title", "main Agent call", "child HTTP 400 (six attempts)", "main Agent result"],
+    "agentResult": {
+      "is_error": true,
+      "content": "Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR (error type unknown, HTTP 400, request id <request>, model sent to the API: claude-opus-5-5)"
+    },
+    "screen": ["Agent(Run failing agent)", "Error: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR", "MAIN-DONE-FIFTY-FOUR"],
+    "journal": ["main user error tool_result", "main assistant MAIN-DONE-FIFTY-FOUR", "child assistant API Error: 400 CHILD-FAIL-FIFTY-FOUR"],
+    "exitCode": 0
+  },
+  "comparison": "Both comparator foreground callers return an error tool_result and continue to the main reply. Print already does so in Ryuzi. Both ordinary shells return a successful launch result and continue, but Ryuzi drops the failed child's notification instead of issuing the recorded follow-up request. The separate foreground shell measurement establishes the expected outcome of the driver's foreground path. Wording of the Provider's own error and retry counts are outside the ticket.",
+  "normalizations": [
+    "Request IDs replaced by <request>; title request and transport retries distinguished from logical Agent and main requests.",
+    "Selected records and screen text only; paths, IDs, timings, usage and unrelated UI omitted. All raw captures remain outside the repository."
+  ]
+}
