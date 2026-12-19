@@ -11364,8 +11364,8 @@ fn print_grep_follows_the_recorded_variables() {
     search_variable_cases("Grep", |_| true);
 }
 
-/// The search timeout was recorded with a one-second limit and synthetic trees.
-/// A partial result's actual paths and counts depend on the machine's walk speed.
+/// Advance the test clock after 2,464 directories of eight files, one hit per directory.
+/// The paths still depend on the filesystem's walk order.
 #[test]
 #[cfg(windows)]
 fn print_grep_stops_at_the_recorded_timeout() {
@@ -11388,6 +11388,7 @@ fn print_grep_stops_at_the_recorded_timeout() {
     let setup = Setup {
         trusted: true,
         contents,
+        files: vec![("root/config/test-search-clock", "19712")],
         env: vec![("RYUZI_GLOB_TIMEOUT_SECONDS", "1".into())],
         ..Setup::default()
     };
@@ -11436,12 +11437,8 @@ fn print_grep_stops_at_the_recorded_timeout() {
             3 => {
                 let (path, summary) = partial.split_once(":1\n\nFound ").unwrap();
                 file(path);
-                let (count, remainder) = summary.split_once(" total occurrences across ").unwrap();
-                assert!((2..=2500).contains(&count.parse::<usize>().unwrap()));
-                assert_eq!(
-                    remainder,
-                    format!("{count} files. with pagination = limit: 1")
-                );
+                let (_, expected) = recorded.split_once(":1\n\nFound ").unwrap();
+                assert_eq!(summary, expected);
             }
             _ => unreachable!(),
         }
@@ -11466,6 +11463,8 @@ fn print_glob_stops_at_the_recorded_timeout() {
     let setup = Setup {
         trusted: true,
         contents,
+        // Hold the clock through the walk, then expire it at the modification-time stage.
+        files: vec![("root/config/test-search-clock", "")],
         env: vec![("RYUZI_GLOB_TIMEOUT_SECONDS", "1".into())],
         ..Setup::default()
     };
@@ -11479,32 +11478,8 @@ fn print_glob_stops_at_the_recorded_timeout() {
     assert_eq!(run.code(), Some(0));
     assert_eq!(run.requests.len(), 2);
     let result = run.sent_tool_results(1).remove(0);
-    let recorded = case["toolResults"].array()[1]["content"].str();
-    let (notice, _) = recorded.split_once("\n\n").unwrap();
-    let (_, truncation) = recorded.rsplit_once('\n').unwrap();
     assert!(result.get("is_error").is_none());
-    let text = result["content"].str();
-    let partial = text
-        .strip_prefix(&format!("{notice}\n\n"))
-        .expect("recorded incomplete-results notice");
-    // The comparator's walk finished within the limit and its modification-time stage did not,
-    // so the count is complete: the recorded truncation line, byte for byte.
-    let (listing, last) = partial.rsplit_once('\n').unwrap();
-    assert_eq!(last, truncation);
-    let mut paths = Vec::new();
-    for line in listing.lines() {
-        let (folder, file) = line
-            .strip_prefix("many\\d")
-            .unwrap()
-            .split_once("\\f")
-            .unwrap();
-        assert!(folder.parse::<i64>().unwrap() < case["files"].integer() / 8);
-        assert!(file.strip_suffix(".txt").unwrap().parse::<usize>().unwrap() < 8);
-        paths.push(line);
-    }
-    assert_eq!(paths.len(), 100);
-    let count = paths.len();
-    paths.sort_unstable();
-    paths.dedup();
-    assert_eq!(paths.len(), count);
+    // All 80,000 paths were counted. With no modification times, the first 100
+    // are in walk order, so the notice, listing and truncation must all match.
+    assert_eq!(result["content"], case["toolResults"].array()[1]["content"]);
 }
