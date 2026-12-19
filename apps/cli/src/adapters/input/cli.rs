@@ -124,6 +124,8 @@ pub struct TurnOptions {
     pub fallback: Option<String>,
     pub effort: Option<String>,
     pub betas: Option<String>,
+    /// The schema of `--json-schema`, which StructuredOutput's input must satisfy.
+    pub json_schema: Option<Value>,
 }
 
 /// What `-p` was given besides stdin.
@@ -782,6 +784,22 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                     )));
                 };
                 limits.max_budget = Some(limit);
+                continue;
+            }
+            // A schema that is not JSON is refused before anything is sent, in the runtime
+            // parser's words (fixtures/print/json-schema-structured-output.json, bad-schema).
+            "--json-schema" if limits.json_schema.is_none() => {
+                let value = words
+                    .next()
+                    .ok_or(UsageError::MissingValue("--json-schema <schema>"))?;
+                match crate::domain::plugin::json::parse(value) {
+                    Ok(schema) => limits.json_schema = Some(schema),
+                    Err(detail) => {
+                        return refused(&format!(
+                            "Error: --json-schema is not valid JSON: JSON Parse error: {detail}"
+                        ))
+                    }
+                }
                 continue;
             }
             "--fallback-model" if limits.fallback.is_none() => {

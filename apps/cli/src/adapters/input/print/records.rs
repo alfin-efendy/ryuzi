@@ -28,7 +28,8 @@ use crate::application::hooks::{Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
 use crate::application::session::CompactionBoundary;
 use crate::application::tools::{
-    self, agent, bash, monitor, Actions, Background, Effects, Notification, Report, Told,
+    self, agent, bash, monitor, structured_output, Actions, Background, Effects, Notification,
+    Report, Told,
 };
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
@@ -393,6 +394,10 @@ impl Records {
             origin,
             started,
             denials: denied,
+            structured: outcome
+                .as_ref()
+                .ok()
+                .and_then(|turn| turn.structured.as_ref()),
         };
         let mut members = turn.result(
             ended.as_ref().map(|reply| *reply).map_err(String::as_str),
@@ -407,7 +412,7 @@ impl Records {
             self.write_result(members, prices);
         }
         self.results += 1;
-        if outcome.is_err() || matches!(end, End::MaxTurns(_) | End::Budget(_)) {
+        if outcome.as_ref().map_or(true, super::Printed::failed) {
             Err(ExitCode::FAILURE)
         } else {
             Ok(end)
@@ -687,6 +692,17 @@ impl Records {
                     .and_then(|s| s.strip_suffix("</tool_use_error>"))
                     .unwrap_or(&result.content);
                 (string(text), String::new())
+            }
+            // Only a call that ran has the configuration's acceptance, even when its input
+            // failed validation. Without --json-schema this is an ordinary unknown tool.
+            Report::Ran { .. } if call.name == structured_output::NAME => {
+                let used = match result.outcome {
+                    crate::domain::action::Outcome::Ran(_) => string(&result.content),
+                    _ => string(&format!("Error: {}", result.content)),
+                };
+                let decision =
+                    object(&[("decision", string("accept")), ("source", string("config"))]);
+                (used, entry(("permission_decision", decision)))
             }
             Report::Ran { grant, shell, .. } => {
                 let used = match shell {

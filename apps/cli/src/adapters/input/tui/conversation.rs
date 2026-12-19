@@ -656,7 +656,9 @@ impl Event {
             | driver::Event::AgentAnswered(..)
             | driver::Event::Fallback(_)
             | driver::Event::Hook(_) => return None,
-            driver::Event::StopBlock(text) | driver::Event::StopCapped(text) => Event::Notice(text),
+            driver::Event::StopBlock(text)
+            | driver::Event::StopCapped(text)
+            | driver::Event::Reminded(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
             driver::Event::AgentReply(text, content) => Event::AgentReply(
