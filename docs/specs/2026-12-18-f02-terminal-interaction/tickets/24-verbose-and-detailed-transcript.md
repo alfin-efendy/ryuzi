@@ -4,7 +4,7 @@ type: story
 title: "The verbose setting and the detailed transcript show everything"
 status: draft               # waits for the answer to the open question on R74
 blocked_by: [04]
-covers: [R16, R17, R23, R74]
+covers: [R16, R17, R74]
 areas: [screen/detailed-transcript]
 size: M
 risk: low
