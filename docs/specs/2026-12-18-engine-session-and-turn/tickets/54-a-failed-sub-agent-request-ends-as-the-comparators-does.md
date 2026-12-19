@@ -2,7 +2,7 @@
 id: engine-session-and-turn/54
 type: story
 title: "A failed sub-agent request ends as the comparator's does, in both clients"
-status: ready-for-agent
+status: done
 blocked_by: [46]
 covers: [R23, SC1, SC2, SC4, R21, R22]
 areas: [engine/turn-driver/sub-agent-failure, print/turn/sub-agent-failure, shell/turn/sub-agent-failure]
