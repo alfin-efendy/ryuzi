@@ -4,7 +4,7 @@ type: story
 title: "Messages are stamped and animations can be reduced"
 status: done
 blocked_by: []
-covers: [R23, R25]
+covers: [R25]
 areas: [screen/timestamps-and-motion]
 size: S
 risk: low
