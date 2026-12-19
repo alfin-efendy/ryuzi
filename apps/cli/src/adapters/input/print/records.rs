@@ -1617,7 +1617,9 @@ fn read_records(reader: &mut impl io::Read, sender: &Sender<Read>) {
         let read = match reader.read(&mut chunk) {
             Ok(read) => read,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => 0,
+            // As in read_text, discard unreadable input. Only clean EOF completes
+            // a pending line without LF.
+            Err(_) => return,
         };
         pending.extend_from_slice(&chunk[..read]);
         let lines: Vec<u8> = match (read, pending.iter().rposition(|&byte| byte == b'\n')) {
@@ -1866,6 +1868,23 @@ mod tests {
         read_records(&mut Chunks(chunks), &sender);
         drop(sender);
         receiver.into_iter().collect()
+    }
+
+    #[test]
+    fn a_failed_read_does_not_submit_an_unterminated_record() {
+        struct Broken;
+
+        impl io::Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::ConnectionReset.into())
+            }
+        }
+
+        let line = br#"{"type":"user","message":{"role":"user","content":"pending"}}"#;
+        let mut reader = io::Read::chain(line.as_slice(), Broken);
+        let (sender, receiver) = mpsc::channel();
+        read_records(&mut reader, &sender);
+        assert!(receiver.try_recv().is_err(), "only clean EOF ends the line");
     }
 
     /// Each read's complete lines are read together, a line cut between reads when its LF comes,
