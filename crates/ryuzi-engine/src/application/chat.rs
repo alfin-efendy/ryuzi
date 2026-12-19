@@ -109,6 +109,31 @@ impl CompactionMetadata {
     }
 }
 
+/// How often the compacting status is reported again while a summary request is out
+/// (exhaustion/print-500; chunk-apeq4vjx.js, hGs=30000).
+pub const COMPACTING_STATUS_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Runs `work`, calling `beat` every `every` until it returns.
+pub fn heartbeat<T>(
+    every: std::time::Duration,
+    beat: impl Fn() + Sync,
+    work: impl FnOnce() -> T,
+) -> T {
+    let (stop, stopped) = std::sync::mpsc::channel::<()>();
+    let beat = &beat;
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(every)
+            {
+                beat();
+            }
+        });
+        let result = work();
+        drop(stop);
+        result
+    })
+}
+
 fn enough_history(messages: &[Message]) -> bool {
     messages
         .iter()
@@ -760,7 +785,7 @@ impl Outgoing {
         reported: ContextAnchor,
         transcript: Option<&Path>,
         interrupt: &Interrupt,
-        started: impl FnOnce(),
+        compacting: impl Fn() + Sync,
     ) -> Option<Result<(Option<String>, Reply), TurnError>> {
         if settings.disabled
             || !enough_history(messages)
@@ -786,16 +811,18 @@ impl Outgoing {
         let context = Arc::make_mut(&mut request.context);
         context.compacting = true;
         context.compaction_attempts = 8;
-        started();
+        compacting();
         Some(
-            dispatch(
-                provider,
-                credential,
-                &mut request,
-                &mut |_| {},
-                &mut |_| {},
-                &interrupt.for_turn(self.helper_turn("compaction")),
-            )
+            heartbeat(COMPACTING_STATUS_EVERY, &compacting, || {
+                dispatch(
+                    provider,
+                    credential,
+                    &mut request,
+                    &mut |_| {},
+                    &mut |_| {},
+                    &interrupt.for_turn(self.helper_turn("compaction")),
+                )
+            })
             .map(|reply| {
                 let summary = context::summary_message(&reply.text, transcript, messages);
                 (summary, reply)

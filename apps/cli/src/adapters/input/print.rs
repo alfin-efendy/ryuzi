@@ -31,7 +31,7 @@ use crate::adapters::output::hooks::Commands;
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{journal, profile, temporary};
 use crate::application::assembly::{self, Journal, Notice};
-use crate::application::chat::{Chat, Outgoing, Refused};
+use crate::application::chat::{self, Chat, Outgoing, Refused};
 use crate::application::driver::{self, Ending, Handle, PromptFailure, SessionHooks, TurnLog};
 use crate::application::hooks::{Blocked, Hook};
 use crate::application::pricing::{self, Usd};
@@ -257,7 +257,19 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                 records::compaction_started(&session.id);
             }
             let mut result = Err("No usable summary returned.".to_owned());
-            match summary.run(&mut |_| {}, &self.interrupt) {
+            let interrupt = &self.interrupt;
+            let run = || summary.run(&mut |_| {}, interrupt);
+            let reply = if stream {
+                let id = session.id.clone();
+                chat::heartbeat(
+                    chat::COMPACTING_STATUS_EVERY,
+                    || records::compaction_started(&id),
+                    run,
+                )
+            } else {
+                run()
+            };
+            match reply {
                 Ok(reply) => {
                     // The Session's running total counts the compaction, as a Turn's request.
                     let exhausted = session

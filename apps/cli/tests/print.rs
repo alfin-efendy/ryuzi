@@ -4412,6 +4412,69 @@ fn auto_compact_print_exhausts_partial_sse_without_charging_failed_usage() {
     auto_compact_print_exhaustion(true);
 }
 
+/// exhaustion/print-500 stdout-3: while the summary request is outstanding, the compacting
+/// status is written again every 30 seconds (chunk-apeq4vjx.js, hGs=30000). Six server errors
+/// back off for 31.5 to 39.4 seconds before the summary arrives: one repeat.
+#[test]
+fn auto_compact_print_repeats_the_compacting_status_while_the_summary_waits() {
+    let dirs = FreshDirs::new();
+    let mut args = vec![
+        "--respond",
+        "reply:Reply one.",
+        "--respond",
+        "reply:Reply two.",
+    ];
+    for _ in 0..6 {
+        args.extend(["--respond", "status:500"]);
+    }
+    args.extend([
+        "--respond",
+        "reply:<summary>Short.</summary>",
+        "--respond",
+        "reply:After.",
+    ]);
+    let mock = MockProvider::start_with(dirs.harness(), &args);
+    for (i, prompt) in ["One.", "Two.", "Three."].into_iter().enumerate() {
+        let mut command =
+            dirs.command(&["-p", prompt, "--output-format", "stream-json", "--verbose"]);
+        if i != 0 {
+            command.arg("--continue");
+        }
+        command
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env("RYUZI_AUTO_COMPACT_WINDOW", "150000")
+            .env("RYUZI_AUTOCOMPACT_PCT_OVERRIDE", "0.001");
+        let output = feed(&mut command, "");
+        assert!(output.status.success());
+        if i == 2 {
+            let statuses: Vec<String> = String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                .filter(|r| r["subtype"] == "status" || r["subtype"] == "compact_boundary")
+                .map(|r| match r["status"].as_str() {
+                    Some(status) => format!("{status}:{}", r["compact_output_chars"]),
+                    None => r["compact_result"]
+                        .as_str()
+                        .unwrap_or(r["subtype"].as_str().unwrap())
+                        .to_owned(),
+                })
+                .collect();
+            assert_eq!(
+                statuses,
+                [
+                    "compacting:0",
+                    "compacting:0",
+                    "success",
+                    "compact_boundary"
+                ]
+            );
+        }
+    }
+    assert_eq!(mock.finish().len(), 10);
+}
+
 fn auto_compact_print_exhaustion(partial: bool) {
     let dirs = FreshDirs::new();
     std::fs::write(dirs.dir("config").join("settings.json"), PRICED).unwrap();
