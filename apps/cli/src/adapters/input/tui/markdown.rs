@@ -37,6 +37,17 @@ const BARS: usize = 16;
 /// as LF, as the comparator's lexer reads them (fixtures/terminal/reply-line-before-block.json,
 /// cr-lf-at-full-width).
 pub fn rows(text: &str, width: usize) -> Vec<String> {
+    render(text, width, false).0
+}
+
+/// As [`rows`] with syntax highlighting off: a fenced code block's first row is the name of its
+/// language, before its code (fixtures/terminal/custom-themes-and-highlighting-120x40.json,
+/// codeHighlighting, off). Also the rows that name a language.
+pub fn rows_without_highlighting(text: &str, width: usize) -> (Vec<String>, Vec<usize>) {
+    render(text, width, true)
+}
+
+fn render(text: &str, width: usize, languages: bool) -> (Vec<String>, Vec<usize>) {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = text.split('\n').collect();
     let mut reply = Reply {
@@ -55,6 +66,9 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
             next
         } else if let Some(fence) = fence(line) {
             let (code, next) = code(&lines, at, fence);
+            if let Some(language) = language(line, fence).filter(|_| languages) {
+                reply.language(language);
+            }
             reply.text(&code, 1);
             next
         } else if let Some(title) = heading(line) {
@@ -79,7 +93,7 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
         };
     }
     reply.flush();
-    reply.rows
+    (reply.rows, reply.languages)
 }
 
 /// What a reply drew last, which decides the blank row before what follows.
@@ -103,6 +117,10 @@ struct Reply {
     drawn: Drawn,
     /// Whether the prose drawn last ended with a blank line, or only blank lines came after it.
     blank_line: bool,
+    /// The lines of the prose that name a code block's language, counted from its first.
+    marked: Vec<usize>,
+    /// The rows drawn that name a code block's language.
+    languages: Vec<usize>,
 }
 
 impl Reply {
@@ -112,14 +130,22 @@ impl Reply {
         self.prose.push_str(&"\n".repeat(ends));
     }
 
+    /// Adds a code block's `language` to the prose as a line of its own.
+    fn language(&mut self, language: &str) {
+        self.marked.push(self.prose.matches('\n').count());
+        self.text(language, 1);
+    }
+
     /// Draws the prose gathered, without the line ends it starts with or the whitespace it ends
     /// with, after a blank row unless it is the reply's first or follows a list with no blank
     /// line between.
     fn flush(&mut self) {
         let prose = std::mem::take(&mut self.prose);
+        let marked = std::mem::take(&mut self.marked);
         if prose.is_empty() {
             return;
         }
+        let leading = prose.len() - prose.trim_start_matches('\n').len();
         let text = prose.trim_start_matches('\n').trim_end();
         if text.is_empty() {
             self.blank_line = true;
@@ -133,7 +159,10 @@ impl Reply {
         if blank_row {
             self.rows.push(String::new());
         }
-        for line in text.split('\n') {
+        for (index, line) in text.split('\n').enumerate() {
+            if marked.contains(&(leading + index)) {
+                self.languages.push(self.rows.len());
+            }
             self.rows.extend(wrapped(line, self.width));
         }
         self.drawn = Drawn::Prose;
@@ -241,6 +270,12 @@ fn fence(line: &str) -> Option<&str> {
         let run = trimmed.len() - trimmed.trim_start_matches(&marker[..1]).len();
         (trimmed.starts_with(marker)).then(|| &trimmed[..run])
     })
+}
+
+/// The language a fenced code block's opening `line` names after its `fence`: the first word of
+/// its info string.
+fn language<'a>(line: &'a str, fence: &str) -> Option<&'a str> {
+    line.trim_start()[fence.len()..].split_whitespace().next()
 }
 
 /// The text of a fenced code block from its opening fence at `at`, and the line after its
@@ -751,6 +786,38 @@ fn link(chars: &[char], at: usize) -> Option<(String, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With highlighting off, a fenced block's first row is its language's name and the code
+    /// follows it; a block with no language, and the rows without highlighting off, have none
+    /// (fixtures/terminal/custom-themes-and-highlighting-120x40.json, codeHighlighting).
+    #[test]
+    fn without_highlighting_a_fenced_block_names_its_language() {
+        let text = "Before.\n\n```rust\nfn main() {}\n```\n\n```\nplain\n```\n\nDone.";
+        let (rows, languages) = rows_without_highlighting(text, 118);
+        assert_eq!(
+            rows,
+            [
+                "Before.",
+                "",
+                "rust",
+                "fn main() {}",
+                "",
+                "plain",
+                "",
+                "Done."
+            ]
+        );
+        assert_eq!(languages, [2]);
+        let (first, languages) = rows_without_highlighting("~~~ go extra\nx := 1\n~~~", 118);
+        assert_eq!(
+            (first, languages),
+            (vec!["go".into(), "x := 1".into()], vec![0])
+        );
+        assert_eq!(
+            super::rows(text, 118),
+            ["Before.", "", "fn main() {}", "", "plain", "", "Done."]
+        );
+    }
 
     /// The reply of fixtures/terminal/reply-rendering-120x40.json's markdown variant (evidence
     /// ee1ce2ba-7464-47d5-aa8a-35a88bf3bb91, sse/markdown.sse), drawn after '● ' and two spaces.

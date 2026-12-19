@@ -159,7 +159,8 @@ pub(super) struct Shown {
     detailed: bool,
     scroll: usize,
     group: Option<Vec<String>>,
-    palette: Option<&'static theme::Palette>,
+    palette: Option<theme::Palette>,
+    plain_code: bool,
     panel_styles: Vec<theme::Span>,
 }
 
@@ -1662,6 +1663,7 @@ impl Shell<'_> {
             detailed: self.conversation.detailed(),
             group,
             palette: self.conversation.palette(),
+            plain_code: self.conversation.plain_code(),
             panel_styles: match &self.export {
                 Some(_) => Vec::new(),
                 None => self.conversation.panel_styles(width),
@@ -1695,6 +1697,7 @@ impl Shell<'_> {
             scroll: shown.scroll,
             group: shown.group.clone(),
             palette: shown.palette,
+            plain_code: shown.plain_code,
             panel_styles: shown.panel_styles.clone(),
         };
         (shown, frame)

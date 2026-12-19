@@ -38,7 +38,7 @@ use super::question::Dialog;
 use super::rewind::{Decision, Picker, Point};
 use super::skills::Invocation;
 use super::status::{self, Tab};
-use super::theme::{Palette, Picker as ThemePicker, Theme};
+use super::theme::{read_customs, Palette, Picker as ThemePicker, Previewed, Theme};
 use super::tool_hooks::{self, ToolHooks};
 use super::view::{self, Entry};
 use super::wrap;
@@ -48,7 +48,7 @@ use crate::adapters::output::catalog::{codex_account, Effort, Levels};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
 use crate::adapters::output::settings::ModelEdit;
-use crate::adapters::output::{enrollment, mcp, plan, process};
+use crate::adapters::output::{enrollment, mcp, plan, process, themes};
 use crate::application::assembly::{Grants, SessionActions};
 use crate::application::chat::{
     replacement, BareLogout, Chat, Credential, Delta, LoginError, LogoutError, Outgoing, Source,
@@ -2087,19 +2087,29 @@ impl Conversation {
 
     /// The colours the frame is drawn in: the previewed theme's while the theme picker is open,
     /// else the saved theme's; none without colours.
-    pub fn palette(&self) -> Option<&'static Palette> {
+    pub fn palette(&self) -> Option<Palette> {
         match &self.panel {
             Some(Panel::Theme(picker)) => match picker.previewed() {
-                Some(value) => self.theme.preview(value),
+                Some(Previewed::Theme(value)) => self.theme.preview(value),
+                Some(Previewed::Custom(theme)) => self.theme.preview_custom(theme),
                 None => self.theme.palette(),
             },
             _ => self.theme.palette(),
         }
     }
 
-    /// /theme: the theme picker over the composer.
+    /// Whether code is drawn without syntax highlighting.
+    pub fn plain_code(&self) -> bool {
+        self.theme.syntax().off()
+    }
+
+    /// /theme: the theme picker over the composer, with the custom themes of the profile's
+    /// themes folder as it holds them now.
     pub fn show_theme(&mut self) {
-        self.panel = Some(Panel::Theme(ThemePicker::new(self.theme.setting())));
+        self.theme.set_customs(read_customs());
+        let folder =
+            themes::folder().map_or_else(String::new, |folder| folder.display().to_string());
+        self.panel = Some(Panel::Theme(ThemePicker::new(&self.theme, folder)));
     }
 
     /// Keeps `error`, why the launch's configured Model named no Model, for the prompts submitted

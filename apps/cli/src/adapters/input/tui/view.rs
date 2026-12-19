@@ -807,16 +807,20 @@ impl Entry {
             Entry::Answered { row, result } => std::iter::once(row.clone())
                 .chain(result_rows(result, width))
                 .collect(),
-            Entry::Reply(text) => markdown::rows(text, width.saturating_sub(2))
-                .into_iter()
-                .enumerate()
-                .map(|(index, row)| match index {
-                    0 => format!("● {row}"),
-                    _ => format!("  {row}"),
-                })
-                .collect(),
+            Entry::Reply(text) => reply_rows(markdown::rows(text, width.saturating_sub(2))),
         }
     }
+}
+
+/// A reply's rendered rows: '● ' before the first and two spaces before the others.
+fn reply_rows(rows: Vec<String>) -> Vec<String> {
+    rows.into_iter()
+        .enumerate()
+        .map(|(index, row)| match index {
+            0 => format!("● {row}"),
+            _ => format!("  {row}"),
+        })
+        .collect()
 }
 
 /// A stored command target row wrapped as the comparator draws it: after '⎿', a space and a
@@ -1019,7 +1023,10 @@ pub struct Frame<'a> {
     /// The running Turn's thinking group, drawn after the transcript.
     pub group: Option<Vec<String>>,
     /// The theme's colours, none without colours.
-    pub palette: Option<&'static Palette>,
+    pub palette: Option<Palette>,
+    /// Whether code is drawn without syntax highlighting: a reply's code block then names its
+    /// language on its first row.
+    pub plain_code: bool,
     /// The cells the panel draws in a style of the theme.
     pub panel_styles: Vec<Span>,
 }
@@ -1060,7 +1067,7 @@ pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 impl Widget for &Frame<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let roles = self.draw(area, buf);
-        if let Some(palette) = self.palette {
+        if let Some(palette) = &self.palette {
             theme::paint(buf, area, &roles, palette);
         }
     }
@@ -1352,6 +1359,19 @@ impl Frame<'_> {
                     above.push(String::new());
                     let padding = width.saturating_sub(1 + wrap::cells(label));
                     agent_label = Some(format!("{}{label}", " ".repeat(padding)));
+                }
+                // With highlighting off, a code block's first row names its language, dim.
+                Entry::Reply(text) if self.plain_code => {
+                    let (rows, languages) =
+                        markdown::rows_without_highlighting(text, width.saturating_sub(2));
+                    let rows = reply_rows(rows);
+                    let mut shown = entry_roles(entry, rows.len(), width);
+                    for index in languages {
+                        shown[index] = Role::Language(index == 0);
+                    }
+                    roles.resize(above.len(), Role::Plain);
+                    roles.extend(shown);
+                    above.extend(rows);
                 }
                 _ => {
                     let rows = entry.rows(width);

@@ -90,6 +90,41 @@ fn set_theme_in(file: &Path, value: &str) -> io::Result<()> {
     })
 }
 
+/// Whether the user settings file turns syntax highlighting off: `syntaxHighlightingDisabled`
+/// true.
+pub fn user_syntax_highlighting_disabled() -> bool {
+    user_settings_file().is_some_and(|file| syntax_highlighting_disabled_in(&file))
+}
+
+fn syntax_highlighting_disabled_in(file: &Path) -> bool {
+    let read = || -> Option<bool> {
+        let settings: Value = serde_json::from_slice(&fs::read(file).ok()?).ok()?;
+        settings.get("syntaxHighlightingDisabled")?.as_bool()
+    };
+    read().unwrap_or(false)
+}
+
+/// Sets `syntaxHighlightingDisabled` in the user settings file, as Ctrl+T in the theme picker does.
+pub fn set_user_syntax_highlighting_disabled(disabled: bool) -> io::Result<()> {
+    match user_settings_file() {
+        Some(file) => set_syntax_highlighting_disabled_in(&file, disabled),
+        None => Ok(()),
+    }
+}
+
+/// As `set_user_syntax_highlighting_disabled`, in the settings file `file`. A file the comparator
+/// reads through its schema is put in the schema's order first, so that a key it did not hold
+/// comes last (fixtures/terminal/custom-themes-and-highlighting-120x40.json, syntaxToggle).
+fn set_syntax_highlighting_disabled_in(file: &Path, disabled: bool) -> io::Result<()> {
+    change(file, |settings| {
+        if read_through_schema(settings) {
+            *settings = in_schema_order(std::mem::take(settings));
+        }
+        settings.insert("syntaxHighlightingDisabled".into(), disabled.into());
+        Ok(true)
+    })
+}
+
 /// A single user settings edit. An empty selector restores the catalog default.
 /// The effort key is independent of the selector (which may be an alias).
 #[derive(Default)]
@@ -1526,6 +1561,42 @@ mod tests {
         }
         fs::write(&file, r#"{"theme": 7}"#).unwrap();
         assert_eq!(theme_in(&file), None);
+    }
+
+    /// Ctrl+T in the theme picker writes `syntaxHighlightingDisabled` at once: the file read
+    /// through the schema keeps the schema's order and a new key comes last
+    /// (fixtures/terminal/custom-themes-and-highlighting-120x40.json, syntaxToggle).
+    #[test]
+    fn toggling_syntax_highlighting_writes_the_recorded_files() {
+        let fixture: Value =
+            serde_json::from_str(
+                &fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(
+                    "../../tests/fixtures/terminal/custom-themes-and-highlighting-120x40.json",
+                ))
+                .unwrap(),
+            )
+            .unwrap();
+        let scratch = profile::tests::Scratch::new("syntax-toggle");
+        let file = scratch.0.join("settings.json");
+        let cases = fixture["syntaxToggle"].as_array().unwrap();
+        // ctrl-t: once from false; ctrl-t-twice: true, then false; setting-true: from true.
+        for (case, writes) in cases.iter().zip([&[true][..], &[true, false], &[false]]) {
+            fs::write(&file, case["userSettings"].to_string()).unwrap();
+            assert_eq!(
+                syntax_highlighting_disabled_in(&file),
+                case["userSettings"]["syntaxHighlightingDisabled"] == true
+            );
+            for &disabled in writes {
+                set_syntax_highlighting_disabled_in(&file, disabled).unwrap();
+                assert_eq!(syntax_highlighting_disabled_in(&file), disabled);
+            }
+            assert_eq!(
+                fs::read_to_string(&file).unwrap(),
+                case["settingsAfter"].as_str().unwrap(),
+                "{}",
+                case["case"]
+            );
+        }
     }
 
     #[test]
