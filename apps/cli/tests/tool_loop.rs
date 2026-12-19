@@ -1095,6 +1095,16 @@ impl ToolRun {
         setup: &Setup,
         scripts: impl Fn(&Path) -> Vec<String>,
     ) -> ToolRun {
+        Self::new_with_argv_timed(argv, setup, scripts).0
+    }
+
+    /// Also reports the packaged binary's runtime, excluding setup, mock
+    /// teardown and the wait for the harness's shared Git Bash turn.
+    fn new_with_argv_timed(
+        argv: impl Fn(&Path) -> Vec<String>,
+        setup: &Setup,
+        scripts: impl Fn(&Path) -> Vec<String>,
+    ) -> (ToolRun, Duration) {
         let dirs = FreshDirs::new();
         let argv = argv(dirs.harness());
         for (source, content) in &setup.settings {
@@ -1162,13 +1172,16 @@ impl ToolRun {
         for name in &setup.unset {
             command.env_remove(name);
         }
-        let output = feed(&mut command);
+        let (output, elapsed) = feed_timed(&mut command);
         assert_eq!(dirs.ssh_log(), "", "git tried ssh");
-        ToolRun {
-            output,
-            requests: mock.finish(),
-            dirs,
-        }
+        (
+            ToolRun {
+                output,
+                requests: mock.finish(),
+                dirs,
+            },
+            elapsed,
+        )
     }
 
     fn stdout(&self) -> &str {
@@ -1290,7 +1303,12 @@ fn git_bash_turn() -> MutexGuard<'static, ()> {
 /// Starts `command` with piped streams and stdin closed at once, and waits for its output, in
 /// the run's own turn.
 fn feed(command: &mut Command) -> Output {
+    feed_timed(command).0
+}
+
+fn feed_timed(command: &mut Command) -> (Output, Duration) {
     let _turn = git_bash_turn();
+    let started = std::time::Instant::now();
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1298,9 +1316,10 @@ fn feed(command: &mut Command) -> Output {
         .spawn()
         .expect("launch the packaged binary");
     drop(child.stdin.take());
-    child
+    let output = child
         .wait_with_output()
-        .expect("wait for the packaged binary")
+        .expect("wait for the packaged binary");
+    (output, started.elapsed())
 }
 
 /// Where a settings source's file lies with Ryuzi's names (ADR 0004, ADR 0005).
@@ -9586,77 +9605,91 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
         assert_eq!(order[at + 1], "origin");
     }
 
-    /// A sub-agent's background command beside one of the main conversation's, each waiting
-    /// until the main Turn's last request is out, so that each end starts a notification Turn:
-    /// no task record names the sub-agent's command, no background_tasks_changed list holds it,
-    /// and its notification Turn's result has no origin, while the main command's has the run
-    /// its task records name.
+    /// The child owns its background command. Ending the child stops it before
+    /// the Agent hand-back, without another Turn or waiting for the command.
     #[test]
-    fn a_sub_agents_background_command_has_no_task_records() {
-        let mut setup = setup(&Json::parse(r#"{"allow":["Bash"]}"#));
-        await_log(&mut setup);
+    fn a_sub_agents_background_command_stops_with_its_owner() {
+        let setup = setup(&Json::parse(r#"{"allow":["Bash"]}"#));
         let agent =
             r#"{"description":"Start it","prompt":"Start the command.","run_in_background":false}"#;
-        let child = in_background("bash await-log.sh request 5 && echo CHILD", "CHILD");
-        let main = in_background("bash await-log.sh request 5 && echo MAIN", "MAIN");
-        let run = ToolRun::new(&STREAM_JSON, &setup, |_| {
-            vec![
-                tool_use_script("msg_agent", "toolu_agent", "Agent", agent),
-                tool_use_script("msg_child", "toolu_child", "Bash", &child),
-                common::mock::text_script("msg_child_done", "Started."),
-                tool_use_script("msg_main", "toolu_main", "Bash", &main),
-                common::mock::text_script("msg_done", "Done."),
-            ]
-        });
-
+        let child = in_background("sleep 5; echo CHILD", "CHILD");
+        let (run, elapsed) = ToolRun::new_with_argv_timed(
+            |_| STREAM_JSON.iter().map(|arg| arg.to_string()).collect(),
+            &setup,
+            |_| {
+                vec![
+                    tool_use_script("msg_agent", "toolu_agent", "Agent", agent),
+                    tool_use_script("msg_child", "toolu_child", "Bash", &child),
+                    common::mock::text_script("msg_child_done", "Started."),
+                    common::mock::text_script("msg_done", "Done."),
+                ]
+            },
+        );
         assert_eq!(run.code(), Some(0), "{}", run.stderr());
-        assert_eq!(run.requests.len(), 7);
+        assert_eq!(run.requests.len(), 4, "no notification request");
         let records = records(&run);
         let (child, _) = started_in(&run, 2, "toolu_child");
-        let (main, _) = started_in(&run, 4, "toolu_main");
         let tasks: Vec<&Json> = records
             .iter()
-            .filter(|record| {
-                record.get("subtype").is_some_and(|subtype| {
-                    subtype.str().starts_with("task_")
-                        || subtype.str() == "background_tasks_changed"
-                })
-            })
+            .filter(|record| record.get("task_id").map(Json::str) == Some(child.as_str()))
             .collect();
-        for record in &tasks {
-            assert!(!record.to_text().contains(&child), "{}", record.to_text());
-        }
-        let lists: Vec<Vec<&str>> = tasks
+        assert_eq!(
+            tasks
+                .iter()
+                .map(|record| record["subtype"].str())
+                .collect::<Vec<_>>(),
+            ["task_started", "task_updated", "task_notification"]
+        );
+        assert_eq!(tasks[1]["patch"]["status"].str(), "killed");
+        assert_eq!(tasks[2]["status"].str(), "stopped");
+        let end = records
             .iter()
-            .filter(|record| record["subtype"].str() == "background_tasks_changed")
-            .map(|record| {
-                let tasks = record["tasks"].array();
-                tasks.iter().map(|task| task["task_id"].str()).collect()
-            })
-            .collect();
-        assert_eq!(lists.first(), Some(&vec![main.as_str()]));
-        assert_eq!(lists.last(), Some(&vec![]));
+            .position(|record| std::ptr::eq(record, tasks[2]))
+            .unwrap();
+        let handback = records
+            .iter()
+            .position(|record| std::ptr::eq(record, user_record(&records, "toolu_agent")))
+            .unwrap();
+        assert!(end < handback);
+        assert_eq!(
+            records
+                .iter()
+                .filter(|r| r["type"].str() == "result")
+                .count(),
+            1
+        );
+        assert!(elapsed < Duration::from_secs(4), "{elapsed:?}");
+    }
+
+    /// A main-owned command still ends normally and starts a notification Turn.
+    #[test]
+    fn a_main_agents_background_command_is_waited_for() {
+        let setup = setup(&Json::parse(r#"{"allow":["Bash"]}"#));
+        let main = in_background("sleep 1; echo MAIN", "MAIN");
+        let run = ToolRun::new(&STREAM_JSON, &setup, |_| {
+            vec![
+                tool_use_script("msg_main", "toolu_main", "Bash", &main),
+                common::mock::text_script("msg_done", "Done."),
+                common::mock::text_script("msg_notice", "Notified."),
+            ]
+        });
+        assert_eq!(run.code(), Some(0), "{}", run.stderr());
+        assert_eq!(run.requests.len(), 3);
+        let records = records(&run);
+        let (main, _) = started_in(&run, 1, "toolu_main");
+        assert!(last_prompt(&run, 2).contains(&main));
         assert_eq!(notifications(&records, &main).len(), 1);
-        let results: Vec<&Json> = records
-            .iter()
-            .filter(|record| record["type"].str() == "result")
-            .collect();
-        assert_eq!(results.len(), 3);
-        assert!(results[0].get("origin").is_none());
-        let mut origins = Vec::new();
-        for (at, result) in results.iter().enumerate().skip(1) {
-            let prompt = last_prompt(&run, 4 + at);
-            let task = if prompt.contains(&child) {
-                &child
-            } else {
-                &main
-            };
-            match result.get("origin") {
-                Some(origin) => origins.push((task.clone(), origin["runId"].str().to_owned())),
-                None => assert_eq!(task, &child, "result {at}"),
-            }
-        }
-        assert_eq!(origins, [(main.clone(), run_of(&records, &main))]);
+        assert_eq!(
+            notifications(&records, &main)[0]["status"].str(),
+            "completed"
+        );
+        assert_eq!(
+            records
+                .iter()
+                .filter(|r| r["type"].str() == "result")
+                .count(),
+            2
+        );
     }
 }
 

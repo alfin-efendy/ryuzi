@@ -375,13 +375,18 @@ impl Records {
     /// Writes the records of a background command that ended by itself, once, when its end is
     /// taken up: as a stop's, with its status, completed or failed, in both, and its
     /// notification's summary (fixtures/background/bg-start-1-print.json, taskRecords 6 to 8). A
-    /// sub-agent's command has none, as its start has none. A monitor's event has none either,
+    /// background sub-agent's command has none, as its start has none. A monitor's event has none either,
     /// since the monitor still runs (fixtures/background/bg-monitor-print.json, taskRecords),
     /// and a monitor Ryuzi stopped has a stop's. A background sub-agent's end has its own, when
     /// it ended.
     pub(super) fn ended(&self, notification: &Notification) {
         let task = &notification.ended.task.id;
-        if notification.agent
+        if (notification.agent
+            && !self
+                .began
+                .borrow()
+                .iter()
+                .any(|began| began.task.id == *task))
             || notification.told == Told::Event
             || self.ended.borrow().contains(task)
         {
@@ -440,7 +445,7 @@ impl Records {
         self.tasks_changed(&ended.running, now);
     }
 
-    /// Writes the records of a background command the main conversation's Bash call started,
+    /// Writes the records of a background command the main conversation or foreground Agent started,
     /// before that call's user record: the background tasks running with it, then its start
     /// (fixtures/background/bg-start-1-print.json, taskRecords 3 and 4). A sub-agent the main
     /// conversation's Agent call launched in the background has them too, with its type and its
@@ -470,8 +475,7 @@ impl Records {
     }
 
     /// Writes system/background_tasks_changed with the background tasks `running` at `now`
-    /// whose start a task_started record told, a sub-agent with its type: a sub-agent's command,
-    /// which has no task records, is in none of these lists.
+    /// whose start a task_started record told, including a foreground sub-agent's commands.
     fn tasks_changed(&self, running: &[tools::RunningShell], now: u64) {
         let began = self.began.borrow();
         let tasks: Vec<Value> = running

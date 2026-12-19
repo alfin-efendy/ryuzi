@@ -624,6 +624,13 @@ fn swap_inventory(session: &mut super::Judgement, child: &mut super::Judgement) 
     swap(&mut session.discovery, &mut child.discovery);
 }
 
+/// The Agent that owns commands started during its Turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Owner {
+    pub(super) id: String,
+    pub(super) foreground: bool,
+}
+
 type Ask<'a> = dyn FnMut(&ToolUse, super::Inquiry<'_>) -> Answer + 'a;
 
 /// Runs `child` to its end through the Turn loop, on the Actions with the child's judgement in
@@ -641,7 +648,12 @@ fn drive<E: Effects>(
     before: &mut super::BeforeTool<'_>,
     ask: &mut Ask<'_>,
     record: &mut super::RecordMessage<'_>,
+    observe: &mut dyn FnMut(Step<'_>, Meta),
 ) -> Result<Ended, TurnError> {
+    let parent_owner = actions.agent_owner.replace(Owner {
+        id: child.turn.id.clone(),
+        foreground: !apart,
+    });
     let (limit, shell) = (child.limit, child.shell);
     let (asked, entrypoint) = {
         let judged = actions.judged();
@@ -713,18 +725,29 @@ fn drive<E: Effects>(
                 Answer::Unanswerable
             }
         },
-        &mut |step, _| {
-            if let Step::Answered(tool, _, report) = step {
+        &mut |step, meta| match step {
+            Step::Began(_) | Step::Stopped(_) => observe(step, meta),
+            Step::Answered(tool, _, report) => {
                 calls += 1;
                 if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
                     denials.push(tool.clone());
                 }
             }
+            _ => {}
         },
         cancel,
         record,
         before,
     );
+    // A foreground agent has no independent lifetime after its hand-back.
+    // A background agent can have outstanding work (and in the comparator can
+    // park and resume), so its commands are left to the background task loop.
+    if !apart {
+        for stopped in actions.stop_owned_commands(&child.turn.id) {
+            observe(Step::Stopped(&stopped), Meta::Ordinary);
+        }
+    }
+    actions.agent_owner = parent_owner;
     if swap {
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
     }
@@ -791,6 +814,7 @@ pub(super) fn run<E: Effects>(
         denials,
         before,
         &mut |_, _| Answer::Unanswerable,
+        &mut |_, _| {},
     )
 }
 
@@ -809,6 +833,7 @@ pub(super) fn run_with_questions<E: Effects>(
     denials: &mut Vec<ToolUse>,
     before: &mut super::BeforeTool<'_>,
     ask: &mut Ask<'_>,
+    observe: &mut dyn FnMut(Step<'_>, Meta),
 ) -> Result<(ToolResult, Report), TurnError> {
     let refused = |text: String| Ok((ToolResult::not_run(&call.id, text), Report::Refused));
     let ran = Report::Ran {
@@ -838,6 +863,7 @@ pub(super) fn run_with_questions<E: Effects>(
         before,
         ask,
         &mut |_, _| Ok(()),
+        observe,
     )? {
         Ended::Stopped => {
             return Ok((
@@ -879,7 +905,7 @@ pub(super) fn run_launched<E: Effects>(
     while let Some(queued) = actions.agents.queued.pop_front() {
         let child = &queued.child;
         let end = match drive(
-            actions, child, true, send, cancel, denials, before, ask, record,
+            actions, child, true, send, cancel, denials, before, ask, record, observe,
         ) {
             Ok(Ended::Completed(text, tokens, calls)) => Ok(Final {
                 text,

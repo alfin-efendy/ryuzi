@@ -50,13 +50,13 @@ pub enum Told {
 }
 
 /// A background command the Actions started: its task, the call that started it and that call's
-/// description, whether a sub-agent started it, and the watch of a monitor.
+/// description, the Agent that owns it, and the watch of a monitor.
 #[derive(Debug, Clone)]
 pub(super) struct Started {
     pub(super) task: Task,
     pub(super) call: String,
     pub(super) shell: RunningShell,
-    pub(super) agent: bool,
+    pub(super) owner: Option<agent::Owner>,
     pub(super) watch: Option<monitor::Shared>,
 }
 
@@ -212,7 +212,7 @@ impl<E: Effects> Actions<E> {
     }
 
     fn stop_background(&mut self, id: &str) -> Option<Background> {
-        let started = self.stoppable(id)?.clone();
+        let started = self.tasks.iter().find(|task| task.task.id == id)?.clone();
         self.stop_shell(id).then(|| Background {
             task: started.task,
             call: started.call,
@@ -220,6 +220,20 @@ impl<E: Effects> Actions<E> {
             running: self.running_tasks(),
             launched: None,
         })
+    }
+
+    /// Stops the running commands owned by this Agent, independently of TaskStop's
+    /// permission checks. Their eventual process exits cannot start another Turn.
+    pub(super) fn stop_owned_commands(&mut self, owner: &str) -> Vec<Background> {
+        let ids: Vec<_> = self
+            .tasks
+            .iter()
+            .filter(|task| task.owner.as_ref().is_some_and(|agent| agent.id == owner))
+            .map(|task| task.task.id.clone())
+            .collect();
+        ids.iter()
+            .filter_map(|id| self.stop_background(id))
+            .collect()
     }
 
     /// The background command `id` names that a TaskStop call may reach: one the main
@@ -231,7 +245,7 @@ impl<E: Effects> Actions<E> {
         }
         self.tasks
             .iter()
-            .find(|started| started.task.id == id && !started.agent)
+            .find(|started| started.task.id == id && started.owner.is_none())
     }
 
     /// Runs the TaskStop `call`, allowed under `grant`: ends the command it names through the
@@ -262,6 +276,9 @@ impl<E: Effects> Actions<E> {
             })
             .to_string();
             return (ToolResult::ran(&call.id, text, None), report, Some(task));
+        }
+        if self.stoppable(id).is_none() {
+            return not_found();
         }
         let Some(stopped) = self.stop_background(id) else {
             return not_found();
@@ -367,15 +384,24 @@ impl<E: Effects> Actions<E> {
                 running: self.running_tasks(),
                 launched: None,
             };
-            self.taken.push_back(Notification {
+            let notification = Notification {
                 told: Told::Ended,
                 notice,
                 prompt,
                 summary,
                 code,
                 ended,
-                agent: started.agent,
-            });
+                agent: started.owner.is_some(),
+            };
+            // If the process finished before the foreground owner's cleanup reached
+            // it, report the natural end without delivering it to the parent Model.
+            if started.owner.as_ref().is_some_and(|owner| owner.foreground) {
+                if self.judged().entrypoint == Entrypoint::Print {
+                    self.untold.push(notification);
+                }
+                continue;
+            }
+            self.taken.push_back(notification);
             return self.taken.pop_front();
         }
     }
@@ -443,7 +469,7 @@ impl<E: Effects> Actions<E> {
                 running: self.running_tasks(),
                 launched: None,
             },
-            agent: started.agent,
+            agent: started.owner.is_some(),
         }
     }
 
@@ -484,18 +510,26 @@ impl<E: Effects> Actions<E> {
         std::mem::take(&mut self.untold)
     }
 
-    /// The background command the main conversation's Bash call `call` started, or the
-    /// sub-agent its Agent call `call` launched in the background, as print mode reports a
-    /// start; none for another call, or one a sub-agent made.
+    /// A start reported in print mode: the main conversation's command or launched
+    /// Agent, or a foreground Agent's own command.
     pub(super) fn began(&self, call: &str) -> Option<Background> {
-        if !self.takes_up_ends() {
+        let foreground = self
+            .agent_owner
+            .as_ref()
+            .is_some_and(|owner| owner.foreground);
+        if !(self.takes_up_ends() || foreground && self.judged().entrypoint == Entrypoint::Print) {
             return None;
         }
-        if let Some(launched) = self.agents.began(call, self.running_tasks()) {
-            return Some(launched);
+        if self.agent_owner.is_none() {
+            if let Some(launched) = self.agents.began(call, self.running_tasks()) {
+                return Some(launched);
+            }
         }
-        let started = self.tasks.iter().find(|started| started.call == call)?;
-        (!started.agent).then(|| Background {
+        let started = self
+            .tasks
+            .iter()
+            .find(|started| started.call == call && started.owner == self.agent_owner)?;
+        Some(Background {
             task: started.task.clone(),
             call: started.call.clone(),
             shell: started.shell.clone(),

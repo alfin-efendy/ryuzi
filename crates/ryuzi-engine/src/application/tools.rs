@@ -118,6 +118,7 @@ pub struct Actions<E: Effects> {
     plan_profile: Option<PathBuf>,
     session: Option<(String, PathBuf)>,
     tasks: Vec<Started>,
+    agent_owner: Option<agent::Owner>,
     /// The notifications of background commands whose ends were taken up before they could be
     /// delivered ([`Actions::take_up_ends`]), in the order they ended.
     taken: std::collections::VecDeque<Notification>,
@@ -5181,6 +5182,53 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_sub_agents_background_commands_stop_without_stopping_main_commands() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.enable_agents(&Default::default(), Vec::new(), None);
+        actions.set_shell_mode(Mode::AcceptEdits);
+        start_background(&mut actions, 1);
+        let bash = |id| {
+            Content::ToolUse(call(
+                id,
+                "Bash",
+                r#"{"command":"sleep 5","description":"Child","run_in_background":true}"#,
+            ))
+        };
+        let mut replies = [
+            reply(vec![bash("child1"), bash("child2")], "tool_use"),
+            reply(vec![Content::Text("Started.".into())], "end_turn"),
+        ]
+        .into_iter();
+        agent::run(
+            &mut actions,
+            &call(
+                "agent",
+                "Agent",
+                r#"{"description":"Start","prompt":"Start","run_in_background":false}"#,
+            ),
+            Grant::Mode,
+            &mut |_| Ok(replies.next().unwrap()),
+            &Cancel::default(),
+            &mut Vec::new(),
+            &mut |_, _, _| None,
+        )
+        .unwrap();
+        assert_eq!(actions.effects.stops, ["b2", "b3"]);
+        assert_eq!(actions.effects.running, ["b1"]);
+        assert_eq!(
+            actions.shells().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            ["b1"]
+        );
+        exited(&mut actions, "b2", 1);
+        exited(&mut actions, "b3", 1);
+        exited(&mut actions, "b1", 0);
+        let ends = notifications(&mut actions);
+        assert_eq!(ends.len(), 1);
+        assert_eq!(ends[0].ended.task.id, "b1");
+    }
+
     /// A background command stopped at print mode's background limit is told as killed, with a
     /// note after its summary on whether to start it again and to report the stop (the
     /// comparator's timeout-stream-json recording, the third request; the note in Ryuzi's own
@@ -5257,6 +5305,10 @@ mod tests {
 
         // A sub-agent's command, and any call from a sub-agent, reach nothing.
         actions.judged().agents = agent::Scope::Child(vec!["Bash", "TaskStop"]);
+        actions.agent_owner = Some(agent::Owner {
+            id: "child".into(),
+            foreground: true,
+        });
         start_background(&mut actions, 1);
         let from_agent = task_stop(r#"{"task_id":"b1"}"#);
         assert_eq!(
@@ -5264,6 +5316,7 @@ mod tests {
             refused_with("No task found with ID: b1")
         );
         actions.judged().agents = agent::Scope::Disabled;
+        actions.agent_owner = None;
         let agents = task_stop(r#"{"task_id":"b2"}"#);
         assert_eq!(
             actions.check(&agents),
@@ -5278,7 +5331,7 @@ mod tests {
             let stop = task_stop(input);
             if id == "b2" {
                 // Held as the main conversation's now, to show the deprecated spelling.
-                actions.tasks.iter_mut().for_each(|task| task.agent = false);
+                actions.tasks.iter_mut().for_each(|task| task.owner = None);
             }
             assert_eq!(actions.check(&stop), Check::Run(Grant::Mode), "{input}");
             let (result, report, stopped) = actions.run_stop(&stop, Grant::Mode);
