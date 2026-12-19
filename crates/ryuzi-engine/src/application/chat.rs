@@ -1799,6 +1799,10 @@ impl Chat {
         Arc::make_mut(&mut request.context).compacting = true;
         if let Some(end) = before {
             request.messages.truncate(end);
+        } else if role == "compaction"
+            && crate::domain::journal::completed_tool_reply(&request.messages)
+        {
+            request.messages.pop();
         }
         request.messages.push(Message::User(prompt));
         Ok(outgoing)

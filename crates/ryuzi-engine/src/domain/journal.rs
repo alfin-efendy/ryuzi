@@ -7,9 +7,9 @@
 //! reply is closed by one that says none was requested (fixtures/sessions/print-killed-action.json,
 //! print-torn-record.json, esc-interrupt-resume-120x40.json).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use super::action::{Content, ToolResult, ToolUse};
+use super::action::{Content, Outcome, ToolResult, ToolUse};
 use super::context::RestoredSkills;
 use super::permission::Mode;
 use super::session::{ContextAnchor, Message};
@@ -458,6 +458,7 @@ pub fn compact(history: &mut Vec<Message>, summary: String) {
         history.splice(..start, [Message::Summary(summary)]);
         return;
     }
+    let restored = restored_reads(history);
     let last = history.pop().filter(|message| match message {
         Message::Assistant(_) => true,
         Message::AssistantBlocks(blocks) => !blocks
@@ -468,6 +469,70 @@ pub fn compact(history: &mut Vec<Message>, summary: String) {
     history.clear();
     history.push(Message::Summary(summary));
     history.extend(last);
+    if !restored.is_empty() {
+        history.push(Message::UserBlocks(restored));
+    }
+}
+
+/// A finished text reply after a paired tool round is retained outside the summary request.
+pub fn completed_tool_reply(history: &[Message]) -> bool {
+    let Some((last, earlier)) = history.split_last() else {
+        return false;
+    };
+    let text_reply = match last {
+        Message::Assistant(_) => true,
+        Message::AssistantBlocks(blocks) => !blocks
+            .iter()
+            .any(|block| matches!(block, Content::ToolUse(_))),
+        _ => false,
+    };
+    text_reply && paired_tool_tail(earlier).is_some()
+}
+
+/// Rebuild the Read attachments from the completed calls and their recorded results.
+/// The newest successful read of each file supplies its text without repeating the Action.
+fn restored_reads(history: &[Message]) -> Vec<Content> {
+    let mut calls = HashMap::new();
+    let mut files = Vec::new();
+    for message in history {
+        match message {
+            Message::AssistantBlocks(blocks) => {
+                for call in blocks.iter().filter_map(|block| match block {
+                    Content::ToolUse(call) if call.name == "Read" => Some(call),
+                    _ => None,
+                }) {
+                    if let Some(path) = call.file_path() {
+                        calls.insert(call.id.as_str(), path);
+                    }
+                }
+            }
+            Message::UserBlocks(blocks) => {
+                for result in blocks.iter().filter_map(|block| match block {
+                    Content::ToolResult(result)
+                        if matches!(result.outcome, Outcome::Ran(None | Some(false)))
+                            && result.image.is_none() =>
+                    {
+                        Some(result)
+                    }
+                    _ => None,
+                }) {
+                    if let Some(path) = calls.remove(result.tool_use_id.as_str()) {
+                        files.retain(|(previous, _)| *previous != path);
+                        files.push((path, result.content.as_str()));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    files
+        .into_iter()
+        .map(|(_, content)| {
+            Content::Text(super::turn::reminder(&format!(
+                "The Read tool returned:\n{content}"
+            )))
+        })
+        .collect()
 }
 
 /// The assistant call and its complete results, with any subsequent system notes.

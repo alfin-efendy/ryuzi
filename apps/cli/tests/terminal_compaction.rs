@@ -1414,3 +1414,128 @@ fn automatic_compaction_shell_case(case: &serde_json::Value) {
         .collect();
     assert_eq!(observed, expected, "{}", case["name"]);
 }
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn compact_after_read_restores_the_attachment_on_resume() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let file = ws.join("notes.txt");
+    fs::write(&file, "TOOL-CONTENT").unwrap();
+    let input = serde_json::json!({"file_path": file}).to_string();
+    let scripts = [
+        common::mock::text_script("early", "EARLY-REPLY"),
+        common::mock::tool_use_script("read", "toolu_read", "Read", &input),
+        common::mock::text_script("done", "TOOL-DONE"),
+        common::mock::text_script("summary", "<summary>SUMMARY-MARKER</summary>"),
+        common::mock::text_script("after", "AFTER-DONE"),
+        common::mock::text_script("resume", "RESUME-DONE"),
+    ];
+    let paths: Vec<_> = scripts
+        .iter()
+        .enumerate()
+        .map(|(i, script)| {
+            let path = probe.dir("mock").join(format!("compact-{i}.sse"));
+            fs::write(&path, script).unwrap();
+            path
+        })
+        .collect();
+    let queue: Vec<_> = paths
+        .iter()
+        .flat_map(|path| ["--queue-events", path.to_str().unwrap()])
+        .collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &queue);
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("first", "EARLY-PROMPT"),
+        keys("send1", &["Enter"]),
+        wait_for("early", "EARLY-REPLY"),
+        text("second", "Read notes.txt."),
+        keys("send2", &["Enter"]),
+        wait_for("done", "TOOL-DONE"),
+        text("compact", "/compact"),
+        keys("summarize", &["Enter"]),
+        wait_for("compacted", "Compacted (ctrl+o to see full summary)"),
+        text("third", "After compact."),
+        keys("send3", &["Enter"]),
+        wait_for("after", "AFTER-DONE"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    assert_eq!(
+        probe.launch_with(&[], &ws, SIZE, &steps, &env).exit_code(),
+        0
+    );
+    let mut steps = vec![
+        wait_for("restored", "AFTER-DONE"),
+        text("next", "After reopen."),
+        keys("send", &["Enter"]),
+        wait_for("resume", "RESUME-DONE"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    assert_eq!(
+        probe
+            .launch_with(&["--continue"], &ws, SIZE, &steps, &env)
+            .exit_code(),
+        0
+    );
+    let received = mock.finish();
+    let bodies: Vec<serde_json::Value> = received
+        .iter()
+        .map(|r| serde_json::from_str(r["bodyUtf8"].str()).unwrap())
+        .collect();
+    assert_eq!(bodies.len(), 6);
+    let summary = bodies[3]["messages"].to_string();
+    assert!(summary.contains("EARLY-REPLY"));
+    assert!(summary.contains("TOOL-CONTENT"));
+    let summary_blocks: Vec<_> = bodies[3]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|message| message["content"].as_array())
+        .flatten()
+        .collect();
+    assert!(summary_blocks
+        .iter()
+        .any(|block| block["type"] == "tool_use"
+            && block["id"] == "toolu_read"
+            && block["name"] == "Read"));
+    assert!(summary_blocks
+        .iter()
+        .any(|block| block["type"] == "tool_result"
+            && block["tool_use_id"] == "toolu_read"
+            && block["content"].to_string().contains("TOOL-CONTENT")));
+    assert!(
+        !summary.contains("TOOL-DONE"),
+        "preserved reply is outside summary input"
+    );
+    for body in &bodies[4..] {
+        let messages = body["messages"].as_array().unwrap();
+        let request = body["messages"].to_string();
+        assert!(messages[0]["content"]
+            .to_string()
+            .contains("SUMMARY-MARKER"));
+        assert_eq!(messages[2]["role"], "assistant");
+        assert!(messages[2]["content"].to_string().contains("TOOL-DONE"));
+        let blocks: Vec<_> = messages
+            .iter()
+            .filter(|message| message["role"] == "user")
+            .filter_map(|message| message["content"].as_array())
+            .flatten()
+            .collect();
+        assert!(
+            blocks.iter().any(|block| block["type"] == "text"
+                && block["text"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("<system-reminder>")
+                        && text.contains("The Read tool returned:")
+                        && text.contains("TOOL-CONTENT"))),
+            "restored attachment"
+        );
+        assert!(!request.contains("toolu_read"));
+    }
+}
