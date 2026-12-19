@@ -662,7 +662,7 @@ fn colour_notice(name: &str) -> String {
     }
 }
 
-/// /color with `argument` typed, Enter after 0.5 s, and a wait for `notice`, as `label`.
+/// Submit /color once the draft appears, then wait for its notice.
 fn colour(label: &str, argument: &str, notice: &str) -> Vec<Step> {
     let line = match argument {
         "" => "/color".to_owned(),
@@ -670,7 +670,7 @@ fn colour(label: &str, argument: &str, notice: &str) -> Vec<Step> {
     };
     vec![
         text(&format!("type-{label}"), &line),
-        sleep(&format!("typed-{label}"), 500),
+        wait_for(&format!("typed-{label}"), &line),
         keys(&format!("submit-{label}"), &["Enter"]),
         wait_for(label, notice),
     ]
@@ -698,8 +698,8 @@ fn shot_cells(shot: &Json, index: usize) -> Vec<String> {
 /// [`assert_shot`] for a frame with /color lines in the transcript. A command line's background
 /// is compared over its text only: the comparator ends it one cell after the text, Ryuzi
 /// fills the row, as for a prompt (the rows of the transcript's lines are not this ticket's).
-/// The effort notice above the composer (row 35) is not compared: the comparator drops it at
-/// the second line submitted, a command's too, which is the effort notice's own behaviour.
+/// Skip the timed effort notice above the composer (row 35). In the recording it is still
+/// visible when the blue answer appears and gone by the later blue snapshot.
 fn assert_colour_shot(screen: &Json, shot: &Json, context: &str) {
     let Json::Object(rows) = &shot["rows"] else {
         panic!("rows")
@@ -896,7 +896,7 @@ fn color_without_a_name_and_at_80_columns() {
     let mut steps = start();
     steps.extend(colour("blue", "blue", &colour_notice("blue")));
     steps.push(resize("resize", 80, 24));
-    steps.push(sleep("w80", 1500));
+    steps.push(wait_for("w80", &colour_notice("blue")));
     steps.extend(exit_by_ctrl_c_twice());
     let capture = launch(&probe, &ws, &steps, &[]);
     let [wide, narrow] = fixture["width"].array() else {
