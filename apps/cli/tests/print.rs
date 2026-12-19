@@ -109,6 +109,31 @@ fn print_dead_turn_worker_panic() {
     assert_eq!(dead_turn_worker("text", "panic"), format!("{STOPPED}\n"));
 }
 
+/// The panic stays off stderr but keeps its cause in the debug log.
+#[test]
+fn print_dead_turn_worker_panic_is_in_the_debug_log() {
+    let dirs = FreshDirs::new();
+    let mock = MockProvider::start_with(dirs.harness(), &[]);
+    let log = dirs.dir("config").join("debug.txt");
+    let output = dirs
+        .command(&["-p", "hello", "--debug-file", log.to_str().unwrap()])
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("RYUZI_TEST_TURN_WORKER", "panic")
+        .output()
+        .unwrap();
+    assert!(mock.finish().is_empty());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        text.contains("[ERROR] Turn worker panicked: ") && text.contains("test Turn worker panic"),
+        "{text}"
+    );
+}
+
 fn assert_failed_result(result: &Json) {
     assert_eq!(result["type"].str(), "result");
     assert_eq!(result["subtype"].str(), "success");

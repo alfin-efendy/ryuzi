@@ -774,10 +774,13 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         .bind_recorder(fresh, options.persist, recipient.as_deref(), &Disk)
         .expect("print mode's Session has a journal");
     // A worker panic closes the channel. Let print mode report that failure in the
-    // selected format without Rust writing a second diagnostic to stderr.
+    // selected format without Rust writing a second diagnostic to stderr; the panic
+    // itself goes to the debug log, so that its cause is not lost.
     let report = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if !driver::on_turn_worker() {
+        if driver::on_turn_worker() {
+            debug::try_log(Level::Error, &format!("Turn worker panicked: {info}"));
+        } else {
             report(info);
         }
     }));
