@@ -1,0 +1,4199 @@
+{
+  "case": "prompt-bar-colour-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "93176e95-4721-522c-93cc-b68007517d7a",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Pin 22c67de30d21ccd5, the default fullscreen renderer, 120x40. One fresh run directory per case: it is {home}, with the workspace {home}\\ws (shown as ~\\ws), the profile {profile}, app data and a temporary directory under it. inheritEnv is empty; PATH holds only Windows system directories. The mock Provider and a dead proxy are on 127.0.0.1; no non-loopback connection and no leftover process were recorded.",
+    "{profile}/.claude.json holds hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's tail approved and hasTrustDialogAccepted true for the workspace.",
+    "User settings are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"} unless a case names another theme.",
+    "Steps: wait for the composer, 1.5 s, snapshot (start). A /color step types '/color' and its argument, waits 0.5 s, presses Enter, waits for 'Session color', 1.5 s, snapshot. A prompt step types 'Say it.', Enter, waits for the reply's text, 1.5 s, snapshot. Ctrl+C twice ends each launch. The width case resizes the pseudo console to 80x24 after /color blue, 1.5 s, snapshot. The continue case's second launch runs with --continue in the same profile.",
+    "The mock answers the main Model's requests in order with text replies COLOR_REPLY_1 and COLOR_REPLY_2; requests of other kinds get 'ok'. Only the continue case sends prompts.",
+    "Case file driver/f02_33_color.py of the comparator harness, run as stock-run.ps1 -File driver/f02_33_color.py -Case <case>; this file is built by driver/f02_33_build_json.py from the latest run of each case. One run per case."
+  ],
+  "colourVariables": {
+    "NO_COLOR": "removed from the launch environment in every case but noColor, which keeps the harness's NO_COLOR=1",
+    "COLORFGBG": "unset",
+    "FORCE_COLOR": "unset",
+    "COLORTERM": "unset",
+    "TERM": "unset",
+    "WT_SESSION": "set"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "target": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": [
+      "text COLOR_REPLY_1",
+      "text COLOR_REPLY_2"
+    ]
+  },
+  "start": {
+    "step": "start",
+    "input": null,
+    "size": {
+      "columns": 120,
+      "rows": 40
+    },
+    "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "styles": [
+      [
+        1,
+        0,
+        2,
+        "fg=#d77757"
+      ],
+      [
+        1,
+        2,
+        8,
+        "fg=#d77757,bg=#000000"
+      ],
+      [
+        1,
+        11,
+        22,
+        "bold"
+      ],
+      [
+        1,
+        23,
+        31,
+        "fg=#999999"
+      ],
+      [
+        2,
+        0,
+        2,
+        "fg=#d77757"
+      ],
+      [
+        2,
+        2,
+        7,
+        "fg=#d77757,bg=#000000"
+      ],
+      [
+        2,
+        7,
+        11,
+        "fg=#d77757"
+      ],
+      [
+        2,
+        11,
+        39,
+        "fg=#999999"
+      ],
+      [
+        3,
+        0,
+        11,
+        "fg=#d77757"
+      ],
+      [
+        3,
+        11,
+        15,
+        "fg=#999999"
+      ],
+      [
+        35,
+        100,
+        120,
+        "fg=#999999"
+      ],
+      [
+        36,
+        0,
+        120,
+        "fg=#888888"
+      ],
+      [
+        37,
+        2,
+        3,
+        "inverse"
+      ],
+      [
+        38,
+        0,
+        120,
+        "fg=#888888"
+      ],
+      [
+        39,
+        2,
+        51,
+        "fg=#999999"
+      ]
+    ]
+  },
+  "colors": [
+    {
+      "step": "red",
+      "input": {
+        "text": "/color red",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /color red",
+        "7": "  ⎿  Session color set to: red",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          35,
+          100,
+          120,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          39,
+          2,
+          51,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "blue",
+      "input": {
+        "text": "/color blue",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /color red",
+        "7": "  ⎿  Session color set to: red",
+        "9": "❯ /color blue",
+        "10": "  ⎿  Session color set to: blue",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          9,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#6a9bcc"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#6a9bcc"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "green",
+      "input": {
+        "text": "/color green",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /color red",
+        "7": "  ⎿  Session color set to: red",
+        "9": "❯ /color blue",
+        "10": "  ⎿  Session color set to: blue",
+        "12": "❯ /color green",
+        "13": "  ⎿  Session color set to: green",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          9,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          12,
+          2,
+          15,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          13,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#16a34a"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#16a34a"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "yellow",
+      "input": {
+        "text": "/color yellow",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /color red",
+        "7": "  ⎿  Session color set to: red",
+        "9": "❯ /color blue",
+        "10": "  ⎿  Session color set to: blue",
+        "12": "❯ /color green",
+        "13": "  ⎿  Session color set to: green",
+        "15": "❯ /color yellow",
+        "16": "  ⎿  Session color set to: yellow",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          9,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          12,
+          2,
+          15,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          13,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          15,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          15,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          15,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          16,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#ca8a04"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#ca8a04"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "purple",
+      "input": {
+        "text": "/color purple",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /color red",
+        "7": "  ⎿  Session color set to: red",
+        "9": "❯ /color blue",
+        "10": "  ⎿  Session color set to: blue",
+        "12": "❯ /color green",
+        "13": "  ⎿  Session color set to: green",
+        "15": "❯ /color yellow",
+        "16": "  ⎿  Session color set to: yellow",
+        "18": "❯ /color purple",
+        "19": "  ⎿  Session color set to: purple",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          9,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          12,
+          2,
+          15,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          13,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          15,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          15,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          15,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          16,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          18,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          18,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          18,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          19,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#827dbd"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#827dbd"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "orange",
+      "input": {
+        "text": "/color orange",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /color red",
+        "7": "  ⎿  Session color set to: red",
+        "9": "❯ /color blue",
+        "10": "  ⎿  Session color set to: blue",
+        "12": "❯ /color green",
+        "13": "  ⎿  Session color set to: green",
+        "15": "❯ /color yellow",
+        "16": "  ⎿  Session color set to: yellow",
+        "18": "❯ /color purple",
+        "19": "  ⎿  Session color set to: purple",
+        "21": "❯ /color orange",
+        "22": "  ⎿  Session color set to: orange",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          9,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          12,
+          2,
+          15,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          13,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          15,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          15,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          15,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          16,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          18,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          18,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          18,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          19,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          21,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          21,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          21,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          22,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#d97757"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#d97757"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "pink",
+      "input": {
+        "text": "/color pink",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /color red",
+        "7": "  ⎿  Session color set to: red",
+        "9": "❯ /color blue",
+        "10": "  ⎿  Session color set to: blue",
+        "12": "❯ /color green",
+        "13": "  ⎿  Session color set to: green",
+        "15": "❯ /color yellow",
+        "16": "  ⎿  Session color set to: yellow",
+        "18": "❯ /color purple",
+        "19": "  ⎿  Session color set to: purple",
+        "21": "❯ /color orange",
+        "22": "  ⎿  Session color set to: orange",
+        "24": "❯ /color pink",
+        "25": "  ⎿  Session color set to: pink",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          9,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          12,
+          2,
+          15,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          13,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          15,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          15,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          15,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          16,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          18,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          18,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          18,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          19,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          21,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          21,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          21,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          22,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          24,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          24,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          24,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          25,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#c46686"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#c46686"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "cyan",
+      "input": {
+        "text": "/color cyan",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /color red",
+        "7": "  ⎿  Session color set to: red",
+        "9": "❯ /color blue",
+        "10": "  ⎿  Session color set to: blue",
+        "12": "❯ /color green",
+        "13": "  ⎿  Session color set to: green",
+        "15": "❯ /color yellow",
+        "16": "  ⎿  Session color set to: yellow",
+        "18": "❯ /color purple",
+        "19": "  ⎿  Session color set to: purple",
+        "21": "❯ /color orange",
+        "22": "  ⎿  Session color set to: orange",
+        "24": "❯ /color pink",
+        "25": "  ⎿  Session color set to: pink",
+        "27": "❯ /color cyan",
+        "28": "  ⎿  Session color set to: cyan",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          9,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          12,
+          2,
+          15,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          13,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          15,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          15,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          15,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          16,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          18,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          18,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          18,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          19,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          21,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          21,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          21,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          22,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          24,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          24,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          24,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          25,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          27,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          27,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          27,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          28,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#0891b2"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#0891b2"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "default",
+      "input": {
+        "text": "/color default",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /color red",
+        "7": "  ⎿  Session color set to: red",
+        "9": "❯ /color blue",
+        "10": "  ⎿  Session color set to: blue",
+        "12": "❯ /color green",
+        "13": "  ⎿  Session color set to: green",
+        "15": "❯ /color yellow",
+        "16": "  ⎿  Session color set to: yellow",
+        "18": "❯ /color purple",
+        "19": "  ⎿  Session color set to: purple",
+        "21": "❯ /color orange",
+        "22": "  ⎿  Session color set to: orange",
+        "24": "❯ /color pink",
+        "25": "  ⎿  Session color set to: pink",
+        "27": "❯ /color cyan",
+        "28": "  ⎿  Session color set to: cyan",
+        "30": "❯ /color default",
+        "31": "  ⎿  Session color reset to default",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          9,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          12,
+          2,
+          15,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          13,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          15,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          15,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          15,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          16,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          18,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          18,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          18,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          19,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          21,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          21,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          21,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          22,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          24,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          24,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          24,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          25,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          27,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          27,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          27,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          28,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          30,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          30,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          30,
+          2,
+          17,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          31,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    }
+  ],
+  "colorsSession": [
+    {
+      "type": "agent-color",
+      "agentColor": "red",
+      "sessionId": "{sessionId}"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args>red</command-args>"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<local-command-stdout>Session color set to: red</local-command-stdout>"
+    },
+    {
+      "type": "agent-color",
+      "agentColor": "blue",
+      "sessionId": "{sessionId}"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args>blue</command-args>"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<local-command-stdout>Session color set to: blue</local-command-stdout>"
+    },
+    {
+      "type": "agent-color",
+      "agentColor": "green",
+      "sessionId": "{sessionId}"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args>green</command-args>"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<local-command-stdout>Session color set to: green</local-command-stdout>"
+    },
+    {
+      "type": "agent-color",
+      "agentColor": "yellow",
+      "sessionId": "{sessionId}"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args>yellow</command-args>"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<local-command-stdout>Session color set to: yellow</local-command-stdout>"
+    },
+    {
+      "type": "agent-color",
+      "agentColor": "purple",
+      "sessionId": "{sessionId}"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args>purple</command-args>"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<local-command-stdout>Session color set to: purple</local-command-stdout>"
+    },
+    {
+      "type": "agent-color",
+      "agentColor": "orange",
+      "sessionId": "{sessionId}"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args>orange</command-args>"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<local-command-stdout>Session color set to: orange</local-command-stdout>"
+    },
+    {
+      "type": "agent-color",
+      "agentColor": "pink",
+      "sessionId": "{sessionId}"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args>pink</command-args>"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<local-command-stdout>Session color set to: pink</local-command-stdout>"
+    },
+    {
+      "type": "agent-color",
+      "agentColor": "cyan",
+      "sessionId": "{sessionId}"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args>cyan</command-args>"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<local-command-stdout>Session color set to: cyan</local-command-stdout>"
+    },
+    {
+      "type": "agent-color",
+      "agentColor": "default",
+      "sessionId": "{sessionId}"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args>default</command-args>"
+    },
+    {
+      "type": "system",
+      "subtype": "local_command",
+      "content": "<local-command-stdout>Session color reset to default</local-command-stdout>"
+    }
+  ],
+  "noArgument": [
+    {
+      "step": "noarg-1",
+      "input": {
+        "text": "/color",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /color",
+        "7": "  ⎿  Session color set to: red",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          9,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          35,
+          100,
+          118,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          39,
+          2,
+          51,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "noarg-2",
+      "input": {
+        "text": "/color",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /color",
+        "7": "  ⎿  Session color set to: red",
+        "9": "❯ /color",
+        "10": "  ⎿  Session color set to: orange",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          9,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          9,
+          2,
+          9,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#d97757"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#d97757"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "noarg-3",
+      "input": {
+        "text": "/color",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /color",
+        "7": "  ⎿  Session color set to: red",
+        "9": "❯ /color",
+        "10": "  ⎿  Session color set to: orange",
+        "12": "❯ /color",
+        "13": "  ⎿  Session color set to: blue",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          9,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          9,
+          2,
+          9,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          12,
+          2,
+          9,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          13,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#6a9bcc"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#6a9bcc"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    }
+  ],
+  "width": [
+    {
+      "step": "blue",
+      "input": {
+        "text": "/color blue",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /color blue",
+        "7": "  ⎿  Session color set to: blue",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          35,
+          100,
+          120,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#6a9bcc"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#6a9bcc"
+        ],
+        [
+          39,
+          2,
+          51,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "w80",
+      "input": {
+        "resize": {
+          "columns": 80,
+          "rows": 24
+        }
+      },
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /color blue",
+        "7": "  ⎿  Session color set to: blue",
+        "19": "                                                            ◐ medium · /effort",
+        "20": "{ruleFullWidth}",
+        "21": "❯ ",
+        "22": "{ruleFullWidth}",
+        "23": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          2,
+          14,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          19,
+          60,
+          80,
+          "fg=#999999"
+        ],
+        [
+          20,
+          0,
+          80,
+          "fg=#6a9bcc"
+        ],
+        [
+          21,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          22,
+          0,
+          80,
+          "fg=#6a9bcc"
+        ],
+        [
+          23,
+          2,
+          51,
+          "fg=#999999"
+        ]
+      ]
+    }
+  ],
+  "continue": {
+    "launch": [
+      {
+        "step": "green",
+        "input": {
+          "text": "/color green",
+          "keys": [
+            "Enter"
+          ],
+          "waitFor": "Session color"
+        },
+        "size": {
+          "columns": 120,
+          "rows": 40
+        },
+        "rows": {
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} {activeModelLabel} · {billingLabel}",
+          "3": "{logo} ~\\ws",
+          "6": "❯ /color green",
+          "7": "  ⎿  Session color set to: green",
+          "35": "                                                                                                    ◐ medium · /effort",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        "styles": [
+          [
+            1,
+            0,
+            2,
+            "fg=#d77757"
+          ],
+          [
+            1,
+            2,
+            8,
+            "fg=#d77757,bg=#000000"
+          ],
+          [
+            1,
+            11,
+            22,
+            "bold"
+          ],
+          [
+            1,
+            23,
+            31,
+            "fg=#999999"
+          ],
+          [
+            2,
+            0,
+            2,
+            "fg=#d77757"
+          ],
+          [
+            2,
+            2,
+            7,
+            "fg=#d77757,bg=#000000"
+          ],
+          [
+            2,
+            7,
+            11,
+            "fg=#d77757"
+          ],
+          [
+            2,
+            11,
+            39,
+            "fg=#999999"
+          ],
+          [
+            3,
+            0,
+            11,
+            "fg=#d77757"
+          ],
+          [
+            3,
+            11,
+            15,
+            "fg=#999999"
+          ],
+          [
+            6,
+            0,
+            1,
+            "fg=#999999,bg=#373737"
+          ],
+          [
+            6,
+            1,
+            2,
+            "bg=#373737"
+          ],
+          [
+            6,
+            2,
+            15,
+            "fg=#ffffff,bg=#373737"
+          ],
+          [
+            7,
+            0,
+            5,
+            "fg=#999999"
+          ],
+          [
+            35,
+            100,
+            120,
+            "fg=#999999"
+          ],
+          [
+            36,
+            0,
+            120,
+            "fg=#16a34a"
+          ],
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ],
+          [
+            38,
+            0,
+            120,
+            "fg=#16a34a"
+          ],
+          [
+            39,
+            2,
+            51,
+            "fg=#999999"
+          ]
+        ]
+      },
+      {
+        "step": "reply-1",
+        "input": {
+          "text": "Say it.",
+          "keys": [
+            "Enter"
+          ],
+          "waitFor": "COLOR_REPLY_1"
+        },
+        "size": {
+          "columns": 120,
+          "rows": 40
+        },
+        "rows": {
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} {activeModelLabel} · {billingLabel}",
+          "3": "{logo} ~\\ws",
+          "6": "❯ /color green",
+          "7": "  ⎿  Session color set to: green",
+          "9": "❯ Say it.",
+          "11": "● COLOR_REPLY_1",
+          "13": "✻ {verb} for 0s · done {clock}",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        "styles": [
+          [
+            1,
+            0,
+            2,
+            "fg=#d77757"
+          ],
+          [
+            1,
+            2,
+            8,
+            "fg=#d77757,bg=#000000"
+          ],
+          [
+            1,
+            11,
+            22,
+            "bold"
+          ],
+          [
+            1,
+            23,
+            31,
+            "fg=#999999"
+          ],
+          [
+            2,
+            0,
+            2,
+            "fg=#d77757"
+          ],
+          [
+            2,
+            2,
+            7,
+            "fg=#d77757,bg=#000000"
+          ],
+          [
+            2,
+            7,
+            11,
+            "fg=#d77757"
+          ],
+          [
+            2,
+            11,
+            39,
+            "fg=#999999"
+          ],
+          [
+            3,
+            0,
+            11,
+            "fg=#d77757"
+          ],
+          [
+            3,
+            11,
+            15,
+            "fg=#999999"
+          ],
+          [
+            6,
+            0,
+            1,
+            "fg=#999999,bg=#373737"
+          ],
+          [
+            6,
+            1,
+            2,
+            "bg=#373737"
+          ],
+          [
+            6,
+            2,
+            15,
+            "fg=#ffffff,bg=#373737"
+          ],
+          [
+            7,
+            0,
+            5,
+            "fg=#999999"
+          ],
+          [
+            9,
+            0,
+            2,
+            "fg=#999999,bg=#373737"
+          ],
+          [
+            9,
+            2,
+            120,
+            "fg=#ffffff,bg=#373737"
+          ],
+          [
+            11,
+            0,
+            1,
+            "fg=#ffffff"
+          ],
+          [
+            13,
+            0,
+            1,
+            "fg=#999999"
+          ],
+          [
+            13,
+            2,
+            32,
+            "fg=#999999"
+          ],
+          [
+            36,
+            0,
+            120,
+            "fg=#16a34a"
+          ],
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ],
+          [
+            38,
+            0,
+            120,
+            "fg=#16a34a"
+          ],
+          [
+            39,
+            2,
+            36,
+            "fg=#999999"
+          ]
+        ]
+      }
+    ],
+    "relaunch": {
+      "argv": [
+        "--continue"
+      ],
+      "shots": [
+        {
+          "step": "start",
+          "input": null,
+          "size": {
+            "columns": 120,
+            "rows": 40
+          },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws",
+            "6": "❯ /color green",
+            "7": "  ⎿  Session color set to: green",
+            "9": "❯ Say it.",
+            "11": "● COLOR_REPLY_1",
+            "13": "✻ {verb} for 0s · done {clock}",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "styles": [
+            [
+              1,
+              0,
+              2,
+              "fg=#d77757"
+            ],
+            [
+              1,
+              2,
+              8,
+              "fg=#d77757,bg=#000000"
+            ],
+            [
+              1,
+              11,
+              22,
+              "bold"
+            ],
+            [
+              1,
+              23,
+              31,
+              "fg=#999999"
+            ],
+            [
+              2,
+              0,
+              2,
+              "fg=#d77757"
+            ],
+            [
+              2,
+              2,
+              7,
+              "fg=#d77757,bg=#000000"
+            ],
+            [
+              2,
+              7,
+              11,
+              "fg=#d77757"
+            ],
+            [
+              2,
+              11,
+              39,
+              "fg=#999999"
+            ],
+            [
+              3,
+              0,
+              11,
+              "fg=#d77757"
+            ],
+            [
+              3,
+              11,
+              15,
+              "fg=#999999"
+            ],
+            [
+              6,
+              0,
+              2,
+              "fg=#999999,bg=#373737"
+            ],
+            [
+              6,
+              2,
+              15,
+              "fg=#ffffff,bg=#373737"
+            ],
+            [
+              7,
+              0,
+              5,
+              "fg=#999999"
+            ],
+            [
+              9,
+              0,
+              2,
+              "fg=#999999,bg=#373737"
+            ],
+            [
+              9,
+              2,
+              120,
+              "fg=#ffffff,bg=#373737"
+            ],
+            [
+              11,
+              0,
+              2,
+              "fg=#ffffff"
+            ],
+            [
+              13,
+              0,
+              32,
+              "fg=#999999"
+            ],
+            [
+              35,
+              100,
+              120,
+              "fg=#999999"
+            ],
+            [
+              36,
+              0,
+              120,
+              "fg=#16a34a"
+            ],
+            [
+              37,
+              2,
+              3,
+              "inverse"
+            ],
+            [
+              38,
+              0,
+              120,
+              "fg=#16a34a"
+            ],
+            [
+              39,
+              2,
+              51,
+              "fg=#999999"
+            ]
+          ]
+        },
+        {
+          "step": "reply-2",
+          "input": {
+            "text": "Say it.",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": "COLOR_REPLY_2"
+          },
+          "size": {
+            "columns": 120,
+            "rows": 40
+          },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws",
+            "6": "❯ /color green",
+            "7": "  ⎿  Session color set to: green",
+            "9": "❯ Say it.",
+            "11": "● COLOR_REPLY_1",
+            "13": "✻ {verb} for 0s · done {clock}",
+            "15": "❯ Say it.",
+            "17": "● COLOR_REPLY_2",
+            "19": "✻ {verb} for 0s · done {clock}",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "styles": [
+            [
+              1,
+              0,
+              2,
+              "fg=#d77757"
+            ],
+            [
+              1,
+              2,
+              8,
+              "fg=#d77757,bg=#000000"
+            ],
+            [
+              1,
+              11,
+              22,
+              "bold"
+            ],
+            [
+              1,
+              23,
+              31,
+              "fg=#999999"
+            ],
+            [
+              2,
+              0,
+              2,
+              "fg=#d77757"
+            ],
+            [
+              2,
+              2,
+              7,
+              "fg=#d77757,bg=#000000"
+            ],
+            [
+              2,
+              7,
+              11,
+              "fg=#d77757"
+            ],
+            [
+              2,
+              11,
+              39,
+              "fg=#999999"
+            ],
+            [
+              3,
+              0,
+              11,
+              "fg=#d77757"
+            ],
+            [
+              3,
+              11,
+              15,
+              "fg=#999999"
+            ],
+            [
+              6,
+              0,
+              2,
+              "fg=#999999,bg=#373737"
+            ],
+            [
+              6,
+              2,
+              15,
+              "fg=#ffffff,bg=#373737"
+            ],
+            [
+              7,
+              0,
+              5,
+              "fg=#999999"
+            ],
+            [
+              9,
+              0,
+              2,
+              "fg=#999999,bg=#373737"
+            ],
+            [
+              9,
+              2,
+              120,
+              "fg=#ffffff,bg=#373737"
+            ],
+            [
+              11,
+              0,
+              2,
+              "fg=#ffffff"
+            ],
+            [
+              13,
+              0,
+              32,
+              "fg=#999999"
+            ],
+            [
+              15,
+              0,
+              2,
+              "fg=#999999,bg=#373737"
+            ],
+            [
+              15,
+              2,
+              120,
+              "fg=#ffffff,bg=#373737"
+            ],
+            [
+              17,
+              0,
+              1,
+              "fg=#ffffff"
+            ],
+            [
+              19,
+              0,
+              1,
+              "fg=#999999"
+            ],
+            [
+              19,
+              2,
+              33,
+              "fg=#999999"
+            ],
+            [
+              35,
+              100,
+              120,
+              "fg=#999999"
+            ],
+            [
+              36,
+              0,
+              120,
+              "fg=#16a34a"
+            ],
+            [
+              37,
+              2,
+              3,
+              "inverse"
+            ],
+            [
+              38,
+              0,
+              120,
+              "fg=#16a34a"
+            ],
+            [
+              39,
+              2,
+              51,
+              "fg=#999999"
+            ]
+          ]
+        }
+      ]
+    },
+    "sessionAfterLaunch": [
+      {
+        "type": "agent-color",
+        "agentColor": "green",
+        "sessionId": "{sessionId}"
+      },
+      {
+        "type": "system",
+        "subtype": "local_command",
+        "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args>green</command-args>"
+      },
+      {
+        "type": "system",
+        "subtype": "local_command",
+        "content": "<local-command-stdout>Session color set to: green</local-command-stdout>"
+      },
+      {
+        "type": "user",
+        "text": "Say it."
+      },
+      {
+        "type": "assistant",
+        "text": "COLOR_REPLY_1"
+      },
+      {
+        "type": "agent-color",
+        "agentColor": "green",
+        "sessionId": "{sessionId}"
+      }
+    ],
+    "sessionAfterRelaunch": [
+      {
+        "type": "agent-color",
+        "agentColor": "green",
+        "sessionId": "{sessionId}"
+      },
+      {
+        "type": "system",
+        "subtype": "local_command",
+        "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args>green</command-args>"
+      },
+      {
+        "type": "system",
+        "subtype": "local_command",
+        "content": "<local-command-stdout>Session color set to: green</local-command-stdout>"
+      },
+      {
+        "type": "user",
+        "text": "Say it."
+      },
+      {
+        "type": "assistant",
+        "text": "COLOR_REPLY_1"
+      },
+      {
+        "type": "agent-color",
+        "agentColor": "green",
+        "sessionId": "{sessionId}"
+      },
+      {
+        "type": "user",
+        "text": "Say it."
+      },
+      {
+        "type": "assistant",
+        "text": "COLOR_REPLY_2"
+      }
+    ]
+  },
+  "metadataReappend": {
+    "note": "The type of every record of the Session file, in order (system records with their subtype, agent-color records with their colour, attachments with their kind), for the cases that show when the comparator writes agent-color again together with mode, permission-mode and atis-latch.",
+    "turnFirst": {
+      "steps": [
+        "prompt",
+        "/color green",
+        "prompt"
+      ],
+      "records": [
+        "mode",
+        "permission-mode",
+        "atis-latch",
+        "api-request-route",
+        "file-history-snapshot",
+        "user",
+        "attachment:environment",
+        "attachment:model",
+        "attachment:deferred_tools_delta",
+        "attachment:agent_listing_delta",
+        "attachment:skill_listing",
+        "attachment:session_context",
+        "attachment:date",
+        "attachment:remote_session_change",
+        "attachment:prompt_snapshot",
+        "api-request-shape",
+        "api-request-blob",
+        "api-request-blob",
+        "api-request",
+        "assistant",
+        "attachment:prompt_snapshot",
+        "system:turn_duration",
+        "last-prompt",
+        "mode",
+        "permission-mode",
+        "atis-latch",
+        "api-request-route",
+        "agent-color:green",
+        "system:local_command",
+        "system:local_command",
+        "file-history-snapshot",
+        "user",
+        "api-request-blob",
+        "api-request",
+        "assistant",
+        "system:turn_duration",
+        "cost-state",
+        "last-prompt",
+        "api-request-route",
+        "cost-state"
+      ]
+    },
+    "twoTurns": {
+      "steps": [
+        "/color green",
+        "prompt",
+        "prompt"
+      ],
+      "records": [
+        "agent-color:green",
+        "mode",
+        "permission-mode",
+        "system:local_command",
+        "system:local_command",
+        "file-history-snapshot",
+        "api-request-route",
+        "atis-latch",
+        "user",
+        "attachment:environment",
+        "attachment:model",
+        "attachment:deferred_tools_delta",
+        "attachment:agent_listing_delta",
+        "attachment:skill_listing",
+        "attachment:session_context",
+        "attachment:date",
+        "attachment:remote_session_change",
+        "attachment:prompt_snapshot",
+        "api-request-shape",
+        "api-request-blob",
+        "api-request-blob",
+        "api-request",
+        "assistant",
+        "attachment:prompt_snapshot",
+        "system:turn_duration",
+        "last-prompt",
+        "agent-color:green",
+        "mode",
+        "permission-mode",
+        "atis-latch",
+        "api-request-route",
+        "file-history-snapshot",
+        "user",
+        "api-request",
+        "assistant",
+        "system:turn_duration",
+        "cost-state",
+        "last-prompt",
+        "api-request-route",
+        "cost-state"
+      ]
+    },
+    "defaultTurn": {
+      "steps": [
+        "/color red",
+        "/color default",
+        "prompt"
+      ],
+      "records": [
+        "agent-color:red",
+        "mode",
+        "permission-mode",
+        "system:local_command",
+        "system:local_command",
+        "agent-color:default",
+        "system:local_command",
+        "system:local_command",
+        "file-history-snapshot",
+        "api-request-route",
+        "atis-latch",
+        "user",
+        "attachment:environment",
+        "attachment:model",
+        "attachment:deferred_tools_delta",
+        "attachment:agent_listing_delta",
+        "attachment:skill_listing",
+        "attachment:session_context",
+        "attachment:date",
+        "attachment:remote_session_change",
+        "attachment:prompt_snapshot",
+        "api-request-shape",
+        "api-request-blob",
+        "api-request-blob",
+        "api-request",
+        "last-prompt",
+        "agent-color:default",
+        "mode",
+        "permission-mode",
+        "atis-latch",
+        "api-request-route",
+        "assistant",
+        "attachment:prompt_snapshot",
+        "system:turn_duration",
+        "last-prompt",
+        "agent-color:default",
+        "mode",
+        "permission-mode",
+        "atis-latch",
+        "api-request-route",
+        "cost-state",
+        "cost-state"
+      ]
+    }
+  },
+  "barByTheme": {
+    "light": {
+      "start": "fg=#8a8a8a",
+      "red": "fg=#dc2626",
+      "blue": "fg=#6a9bcc",
+      "green": "fg=#16a34a",
+      "yellow": "fg=#ca8a04",
+      "purple": "fg=#827dbd",
+      "orange": "fg=#d97757",
+      "pink": "fg=#c46686",
+      "cyan": "fg=#0891b2",
+      "default": "fg=#8a8a8a"
+    },
+    "dark-daltonized": {
+      "start": "fg=#888888",
+      "red": "fg=#ff6666",
+      "blue": "fg=#66b2ff",
+      "green": "fg=#66ff66",
+      "yellow": "fg=#ffff66",
+      "purple": "fg=#b266ff",
+      "orange": "fg=#ffb266",
+      "pink": "fg=#ff99cc",
+      "cyan": "fg=#66cccc",
+      "default": "fg=#888888"
+    },
+    "light-daltonized": {
+      "start": "fg=#8a8a8a",
+      "red": "fg=#cc0000",
+      "blue": "fg=#0066cc",
+      "green": "fg=#00cc00",
+      "yellow": "fg=#ffcc00",
+      "purple": "fg=#800080",
+      "orange": "fg=#ff8000",
+      "pink": "fg=#ff66b2",
+      "cyan": "fg=#00b2b2",
+      "default": "fg=#8a8a8a"
+    },
+    "dark-ansi": {
+      "start": "fg=7",
+      "red": "fg=9",
+      "blue": "fg=12",
+      "green": "fg=10",
+      "yellow": "fg=11",
+      "purple": "fg=13",
+      "orange": "fg=9",
+      "pink": "fg=13",
+      "cyan": "fg=14",
+      "default": "fg=7"
+    },
+    "light-ansi": {
+      "start": "fg=7",
+      "red": "fg=1",
+      "blue": "fg=4",
+      "green": "fg=2",
+      "yellow": "fg=3",
+      "purple": "fg=5",
+      "orange": "fg=9",
+      "pink": "fg=13",
+      "cyan": "fg=6",
+      "default": "fg=7"
+    },
+    "auto": {
+      "start": "fg=#888888",
+      "red": "fg=#dc2626",
+      "blue": "fg=#6a9bcc",
+      "green": "fg=#16a34a",
+      "yellow": "fg=#ca8a04",
+      "purple": "fg=#827dbd",
+      "orange": "fg=#d97757",
+      "pink": "fg=#c46686",
+      "cyan": "fg=#0891b2",
+      "default": "fg=#888888"
+    }
+  },
+  "noColor": {
+    "start": "",
+    "red": "",
+    "notice": "  ⎿  Session color set to: red"
+  },
+  "normalizations": [
+    "Rows and columns are zero-based. rows lists the non-blank rows with trailing spaces removed; a row not listed is blank. {logo} is the mark with the space after it, {productName}, {version}, {activeModelLabel} and {billingLabel} are the comparator's identity spans on header rows 1 and 2, {ruleFullWidth} is a row of '─' as wide as the screen, and the completion row's verb and clock are {verb} and {clock}. The composer prompt is '❯' and U+00A0.",
+    "styles are [row, first column, exclusive end, attributes] as the harness captured them: fg= and bg= a palette index or #rrggbb, and bold, dim and inverse. A cell with no attribute is not listed.",
+    "barByTheme gives the attributes of the composer's upper rule (row 36) at the start and after each /color, one launch per theme; the lower rule (row 38) carried the same attributes in every snapshot. noColor gives the same with NO_COLOR=1 ('' is no attribute).",
+    "A Session file is listed by its agent-color records (sessionId written {sessionId}, the Session's id, which is the file's name), its local_command system records (content only) and its user and assistant messages (text only), in file order; its other records (mode, permission-mode, attachments, requests, cost-state, last-prompt and others) are left out.",
+    "metadataReappend: besides the agent-color record each /color writes before its local_command records, the comparator writes agent-color again (with mode, permission-mode and atis-latch) at moments that differ between runs of the same steps (after the first Turn's last-prompt in twoTurns, also between the prompt and the reply in defaultTurn); never during the --continue relaunch.",
+    "noArgument's three colours were drawn at random by the comparator; another run draws others."
+  ],
+  "coverage": "One run per case. Recorded: /color with each of the eight names and default in one launch under the auto theme (dark on conhost), and the same list under light, dark-daltonized, light-daltonized, dark-ansi and light-ansi (bar attributes only); /color with no argument three times; /color blue then a resize to 80x24; /color green, a second Turn, and a relaunch with --continue, with the Session file after each launch; /color red under NO_COLOR=1; the Session file's record types for a Turn before /color, two Turns after it, and /color red then default before a Turn. Not recorded: an unknown name (fixtures/discovery/argument-commands.json has it), /color during a running Turn, /clear or /resume after /color, the dark theme set explicitly, a custom theme, the classic renderer, a colour set for a sub-agent or a team member (F12), the colour saved to a cloud Session (ADR 0076), Windows Terminal itself."
+}

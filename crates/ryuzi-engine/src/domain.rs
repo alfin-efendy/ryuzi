@@ -4,7 +4,8 @@
 //! naming a plugin's contributions and deciding whether it loads, of
 //! whether an Action may run, of the context a request carries and the instruction files' text,
 //! of a file change's line diff, of checking structured output against its JSON Schema, of
-//! reading a Session back from its journal, and of what a shell command did to a Git repository.
+//! reading a Session back from its journal, of what a shell command did to a Git repository, and
+//! of the terminal the shell runs in and what `/terminal-setup` does there.
 
 pub mod action;
 pub mod agent;
@@ -25,6 +26,7 @@ pub mod retry;
 pub mod rewind;
 pub mod secret;
 pub mod session;
+pub mod terminal;
 pub mod turn;
 pub mod vcs;
 pub mod workspace;

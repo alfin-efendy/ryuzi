@@ -491,7 +491,11 @@ impl Running {
                         rows.extend(call.done(change, Some(usage)));
                     }
                 }
-                transcript.push(Entry::Rows(rows));
+                transcript.push(if !failed && change.is_some() {
+                    Entry::SuccessfulCall(rows)
+                } else {
+                    Entry::Rows(rows)
+                });
                 self.call = None;
                 return;
             }
@@ -551,7 +555,7 @@ impl Running {
                     .unwrap_or(content);
                 let row = format!("  ⎿ \u{a0}{}", web_permission_text(error, false));
                 match transcript.last_mut() {
-                    Some(Entry::Rows(rows)) => rows.push(row),
+                    Some(Entry::Rows(rows) | Entry::SuccessfulCall(rows)) => rows.push(row),
                     _ => transcript.push(Entry::Rows(vec![row])),
                 }
                 self.call = None;
@@ -571,7 +575,7 @@ impl Running {
                     1 => "Did 1 search".to_owned(),
                     n => format!("Did {n} searches"),
                 };
-                transcript.push(Entry::Rows(vec![
+                transcript.push(Entry::SuccessfulCall(vec![
                     format!("● {}", call.web_title()),
                     format!("  ⎿ \u{a0}{status}"),
                 ]));
@@ -586,7 +590,7 @@ impl Running {
                 }
             }
             Report::Fetched { receipt, .. } => {
-                transcript.push(Entry::Rows(vec![
+                transcript.push(Entry::SuccessfulCall(vec![
                     format!("● {}", call.web_title()),
                     format!(
                         "  ⎿ \u{a0}Received {} bytes ({})",
@@ -1177,7 +1181,7 @@ impl Call {
     /// (fixtures/authorization/grep-glob-default-mode-120x40.json, inside).
     pub(super) fn record_run(&self, transcript: &mut Vec<Entry>) {
         if let ("Skill", Some(name), false) = (self.tool.as_str(), &self.skill, self.failed) {
-            transcript.push(Entry::Rows(vec![
+            transcript.push(Entry::SuccessfulCall(vec![
                 format!("● Skill({name})"),
                 "  ⎿ \u{a0}Loaded skill".into(),
             ]));

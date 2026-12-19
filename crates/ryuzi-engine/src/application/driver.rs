@@ -662,7 +662,7 @@ impl SessionHooks {
     /// client submits the prompt's Turn, as print mode runs them (D54): every hook gets
     /// `prompt_id` and the Session's `transcript`, until `interrupt` stops them, and `progress`
     /// gets what each reports as it runs. The context the prompt carries comes back, and the
-    /// Session keeps it for the Turn submitted with [`Turn::prompt_hooks_ran`], which records it
+    /// Session keeps it for the Turn submitted with [`Submission::prompt_hooks_ran`], which records it
     /// after the prompt.
     pub fn prompt_submit(
         &self,
@@ -858,8 +858,7 @@ pub struct Environment {
 /// One Turn as the client submits it: the `Outgoing` pinned at submit, the prompt the
 /// UserPromptSubmit hooks see (none for a background command's notification, which runs no
 /// UserPromptSubmit or Stop hooks), the prompt as the journal records it with the Session's
-/// mode and the files its mentions attached, the Session's locked Actions with the Turn's
-/// hooks, or none, the Session's journal, the Turn's worker log and its limits.
+/// mode and the files its mentions attached, the Turn's hooks, worker log and limits.
 /// `prompt_hooks_ran` says that the client ran the prompt's UserPromptSubmit hooks itself
 /// ([`SessionHooks::prompt_submit`]) and put their context into the Turn's request: the Turn
 /// runs them no more and records that context after the prompt (D54). `interrupt` is the
@@ -867,7 +866,7 @@ pub struct Environment {
 /// (D57): the Turn's request, its tool work and its hooks stop by it, and its results stay open,
 /// so that a call it stops still records its result. Without it the handle makes the Turn one of
 /// its own, which the handle's interrupt sets ([`Handle::interrupt`]).
-pub struct Turn<E: Effects> {
+pub struct Submission {
     pub options: Options,
     pub outgoing: Outgoing,
     pub prompt: Option<String>,
@@ -876,23 +875,29 @@ pub struct Turn<E: Effects> {
     pub recorded: Message,
     pub mode: Mode,
     pub attached: Vec<Attachment>,
-    pub actions: Option<(SharedActions<E>, Option<TurnHooks>)>,
-    pub journal: Option<SharedRecorder>,
+    pub hooks: Option<TurnHooks>,
     pub log: Arc<Mutex<TurnLog>>,
+}
+
+/// Capture the Session at submit. A later journal switch must not redirect a queued or
+/// interrupted Turn's records.
+struct Turn<E: Effects> {
+    input: Submission,
+    actions: Option<SharedActions<E>>,
+    journal: Option<SharedRecorder>,
 }
 
 impl<E: Effects> Turn<E> {
     /// Whether the Turn confirms its prompt's record before it sends anything: with a journal,
     /// or with UserPromptSubmit hooks to run.
-    pub fn confirms_record(&self) -> bool {
+    fn confirms_record(&self) -> bool {
         self.journal.is_some() || self.submitted().is_some()
     }
 
     fn submitted(&self) -> Option<&str> {
-        self.actions
-            .as_ref()
-            .and_then(|(_, hooks)| hooks.as_ref())
-            .and(self.prompt.as_deref())
+        self.actions.as_ref()?;
+        self.input.hooks.as_ref()?;
+        self.input.prompt.as_deref()
     }
 }
 
@@ -925,23 +930,24 @@ fn run<E: Effects>(
     let submitted = turn.submitted().map(str::to_owned);
     // A Turn that stops by the client's own interrupt (D57) stops its hooks by it too, and keeps
     // its results open: a call it stops records its result as any other.
-    let client_interrupt = turn.interrupt.is_some();
+    let client_interrupt = turn.input.interrupt.is_some();
     let hooks_stop = match client_interrupt {
         true => ended.clone(),
         false => stop.hooks().clone(),
     };
-    let Turn {
+    let Submission {
         options,
         mut outgoing,
         prompt_hooks_ran,
         recorded,
         mode,
         attached,
-        mut actions,
-        journal,
+        hooks,
         log: worker_log,
         ..
-    } = turn;
+    } = turn.input;
+    let mut actions = turn.actions.map(|actions| (actions, hooks));
+    let journal = turn.journal;
     // An interrupted Turn may finish while its replacement has a different budget.
     // Share the total, but apply this Turn's limit on every access.
     let spending = || {
@@ -1956,13 +1962,15 @@ fn tool_rounds<E: Effects>(
 
 /// A Session's Turn driver: the owner thread that starts every Turn of the Session, one after
 /// another, and what the client reaches of the Turn that runs. The client submits a Turn with its
-/// pinned `Outgoing` and reads that Turn's events from the channel [`Handle::submit`] gives;
+/// pinned `Outgoing` and reads that Turn's events from the channel [`Handle::submit_prompt`] gives;
 /// each question carries its own reply channel. The client interrupts the running Turn through
 /// the handle or through an [`InterruptToken`] taken from it. A Turn the client interrupts
 /// finishes on a thread of its own: the owner thread's role passes to a new thread, which starts
 /// the next Turn at once (D53). Dropping the handle ends the owner thread once the running Turn
 /// stops; no Turn queued behind it runs.
-pub struct Handle<E: Effects + Send + 'static> {
+pub struct Handle<E: Effects> {
+    pub(super) actions: Option<SharedActions<E>>,
+    pub(super) journal: Option<SharedRecorder>,
     turns: Option<Sender<Queued<E>>>,
     owner: Arc<Owner<E>>,
     shared: Arc<Mutex<Shared>>,
@@ -2171,19 +2179,35 @@ impl<E: Effects + Send + 'static> Handle<E> {
         let first = owner.clone();
         std::thread::spawn(move || own(first));
         Self {
+            actions: None,
+            journal: None,
             turns: Some(turns),
             owner,
             shared: Arc::default(),
         }
     }
 
-    /// Submits `turn`, which the owner thread starts once the Turn before it has ended or was
-    /// interrupted: its events come on the channel this gives. The Turn stops by the client's own
-    /// interrupt when it has one ([`Turn::interrupt`]), otherwise by one of its own.
-    pub fn submit(&mut self, turn: Turn<E>) -> Submitted {
+    /// A test client can build a conversation without going through Session assembly.
+    #[cfg(feature = "testing")]
+    pub fn set_test_actions(&mut self, actions: SharedActions<E>) {
+        self.actions = Some(actions);
+    }
+
+    /// Queue a prompt or notification with the Session's current Actions and journal. The owner
+    /// starts it once the previous Turn ends or is interrupted. The returned channel carries its
+    /// events. A client can supply its own interrupt through [`Submission::interrupt`].
+    pub fn submit_prompt(&mut self, input: Submission) -> Submitted {
+        self.submit(Turn {
+            input,
+            actions: self.actions.clone(),
+            journal: self.journal.clone(),
+        })
+    }
+
+    fn submit(&mut self, turn: Turn<E>) -> Submitted {
         let (events, received) = mpsc::channel();
         let (ready, first) = mpsc::channel();
-        let interrupt = turn.interrupt.clone().unwrap_or_default();
+        let interrupt = turn.input.interrupt.clone().unwrap_or_default();
         let cancel = Cancel::with_interrupt(interrupt.clone());
         let phase = Arc::new(Mutex::new(Phase::Queued));
         let ended = Arc::new(AtomicBool::new(false));
@@ -2191,7 +2215,7 @@ impl<E: Effects + Send + 'static> Handle<E> {
         let current = Current {
             interrupt: interrupt.clone(),
             cancel: cancel.clone(),
-            log: turn.log.clone(),
+            log: turn.input.log.clone(),
             first: turn
                 .confirms_record()
                 .then(|| Arc::new(Mutex::new(Confirmation::Waiting(first)))),
@@ -2309,7 +2333,7 @@ impl<E: Effects + Send + 'static> Handle<E> {
     }
 }
 
-impl<E: Effects + Send + 'static> Drop for Handle<E> {
+impl<E: Effects> Drop for Handle<E> {
     fn drop(&mut self) {
         self.owner.closed.store(true, Ordering::SeqCst);
         self.turns = None;

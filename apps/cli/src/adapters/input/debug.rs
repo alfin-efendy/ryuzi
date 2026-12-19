@@ -4,17 +4,15 @@
 //! the `--debug-file` path, else to `RYUZI_DEBUG_LOGS_DIR`, else to `<profile>/debug/<Session
 //! ID>.txt`, or to stderr with `-d2e`; never to stdout. A `--debug=<filter>` keeps the messages
 //! whose categories it names, and the file is made with the first line kept once the run passed
-//! its input checks, with a `latest` link beside it.
+//! its input checks, with a `latest` link beside it ([`debug_log`] writes them).
 
-use std::fs::{self, File, OpenOptions};
-use std::io::Write;
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, TryLockError};
 
 use regex::Regex;
 
-use crate::adapters::output::{history, process, profile};
+use crate::adapters::output::debug_log::{self, Sink};
+use crate::adapters::output::{process, profile};
 
 pub mod command;
 
@@ -156,111 +154,14 @@ pub(super) fn truthy(value: Option<String>) -> bool {
     })
 }
 
-/// Where the lines go.
-enum Sink {
-    Stderr,
-    Path(PathBuf),
-    /// `<profile>/debug/<Session ID>.txt`, held until the Session is known.
-    Session(PathBuf, Option<String>),
-}
-
-struct Log {
+/// Which lines the log keeps: those its filter keeps, at its lowest level or above.
+struct Rules {
     filter: Option<Filter>,
     lowest: Level,
-    sink: Sink,
-    held: Vec<String>,
-    /// Whether the run passed its input checks. Until then the lines for a file are held, so
-    /// that an input error leaves no file behind (ADR 0045).
-    proceeding: bool,
-    /// The open file, or `Err` once opening or writing it failed.
-    file: Option<Result<File, ()>>,
 }
 
-impl Log {
-    fn write(&mut self, line: String) {
-        let path = match &self.sink {
-            Sink::Stderr => {
-                let _ = std::io::stderr().write_all(line.as_bytes());
-                return;
-            }
-            _ if !self.proceeding => {
-                self.held.push(line);
-                return;
-            }
-            Sink::Path(path) => path.clone(),
-            Sink::Session(_, None) => {
-                self.held.push(line);
-                return;
-            }
-            Sink::Session(dir, Some(id)) => dir.join(format!("{id}.txt")),
-        };
-        let Ok(file) = self.file.get_or_insert_with(|| open(&path)) else {
-            return;
-        };
-        if file.write_all(line.as_bytes()).is_err() {
-            self.file = Some(Err(()));
-        }
-    }
-
-    /// Writes the held lines, when they can be.
-    fn flush(&mut self) {
-        if self.proceeding {
-            for line in std::mem::take(&mut self.held) {
-                self.write(line);
-            }
-        }
-    }
-
-    fn name(&mut self, session: &str) {
-        if let Sink::Session(_, id @ None) = &mut self.sink {
-            *id = Some(session.to_owned());
-            self.flush();
-        }
-    }
-}
-
-/// Opens the log at `path` for appending, making its folder, and points `latest` beside it at
-/// it. The comparator silently drops log file failures, including directory creation failures.
-fn open(path: &Path) -> Result<File, ()> {
-    let opened = match path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-        Some(dir) => fs::create_dir_all(dir),
-        None => Ok(()),
-    }
-    .and_then(|()| OpenOptions::new().create(true).append(true).open(path));
-    match opened {
-        Ok(file) => {
-            link_latest(path);
-            Ok(file)
-        }
-        Err(_) => Err(()),
-    }
-}
-
-/// Points the link `latest` beside the log at the log's absolute path, as the comparator does
-/// when its first line lands: a link already there is replaced, a log named `latest` gets none,
-/// and a link that cannot be made (a symbolic link may need a right the process lacks) is left
-/// out without a word.
-fn link_latest(log: &Path) {
-    let Ok(log) = std::path::absolute(log) else {
-        return;
-    };
-    let (Some(dir), Some(name)) = (log.parent(), log.file_name()) else {
-        return;
-    };
-    if name.eq_ignore_ascii_case("latest") {
-        return;
-    }
-    let link = dir.join("latest");
-    if fs::symlink_metadata(&link).is_ok_and(|meta| meta.file_type().is_symlink()) {
-        let _ = fs::remove_file(&link);
-    }
-    #[cfg(windows)]
-    let _ = std::os::windows::fs::symlink_file(&log, &link);
-    #[cfg(unix)]
-    let _ = std::os::unix::fs::symlink(&log, &link);
-}
-
-static LOG: Mutex<Option<Log>> = Mutex::new(None);
+/// The rules of the log that is on.
+static RULES: Mutex<Option<Rules>> = Mutex::new(None);
 
 /// The Turns started in this process.
 static TURNS: AtomicUsize = AtomicUsize::new(0);
@@ -271,13 +172,8 @@ pub struct Started;
 
 impl Drop for Started {
     fn drop(&mut self) {
-        let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(log) = log.as_mut() {
-            if log.proceeding && !log.held.is_empty() {
-                log.name(&history::new_session_id());
-            }
-        }
-        *log = None;
+        *RULES.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        debug_log::end();
     }
 }
 
@@ -302,38 +198,30 @@ pub fn start(options: &Options, var: impl Fn(&str) -> Option<String>) -> Started
         (_, Some(path), _) => Sink::Path(path.into()),
         (_, None, Some(path)) if !path.is_empty() => Sink::Path(path.into()),
         _ => match profile::data_dir() {
-            Some(dir) => Sink::Session(dir.join("debug"), None),
+            Some(dir) => Sink::Session(dir.join("debug")),
             None => return Started,
         },
     };
-    let log = Log {
+    let rules = Rules {
         filter: options.filter.as_deref().and_then(parse_filter),
         lowest: var("RYUZI_DEBUG_LOG_LEVEL")
             .as_deref()
             .and_then(Level::parse)
             .unwrap_or(Level::Debug),
-        sink,
-        held: Vec::new(),
-        proceeding: false,
-        file: None,
     };
-    *LOG.lock().unwrap_or_else(|e| e.into_inner()) = Some(log);
+    *RULES.lock().unwrap_or_else(|e| e.into_inner()) = Some(rules);
+    debug_log::start(sink);
     Started
 }
 
 /// The run passed its input checks: the held lines and the next ones may go to their file.
 pub fn proceed() {
-    if let Some(log) = LOG.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        log.proceeding = true;
-        log.flush();
-    }
+    debug_log::proceed();
 }
 
 /// Names the Session whose file the held lines and the next ones go to.
 pub fn session(id: &str) {
-    if let Some(log) = LOG.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        log.name(id);
-    }
+    debug_log::session(id);
 }
 
 /// Writes the start of the run's next Turn, and gives its number for [`turn_end`].
@@ -351,32 +239,34 @@ pub fn turn_end(turn: usize) {
 /// Writes `message` at `level` when the log is on, the level is not below the lowest and the
 /// filter keeps it.
 pub fn log(level: Level, message: &str) {
-    write(
-        LOG.lock().unwrap_or_else(|e| e.into_inner()),
-        level,
-        message,
-    );
+    let rules = RULES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(line) = line(rules, level, message) {
+        debug_log::write(line);
+    }
 }
 
 /// Like [`log`], without waiting for the log: a panic hook may run on the thread that holds it,
 /// so the message is dropped when the log is busy.
 pub fn try_log(level: Level, message: &str) {
-    match LOG.try_lock() {
-        Ok(log) => write(log, level, message),
-        Err(std::sync::TryLockError::Poisoned(e)) => write(e.into_inner(), level, message),
-        Err(std::sync::TryLockError::WouldBlock) => {}
+    let rules = match RULES.try_lock() {
+        Ok(rules) => rules,
+        Err(TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(TryLockError::WouldBlock) => return,
+    };
+    if let Some(line) = line(rules, level, message) {
+        debug_log::try_write(line);
     }
 }
 
-fn write(mut log: std::sync::MutexGuard<'_, Option<Log>>, level: Level, message: &str) {
-    let Some(log) = log.as_mut() else {
-        return;
-    };
-    if level < log.lowest || !keeps(log.filter.as_ref(), message) {
-        return;
+/// The line of `message` at `level` when the log is on, the level is not below the lowest and
+/// the filter keeps it.
+fn line(rules: MutexGuard<'_, Option<Rules>>, level: Level, message: &str) -> Option<String> {
+    let rules = rules.as_ref()?;
+    if level < rules.lowest || !keeps(rules.filter.as_ref(), message) {
+        return None;
     }
     let time = process::iso_time(process::now_ms());
-    log.write(format!("{time} [{}] {message}\n", level.name()));
+    Some(format!("{time} [{}] {message}\n", level.name()))
 }
 
 #[cfg(test)]

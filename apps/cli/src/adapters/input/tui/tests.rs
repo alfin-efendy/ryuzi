@@ -26,7 +26,7 @@ use super::shell::{
 use super::skills::Skills;
 use super::tool_hooks::ToolHooks;
 use super::*;
-use crate::adapters::input::session::{Opened, Opener};
+use crate::adapters::input::session::Opened;
 use crate::adapters::output::credentials::tests::Scrambling;
 use crate::adapters::output::credentials::{self, Memory, Protected};
 use crate::adapters::output::journal::{Entrypoint, Writer};
@@ -480,6 +480,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         panel_scroll: 0,
         list_start: None,
         boot,
+        status: None,
     }
 }
 
@@ -5668,13 +5669,13 @@ fn resume_mode_measurements() {
     use ModeOpening::{Launch, Picker};
     let uuid = "11111111-1111-4111-8111-111111111111";
     let id = cli::Reopen::Resume(uuid.into());
-    let resume = Launch(Opener::Shell, &id);
-    let continue_session = Launch(Opener::Shell, &cli::Reopen::Continue);
+    let resume = Launch(Entrypoint::Shell, &id);
+    let continue_session = Launch(Entrypoint::Shell, &cli::Reopen::Continue);
     let fork_id = cli::Reopen::Fork {
         source: Box::new(id.clone()),
         id: None,
     };
-    let fork = Launch(Opener::Shell, &fork_id);
+    let fork = Launch(Entrypoint::Shell, &fork_id);
     let continue_fork = cli::Reopen::Fork {
         source: Box::new(cli::Reopen::Continue),
         id: None,
@@ -5683,8 +5684,8 @@ fn resume_mode_measurements() {
         source: Box::new(id.clone()),
         id: Some("22222222-2222-4222-8222-222222222222".into()),
     };
-    let print = Launch(Opener::Print, &id);
-    let fork_latest = Launch(Opener::Shell, &continue_fork);
+    let print = Launch(Entrypoint::Print, &id);
+    let fork_latest = Launch(Entrypoint::Shell, &continue_fork);
     let named_continue = cli::Reopen::Fork {
         source: Box::new(cli::Reopen::Continue),
         id: Some(uuid.into()),
@@ -5734,8 +5735,8 @@ fn resume_mode_measurements() {
         ("continue-fork-dontAsk", Some(A), Some(N), None, fork_latest, N),
         ("continue-fork-bypass", Some(A), Some(B), None, fork_latest, B),
         ("continue-fork-option", Some(A), None, Some(D), fork_latest, D),
-        ("named-continue-fork", Some(A), None, None, Launch(Opener::Shell, &named_continue), D),
-        ("named-fork", Some(A), None, None, Launch(Opener::Shell, &named_fork), D),
+        ("named-continue-fork", Some(A), None, None, Launch(Entrypoint::Shell, &named_continue), D),
+        ("named-fork", Some(A), None, None, Launch(Entrypoint::Shell, &named_fork), D),
         ("fork-accept", Some(P), Some(A), None, fork, A),
         ("fork-dontAsk", Some(A), Some(N), None, fork, N),
         ("fork-bypass", Some(A), Some(B), None, fork, B),
@@ -5745,7 +5746,7 @@ fn resume_mode_measurements() {
         ("unreadable", None, None, None, resume, D),
         ("print-accept", Some(A), None, None, print, D),
         ("print-plan", Some(P), Some(A), None, print, A),
-        ("bare-resume", Some(A), None, None, Launch(Opener::Shell, &cli::Reopen::Pick), D),
+        ("bare-resume", Some(A), None, None, Launch(Entrypoint::Shell, &cli::Reopen::Pick), D),
         ("fork-option", Some(A), None, Some(D), fork, D),
         ("continue-option", Some(A), None, Some(N), continue_session, N),
     ];
@@ -5816,10 +5817,10 @@ fn resume_mode_measurements() {
         ("q-continue-option", switch, None, Some(D), continue_session, D),
         ("q-fork-option", switch, None, Some(D), fork, D),
         ("q-cfork-option", switch, None, Some(D), fork_latest, D),
-        ("q-named-fork", switch, None, None, Launch(Opener::Shell, &named_fork), D),
-        ("q-named-cfork", switch, None, None, Launch(Opener::Shell, &named_continue), D),
-        ("q-title", switch, None, None, Launch(Opener::Shell, &title), D),
-        ("q-bare", switch, None, None, Launch(Opener::Shell, &cli::Reopen::Pick), D),
+        ("q-named-fork", switch, None, None, Launch(Entrypoint::Shell, &named_fork), D),
+        ("q-named-cfork", switch, None, None, Launch(Entrypoint::Shell, &named_continue), D),
+        ("q-title", switch, None, None, Launch(Entrypoint::Shell, &title), D),
+        ("q-bare", switch, None, None, Launch(Entrypoint::Shell, &cli::Reopen::Pick), D),
         ("q-print", switch, None, None, print, D),
         ("q-foreign", foreign, None, None, resume, D),
         ("q-damaged", damaged, None, None, resume, D),
@@ -8623,7 +8624,7 @@ fn plan_dialog_short_journal() {
             Mode::Default,
             mode,
             &permission::Launch::default(),
-            ModeOpening::Launch(Opener::Shell, &cli::Reopen::Resume(id.into())),
+            ModeOpening::Launch(Entrypoint::Shell, &cli::Reopen::Resume(id.into())),
         ),
         Mode::Default
     );
@@ -12554,7 +12555,7 @@ fn previous_session_decline_escape_and_open_error_keep_current_state() {
         sessions::open_in(
             Some(scratch.0.join("data")),
             &cli::Reopen::Resume(id.into()),
-            Opener::Shell,
+            Entrypoint::Shell,
             true,
             &scratch.0,
             None,
@@ -13441,7 +13442,9 @@ fn entry_rows(shell: &Shell, row: &str) -> Vec<String> {
         .transcript
         .iter()
         .find_map(|entry| match entry {
-            Entry::Rows(rows) if rows.first().is_some_and(|first| first == row) => {
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows)
+                if rows.first().is_some_and(|first| first == row) =>
+            {
                 Some(rows.clone())
             }
             _ => None,
