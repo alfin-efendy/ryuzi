@@ -58,6 +58,9 @@ pub enum PromptFailure {
 pub enum Event {
     /// A piece of the streamed reply, a retry, or a refused account.
     Delta(Delta),
+    /// Print mode writes this notice on its thread before the next target can log anything.
+    /// The client acknowledges the write on the sender.
+    AccountRefused(String, Sender<()>),
     /// A sub-agent's reply of the Turn: its text and its blocks.
     AgentReply(String, Vec<Content>),
     /// A call needs approval; the answer goes back on the sender.
@@ -146,6 +149,9 @@ pub struct Options {
     pub max_turns: Option<usize>,
     pub fallback: Option<String>,
     pub destination: Option<ModelRef>,
+    /// Leave background ends for the tool loop or the wait after the Turn when the client
+    /// writes no records during a request (print mode's text and json output).
+    pub defer_background_ends: bool,
 }
 
 /// What the driver follows of the Session's launch inputs: whether the tokens of saved
@@ -968,14 +974,10 @@ fn run<E: Effects>(
         notes.clear();
     }
     let _ = ready.send(Ok(()));
-    if ended.is_set() {
+    if ended.is_set() && !client_interrupt {
         finished.store(true, Ordering::SeqCst);
         return;
     }
-    let parts = send.clone();
-    let mut delta = |delta| {
-        let _ = parts.send(Event::Delta(delta));
-    };
     let summary_path = journal.as_ref().and_then(|journal| {
         journal
             .lock()
@@ -1044,6 +1046,18 @@ fn run<E: Effects>(
     let metered = options.budget.is_some()
         && (outgoing.is_combo() || outgoing.recipient() != "opencode-free");
     let mut fallback = options.fallback;
+    let parts = send.clone();
+    let mut delta = |delta| match delta {
+        Delta::AccountRefused(line) if print => {
+            let (written, wait) = mpsc::channel();
+            if parts.send(Event::AccountRefused(line, written)).is_ok() {
+                let _ = wait.recv();
+            }
+        }
+        other => {
+            let _ = parts.send(Event::Delta(other));
+        }
+    };
     let mut conversation = |out: &mut Outgoing, wire: &[Message], ends: &mut tools::EndsNow<'_>| {
         // Adapters announce an empty reply's follow-up before they expose the first
         // request's usage. A metered Turn stops there, with or without Actions.
@@ -1056,8 +1070,10 @@ fn run<E: Effects>(
             &mut delta,
             &mut |part| {
                 // Report background commands that ended during the request before its next part.
-                for ended in ends() {
-                    let _ = send.send(Event::Ended(ended));
+                if !options.defer_background_ends {
+                    for ended in ends() {
+                        let _ = send.send(Event::Ended(ended));
+                    }
                 }
                 if metered && matches!(part, Part::FollowUp(_)) {
                     unmetered = true;
@@ -1082,6 +1098,11 @@ fn run<E: Effects>(
     let turn = (environment.turn_start)();
     let answered: ModelRef;
     let outcome = match actions {
+        _ if client_interrupt && ended.is_set() => {
+            answered = outgoing.model();
+            spent.ending = Ending::Interrupted;
+            Err(TurnError::Interrupted)
+        }
         None => {
             if let Some(reminder) = spending().reminder() {
                 Arc::make_mut(&mut outgoing.request.context)
@@ -1542,12 +1563,34 @@ fn count_saved(inputs: Inputs, outgoing: &Outgoing, counts: Vec<String>, interru
     }
 }
 
+/// Sends `messages` on `outgoing` as the Turn driver sends print mode's first request, with
+/// the `fallback` Model.
+#[cfg(feature = "testing")]
+pub fn dispatch_for_test(
+    outgoing: &mut Outgoing,
+    messages: &[Message],
+    fallback: Option<&str>,
+    event: &mut dyn FnMut(Part),
+    interrupt: &Interrupt,
+) -> Result<Reply, TurnError> {
+    let fallback = fallback.map(str::to_owned);
+    dispatch(
+        outgoing,
+        messages,
+        fallback,
+        &mut |_| {},
+        event,
+        &mut |_| {},
+        interrupt,
+    )
+}
+
 /// Sends `messages` on `outgoing`, as a Turn's request of the conversation goes. Only the first
 /// request can change Models, and only before any response content (ADR 0034): with `fallback`, a
 /// request that fails as an overloaded Model fails before any content, and that `interrupt` did
 /// not stop, goes once more, to the same Provider with the same account and the `fallback`
 /// Model, which `fell_back` is told; its parts are not reported.
-pub fn dispatch(
+fn dispatch(
     outgoing: &mut Outgoing,
     messages: &[Message],
     fallback: Option<String>,
