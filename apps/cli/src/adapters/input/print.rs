@@ -37,6 +37,7 @@ use crate::application::hooks::{Blocked, Hook};
 use crate::application::pricing::{self, Usd};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::Recorder;
+use crate::application::tools::structured_output::{self, Outcome};
 use crate::application::tools::Notification;
 use crate::application::tools::{agent, monitor, Actions, Answer, Background, Effects, Told};
 use crate::domain::action::ToolUse;
@@ -49,11 +50,19 @@ use crate::domain::session::{Denied, Entrypoint, Message};
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{self, Event, Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
-use records::Records;
+use records::{Prompt, Records, StateEvents};
 
-const NO_INPUT: &str =
+pub(super) const NO_INPUT: &str =
     "Error: Input must be provided either through stdin or as a prompt argument when using --print";
+/// No input with `-c` or a `--resume` value, which asks for a deferred tool to resume
+/// (fixtures/cli/combined-short-and-verbose-forms.json).
+const NO_DEFERRED_MARKER: &str = "Error: No deferred tool marker found in the resumed session. Either the session was not deferred, the marker is stale (tool already ran), it exceeds the tail-scan window, or the conversation was copied in from elsewhere. Provide a prompt to continue the conversation.";
 const WHITESPACE_ONLY: &str = "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print";
+/// Piped text input past `STDIN_LIMIT` (fixtures/print/large-stdin.json).
+pub(super) const STDIN_TOO_LARGE: &str =
+    "Error: piped stdin input exceeds 10MB. Pass large content as a file path in your prompt instead.";
+/// The most UTF-16 units of decoded text piped stdin may hold (the reference's 10485760).
+const STDIN_LIMIT: usize = 10_485_760;
 const STREAM_JSON_NEEDS_VERBOSE: &str =
     "Error: When using --print, --output-format=stream-json requires --verbose";
 /// What text output says of a Turn the user interrupted.
@@ -133,6 +142,9 @@ pub struct Configured<P, E: Effects> {
     pub prepare: Option<P>,
     pub interrupt: Interrupt,
     pub preparation_usage: Usage,
+    /// The requesting status of the next Turn's first request is written: before the compaction
+    /// that went first.
+    pub requested: bool,
 }
 
 /// The hooks of print mode's Turns once its first prompt has started them: the Session's hooks,
@@ -253,8 +265,14 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
             let started = Instant::now();
             let stream = output == OutputFormat::StreamJson;
             if stream {
-                ready(&self.actions());
+                ready(&self.actions(), self.key_source);
                 initialized = true;
+                // The request the compaction goes before is told first
+                // (fixtures/print/stream-json-status-and-notification.json, compaction).
+                if options.include_partial_messages {
+                    records::requesting(&session.id);
+                    self.requested = true;
+                }
                 records::compaction_started(&session.id);
             }
             let mut result = Err("No usable summary returned.".to_owned());
@@ -282,14 +300,16 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                     }
                     if let Some(summary) = summary {
                         let mut recorder = session.recorder();
-                        let (_, metadata) = summary
+                        let (text, metadata) = summary
                             .apply(
                                 &mut self.session.chat,
                                 Some(&mut recorder),
                                 started.elapsed(),
                             )
                             .map_err(record_failure)?;
-                        result = Ok(recorder.compaction_boundary(metadata));
+                        let mut boundary = recorder.compaction_boundary(metadata);
+                        boundary.summary = Some(text);
+                        result = Ok(boundary);
                     }
                 }
                 Err(error) => result = Err(failure::reason(&error).into_owned()),
@@ -304,17 +324,34 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         for message in &notes {
             self.session.chat.note_prompt_context(message.clone());
         }
-        let outgoing = self
-            .submit(prompt, attached.to_vec())
-            .map_err(|denied| refused(&denied, output))?;
+        let outgoing = match self.submit(prompt, attached.to_vec()) {
+            Ok(outgoing) => outgoing,
+            // Without a credential json and stream-json output answer with records, stream-json's
+            // system/init naming no key source (fixtures/print/no-key-json-and-stream-json.json).
+            Err(Denied::NotLoggedIn(model))
+                if model.providers.len() == 1 && output != OutputFormat::Text =>
+            {
+                if output == OutputFormat::StreamJson && !initialized {
+                    ready(&self.actions(), "none");
+                }
+                let message = selection::denied(&Denied::NotLoggedIn(model));
+                return Err(records::not_logged_in(
+                    output,
+                    &session.id,
+                    started,
+                    &message,
+                ));
+            }
+            Err(denied) => return Err(refused(&denied, output)),
+        };
         self.start_turn(
             session,
             outgoing,
             (prompt, true),
             attached.to_vec(),
-            &mut |actions| {
+            &mut |actions, key_source| {
                 if !initialized {
-                    ready(actions);
+                    ready(actions, key_source);
                 }
             },
         )
@@ -366,6 +403,8 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                 fallback: self.fallback.clone(),
                 destination: Some(self.model.clone()),
                 defer_background_ends: session.output != OutputFormat::StreamJson,
+                // The comparator's CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES (ADR 0004).
+                tool_use_summaries: debug::truthy(env::var("RYUZI_EMIT_TOOL_USE_SUMMARIES").ok()),
             },
             outgoing,
             prompt: user.then(|| prompt.to_owned()),
@@ -382,7 +421,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         {
             return Err(record_failure(why));
         }
-        ready(&actions);
+        ready(&actions, self.key_source);
         Ok(Pending {
             events: submitted.events,
             log,
@@ -392,19 +431,24 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
     /// Reads the events of the submitted Turn `pending` on this thread until its end, and gives
     /// the Turn as print mode answers it. A refused account, what the hooks report, a Stop hook's
     /// feedback and its cap's warning are written here, for every output format as each writes
-    /// them; `event` gets the rest. The Turn's usage counts the compaction before its prompt. A
-    /// Turn stopped before its first request ends interrupted.
+    /// them; `event` gets the rest, but the first request's start when its status is already
+    /// written. The Turn's usage counts the compaction before its prompt. A Turn stopped before
+    /// its first request ends interrupted.
     fn finish(
         &mut self,
         pending: Pending,
         event: &mut dyn FnMut(driver::Event),
     ) -> Result<Printed, TurnError> {
         let preparation = std::mem::take(&mut self.preparation_usage);
+        let mut requested = std::mem::take(&mut self.requested);
         let (result, spent, model) = loop {
-            let next = pending
-                .events
-                .recv()
-                .expect("the Turn ended without its end");
+            let Ok(next) = pending.events.recv() else {
+                self.session.chat.fail();
+                return Err(TurnError::StreamStopped {
+                    idle: None,
+                    partial: None,
+                });
+            };
             match next {
                 driver::Event::End {
                     result,
@@ -421,7 +465,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                         ctx.written.write(&progress);
                     }
                 }
-                driver::Event::StopBlock(feedback) => {
+                driver::Event::StopBlock(feedback) | driver::Event::Reminded(feedback) => {
                     if let Some(ctx) = &self.tool_context {
                         ctx.written.synthetic(&feedback);
                     }
@@ -431,6 +475,12 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                         ctx.written.warning(&warning);
                     }
                 }
+                driver::Event::StopHookError => {
+                    if let Some(ctx) = &self.tool_context {
+                        ctx.written.stop_hook_error();
+                    }
+                }
+                driver::Event::Requesting if std::mem::take(&mut requested) => {}
                 // Print mode asks nobody.
                 driver::Event::Ask(_, _, reply)
                 | driver::Event::Collect(_, reply)
@@ -463,6 +513,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                     apart: spent.apart,
                     denials: turn.denials,
                     end: End::from(spent.ending),
+                    structured: spent.structured,
                 })
             }
             Err(error) => {
@@ -482,12 +533,20 @@ struct Printed {
     apart: Usage,
     denials: Vec<ToolUse>,
     end: End,
+    /// How the structured output ended the Turn, when it did.
+    structured: Option<structured_output::Outcome>,
 }
 
 impl Printed {
     /// What the run spent on the Turn: its own usage and its background sub-agents'.
     fn spent(&self) -> Usage {
         self.reply.usage.clone() + self.apart.clone()
+    }
+
+    /// Whether the Turn's end fails the run: a limit, or StructuredOutput's retries running out.
+    fn failed(&self) -> bool {
+        matches!(self.end, End::MaxTurns(_) | End::Budget(_))
+            || matches!(self.structured, Some(Outcome::Exhausted { .. }))
     }
 }
 
@@ -498,6 +557,8 @@ enum End {
     Interrupted,
     MaxTurns(usize),
     Budget(Usd),
+    /// A StructuredOutput call was accepted, or the retries ran out.
+    StructuredOutput,
 }
 
 impl From<Ending> for End {
@@ -507,6 +568,7 @@ impl From<Ending> for End {
             Ending::Interrupted => End::Interrupted,
             Ending::MaxTurns(limit) => End::MaxTurns(limit),
             Ending::Budget(limit) => End::Budget(limit),
+            Ending::StructuredOutput => End::StructuredOutput,
         }
     }
 }
@@ -546,7 +608,7 @@ pub struct Launch {
     pub options: PrintOptions,
     /// A missing resume ID stops input reading, but is reported after server startup.
     missing_resume: Option<String>,
-    prompts: Option<Result<Vec<String>, records::Unread>>,
+    prompts: Option<Result<Prompts, Unread>>,
     session: Option<Result<Opened, String>>,
     /// Whether the journal `-c` or `--resume` opened went to the Session's assembly.
     given: bool,
@@ -554,6 +616,17 @@ pub struct Launch {
 
 impl Launch {
     pub fn new(options: PrintOptions, workspace: &std::path::Path) -> Result<Self, ExitCode> {
+        if let Some(schema) = &options.limits.json_schema {
+            let warnings = crate::domain::json_schema::check_types(schema).map_err(|detail| {
+                cli::refuse(
+                    &format!("Error: --json-schema is not a valid JSON Schema: {detail}"),
+                    1,
+                )
+            })?;
+            for warning in warnings {
+                cli::report(warning);
+            }
+        }
         if let Err(refusal) = session::check_print_ids(&options.reopen, workspace) {
             if let session::Refusal::NoSuchId(id) = refusal {
                 return Ok(Self {
@@ -574,8 +647,10 @@ impl Launch {
         );
         let prompts = reopening.then(|| read_prompts(&options));
         let session = prompts.as_ref().and_then(|input| {
-            let prompts = input.as_ref().ok()?;
-            if input_error(&options, prompts).is_some() || is_add_dir(&options, prompts.first()?) {
+            let (prompts, _) = input.as_ref().ok()?;
+            if input_error(&options, prompts).is_some()
+                || is_add_dir(&options, &prompts.first()?.text)
+            {
                 return None;
             }
             Some(session::open(
@@ -663,20 +738,22 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         missing_resume: _,
     } = launch;
     let started = Instant::now();
-    let prompts = match prompts.unwrap_or_else(|| read_prompts(&options)) {
-        Ok(prompts) => prompts,
-        Err(records::Unread::Malformed(message)) => {
+    let (prompts, input) = match prompts.unwrap_or_else(|| read_prompts(&options)) {
+        Ok(read) => read,
+        Err(Unread::Records(records::Unread::Malformed(message))) => {
             temporary::create_directory();
             return cli::refuse(&message, 1);
         }
-        Err(records::Unread::Unsupported) => return cli::unsupported(),
+        Err(Unread::Records(records::Unread::Unsupported)) => return cli::unsupported(),
+        // The read stopped at the limit; nothing else happens (fixtures/print/large-stdin.json).
+        Err(Unread::Oversized(Oversized)) => return cli::refuse(STDIN_TOO_LARGE, 1),
     };
     if let Some(message) = input_error(&options, &prompts) {
         temporary::create_directory();
         return cli::refuse(message, 1);
     }
     debug::proceed();
-    let Some(prompt) = prompts.first() else {
+    let Some(prompt) = prompts.first().map(|prompt| &prompt.text) else {
         temporary::create_directory();
         return ExitCode::SUCCESS;
     };
@@ -725,6 +802,9 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         {
             let mut actions = (run.session.actions.lock()).unwrap_or_else(PoisonError::into_inner);
             actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());
+            if let Some(schema) = &options.limits.json_schema {
+                actions.set_structured_output(schema.clone());
+            }
             actions.set_plan_profile(profile::data_dir());
             actions.reopen_tools(reopened);
         }
@@ -750,6 +830,17 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         .session
         .bind_recorder(fresh, options.persist, recipient.as_deref(), &Disk)
         .expect("print mode's Session has a journal");
+    // A worker panic closes the channel. Let print mode report that failure in the
+    // selected format without Rust writing a second diagnostic to stderr; the panic
+    // itself goes to the debug log, so that its cause is not lost.
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if driver::on_turn_worker() {
+            debug::try_log(Level::Error, &format!("Turn worker panicked: {info}"));
+        } else {
+            report(info);
+        }
+    }));
     // The Session's Turns run in the engine's Turn driver, which prices their requests with the user's table.
     run.session.turns.price_with(prices);
     let mut session = Held::of(&journal, &options);
@@ -759,7 +850,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     let context = run.session.context.clone();
     if options.records {
         return answer_records(
-            prompts,
+            (prompts, input),
             &mut session,
             run,
             &context,
@@ -773,13 +864,38 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     run.session
         .chat
         .set_context(context.with_notices(&mentioned.notices));
-    // Stream-json output writes system/init once the prompt is recorded, before the Turn runs.
-    let (model, id, key_source) = (run.model.clone(), session.id.clone(), run.key_source);
+    // Stream-json output writes system/init once the prompt is recorded, before the Turn runs,
+    // after the Session's title and its running state
+    // (fixtures/print/stream-json-session-state-records.json, name-emit). Plugin start-up, when
+    // asked for, is started before them and completed after them
+    // (fixtures/print/stream-json-plugin-install.json, sync-name-emit). In simple mode
+    // system/ui_invalidate comes just before system/init
+    // (fixtures/print/stream-json-ui-invalidate.json, simple and simple-name-emit).
+    let (model, id) = (run.model.clone(), session.id.clone());
+    let states = StateEvents::from(|name| env::var_os(name));
+    let installs = records::installs_plugins(|name| env::var(name).ok());
+    let simple = records::simple(|name| env::var(name).ok());
     let mut written = None;
-    let mut init = |actions: &Actions<E>| {
+    let mut init = |actions: &Actions<E>, key_source: &str| {
         if options.output == OutputFormat::StreamJson {
+            if installs {
+                records::plugin_install(&id, "started");
+            }
+            if let Some(title) = &options.name {
+                records::session_title_changed(&id, title);
+            }
+            states.write(&id, "running");
+            if installs {
+                records::plugin_install(&id, "completed");
+            }
+            if simple {
+                records::ui_invalidate(&id);
+            }
             let records = Records::new(model.clone(), actions.mode(), id.clone(), plugins);
-            let mut records = records.holding();
+            let mut records = records
+                .holding()
+                .partial(options.include_partial_messages)
+                .forwarding(options.forward_subagent_text);
             records.init(actions, key_source);
             written = Some(records);
         }
@@ -803,9 +919,8 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
             Actions::running,
             &mut stopped,
             &mut |(run, session), outgoing, notification, _| {
-                let key_source = run.key_source;
                 let prompt = (notification.prompt.as_str(), false);
-                let mut init = |actions: &Actions<E>| {
+                let mut init = |actions: &Actions<E>, key_source: &str| {
                     records.ended(notification);
                     records.init(actions, key_source);
                 };
@@ -816,8 +931,10 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         for task in &stopped {
             records.stopped(task);
         }
-        // A result still held when the wait ends, whatever ended it, is written now.
+        // A result still held when the wait ends, whatever ended it, is written now; then the
+        // Session is idle.
         records.release(&run.session.turns, &run.actions().agents.stats);
+        states.write(&id, "idle");
         return match outcome {
             Ok(Ok(_)) => ExitCode::SUCCESS,
             Ok(Err(code)) | Err(code) => code,
@@ -850,7 +967,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         &mut Vec::new(),
         &mut |(run, session), outgoing, notification, previous| {
             let prompt = (notification.prompt.as_str(), false);
-            let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut |_| {})?;
+            let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut |_, _| {})?;
             if let Ok(turn) = &previous {
                 earlier = std::mem::take(&mut earlier) + turn.spent();
             }
@@ -888,12 +1005,18 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
                 )),
                 (_, End::Budget(limit)) => format!("Error: Exceeded USD budget ({limit})"),
                 (_, End::MaxTurns(limit)) => format!("Error: Reached max turns ({limit})"),
+                // Text output writes the accepted output's JSON, or the error with no final LF
+                // (fixtures/print/json-schema-structured-output.json, valid-text, exhaust-text).
+                (_, End::StructuredOutput) => match &turn.structured {
+                    Some(Outcome::Exhausted {
+                        attempts, error, ..
+                    }) => format!("Error: {}", exhausted(*attempts, error)),
+                    Some(Outcome::Accepted(output)) => format!("{output}\n"),
+                    None => format!("{}\n", turn.reply.text),
+                },
                 _ => format!("{}\n", turn.reply.text),
             };
-            cli::answer_with(
-                &text,
-                u8::from(matches!(turn.end, End::MaxTurns(_) | End::Budget(_))),
-            )
+            cli::answer_with(&text, u8::from(turn.failed()))
         }
         // As the comparator does, the message is the turn's text result, and the run fails.
         Err(TurnError::Invalid(message)) if options.output == OutputFormat::Text => {
@@ -906,6 +1029,35 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
             }),
         ) if options.output == OutputFormat::Text => {
             let _ = cli::answer(&format!("{}\n", failure::reason(&error)));
+            ExitCode::FAILURE
+        }
+        // Json output answers with the error result stream-json ends with, counting what the
+        // cut attempt used (fixtures/print/failures-json-and-stream-json.json,
+        // json-every-stream-reset and json-every-stream-dropped).
+        Err(
+            ref error @ (TurnError::Dropped { ref usage, .. }
+            | TurnError::StreamStopped {
+                partial: Some(ref usage),
+                ..
+            }),
+        ) if options.output == OutputFormat::Json => {
+            let (provider, model) = (&run.model.provider, &run.model.id);
+            let cost = run.session.turns.cost(provider, model, usage);
+            let result = Turn {
+                stats: run.actions().agents.stats.clone(),
+                session: &session.id,
+                usage,
+                model_usage: model_usage(model, provider, usage, cost),
+                total: cost.unwrap_or_default(),
+                index: 0,
+                started,
+                denials: &[],
+                origin: None,
+                structured: None,
+            };
+            let message = failure::reason(error);
+            let members = result.result(Err(&message), End::Completed(0));
+            let _ = cli::answer(&json_line(&object(&members)));
             ExitCode::FAILURE
         }
         // Ctrl+C ends the Turn with the comparator's text, with no line feed, and the run
@@ -958,8 +1110,8 @@ type NotificationTurn<'a, P, E, T> =
     dyn FnMut(Running<'_, '_, P, E>, Outgoing, &Notification, T) -> Result<T, ExitCode> + 'a;
 
 /// What print mode writes once a Turn's prompt is recorded and before the Turn runs, with the
-/// Actions the Turn takes next.
-type Ready<'a, E> = dyn FnMut(&Actions<E>) + 'a;
+/// Actions the Turn takes next and the source of the key it is sent with.
+type Ready<'a, E> = dyn FnMut(&Actions<E>, &'static str) + 'a;
 
 fn background_ceiling(value: Option<&str>) -> Duration {
     Duration::from_millis(value.and_then(|v| v.trim().parse().ok()).unwrap_or(600_000))
@@ -1143,34 +1295,8 @@ impl<'a> Failure<'a> {
 
     /// The error result's members, in the fixtures' order, for `session`'s result number `index`.
     fn result(&self, session: &str, index: usize) -> Vec<(&'static str, String)> {
-        let zero = || "0".to_owned();
-        let mut members = vec![
-            ("duration_api_ms", zero()),
-            ("stop_reason", string("stop_sequence")),
-            ("session_id", string(session)),
-            ("total_cost_usd", zero()),
-            ("usage", failure_usage()),
-            ("modelUsage", "{}".to_owned()),
-            ("permission_denials", "[]".to_owned()),
-            ("terminal_reason", string("api_error")),
-            ("fast_mode_state", string("off")),
-            ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
-            ("subagent_stats", subagent_stats(&agent::Stats::default())),
-            ("safety_stops", zero()),
-            ("is_error", "true".to_owned()),
-            ("num_turns", "1".to_owned()),
-            ("subtype", string("success")),
-        ];
-        members.extend(self.kind());
-        members.extend([
-            ("result", string(&failure::reason(self.error))),
-            ("type", string("result")),
-            ("duration_ms", ms(self.started, Instant::now())),
-            ("uuid", string(&uuid_v4())),
-            ("queued_turn_count", zero()),
-            ("result_index", index.to_string()),
-        ]);
-        members
+        let message = failure::reason(self.error);
+        error_result(session, index, self.started, (self.kind(), &message))
     }
 
     /// What kind of failure it was: an answer's status and error type, or, for a request that got
@@ -1190,6 +1316,46 @@ impl<'a> Failure<'a> {
             ],
         }
     }
+}
+
+/// The members of the error result of a Turn that started at `started` and got no reply, in the
+/// fixtures' order, for `session`'s result number `index`: `kind`, the members that name the
+/// failure, and `message`, its text (fixtures/print/failures-json-and-stream-json.json and
+/// no-key-json-and-stream-json.json).
+fn error_result(
+    session: &str,
+    index: usize,
+    started: Instant,
+    (kind, message): (Vec<(&'static str, String)>, &str),
+) -> Vec<(&'static str, String)> {
+    let zero = || "0".to_owned();
+    let mut members = vec![
+        ("duration_api_ms", zero()),
+        ("stop_reason", string("stop_sequence")),
+        ("session_id", string(session)),
+        ("total_cost_usd", zero()),
+        ("usage", failure_usage()),
+        ("modelUsage", "{}".to_owned()),
+        ("permission_denials", "[]".to_owned()),
+        ("terminal_reason", string("api_error")),
+        ("fast_mode_state", string("off")),
+        ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+        ("subagent_stats", subagent_stats(&agent::Stats::default())),
+        ("safety_stops", zero()),
+        ("is_error", "true".to_owned()),
+        ("num_turns", "1".to_owned()),
+        ("subtype", string("success")),
+    ];
+    members.extend(kind);
+    members.extend([
+        ("result", string(message)),
+        ("type", string("result")),
+        ("duration_ms", ms(started, Instant::now())),
+        ("uuid", string(&uuid_v4())),
+        ("queued_turn_count", zero()),
+        ("result_index", index.to_string()),
+    ]);
+    members
 }
 
 /// The all-zero usage of an error result, in the order the comparator writes it there.
@@ -1224,9 +1390,10 @@ fn failure_usage() -> String {
 }
 
 /// Answers the user records on stdin as stream-json records: the first record in a Turn of its
-/// own, then the records queued behind it in one more Turn, each Turn's request carrying the
-/// Session's exchanges before it. A line that is not JSON ends the run before any Turn; no record
-/// at all ends it without output. The files a record's mentions name are attached before it as
+/// own, then, each time a Turn ends, the records waiting in one more Turn, or the next record to
+/// come alone, until stdin ends ([`records::Input`]); each Turn's request carries the Session's
+/// exchanges before it. A line that is not JSON ends the run before any Turn, or at once once one
+/// ran; no record at all ends it without output. The files a record's mentions name are attached before it as
 /// `attach` reads them, as for a prompt argument (measured 2026-12-14; ticket 30). A sub-agent a
 /// Turn launched in the background has ended when that Turn has: its notification is the prompt
 /// of a Turn of its own right after it, before the next Turn of user records and before the run
@@ -1235,7 +1402,7 @@ fn failure_usage() -> String {
 /// stream-json input not measured). Background commands are not waited for here, as before.
 #[allow(clippy::too_many_arguments)]
 fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
-    prompts: Vec<String>,
+    (prompts, mut input): Prompts,
     session: &mut Held<'_>,
     mut run: Configured<P, E>,
     context: &Context,
@@ -1245,18 +1412,37 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
     options: &PrintOptions,
 ) -> ExitCode {
     let mode = run.actions().mode();
-    let mut records = Records::new(run.model.clone(), mode, session.id.clone(), plugins).holding();
-    for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
+    let mut records = Records::new(run.model.clone(), mode, session.id.clone(), plugins)
+        .holding()
+        .partial(options.include_partial_messages)
+        .forwarding(options.forward_subagent_text);
+    let mut prompts = prompts.into_iter();
+    let mut next = prompts.next();
+    input.wait(prompts);
+    // In simple mode system/ui_invalidate comes before the first Turn's system/init only
+    // (fixtures/print/stream-json-ui-invalidate.json, simple-stream-in).
+    let id = session.id.clone();
+    let mut invalidate = records::simple(|name| env::var(name).ok());
+    let mut index = 0;
+    while let Some(prompt) = next {
         let started = if index == 0 { started } else { Instant::now() };
-        let mentioned = attach(&prompt);
+        let mentioned = attach(&prompt.text);
         if index == 0 {
             run.session
                 .chat
                 .set_context(context.clone().with_notices(&mentioned.notices));
         }
-        let key_source = run.key_source;
-        let mut init = |actions: &Actions<E>| records.init(actions, key_source);
-        let prompted = (prompt.as_str(), mentioned.attached.as_slice());
+        let replay = prompt.content.as_ref().filter(|_| options.replay);
+        let mut init = |actions: &Actions<E>, key_source: &str| {
+            if std::mem::take(&mut invalidate) {
+                records::ui_invalidate(&id);
+            }
+            records.init(actions, key_source);
+            if let Some(content) = replay {
+                records.replay(content);
+            }
+        };
+        let prompted = (prompt.text.as_str(), mentioned.attached.as_slice());
         let pending = match run.user_prompt(session, prompted, options, started, &mut init) {
             Ok(pending) => pending,
             Err(code) => return code,
@@ -1271,9 +1457,8 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             Actions::awaits_agent_turn,
             &mut stopped,
             &mut |(run, session), outgoing, notification, _| {
-                let key_source = run.key_source;
                 let prompt = (notification.prompt.as_str(), false);
-                let mut init = |actions: &Actions<E>| {
+                let mut init = |actions: &Actions<E>, key_source: &str| {
                     records.ended(notification);
                     records.init(actions, key_source);
                 };
@@ -1289,6 +1474,8 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
         if let Ok(Err(code)) | Err(code) = outcome {
             return code;
         }
+        index += 1;
+        next = input.next();
     }
     ExitCode::SUCCESS
 }
@@ -1568,9 +1755,8 @@ fn remedy(key: &str, state_file: &str) -> String {
     )
 }
 
-/// The lines written before the request about the hooks and MCP servers print mode withholds from
-/// the `plugins` that only an untrusted Workspace's own settings file enables (ADR 0052), one for
-/// each kind a plugin has, in the form of ADR 0005's notices.
+/// Withheld plugin servers keep their own notice. Withheld hooks are counted with the
+/// settings file that enables the plugin (ADR 0052).
 pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) -> Vec<String> {
     let remedy = remedy(key, state_file);
     let mut notices = Vec::new();
@@ -1579,28 +1765,29 @@ pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) 
             Some(Scope::Local) => LOCAL_FILE,
             _ => PROJECT_FILE,
         };
-        let kinds = [
-            (plugin.hooks, "hook", "hooks"),
-            (plugin.servers, "MCP server", "MCP servers"),
-        ];
-        for (count, one, many) in kinds {
-            if count > 0 {
-                let noun = if count == 1 { one } else { many };
-                notices.push(format!(
-                    "Ignoring {count} {noun} from plugin {}, which {file} enables: {remedy}",
-                    plugin.key()
-                ));
-            }
+        let count = plugin.servers;
+        if count > 0 {
+            let noun = if count == 1 { "server" } else { "servers" };
+            notices.push(format!(
+                "Ignoring {count} MCP {noun} from plugin {}, which {file} enables: {remedy}",
+                plugin.key()
+            ));
         }
     }
     notices
 }
 
 /// Input and output format errors that precede opening the Session for writing.
-fn input_error(options: &PrintOptions, prompts: &[String]) -> Option<&'static str> {
+fn input_error(options: &PrintOptions, prompts: &[Prompt]) -> Option<&'static str> {
+    let reopening = match options.reopen.source() {
+        Reopen::Continue => true,
+        Reopen::Resume(id) => !id.is_empty(),
+        _ => false,
+    };
     match (options.records, prompts) {
-        (false, [text]) if text.is_empty() => Some(NO_INPUT),
-        (false, [text]) if is_blank(text) => Some(WHITESPACE_ONLY),
+        (false, [prompt]) if prompt.text.is_empty() && reopening => Some(NO_DEFERRED_MARKER),
+        (false, [prompt]) if prompt.text.is_empty() => Some(NO_INPUT),
+        (false, [prompt]) if is_blank(&prompt.text) => Some(WHITESPACE_ONLY),
         _ if options.output == OutputFormat::StreamJson && !options.verbose => {
             Some(STREAM_JSON_NEEDS_VERBOSE)
         }
@@ -1608,34 +1795,195 @@ fn input_error(options: &PrintOptions, prompts: &[String]) -> Option<&'static st
     }
 }
 
-fn read_prompts(options: &PrintOptions) -> Result<Vec<String>, records::Unread> {
+/// Why print mode's input gave no prompts to answer.
+enum Unread {
+    Records(records::Unread),
+    Oversized(Oversized),
+}
+
+/// Piped stdin held more than `STDIN_LIMIT` UTF-16 units of text; the rest is left unread.
+pub struct Oversized;
+
+/// The prompts read before the first Turn, and with stream-json input the user records read
+/// while the run answers them.
+type Prompts = (Vec<Prompt>, records::Input);
+
+fn read_prompts(options: &PrintOptions) -> Result<Prompts, Unread> {
+    let read = |prompts| (prompts, records::Input::default());
     match (options.records, options.verbose) {
-        (false, _) => Ok(vec![read_input(options.prompt.as_deref())]),
-        (true, true) if io::stdin().is_terminal() => Ok(options
-            .prompt
-            .iter()
-            .filter(|p| !p.is_empty())
-            .cloned()
-            .collect()),
-        (true, true) => records::read_prompts(&read_stdin()),
+        (false, _) => read_input(options.prompt.as_deref())
+            .map(|input| read(vec![Prompt::of(input)]))
+            .map_err(Unread::Oversized),
+        (true, true) if io::stdin().is_terminal() => Ok(read(
+            (options.prompt.iter())
+                .filter(|p| !p.is_empty())
+                .map(|p| Prompt::of(p.clone()))
+                .collect(),
+        )),
+        (true, true) => {
+            let mut input = records::Input::stdin();
+            let prompts = input.first().map_err(Unread::Records)?;
+            Ok((prompts, input))
+        }
         // The verbose check precedes consumption of the user-record stream (TNt).
-        (true, false) => Ok(Vec::new()),
+        (true, false) => Ok(read(Vec::new())),
     }
 }
 
-/// The input a prompt is read from: the prompt argument and piped stdin, joined.
-pub(super) fn read_input(argument: Option<&str>) -> String {
-    join_input(argument.unwrap_or(""), &read_stdin())
-}
-
-/// All of piped stdin, or nothing when stdin is a terminal or cannot be read.
-fn read_stdin() -> String {
+/// The input a prompt is read from: the prompt argument and piped stdin, joined, unless stdin
+/// passes the limit. A terminal stdin is not read. A stdin that has sent nothing after
+/// `STDIN_WAIT` is left with the held-pipe warning, and a pipe that cannot be read with the
+/// unreadable-stdin warning; either way the input is the argument alone (chunk-gaks3nmw.js,
+/// fixtures/cli/prompt-argument-with-held-stdin.json, fixtures/print/unreadable-or-terminal-stdin.json).
+pub(super) fn read_input(argument: Option<&str>) -> Result<String, Oversized> {
     let stdin = io::stdin();
-    let mut bytes = Vec::new();
-    if stdin.is_terminal() || stdin.lock().read_to_end(&mut bytes).is_err() {
-        return String::new();
+    let text = match stdin.is_terminal() {
+        true => String::new(),
+        false => match first_read(STDIN_WAIT) {
+            First::Data(first) => {
+                read_text(&mut io::Cursor::new(first).chain(stdin.lock()), STDIN_LIMIT)?
+            }
+            First::End => String::new(),
+            First::Unreadable if stdin_is_pipe() => {
+                cli::report(STDIN_UNREADABLE);
+                String::new()
+            }
+            First::Unreadable => String::new(),
+            First::Silent => {
+                cli::report(STDIN_SILENT);
+                String::new()
+            }
+        },
+    };
+    Ok(join_input(argument.unwrap_or(""), &text))
+}
+
+/// How long stdin may send nothing before print mode goes on without it (the reference's 3000 ms
+/// timer, which the first data cancels).
+const STDIN_WAIT: Duration = Duration::from_millis(3000);
+/// Written when stdin sent nothing within `STDIN_WAIT`.
+const STDIN_SILENT: &str = "Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.";
+/// Written when a stdin pipe cannot be read, as the reference words a pipe's write end (ENOTCONN),
+/// with Ryuzi's name (ADR 0001).
+const STDIN_UNREADABLE: &str = "Warning: stdin is unreadable (ENOTCONN), proceeding without piped input. If you piped input, it was not received — pass it as a prompt argument, or check that the process launching Ryuzi wires stdin to a pipe or /dev/null.";
+
+/// What the first read of stdin gave.
+enum First {
+    Data(Vec<u8>),
+    /// Stdin was at its end, or had no handle that names an open object.
+    End,
+    /// The read failed.
+    Unreadable,
+    /// Nothing arrived within the wait.
+    Silent,
+}
+
+/// The first read of stdin, made on a thread of its own so that a stdin that sends nothing is
+/// given up after `wait`. That thread stays blocked in its read until the process ends.
+fn first_read(wait: Duration) -> First {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut chunk = vec![0; 64 * 1024];
+        let first = loop {
+            match io::stdin().lock().read(&mut chunk) {
+                Ok(0) => break First::End,
+                Ok(read) => {
+                    chunk.truncate(read);
+                    break First::Data(chunk);
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => break First::Unreadable,
+            }
+        };
+        let _ = sender.send(first);
+    });
+    receiver.recv_timeout(wait).unwrap_or(First::Silent)
+}
+
+/// Whether stdin is a pipe, whose failed read the reference reports; a disk file, a directory or
+/// a device that cannot be read reads as an empty stdin.
+#[cfg(windows)]
+fn stdin_is_pipe() -> bool {
+    use std::os::windows::io::AsRawHandle;
+
+    const FILE_TYPE_PIPE: u32 = 3;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFileType(file: *mut std::ffi::c_void) -> u32;
     }
-    String::from_utf8_lossy(&bytes).into_owned()
+    // SAFETY: GetFileType only reads the handle's type; any handle value is allowed.
+    unsafe { GetFileType(io::stdin().as_raw_handle()) == FILE_TYPE_PIPE }
+}
+
+/// Other platforms are not characterized: a stdin that cannot be read reads as empty there.
+#[cfg(not(windows))]
+fn stdin_is_pipe() -> bool {
+    false
+}
+
+/// The text of `reader` decoded as UTF-8, each invalid sequence as U+FFFD, or nothing when it
+/// cannot be read. The read stops as soon as the text would pass `limit` UTF-16 units, as the
+/// reference's reader adds each chunk (`s.length+h.length>ae`).
+fn read_text(reader: &mut impl Read, limit: usize) -> Result<String, Oversized> {
+    let mut text = String::new();
+    let mut units = 0;
+    let mut add = |part: &str, text: &mut String| {
+        units += part.encode_utf16().count();
+        text.push_str(part);
+        match units > limit {
+            true => Err(Oversized),
+            false => Ok(()),
+        }
+    };
+    let mut pending = Vec::new();
+    let mut chunk = vec![0; 64 * 1024];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => {
+                pending.extend_from_slice(&chunk[..read]);
+                add(&decode_complete(&mut pending), &mut text)?;
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return Ok(String::new()),
+        }
+    }
+    if !pending.is_empty() {
+        add("\u{FFFD}", &mut text)?;
+    }
+    Ok(text)
+}
+
+/// Takes the decoded text of `bytes`, each invalid sequence as U+FFFD, leaving in `bytes` only
+/// the start of a sequence that the next bytes may complete.
+fn decode_complete(bytes: &mut Vec<u8>) -> String {
+    let mut text = String::new();
+    let mut rest: &[u8] = bytes;
+    loop {
+        match std::str::from_utf8(rest) {
+            Ok(valid) => {
+                text.push_str(valid);
+                rest = &[];
+                break;
+            }
+            Err(error) => {
+                let (valid, after) = rest.split_at(error.valid_up_to());
+                text.push_str(std::str::from_utf8(valid).unwrap_or_default());
+                match error.error_len() {
+                    Some(len) => {
+                        text.push('\u{FFFD}');
+                        rest = &after[len..];
+                    }
+                    None => {
+                        rest = after;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    *bytes = rest.to_vec();
+    text
 }
 
 /// The prompt argument and stdin joined by LF, leaving out an empty part.
@@ -1667,6 +2015,7 @@ fn result(
         started,
         denials: &turn.denials,
         origin: None,
+        structured: turn.structured.as_ref(),
     };
     object(&result.result(Ok(reply), turn.end))
 }
@@ -1696,6 +2045,7 @@ fn notification_result(
         started,
         denials: &turn.denials,
         origin: Some(notification_origin(told)),
+        structured: turn.structured.as_ref(),
     };
     object(&result.result(Ok(reply), turn.end))
 }
@@ -1744,6 +2094,8 @@ struct Turn<'a> {
     denials: &'a [ToolUse],
     /// What started a Turn other than a prompt: a background command's notification.
     origin: Option<String>,
+    /// How the structured output ended the Turn, when it did.
+    structured: Option<&'a Outcome>,
 }
 
 /// The diagnostic the comparator's result carries after a tool call was interrupted
@@ -1795,6 +2147,24 @@ impl Turn<'_> {
                 Ok(r) => ("completed", r.requests + skill_bodies, None),
                 Err(_) => ("api_error", 1, None),
             },
+            // The structured output counts the round it ended, as a limit does
+            // (fixtures/print/json-schema-structured-output.json, facts).
+            End::StructuredOutput => {
+                let turns = reply.map_or(1, |r| r.requests + 1);
+                match self.structured {
+                    Some(Outcome::Exhausted {
+                        attempts, error, ..
+                    }) => (
+                        "structured_output_retry_exhausted",
+                        turns,
+                        Some((
+                            "error_max_structured_output_retries",
+                            exhausted(*attempts, error),
+                        )),
+                    ),
+                    _ => ("completed", turns, None),
+                }
+            }
         };
         let mut members = vec![
             ("duration_api_ms", api_ms),
@@ -1803,10 +2173,10 @@ impl Turn<'_> {
             ("total_cost_usd", self.total.to_string()),
             (
                 "usage",
-                if matches!(end, End::Budget(_)) {
-                    failure_usage()
-                } else {
-                    usage_object(self.usage)
+                match self.structured {
+                    _ if matches!(end, End::Budget(_)) => failure_usage(),
+                    Some(Outcome::Exhausted { usage, .. }) => usage_object(usage),
+                    _ => usage_object(self.usage),
                 },
             ),
             ("modelUsage", self.model_usage),
@@ -1832,6 +2202,12 @@ impl Turn<'_> {
                 ("queued_turn_count", zero()),
                 ("result_index", self.index.to_string()),
             ]);
+            // Retries that ran out put is_error, num_turns and stop_reason first
+            // (fixtures/print/json-schema-structured-output.json, exhaust-json keysInOrder).
+            if matches!(end, End::StructuredOutput) {
+                let first = ["is_error", "duration_api_ms", "num_turns", "stop_reason"];
+                members.sort_by_key(|(name, _)| first.iter().position(|f| f == name).unwrap_or(4));
+            }
             return members;
         }
         members.extend([("subtype", string("success")), ("api_error_status", null())]);
@@ -1853,8 +2229,20 @@ impl Turn<'_> {
         // A reply without text has no first-content timings
         // (fixtures/print/no-content-block-follow-up.json, repeated-json).
         let timeline = &reply.timeline;
-        let first_text = |name| timeline.first_text.map(|at| (name, ms(self.started, at)));
-        members.push(("result", string(&reply.text)));
+        // An accepted structured output has them from the call (fixtures/print/
+        // json-schema-structured-output.json, valid-json keysInOrder).
+        let accepted = matches!(self.structured, Some(Outcome::Accepted(_)));
+        let first = timeline
+            .first_text
+            .or(accepted.then_some(timeline.first_event));
+        let first_text = |name| first.map(|at| (name, ms(self.started, at)));
+        match self.structured {
+            Some(Outcome::Accepted(output)) => members.extend([
+                ("result", string(&output.to_string())),
+                ("structured_output", output.to_string()),
+            ]),
+            _ => members.push(("result", string(&reply.text))),
+        }
         members.extend(first_text("ttft_ms"));
         members.extend([
             ("type", string("result")),
@@ -1871,6 +2259,14 @@ impl Turn<'_> {
         members
     }
 }
+/// The error of a Turn whose `attempts` StructuredOutput calls all failed, the last with `error`.
+fn exhausted(attempts: usize, error: &str) -> String {
+    format!(
+        "Failed to provide valid structured output after {attempts} attempts \u{2014} last \
+         StructuredOutput error: {error}"
+    )
+}
+
 /// The result's permission denials: each denied call's tool, ID and input as streamed.
 fn denials(calls: &[ToolUse]) -> String {
     let denials: Vec<String> = calls
@@ -2079,6 +2475,34 @@ mod tests {
     use super::*;
     use crate::application::driver::dispatch_for_test as dispatch;
     use crate::domain::turn::{Answer, Connection};
+
+    /// Reads `bytes` a few at a time, as a pipe may deliver them.
+    struct Trickle<'a>(&'a [u8], usize);
+
+    impl Read for Trickle<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let n = self.1.min(self.0.len()).min(buf.len());
+            buf[..n].copy_from_slice(&self.0[..n]);
+            self.0 = &self.0[n..];
+            Ok(n)
+        }
+    }
+
+    /// Text split inside a character across reads decodes as the whole would, invalid and
+    /// unfinished sequences included, and the limit counts UTF-16 units.
+    #[test]
+    fn piped_text_decodes_across_reads_and_stops_past_its_limit() {
+        let bytes = "a\u{20AC}\u{1F600}b".as_bytes().iter().copied();
+        let bytes: Vec<u8> = bytes.chain([0xFF, b'c', 0xE2, 0x82]).collect();
+        let whole = String::from_utf8_lossy(&bytes).into_owned();
+        for step in 1..=bytes.len() {
+            let read = read_text(&mut Trickle(&bytes, step), usize::MAX);
+            assert_eq!(read.ok(), Some(whole.clone()), "{step} bytes a read");
+        }
+        let units = whole.encode_utf16().count();
+        assert!(read_text(&mut Trickle(&bytes, 2), units).is_ok());
+        assert!(read_text(&mut Trickle(&bytes, 2), units - 1).is_err());
+    }
 
     /// The ceiling's warning names each monitor on one line, cut to 60 UTF-16 units, and by its
     /// kind alone without a description (chunk-jweyq8hm.js `Nv`, chunk-wpg1dt0m.js `Uj`).
@@ -2348,7 +2772,7 @@ mod tests {
     }
 
     #[test]
-    fn withheld_plugins_name_their_hooks_servers_and_the_file_that_enables_them() {
+    fn withheld_plugin_notices_only_name_servers_after_hooks_are_counted_by_file() {
         use crate::domain::plugin::{Enabled, Source};
         let remedy = "this workspace has not been trusted. Run Ryuzi interactively here once and \
                       accept the trust dialog, or set projects[\"D:/w\"].hasTrustDialogAccepted: \
@@ -2375,19 +2799,10 @@ mod tests {
         ];
         assert_eq!(
             withheld_plugin_notices(&plugins, "D:/w", "f"),
-            [
-                format!(
-                    "Ignoring 1 hook from plugin a@m, which .ryuzi/settings.json enables: {remedy}"
-                ),
-                format!(
-                    "Ignoring 2 MCP servers from plugin a@m, which .ryuzi/settings.json enables: \
+            [format!(
+                "Ignoring 2 MCP servers from plugin a@m, which .ryuzi/settings.json enables: \
                      {remedy}"
-                ),
-                format!(
-                    "Ignoring 3 hooks from plugin b@m, which .ryuzi/settings.local.json enables: \
-                     {remedy}"
-                ),
-            ]
+            ),]
         );
     }
 

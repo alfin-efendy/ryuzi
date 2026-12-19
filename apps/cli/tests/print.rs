@@ -18,6 +18,11 @@ mod mcp_scopes;
 #[cfg(windows)]
 #[path = "print/monitor.rs"]
 mod monitor;
+#[cfg(windows)]
+#[path = "print/stdin.rs"]
+mod stdin;
+#[path = "print/structured_output.rs"]
+mod structured_output;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -74,6 +79,88 @@ fn print_json_result_against_the_mock_provider() {
     assert_json_result(run.stdout(), &expected["stdoutJsonTemplate"], model);
     run.assert_request(&fixture);
     run.assert_entries(expected);
+}
+
+fn dead_turn_worker(format: &str, failure: &str) -> String {
+    let dirs = FreshDirs::new();
+    let mock = MockProvider::start_with(dirs.harness(), &[]);
+    let mut command = dirs.command(&["-p", "hello", "--output-format", format]);
+    if format == "stream-json" {
+        command.arg("--verbose");
+    }
+    let output = command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("RYUZI_TEST_TURN_WORKER", failure)
+        .output()
+        .unwrap();
+    assert!(mock.finish().is_empty());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+const STOPPED: &str = "API Error: The stream stopped before the reply was complete.";
+
+#[test]
+fn print_dead_turn_worker_text() {
+    assert_eq!(dead_turn_worker("text", "drop"), format!("{STOPPED}\n"));
+}
+
+#[test]
+fn print_dead_turn_worker_panic() {
+    assert_eq!(dead_turn_worker("text", "panic"), format!("{STOPPED}\n"));
+}
+
+/// The panic stays off stderr but keeps its cause in the debug log.
+#[test]
+fn print_dead_turn_worker_panic_is_in_the_debug_log() {
+    let dirs = FreshDirs::new();
+    let mock = MockProvider::start_with(dirs.harness(), &[]);
+    let log = dirs.dir("config").join("debug.txt");
+    let output = dirs
+        .command(&["-p", "hello", "--debug-file", log.to_str().unwrap()])
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("RYUZI_TEST_TURN_WORKER", "panic")
+        .output()
+        .unwrap();
+    assert!(mock.finish().is_empty());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        text.contains("[ERROR] Turn worker panicked: ") && text.contains("test Turn worker panic"),
+        "{text}"
+    );
+}
+
+fn assert_failed_result(result: &Json) {
+    assert_eq!(result["type"].str(), "result");
+    assert_eq!(result["subtype"].str(), "success");
+    assert!(result["is_error"].bool());
+    assert_eq!(result["terminal_reason"].str(), "api_error");
+    assert_eq!(result["result"].str(), STOPPED);
+}
+
+#[test]
+fn print_dead_turn_worker_json() {
+    assert_failed_result(&Json::parse(&dead_turn_worker("json", "drop")));
+}
+
+#[test]
+fn print_dead_turn_worker_stream_json() {
+    let stdout = dead_turn_worker("stream-json", "drop");
+    let records: Vec<_> = stdout.lines().map(Json::parse).collect();
+    assert_eq!(records.len(), 3, "{stdout}");
+    assert_eq!(records[0]["subtype"].str(), "init");
+    assert_eq!(records[1]["type"].str(), "assistant");
+    assert_eq!(records[1]["message"]["content"][0]["text"].str(), STOPPED);
+    assert_failed_result(&records[2]);
 }
 
 /// The retry engine's scripted cases run with the same isolated profile and loopback provider as Run::with.
@@ -1093,8 +1180,8 @@ fn print_input_and_value_errors_as_measured() {
 
 /// ADR 0036 and print-submit.json: a configured Model that names no Model is reported with
 /// the resolver's reason on stderr, exit 1, before any request and before print mode's set-up,
-/// as ADR 0020's line is. Without a key in JSON or stream-json output, which the fixture did not
-/// measure, the dispatch check's refusal goes to stderr after the set-up, with no record. A
+/// as ADR 0020's line is. Without a key, JSON and stream-json output answer with the error result
+/// of fixtures/print/no-key-json-and-stream-json.json after the set-up, and stderr stays empty. A
 /// Provider print mode does not have is either one this build lacks or the OpenAI Provider without
 /// OPENAI_API_KEY (openai-adapter.json: print mode has it only with a key).
 #[test]
@@ -1152,13 +1239,16 @@ fn print_reports_a_selection_that_names_no_model_before_any_request() {
                 Some("claude-opus-5-5"),
                 &[("ANTHROPIC_API_KEY", key)],
             );
+            assert_eq!(run.stderr(), "", "{argv:?} {key:?}");
+            assert_eq!(run.output.status.code(), Some(1), "{argv:?} {key:?}");
+            let last = run.stdout().lines().last().unwrap_or_default();
+            let result = Json::parse(last);
+            assert_eq!(result["result"].str(), "Not logged in · Please run /login");
             assert_eq!(
-                run.stderr(),
-                "Error: Not logged in · Please run /login\n",
+                result["api_error"].str(),
+                "no_credential",
                 "{argv:?} {key:?}"
             );
-            assert_eq!(run.output.status.code(), Some(1), "{argv:?} {key:?}");
-            assert_eq!(run.stdout(), "", "{argv:?} {key:?}");
             run.assert_no_request();
             assert_eq!(run.dirs.entries("temp"), ["ryuzi/"], "{argv:?} {key:?}");
         }
@@ -1334,6 +1424,44 @@ fn temporary_root_case(fixture: &Json, case: &Json) {
         }
         dirs.assert_untouched_but_journal();
     }
+}
+
+/// Test infrastructure: the profile of one print run can still hold the Session's lock file
+/// `{sessionId}.lock` beside its journal (crates/ryuzi-engine/src/adapters/output/journal.rs).
+/// Setting the journal aside sets its lock file aside with it, in `config` and in home's
+/// `.ryuzi/`, and leaves no entry over.
+#[test]
+fn without_journal_sets_the_lock_file_aside_with_the_journal() {
+    let session = "0b5e2a1c-7d4f-4e8a-9c3b-1f2e3d4c5b6a";
+    for prefix in ["", ".ryuzi/"] {
+        let mut entries = vec![
+            format!("{prefix}projects/"),
+            format!("{prefix}projects/D--work-app/"),
+            format!("{prefix}projects/D--work-app/{session}.jsonl"),
+            format!("{prefix}projects/D--work-app/{session}.lock"),
+        ];
+        if !prefix.is_empty() {
+            entries.insert(0, prefix.to_string());
+        }
+        assert!(
+            common::without_journal(&entries, prefix).is_empty(),
+            "{prefix:?}"
+        );
+    }
+}
+
+/// Test infrastructure: only the lock file of the journal's own Session is set aside with it.
+#[test]
+#[should_panic(expected = "not the journal of one Session")]
+fn without_journal_keeps_rejecting_another_sessions_lock_file() {
+    let entries = [
+        "projects/",
+        "projects/D--work-app/",
+        "projects/D--work-app/0b5e2a1c-7d4f-4e8a-9c3b-1f2e3d4c5b6a.jsonl",
+        "projects/D--work-app/9f8e7d6c-5b4a-4321-8fed-cba987654321.lock",
+    ]
+    .map(String::from);
+    common::without_journal(&entries, "");
 }
 
 /// Test infrastructure (`test-root-drive-root.json`): the root every test's fresh directories
@@ -1928,6 +2056,164 @@ fn print_whitespace_only_input_sends_nothing() {
     run.assert_no_request();
 }
 
+/// fixtures/print/unicode-whitespace.json: U+00A0, U+2003 and U+FEFF, as the prompt argument with
+/// empty stdin or on stdin, get the whitespace error with JSON selected and send nothing; U+0085
+/// is not whitespace, so it is sent as the recorded prompt block and answered with the recorded
+/// JSON result. The tool names are not compared, as in
+/// `print_joins_the_argument_and_stdin_keeping_crlf_and_empty_parts`.
+#[test]
+fn print_unicode_whitespace_cases_end_as_recorded() {
+    let fixture = common::fixture("print/unicode-whitespace.json");
+    let whitespace = common::fixture("print/whitespace-only-input.json");
+    let shape = common::fixture("print/stdin-text.json");
+    let json = common::fixture("print/json-result.json");
+    let template = &json["expected"]["stdoutJsonTemplate"];
+    let model = fixture["expected"]["request"]["model"].str();
+    let reply = fixture["provider"]["reply"].str();
+    let cases = fixture["cases"].array();
+    assert_eq!(cases.len(), 8, "the fixture's cases");
+    for case in cases {
+        let name = case["name"].str();
+        let argv = case["argv"].strings();
+        let stdin = case["stdinUtf8"].str();
+        let expect = &case["expect"];
+        let run = run_queued(&argv, stdin, reply, case["queuedReply"]["id"].str());
+        assert_eq!(
+            run.requests.len() as i64,
+            expect["providerRequests"].integer(),
+            "{name}: requests"
+        );
+        if expect["exitCode"].integer() == 1 {
+            assert!(expect["stderrUtf8"]
+                .str()
+                .starts_with("fixtures/print/whitespace-only-input.json"));
+            run.assert_streams(&Json::Object(vec![
+                (
+                    "stderrUtf8".to_owned(),
+                    whitespace["expected"]["stderrUtf8"].clone(),
+                ),
+                ("exitCode".to_owned(), expect["exitCode"].clone()),
+            ]));
+            assert_eq!(run.stdout(), expect["stdoutUtf8"].str(), "{name}: stdout");
+            continue;
+        }
+        run.assert_streams(expect);
+        assert_recorded_json_result(run.stdout(), template, &expect["stdoutJson"], model);
+        let result = Json::parse(run.stdout().trim_end_matches('\n'));
+        for key in expect["stdoutJsonAbsentKeys"].strings() {
+            assert!(result.get(&key).is_none(), "{name}: {key} in the result");
+        }
+        let prompt = expect["promptBlockUtf8"].str();
+        let points: Vec<String> = prompt
+            .chars()
+            .map(|c| format!("U+{:04X}", c as u32))
+            .collect();
+        assert_eq!(points, expect["promptCodePoints"].strings(), "{name}");
+        run.assert_request_with(&shape, model, prompt);
+        let body = Json::parse(run.requests[0]["bodyUtf8"].str());
+        assert_eq!(
+            body["messages"][0]["content"][1]["text"].str(),
+            prompt,
+            "{name}: the prompt block"
+        );
+    }
+}
+
+/// fixtures/print/large-stdin.json: 10,485,761 and 100,000,000 ASCII bytes on stdin are refused
+/// with the 10MB line on stderr, exit 1, no request and no entry in the temporary directory, and
+/// the read stops at the limit, so the writer of the 100,000,000 bytes meets a closed pipe. The
+/// limit counts the decoded text's UTF-16 units: 10,485,760 ASCII bytes and 3,500,000 x U+20AC
+/// (10,500,000 bytes) are not refused by it and reach the Provider. The comparator's own
+/// pre-send estimate ("Prompt is too long") is recorded, not prescribed, so those two are
+/// compared only for not meeting this refusal.
+#[test]
+fn print_refuses_stdin_beyond_the_limit_as_recorded() {
+    const LIMIT: usize = 10_485_760;
+    let fixture = common::fixture("print/large-stdin.json");
+    let line = fixture["stdinContent"]["ascii"]
+        .str()
+        .split('\'')
+        .nth(1)
+        .expect("the quoted line")
+        .to_owned()
+        + "\n";
+    assert_eq!(line.len(), 65, "the 64-byte line and LF");
+    let ascii = |bytes: usize| -> Vec<u8> { line.bytes().cycle().take(bytes).collect() };
+    let refused = &fixture["cases"][2];
+    assert!(refused["stdin"]
+        .str()
+        .starts_with("10,485,761 ASCII bytes; 100,000,000"));
+    let expect = &refused["expect"];
+    for bytes in [LIMIT + 1, 100_000_000] {
+        let (run, written) = run_large_stdin(ascii(bytes));
+        run.assert_streams(expect);
+        assert_eq!(run.stdout(), expect["stdoutUtf8"].str(), "{bytes}: stdout");
+        assert_eq!(expect["providerRequests"].integer(), 0);
+        run.assert_no_request();
+        run.assert_effects(&expect["entriesAfterExit"]);
+        if bytes == 100_000_000 {
+            assert!(
+                (LIMIT..bytes).contains(&written),
+                "the writer wrote {written} bytes before the pipe closed"
+            );
+        }
+    }
+
+    let refusal = expect["stderrUtf8"].str();
+    let euro: String = "\u{20AC}".repeat(3_500_000);
+    assert_eq!(euro.len(), 10_500_000);
+    for (name, stdin) in [
+        ("10,485,760 ASCII", ascii(LIMIT)),
+        ("U+20AC", euro.into_bytes()),
+    ] {
+        let (run, _) = run_large_stdin(stdin);
+        assert_ne!(run.stderr(), refusal, "{name}");
+        assert_eq!(run.requests.len(), 1, "{name}: requests");
+    }
+}
+
+/// Runs `-p` with `stdin` as large-stdin.json does: a dummy key, the mock's base URL,
+/// claude-opus-5-5, and a writer thread that writes stdin in 64 KiB writes from the start and
+/// stops at a broken pipe. Returns the run and the bytes written.
+fn run_large_stdin(stdin: Vec<u8>) -> (Run, usize) {
+    let dirs = FreshDirs::new();
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    let port = mock.port();
+    let mut command = dirs.command(&["-p"]);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().expect("launch the packaged binary");
+    let mut pipe = child.stdin.take().unwrap();
+    let writer = thread::spawn(move || {
+        let mut written = 0;
+        for chunk in stdin.chunks(64 * 1024) {
+            match pipe.write_all(chunk) {
+                Ok(()) => written += chunk.len(),
+                Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => break,
+                Err(error) => panic!("write stdin: {error}"),
+            }
+        }
+        written
+    });
+    let output = child
+        .wait_with_output()
+        .expect("wait for the packaged binary");
+    let written = writer.join().unwrap();
+    let run = Run {
+        output,
+        requests: mock.finish(),
+        port,
+        dirs,
+    };
+    (run, written)
+}
+
 /// An invalid `--output-format` or `--input-format` value: the allowed choices on stderr, while
 /// parsing, so no request and no entry anywhere.
 #[test]
@@ -1944,6 +2230,37 @@ fn print_invalid_formats_are_rejected_while_parsing() {
         assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{name}");
         run.assert_no_request();
         run.assert_entries(expected);
+    }
+}
+
+/// `--include-partial-messages` with text output, json output, or text output and `--verbose`
+/// (`print/partial-messages-outside-stream-json.json`, evidence
+/// bf089c80-2397-401c-a5b3-9c9e77a5787d): the comparator's refusal on stderr, exit 1, no request
+/// and no entry; with `--input-format stream-json` the input-format refusal comes first.
+#[test]
+fn partial_messages_outside_stream_json_are_refused_as_recorded() {
+    let fixture = common::fixture("print/partial-messages-outside-stream-json.json");
+    let runs = [(&fixture, "text")].into_iter().chain(
+        fixture["variants"]
+            .array()
+            .iter()
+            .map(|variant| (variant, variant["variant"].str())),
+    );
+    for (case, name) in runs {
+        let expected = &case["expected"];
+        let run = Run::print(case, Some("claude-opus-5-5"));
+
+        assert_eq!(run.stderr(), expected["stderrUtf8"].str(), "{name}");
+        assert_ne!(run.stderr(), "ryuzi: unsupported invocation\n", "{name}");
+        assert_eq!(
+            run.output.status.code().map(i64::from),
+            Some(expected["exitCode"].integer()),
+            "{name}"
+        );
+        assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{name}");
+        assert_eq!(expected["providerRequests"].integer(), 0, "{name}");
+        run.assert_no_request();
+        run.assert_entries(&fixture["expected"]);
     }
 }
 
@@ -1986,15 +2303,13 @@ fn print_boundaries_stay_non_successful_without_a_request() {
     // tests/stream_json.rs covers the aliases and orders from print-long-name-and-repeat.json,
     // option-orders-and-repeats.json, stream-json-two-deltas.json and input-and-value-errors.json.
     let stream = &["-p", output, "stream-json", "--verbose"][..];
-    let partial = [stream, &["--include-partial-messages"]].concat();
     let safe = [stream, &["--safe-mode"]].concat();
     let mixed = [stream, &[output, "json"]].concat();
     let repeated = [stream, &[input, "text", input, "text"]].concat();
-    let lists: [(&[&str], &str); 16] = [
+    let lists: [(&[&str], &str); 15] = [
         (&["-p", "--verbose"], line),
         (&["-p", output, "text", "--verbose"], line),
         (&["-p", output, "json", "--verbose"], line),
-        (&partial, line),
         (&safe, line),
         (&mixed, line),
         (&repeated, line),
@@ -3429,7 +3744,7 @@ impl Run {
 
 /// Starts `command` with piped streams, writes `stdin` and closes it, and waits for the output.
 /// A child that exits without reading stdin leaves the write a broken pipe, which is not a failure.
-fn feed(command: &mut std::process::Command, stdin: &str) -> Output {
+fn feed(command: &mut std::process::Command, stdin: impl AsRef<[u8]>) -> Output {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -3437,7 +3752,7 @@ fn feed(command: &mut std::process::Command, stdin: &str) -> Output {
         .spawn()
         .expect("launch the packaged binary");
     let mut pipe = child.stdin.take().unwrap();
-    match pipe.write_all(stdin.as_bytes()) {
+    match pipe.write_all(stdin.as_ref()) {
         Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
             panic!("write stdin: {error}")
         }
@@ -4427,6 +4742,396 @@ fn auto_compact_print_after_tool_result() {
     }
 }
 
+/// fixtures/print/stream-json-compact-summary.json, case success: a compaction after a tool
+/// result writes one summary `user` record right after its boundary, before the next reply.
+#[test]
+fn auto_compact_print_writes_the_summary_after_the_boundary() {
+    compact_summary("success");
+}
+
+/// The same fixture, case failure: every summary request refused, no boundary and no summary.
+#[test]
+fn auto_compact_print_writes_no_summary_when_the_summary_fails() {
+    compact_summary("failure");
+}
+
+/// The same fixture, case below: the same Turn below the threshold, no summary.
+#[test]
+fn auto_compact_print_writes_no_summary_below_the_threshold() {
+    compact_summary("below");
+}
+
+/// The same fixture, case start: a compaction before the Turn's first request writes its
+/// summary after the boundary too.
+#[test]
+fn auto_compact_print_writes_the_summary_before_the_turn() {
+    compact_summary("start");
+}
+
+/// Runs one case of fixtures/print/stream-json-compact-summary.json and compares every launch's
+/// exit status, stderr and stdout records, user records included, with the recording. The
+/// summary text is Ryuzi's own Provider prose (ADR 0025, ADR 0079): it is compared by its marker
+/// and by the text the next request carries, not by the reference's wording.
+fn compact_summary(name: &str) {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/print/stream-json-compact-summary.json"
+    ))
+    .unwrap();
+    let case = &fixture["cases"][name];
+    let dirs = FreshDirs::new();
+    std::fs::write(
+        dirs.workspace.join("large.txt"),
+        format!("{}\n", "alpha beta gamma ".repeat(700)),
+    )
+    .unwrap();
+    std::fs::write(dirs.workspace.join("small.txt"), "Second result.").unwrap();
+    let workspace = dirs.workspace.to_str().unwrap().to_owned();
+    let mut args: Vec<String> = Vec::new();
+    for (i, reply) in case["providerQueue"].as_array().unwrap().iter().enumerate() {
+        let reply = reply.as_str().unwrap();
+        let script = if let Some(text) = reply.strip_prefix("text ") {
+            common::mock::text_script(&format!("msg_{i}"), text)
+        } else if let Some(call) = reply.strip_prefix("tool_use ") {
+            let mut parts = call.splitn(3, ' ');
+            let (id, tool, input) = (
+                parts.next().unwrap(),
+                parts.next().unwrap(),
+                parts.next().unwrap(),
+            );
+            let mut input: serde_json::Value = serde_json::from_str(input).unwrap();
+            let path = input["file_path"]
+                .as_str()
+                .unwrap()
+                .replace("{ws}", &workspace);
+            input["file_path"] = path.into();
+            common::mock::tool_use_script(&format!("msg_{id}"), id, tool, &input.to_string())
+        } else {
+            let status = reply.strip_prefix("status ").unwrap();
+            args.extend(["--respond".into(), format!("status:{status}")]);
+            continue;
+        };
+        let path = dirs.harness().join(format!("queue-{i}.sse"));
+        std::fs::write(&path, script).unwrap();
+        args.extend([
+            "--queue-events".into(),
+            path.to_str().unwrap().into(),
+            "--respond".into(),
+            "reply".into(),
+        ]);
+    }
+    if name == "success" {
+        args.extend(["--respond".into(), "reply:Resumed.".into()]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(dirs.harness(), &args);
+    let launches = case["launches"].as_array().unwrap();
+    let mut last = Vec::new();
+    for (i, launch) in launches.iter().enumerate() {
+        let argv: Vec<&str> = launch["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|arg| arg.as_str().unwrap())
+            .collect();
+        let stdin = match &launch["stdinRepeat"] {
+            serde_json::Value::Null => launch["stdinUtf8"].as_str().unwrap().to_owned(),
+            repeat => repeat["text"]
+                .as_str()
+                .unwrap()
+                .repeat(repeat["times"].as_u64().unwrap() as usize),
+        };
+        let mut command = dirs.command(&argv);
+        command
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", fixture["model"].as_str().unwrap())
+            .env("ANTHROPIC_BASE_URL", mock.base_url());
+        for (key, value) in case["env"].as_object().unwrap() {
+            let key = match key.as_str() {
+                "CLAUDE_CODE_AUTO_COMPACT_WINDOW" => "RYUZI_AUTO_COMPACT_WINDOW",
+                "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE" => "RYUZI_AUTOCOMPACT_PCT_OVERRIDE",
+                key => panic!("unmapped variable {key}"),
+            };
+            command.env(key, value.as_str().unwrap());
+        }
+        let output = feed(&mut command, stdin);
+        let launch_name = format!("{name} launch {}", i + 1);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            launch["stderrUtf8"].as_str().unwrap(),
+            "{launch_name}"
+        );
+        assert_eq!(
+            output.status.code(),
+            launch["exitCode"].as_i64().map(|code| code as i32),
+            "{launch_name}"
+        );
+        let records: Vec<serde_json::Value> = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let kinds: Vec<String> = records.iter().map(compact_summary_kind).collect();
+        let expected: Vec<&str> = launch["stdoutKinds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|kind| kind.as_str().unwrap())
+            .collect();
+        if i + 1 == launches.len() {
+            assert_eq!(kinds, expected, "{launch_name}");
+        } else {
+            // Ticket 15 owns the statuses of the first launch's refused compaction.
+            let shown = |kinds: Vec<&str>| -> Vec<String> {
+                kinds
+                    .into_iter()
+                    .filter(|kind| !kind.starts_with("system/status"))
+                    .map(str::to_owned)
+                    .collect()
+            };
+            assert_eq!(
+                shown(kinds.iter().map(String::as_str).collect()),
+                shown(expected),
+                "{launch_name}"
+            );
+        }
+        // The rewind snapshot and the plan reference stay off stdout
+        // (the fixture's snapshot.stdoutRecordsNamed is empty in every case).
+        assert!(case["snapshot"]["stdoutRecordsNamed"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert!(
+            !kinds.iter().any(|kind| kind.contains("snapshot")
+                || kind.contains("plan")
+                || kind.starts_with("attachment")),
+            "{launch_name}: {kinds:?}"
+        );
+        last = records;
+    }
+    let launch = launches.last().unwrap();
+    let recorded = launch["stdout"].as_array().unwrap();
+    // Every user record: its keys in order, and a tool result stays a tool result.
+    for (record, expected) in last.iter().zip(recorded) {
+        if expected["type"] != "user" {
+            continue;
+        }
+        let keys: Vec<&String> = record.as_object().unwrap().keys().collect();
+        let recorded_keys: Vec<&String> = expected.as_object().unwrap().keys().collect();
+        assert_eq!(keys, recorded_keys, "{name}: {record}");
+        let block = &record["message"]["content"][0];
+        let recorded_block = &expected["message"]["content"][0];
+        assert_eq!(block["type"], recorded_block["type"], "{name}");
+        assert_eq!(
+            block["tool_use_id"], recorded_block["tool_use_id"],
+            "{name}"
+        );
+        assert_eq!(record["isSynthetic"], expected["isSynthetic"], "{name}");
+        assert_eq!(record["parent_tool_use_id"], serde_json::Value::Null);
+        assert_eq!(record["session_id"], last[0]["session_id"], "{name}");
+    }
+    let saved = auto_compact_records(&dirs);
+    // The saved Session after exit holds no rewind snapshot or plan reference in these cases
+    // (the fixture's snapshot.journalEntriesNamed is empty).
+    assert!(case["snapshot"]["journalEntriesNamed"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert!(!saved.iter().any(|entry| {
+        let kind = entry["attachment"]["type"]
+            .as_str()
+            .or(entry["type"].as_str())
+            .unwrap_or_default();
+        (kind.contains("snapshot") && kind != "prompt_snapshot") || kind == "plan_file_reference"
+    }));
+    let Some(boundary_at) = last
+        .iter()
+        .position(|record| record["subtype"] == "compact_boundary")
+    else {
+        assert!(launch["identifiers"].is_null(), "{name}");
+        mock.finish();
+        return;
+    };
+    let boundary = &last[boundary_at];
+    let summary = &last[boundary_at + 1];
+    let recorded_summary = &recorded[boundary_at + 1];
+    assert_eq!(recorded_summary["isSynthetic"], true);
+    // The summary record, member by member, as recorded.
+    assert_eq!(summary["type"], "user");
+    let message_keys: Vec<&String> = summary["message"].as_object().unwrap().keys().collect();
+    assert_eq!(message_keys, ["role", "content"]);
+    assert_eq!(summary["message"]["role"], "user");
+    let content = summary["message"]["content"].as_array().unwrap();
+    assert_eq!(content.len(), 1);
+    let block_keys: Vec<&String> = content[0].as_object().unwrap().keys().collect();
+    assert_eq!(block_keys, ["type", "text"]);
+    assert_eq!(content[0]["type"], "text");
+    let text = content[0]["text"].as_str().unwrap();
+    let marker = launch["summary"]["marker"].as_str().unwrap();
+    assert_eq!(
+        text.matches(marker).count(),
+        launch["summary"]["markerOccurrences"].as_u64().unwrap() as usize
+    );
+    assert_eq!(summary["parent_tool_use_id"], serde_json::Value::Null);
+    assert_eq!(summary["isSynthetic"], true);
+    assert!(summary.get("isReplay").is_none());
+    assert!(summary.get("tool_use_result").is_none());
+    let timestamp = summary["timestamp"].as_str().unwrap();
+    assert_eq!(timestamp.len(), "2026-12-19T15:53:55.979Z".len());
+    assert!(timestamp.ends_with('Z'));
+    // Identifiers across the sequence (the fixture's identifiers).
+    let identifiers = &launch["identifiers"];
+    assert_eq!(identifiers["summaryFollowsBoundary"], true);
+    assert_eq!(identifiers["sessionIdSame"], true);
+    for record in &last {
+        assert_eq!(record["session_id"], last[0]["session_id"], "{name}");
+    }
+    assert_eq!(identifiers["summaryTimestampBeforeBoundaryWrittenAt"], true);
+    assert!(timestamp <= boundary["written_at"].as_str().unwrap());
+    assert_eq!(identifiers["summaryUuidDiffersFromBoundary"], true);
+    assert_ne!(recorded_summary["uuid"], recorded[boundary_at]["uuid"]);
+    assert_ne!(summary["uuid"], boundary["uuid"], "{name}");
+    assert_eq!(identifiers["allStreamUuidsDistinct"], true);
+    let mut ids = std::collections::HashSet::new();
+    for record in &last {
+        let id = record["uuid"].as_str().unwrap();
+        assert!(is_uuid_v4(id) && ids.insert(id), "{name}: {id}");
+    }
+    assert_eq!(identifiers["summaryUuidIsAnchor"], true);
+    let metadata = &boundary["compact_metadata"];
+    for key in ["preserved_segment", "preserved_messages"] {
+        assert_eq!(
+            recorded_summary["uuid"],
+            recorded[boundary_at]["compact_metadata"][key]["anchor_uuid"]
+        );
+        assert_eq!(summary["uuid"], metadata[key]["anchor_uuid"], "{name}");
+    }
+    // F07 stores the text on the boundary. Only the reference has a separate
+    // journal entry with the summary's stream UUID.
+    assert_eq!(identifiers["summaryUuidInJournal"], true);
+    let entry = saved
+        .iter()
+        .find(|entry| entry["uuid"] == boundary["uuid"])
+        .unwrap();
+    assert_eq!(entry["subtype"], "compact_boundary");
+    assert_eq!(entry["summary"], text);
+    assert!(!saved.iter().any(|entry| entry["uuid"] == summary["uuid"]));
+    if identifiers["logicalParentIsLastToolResult"] == true {
+        // Tool records get fresh UUIDs on stdout. The boundary still names the
+        // journal result for the same tool call as the last streamed result.
+        let result = last[..boundary_at]
+            .iter()
+            .rfind(|record| record["type"] == "user")
+            .unwrap();
+        let parent = saved
+            .iter()
+            .find(|entry| entry["uuid"] == boundary["logical_parent_uuid"])
+            .unwrap();
+        assert_eq!(
+            parent["message"]["content"][0]["tool_use_id"],
+            result["message"]["content"][0]["tool_use_id"]
+        );
+    }
+    let tools = launch["summary"]["toolsUsedBeforeSummary"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool.as_str().unwrap())
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert!(text.contains(&format!(
+        "<tools-used-before-summary>{tools}</tools-used-before-summary>"
+    )));
+    assert!(text.contains(&format!(
+        "{}.jsonl",
+        summary["session_id"].as_str().unwrap()
+    )));
+    if name == "success" {
+        check_compact_summary_resume(&dirs, &mock, fixture["model"].as_str().unwrap(), summary);
+    }
+    let mut requests = mock.finish();
+    if name == "success" {
+        let resumed = requests.pop().unwrap();
+        let body: serde_json::Value = serde_json::from_str(resumed["bodyUtf8"].str()).unwrap();
+        let first = &body["messages"][0]["content"];
+        assert!(first == text || first[0]["text"] == text);
+        assert_eq!(body["messages"].to_string().matches(marker).count(), 1);
+    }
+    // The text is what every following request of the Session sends first.
+    let after: Vec<usize> = requests
+        .iter()
+        .enumerate()
+        .filter_map(|(i, request)| {
+            let body: serde_json::Value = serde_json::from_str(request["bodyUtf8"].str()).unwrap();
+            let first = &body["messages"][0]["content"];
+            (first == text || first[0]["text"] == text).then_some(i + 1)
+        })
+        .collect();
+    assert_eq!(
+        serde_json::json!(after),
+        launch["summary"]["carriedAsFirstBlockOfRequests"],
+        "{name}"
+    );
+    assert_eq!(after.last(), Some(&requests.len()), "{name}");
+}
+
+/// A fourth launch checks Ryuzi's resume behaviour beyond the recorded three.
+/// Only the new stdin message is replayed. The summary stays in the Model's history.
+fn check_compact_summary_resume(
+    dirs: &FreshDirs,
+    mock: &MockProvider,
+    model: &str,
+    summary: &serde_json::Value,
+) {
+    let mut command = dirs.command(&[
+        "-p",
+        "--continue",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--replay-user-messages",
+    ]);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", model)
+        .env("ANTHROPIC_BASE_URL", mock.base_url());
+    let output = feed(
+        &mut command,
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Continue.\"}}\n",
+    );
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let records: Vec<serde_json::Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(records[0]["session_id"], summary["session_id"]);
+    assert!(records.iter().all(|r| r["uuid"] != summary["uuid"]));
+    let users: Vec<_> = records.iter().filter(|r| r["type"] == "user").collect();
+    assert_eq!(users.len(), 1);
+    assert_eq!(users[0]["message"]["content"], "Continue.");
+    assert_eq!(users[0]["isReplay"], true);
+    assert!(users[0].get("isSynthetic").is_none());
+}
+
+/// A stream-json record as the fixture's stdoutKinds names it.
+fn compact_summary_kind(record: &serde_json::Value) -> String {
+    let mut kind = record["type"].as_str().unwrap().to_owned();
+    if let Some(subtype) = record["subtype"].as_str() {
+        kind = format!("{kind}/{subtype}");
+    }
+    if record["subtype"] == "status" {
+        let status = record["status"]
+            .as_str()
+            .or(record["compact_result"].as_str())
+            .unwrap_or("null");
+        kind = format!("{kind}:{status}");
+    }
+    kind
+}
+
 #[test]
 fn auto_compact_print_exhausts_bad_request_without_charging_failed_usage() {
     auto_compact_print_exhaustion(false);
@@ -4933,9 +5638,15 @@ fn assert_compaction_stream(stdout: &[u8], dirs: &FreshDirs) {
         .filter(|record| record["type"] == "assistant" || record["type"] == "user")
         .map(|record| record["uuid"].clone())
         .collect();
+    let summary = records
+        .iter()
+        .find(|record| record["type"] == "user" && record["isSynthetic"] == true)
+        .unwrap();
+    assert_ne!(summary["uuid"], journal["uuid"]);
+    assert_eq!(summary["message"]["content"][0]["text"], journal["summary"]);
     assert_eq!(
         metadata["preserved_messages"]["anchor_uuid"],
-        journal["uuid"]
+        summary["uuid"]
     );
     assert_eq!(
         metadata["preserved_messages"]["uuids"],
@@ -4948,7 +5659,7 @@ fn assert_compaction_stream(stdout: &[u8], dirs: &FreshDirs) {
     assert_eq!(metadata["preserved_segment"]["head_uuid"], ids[0]);
     assert_eq!(
         metadata["preserved_segment"]["anchor_uuid"],
-        journal["uuid"]
+        summary["uuid"]
     );
     assert_eq!(
         metadata["preserved_segment"]["tail_uuid"],

@@ -22,6 +22,8 @@ A handler's exit status 2 with stderr blocks the reply, unless its stdout is bla
 
 The consecutive-block cap is 8 (`STOP_BLOCK_CAP`): a ninth consecutive block in a Turn ends the Turn with the last reply and a warning, instead of sending another request. A tool round since the previous block resets the count. `RYUZI_STOP_HOOK_BLOCK_CAP` changes the cap; an integer that parses and is positive replaces it, zero or less switches the cap off, and any other value leaves 8. The warning is `stop_cap_warning` recorded as a stream-json `system`/`informational` record with level `warning`; text and json output show nothing. When `--max-turns` is reached by a block, the Turn ends with the max-turns end and no further request. As a consequence, a Stop hook that always blocks while the Model runs a tool between its replies is not bounded unless `--max-turns` or a budget is given: this is the comparator's rule, and the hook is the person's own.
 
+**Amended 2026-12-19 — plugin Stop handlers in print mode.** Print mode also reads the Stop command handlers of loaded plugins under [ADR 0052](0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md). They join the settings handlers after the settings files in the same Stop run. The comparator's hook registration in `chunk-apeq4vjx.js` includes Stop in `frn` for enabled plugins. `apps/cli/tests/print/hooks.rs::plugin_hook_installed_turn_events` checks the installed handler. Order across settings and plugins remains unmeasured.
+
 ## Options not chosen
 
 None recorded.

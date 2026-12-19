@@ -2,7 +2,7 @@
 id: f01-cli-and-print/06
 type: story
 title: "Print reads odd and held stdin as recorded"
-status: ready-for-agent
+status: done
 blocked_by: [05]
 covers: [R15, R16]
 areas: [print/stdin]

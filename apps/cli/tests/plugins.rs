@@ -133,10 +133,8 @@ fn plugin_entry(name: &str, path: &Path, source: &str, version: &str) -> Json {
 /// plugin-dir-print.json, cases 'valid plugin, text' and 'valid plugin, stream-json' (evidence
 /// 9375433b-0a6a-4064-828c-7fec6197e08a): the plugin loads without a word on stdout or stderr,
 /// system/init lists it as `c10-plugin@inline` with its absolute path and version, and loading
-/// writes nothing to the profile. The comparator's four built-in plugins are its own catalog (ADR
-/// 0046), so the list holds only the user's plugin, and their `plugins/store/` is its own too; the
-/// fixture's `plugins/data/c10-plugin-inline/` comes with the plugin's hook's run (evidence
-/// 8460b317-c0a0-413d-bac5-98d350b3115f: none for a hook that does not run), which a later plugin ticket covers.
+/// creates the data directory when the plugin's UserPromptSubmit hook runs. The comparator's
+/// four built-in plugins are its own catalog (ADR 0046), so the list holds only the user's plugin.
 #[test]
 fn plugin_dir_lists_the_plugin_in_system_init() {
     let fixture = common::fixture("extensions/plugin-dir-print.json");
@@ -173,11 +171,10 @@ fn plugin_dir_lists_the_plugin_in_system_init() {
         )])
     );
     assert_eq!(init.get("plugin_errors"), None);
-    assert!(
-        plugin_entries(&dirs).is_empty(),
-        "{:?}",
-        plugin_entries(&dirs)
-    );
+    assert!(dirs
+        .dir("config")
+        .join("plugins/data/c10-plugin-inline")
+        .is_dir());
     // plugin-dir-print.json, expected.valid.request.systemRoleMessage, lists both
     // contributions. This plugin has no .mcp.json, so it adds no servers or deferred tools.
     assert!(init["mcp_servers"].array().is_empty());
@@ -186,7 +183,7 @@ fn plugin_dir_lists_the_plugin_in_system_init() {
         assert!(body.contains("c10-plugin:c10-plugin-skill:"), "{body}");
         assert!(!body.contains("mcp__plugin_c10-plugin_"), "{body}");
     }
-    assert!(!dirs.workspace.join("hook-ran").exists());
+    assert!(dirs.workspace.join("hook-ran").is_file());
 }
 
 #[test]
@@ -749,7 +746,7 @@ fn an_untrusted_workspace_withholds_the_hooks_and_servers_of_a_plugin_it_enables
             state.display()
         );
         let expected = format!(
-            "Ignoring 1 hook from plugin c10-plugin@c10-market, which {file} enables: {remedy}\n\
+            "Ignoring 1 hook from {file}: {remedy}\n\
              Ignoring 1 MCP server from plugin c10-plugin@c10-market, which {file} enables: \
              {remedy}\n"
         );
@@ -784,6 +781,7 @@ fn an_untrusted_workspace_withholds_the_hooks_and_servers_of_a_plugin_it_enables
             (text.stdout.as_str(), text.stderr.as_str()),
             ("Mock reply.\n", "")
         );
+        assert!(dirs.workspace.join("c10-market/plugins/hook-ran").is_file());
     }
     let dirs = FreshDirs::new();
     write_plugin(&dirs.workspace.join("c10-plugin"), "valid");
@@ -791,6 +789,30 @@ fn an_untrusted_workspace_withholds_the_hooks_and_servers_of_a_plugin_it_enables
     assert_eq!(
         (text.stdout.as_str(), text.stderr.as_str()),
         ("Mock reply.\n", "")
+    );
+}
+
+#[test]
+fn plugin_hook_count_includes_direct_and_installed_commands_once() {
+    let dirs = FreshDirs::new();
+    add_and_install(&dirs, "project");
+    let file = dirs.workspace.join(".ryuzi/settings.json");
+    let mut settings: serde_json::Value =
+        serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    settings["hooks"] = serde_json::json!({"SessionStart":[{"hooks":[
+        {"type":"command","command":"echo ran > direct"}
+    ]}]});
+    fs::write(file, settings.to_string()).unwrap();
+    let text = Print::new(&dirs, &["-p", PROMPT]);
+    assert_eq!(text.code, Some(0));
+    assert!(!dirs.workspace.join("direct").exists());
+    assert!(!dirs.workspace.join("c10-market/plugins/hook-ran").exists());
+    assert_eq!(text.stderr.lines().count(), 1, "{}", text.stderr);
+    assert!(
+        text.stderr
+            .starts_with("Ignoring 2 hooks from .ryuzi/settings.json:"),
+        "{}",
+        text.stderr
     );
 }
 

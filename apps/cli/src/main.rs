@@ -38,7 +38,12 @@ use ryuzi_engine::{application, domain, identity};
 fn main() -> ExitCode {
     process::enter_cli();
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let invocation = cli::parse(&args);
+    let invocation = match cli::parse(&args) {
+        Ok(Invocation::RootPrompt(options)) if !io::stdout().is_terminal() => {
+            Ok(Invocation::Print(options))
+        }
+        invocation => invocation,
+    };
     match invocation {
         Ok(Invocation::Mcp(command)) => match command.run() {
             Ok(message) => cli::answer(&message),
@@ -475,6 +480,7 @@ fn main() -> ExitCode {
                                     prepare: Some(prepare),
                                     interrupt,
                                     preparation_usage: Default::default(),
+                                    requested: false,
                                 })
                             }
                         }
@@ -624,6 +630,7 @@ fn main() -> ExitCode {
             tui::name_console();
             cli::refuse(&message, 1)
         }
+        Ok(Invocation::NonInteractive) => cli::non_interactive(),
         Ok(Invocation::Cloud) if !io::stdout().is_terminal() => {
             cli::refuse(cli::CLOUD_NEEDS_TERMINAL, 1)
         }
@@ -637,6 +644,7 @@ fn main() -> ExitCode {
             Invocation::Cloud
             | Invocation::RemoteControl
             | Invocation::Environment { .. }
+            | Invocation::RootPrompt(_)
             | Invocation::Unsupported,
         ) => cli::unsupported(),
         Err(error) => {

@@ -84,6 +84,8 @@ pub struct Judgement {
     /// Whether the shell the Bash tool runs is missing: a tool that needs it is then offered
     /// nowhere, ToolSearch's list of deferred tools included.
     shell_missing: bool,
+    /// The StructuredOutput tool a print run's `--json-schema` adds to the main conversation.
+    pub(super) structured: Option<structured_output::Structured>,
 }
 
 /// A Session's [`Judgement`], shared by its Actions and the shell.
@@ -296,9 +298,19 @@ impl Judgement {
             .filter(|tool| tool.name != "ToolSearch" || searching)
             .filter(|tool| !self.disabled(tool.name))
             .filter(|tool| !needs_shell(tool.name) || shell)
+            .chain(self.structured_spec())
             .collect::<Vec<_>>();
         tools.sort_by_key(|tool| tool.name);
         tools
+    }
+
+    /// The StructuredOutput tool, offered to the main conversation only, sorted by name among the
+    /// built-in tools (fixtures/print/json-schema-structured-output.json, offeredTool).
+    pub(super) fn structured_spec(&self) -> Option<ToolSpec> {
+        self.structured
+            .as_ref()
+            .filter(|_| !matches!(self.agents, agent::Scope::Child(_)))
+            .map(|structured| structured.spec)
     }
 
     /// Current definitions without a request's Model. Discovery keeps unloaded schemas out of the
@@ -325,6 +337,7 @@ impl Judgement {
             })
             .filter(|tool| !self.disabled_for(tool.name, model, None))
             .filter(|tool| !needs_shell(tool.name) || shell)
+            .chain(self.structured_spec())
             .collect::<Vec<_>>();
         if self.background_agents {
             if let Some(agent) = tools.iter_mut().find(|tool| tool.name == agent::SPEC.name) {
@@ -558,6 +571,7 @@ impl<E: Effects> Actions<E> {
                 plan: Default::default(),
                 discovery: Default::default(),
                 shell_missing,
+                structured: None,
             })),
             effects,
             mcp: None,
@@ -591,6 +605,26 @@ impl<E: Effects> Actions<E> {
     pub fn with_tool_search(self, var: impl Fn(&str) -> Option<String>) -> Self {
         self.judged().discovery.disabled = var("ENABLE_TOOL_SEARCH").as_deref() == Some("false");
         self
+    }
+
+    /// Offers the main conversation the StructuredOutput tool for `schema`: print mode's
+    /// `--json-schema`.
+    pub fn set_structured_output(&self, schema: serde_json::Value) {
+        self.judged().structured = Some(structured_output::Structured::new(schema));
+    }
+
+    /// The attempts of the Turn that starts now, when the Session offers StructuredOutput.
+    pub(in crate::application) fn structured_turn(&self) -> Option<structured_output::Turn> {
+        let judged = self.judged();
+        judged
+            .structured
+            .as_ref()
+            .map(structured_output::Structured::begin)
+    }
+
+    /// The StructuredOutput tool, to run a call outside the judgement's lock.
+    pub(super) fn structured(&self) -> Option<structured_output::Structured> {
+        self.judged().structured.clone()
     }
 
     pub fn set_task_tools(&self, model: Option<&str>, var: impl Fn(&str) -> Option<String>) {
@@ -935,7 +969,9 @@ impl<E: Effects> Actions<E> {
     pub(super) fn available_in(&self, name: &str, judged: &Judgement, model: &str) -> bool {
         let server = judged.mcp_server(name);
         judged.places.root().is_some()
-            && (server.is_some() || TOOLS.iter().any(|tool| tool.name == name))
+            && (server.is_some()
+                || TOOLS.iter().any(|tool| tool.name == name)
+                || judged.structured_spec().is_some_and(|tool| tool.name == name))
             && !judged.disabled_for(name, model, server)
             // A server tool a list change added is given to the Model only through tool search
             // ([`Judgement::offered_for`]): without it, it is as unknown as any other name. Until

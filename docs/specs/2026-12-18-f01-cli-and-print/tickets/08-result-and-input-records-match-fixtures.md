@@ -2,7 +2,7 @@
 id: f01-cli-and-print/08
 type: story
 title: "Result and stream-json input records match their fixtures"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R21, R23]
 areas: [print/result-records]

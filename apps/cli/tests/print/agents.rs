@@ -447,7 +447,9 @@ fn a_failed_background_sub_agent_is_told_with_its_reason() {
 }
 
 /// A call the sub-agent was denied is among the denials of the Turn that launched it, in that
-/// Turn's result, and is counted as one of the sub-agent's tool uses.
+/// Turn's result, and is counted as one of the sub-agent's tool uses. Its tool use writes a
+/// task_progress record when the reply that asks for it arrives, before the call is judged
+/// (fixtures/background/task-records-print.json, bg-bash).
 #[test]
 fn a_background_sub_agents_denied_call_is_in_the_first_result() {
     let input = json!({"command": "mkdir probe-dir-9", "description": "Create probe-dir-9"});
@@ -461,9 +463,12 @@ fn a_background_sub_agents_denied_call_is_in_the_first_result() {
     let run = launch(&STREAM, &[], &queue);
     let records = run.records();
     assert_eq!(run.bodies.len(), 5);
-    assert_eq!(kinds(&records), SEQUENCE);
+    let mut sequence = SEQUENCE.to_vec();
+    sequence.insert(6, "system/task_progress");
+    assert_eq!(kinds(&records), sequence);
     assert!(!run.dirs.workspace.join("probe-dir-9").exists());
-    assert_eq!(records[7]["usage"]["tool_uses"], 1);
+    assert_eq!(records[6]["last_tool_name"], "Bash");
+    assert_eq!(records[8]["usage"]["tool_uses"], 1);
     let [first, second] = results(&records)[..] else {
         panic!("two results");
     };
@@ -778,9 +783,10 @@ fn a_failed_foreground_sub_agent_request_continues_the_print_turn() {
         result["subagent_stats"]["failed"],
         expected["result"]["failed"]
     );
+    // The sub-agent's prompt record comes first (comparatorPrint.stdoutRecords).
     let user = records
         .iter()
-        .find(|record| record["type"] == "user")
+        .find(|record| record["type"] == "user" && record["parent_tool_use_id"].is_null())
         .unwrap();
     assert_eq!(
         user["message"]["content"][0]["is_error"],
@@ -800,4 +806,173 @@ fn a_failed_foreground_sub_agent_request_continues_the_print_turn() {
         meta["remedy"]["message"],
         content.strip_prefix(wrapper).unwrap()
     );
+}
+
+/// The recording of a foreground sub-agent's records with and without --forward-subagent-text.
+fn forwarding() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/print/forward-subagent-text.json"
+    ))
+    .unwrap()
+}
+
+/// The mock script of the sub-agent's reply: a thinking block, then a text block.
+fn thinking_then_text() -> String {
+    let events = [
+        json!({"type": "message_start", "message": {"id": "msg_child_1", "type": "message",
+            "role": "assistant", "model": "{{model}}", "content": [], "stop_reason": null,
+            "stop_sequence": null, "usage": {"input_tokens": 12, "output_tokens": 1}}}),
+        json!({"type": "content_block_start", "index": 0,
+            "content_block": {"type": "thinking", "thinking": "", "signature": ""}}),
+        json!({"type": "content_block_delta", "index": 0,
+            "delta": {"type": "thinking_delta", "thinking": "The parent wants SUB_ALPHA."}}),
+        json!({"type": "content_block_delta", "index": 0,
+            "delta": {"type": "signature_delta", "signature": "c2lnbmF0dXJlLWMwNXcz"}}),
+        json!({"type": "content_block_stop", "index": 0}),
+        json!({"type": "content_block_start", "index": 1,
+            "content_block": {"type": "text", "text": ""}}),
+        json!({"type": "content_block_delta", "index": 1,
+            "delta": {"type": "text_delta", "text": "CHILD_SAYS"}}),
+        json!({"type": "content_block_stop", "index": 1}),
+        json!({"type": "message_delta", "delta": {"stop_reason": "end_turn",
+            "stop_sequence": null}, "usage": {"output_tokens": 20}}),
+        json!({"type": "message_stop"}),
+    ];
+    let event = |data: &Value| {
+        format!(
+            "event: {}\ndata: {data}\n\n",
+            data["type"].as_str().unwrap()
+        )
+    };
+    events.iter().map(event).collect()
+}
+
+/// The assistant and user records of `records` in order: the type, and the parent call for a
+/// sub-agent's record or `main`, as the fixture's sequence names them.
+fn conversation(records: &[Value]) -> Vec<String> {
+    let kind = |record: &Value| match record["parent_tool_use_id"].as_str() {
+        Some(parent) => format!("{} parent {parent}", record["type"].as_str().unwrap()),
+        None => format!("{} main", record["type"].as_str().unwrap()),
+    };
+    let records = records
+        .iter()
+        .filter(|r| r["type"] == "assistant" || r["type"] == "user");
+    records.map(kind).collect()
+}
+
+/// A record's members in order, its message's, and each content block's type and members.
+fn shape(record: &Value) -> Value {
+    let keys =
+        |object: &Value| -> Vec<String> { object.as_object().unwrap().keys().cloned().collect() };
+    let blocks = record["message"]["content"].as_array().unwrap();
+    let blocks: Vec<Value> = blocks
+        .iter()
+        .map(|block| json!([block["type"], keys(block)]))
+        .collect();
+    json!({"record": keys(record), "message": keys(&record["message"]), "blocks": blocks})
+}
+
+/// The recorded run `name` executed by Ryuzi: the Agent call with run_in_background false, the
+/// sub-agent's Read call when the run has one, its thinking and text reply, the main reply.
+fn forwarded_run(name: &str) {
+    let fixture = forwarding();
+    let runs = fixture["expected"]["runs"].as_array().unwrap();
+    let expected = runs.iter().find(|run| run["name"] == name).unwrap();
+    let dirs = FreshDirs::new();
+    let note = dirs.workspace.join("note.txt");
+    std::fs::write(&note, "NOTE_BODY\n").unwrap();
+    let input = json!({"description": "Say SUB_ALPHA", "prompt": "Say the word SUB_ALPHA.",
+        "run_in_background": false});
+    let mut queue = vec![tool_use_script(
+        "msg_toolu_agent_1",
+        "toolu_agent_1",
+        "Agent",
+        &input.to_string(),
+    )];
+    if expected["subagentReadsFirst"] == true {
+        let read = json!({"file_path": note.to_string_lossy()});
+        queue.push(tool_use_script(
+            "msg_toolu_child_read",
+            "toolu_child_read",
+            "Read",
+            &read.to_string(),
+        ));
+    }
+    queue.extend([thinking_then_text(), text_script("msg_main_2", "MAIN_SAYS")]);
+    let argv = fixture["argv"].as_array().unwrap().iter();
+    let added = expected["argvAdded"].as_array().unwrap().iter();
+    let argv: Vec<&str> = argv.chain(added).map(|arg| arg.as_str().unwrap()).collect();
+    let run = fed(dirs, &argv, "", &[], &queue);
+    let records = run.records();
+    assert_eq!(
+        run.bodies.len() as u64,
+        expected["requests"].as_u64().unwrap()
+    );
+
+    let recorded = expected["sequence"].as_array().unwrap().iter();
+    let recorded: Vec<String> = recorded
+        .map(|kind| kind.as_str().unwrap().to_owned())
+        .filter(|kind| kind.starts_with("assistant ") || kind.starts_with("user "))
+        .collect();
+    assert_eq!(conversation(&records), recorded);
+    let forwarded: Vec<Value> = records
+        .iter()
+        .filter(|record| !record["parent_tool_use_id"].is_null())
+        .map(shape)
+        .collect();
+    let expected: Vec<Value> = expected["forwarded"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(shape)
+        .collect();
+    assert_eq!(forwarded, expected);
+}
+
+/// With the option, a foreground sub-agent's thinking and text blocks are assistant records
+/// with parent_tool_use_id, after the record of its prompt
+/// (fixtures/print/forward-subagent-text.json, forwarded).
+#[test]
+fn forward_subagent_text_writes_the_sub_agents_thinking_and_text() {
+    forwarded_run("forwarded");
+}
+
+/// Without it, only the record of the sub-agent's prompt has parent_tool_use_id (plain).
+#[test]
+fn without_forward_subagent_text_the_sub_agents_thinking_and_text_are_absent() {
+    forwarded_run("plain");
+}
+
+/// A sub-agent's call and its result have parent_tool_use_id with the option and without it
+/// (forwarded-tool, plain-tool).
+#[test]
+fn a_sub_agents_call_and_result_are_forwarded_with_and_without_the_option() {
+    forwarded_run("forwarded-tool");
+    forwarded_run("plain-tool");
+}
+
+#[test]
+fn permission_decision_foreground_sub_agent_keeps_its_plain_denial() {
+    let agent = json!({"description":"Create marker","prompt":"Create marker.",
+        "run_in_background":false});
+    let input = json!({"command":"mkdir marker","description":"Create a marker directory"});
+    let queue = [
+        tool_use_script("msg_agent", CALL, "Agent", &agent.to_string()),
+        tool_use_script("msg_child", "toolu_child", "Bash", &input.to_string()),
+        text(3, "CHILD_SAYS"),
+        text(4, "MAIN_SAYS"),
+    ];
+    let run = launch(&STREAM, &[], &queue);
+    let records = run.records();
+    let result = records
+        .iter()
+        .find(|r| r["message"]["content"][0]["tool_use_id"] == "toolu_child")
+        .unwrap();
+    assert_eq!(result["parent_tool_use_id"], CALL);
+    assert_eq!(
+        result["tool_result_meta"],
+        json!([{"id":"toolu_child","non_execution_kind":"permission-denied"}])
+    );
+    assert!(!records.iter().any(|r| r["subtype"] == "permission_denied"));
+    assert!(!run.dirs.workspace.join("marker").exists());
 }

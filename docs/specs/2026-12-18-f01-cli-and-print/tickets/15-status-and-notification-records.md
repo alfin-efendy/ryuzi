@@ -2,7 +2,7 @@
 id: f01-cli-and-print/15
 type: story
 title: "Print writes the status and notification records"
-status: ready-for-agent
+status: done
 blocked_by: [10]
 covers: [R31]
 areas: [stream/notice-records]

@@ -5,7 +5,7 @@ mod common;
 
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use common::json::Json;
@@ -191,6 +191,103 @@ fn version_verbose_without_git_metadata() {
     assert_text(&output.stdout, &verbose_version(expected, None));
 }
 
+/// A branch ref held in `packed-refs` and moved from another worktree reaches the next build.
+#[test]
+fn build_commit_follows_a_packed_ref_moved_from_another_worktree() {
+    let probe = CommitProbe::new(&[]);
+    let first = probe.commit(&probe.repo);
+    probe.git(&probe.repo, &["pack-refs", "--all"]);
+    assert!(
+        !probe.repo.join(".git/refs/heads/main").exists(),
+        "the branch ref is still loose"
+    );
+    let other = probe.dirs.harness().join("other");
+    let mut add = vec!["worktree", "add", "--quiet", "--detach"];
+    let other_arg = other.to_string_lossy().into_owned();
+    add.push(&other_arg);
+    probe.git(&probe.repo, &add);
+    assert_eq!(probe.build(), first);
+
+    let moved = probe.commit(&other);
+    probe.git(&other, &["update-ref", "refs/heads/main", &moved]);
+    assert_eq!(probe.head(), moved);
+    assert_eq!(probe.build(), moved);
+}
+
+/// A new commit in a repository on the reftable backend reaches the next build.
+#[test]
+fn build_commit_follows_a_commit_on_the_reftable_backend() {
+    let probe = CommitProbe::new(&["--ref-format=reftable"]);
+    let first = probe.commit(&probe.repo);
+    assert_eq!(probe.build(), first);
+
+    let next = probe.commit(&probe.repo);
+    assert_eq!(probe.head(), next);
+    assert_eq!(probe.build(), next);
+}
+
+/// A new commit in a repository whose reflogs are disabled reaches the next build.
+#[test]
+fn build_commit_follows_a_commit_without_reflogs() {
+    let probe = CommitProbe::new(&[]);
+    probe.git(&probe.repo, &["config", "core.logAllRefUpdates", "false"]);
+    let first = probe.commit(&probe.repo);
+    assert_eq!(probe.build(), first);
+
+    let next = probe.commit(&probe.repo);
+    assert!(
+        !probe.repo.join(".git/logs").exists(),
+        "a reflog was written"
+    );
+    assert_eq!(probe.head(), next);
+    assert_eq!(probe.build(), next);
+}
+
+/// The first commit on an unborn HEAD reaches the build after a build that recorded none.
+#[test]
+fn build_commit_follows_the_first_commit_on_an_unborn_head() {
+    let probe = CommitProbe::new(&[]);
+    assert_eq!(probe.build(), "");
+
+    let first = probe.commit(&probe.repo);
+    assert_eq!(probe.head(), first);
+    assert_eq!(probe.build(), first);
+}
+
+/// A build where git cannot run records no commit.
+#[test]
+fn build_commit_is_empty_when_git_cannot_run() {
+    let probe = CommitProbe::new(&[]);
+    probe.commit(&probe.repo);
+    // On Unix, git and the linker often share /usr/bin. Hide git only from the script.
+    let package = probe.repo.join("apps/cli");
+    let script = probe
+        .dirs
+        .harness()
+        .join(format!("probe{}", env::consts::EXE_SUFFIX));
+    let status = Command::new("rustc")
+        .arg("--edition=2021")
+        .arg(package.join("build.rs"))
+        .arg("-o")
+        .arg(&script)
+        .current_dir(&package)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let output = Command::new(script)
+        .current_dir(&package)
+        .env("CARGO_MANIFEST_DIR", &package)
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout
+        .lines()
+        .any(|line| line == "cargo::rustc-env=RYUZI_BUILD_COMMIT="));
+}
+
 #[test]
 fn missing_model_value_in_a_fresh_pipe() {
     let fixture = fixture("missing-model-value.json");
@@ -331,31 +428,388 @@ fn version_reader_closed_in_a_fresh_pipe() {
     dirs.assert_untouched();
 }
 
-/// Argument lists next to cleared entries that stay uncleared, so they must not succeed or
-/// answer on stdout (uncleared-boundaries.json). None of them has a fixture. The last four
-/// are the unknown-option shapes that unknown-option-shapes.json pins (ADR 0028).
 #[test]
-fn uncleared_boundaries_stay_non_successful_in_a_fresh_pipe() {
-    let boundaries: [&[&str]; 8] = [
-        &["--version", "a", "b"],
-        &["a", "--version"],
-        &["-v", "--help"],
-        &["-h", "--version"],
-        &["--verbose=1"],
-        &["--input-format=nope"],
-        &["-vx"],
-        &["mcp", "--verison"],
-    ];
-
-    for argv in boundaries {
-        let output = common::run_in_fresh_pipe(argv);
-        assert!(!output.status.success(), "{argv:?} succeeded");
-        assert!(
-            output.stdout.is_empty(),
-            "{argv:?} wrote {:?}",
-            String::from_utf8_lossy(&output.stdout)
-        );
+fn root_version_does_not_override_ryuzi_commands() {
+    for command in ["combo", "usage"] {
+        let output = common::run_in_fresh_pipe(&[command, "--version"]);
+        assert_eq!(output.status.code(), Some(1), "{command}");
+        assert!(output.stdout.is_empty());
+        assert!(output
+            .stderr
+            .starts_with(format!("Usage: ryuzi {command} ").as_bytes()));
     }
+}
+
+#[test]
+fn combined_flags_stay_literal_in_combo_names() {
+    let dirs = common::FreshDirs::new();
+    let argv = [
+        "combo",
+        "set",
+        "-pc",
+        "priority",
+        "opencode-free:public:sample",
+    ];
+    let output = dirs.command(&argv).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8(output.stdout).unwrap().contains("-pc"));
+}
+
+/// Operands around `--version`, and the short version and help flags with the other long flag:
+/// the version line and nothing else, as the reference answered each.
+#[test]
+fn version_positions_and_short_precedence_match_their_fixtures() {
+    for name in [
+        "version-operand-positions.json",
+        "short-version-help-precedence.json",
+    ] {
+        for case in fixture(name)["cases"].array() {
+            let argv = case["argv"].strings();
+            let expect = &case["expect"];
+            let output = common::run_in_fresh_pipe(&argv);
+            assert_eq!(
+                output.status.code().map(i64::from),
+                Some(expect["exitCode"].integer()),
+                "{argv:?}"
+            );
+            assert_text(&output.stderr, expect["stderrUtf8"].str());
+            assert_text(&output.stdout, &version_line(expect));
+        }
+    }
+}
+
+/// `-pc`, `-cp`, two unknown options, `--verbose` before `-v` and `-V`, and `--verbose` alone,
+/// each with stdin at EOF, stdout piped and no key, as the reference ended them. A case that
+/// initialized leaves only print mode's temporary directory; any other leaves nothing.
+#[test]
+fn combined_short_and_verbose_forms_match_their_fixture() {
+    let fixture = fixture("combined-short-and-verbose-forms.json");
+    for case in fixture["cases"].array() {
+        let argv = case["argv"].strings();
+        let expect = &case["expect"];
+        let dirs = common::FreshDirs::new();
+        let output = dirs
+            .command(&argv)
+            .stdin(Stdio::piped())
+            .output()
+            .expect("launch the packaged binary with piped EOF");
+        assert_eq!(
+            output.status.code().map(i64::from),
+            Some(expect["exitCode"].integer()),
+            "{argv:?}"
+        );
+        assert_text(&output.stderr, expect["stderrUtf8"].str());
+        let stdout = match expect.get("stdoutUtf8Template") {
+            Some(_) => version_line(expect),
+            None => expect["stdoutUtf8"].str().to_owned(),
+        };
+        assert_text(&output.stdout, &stdout);
+        match expect["entries"].str() {
+            "initialized" => {
+                for name in ["workspace", "home", "config", "local", "roaming"] {
+                    assert_eq!(dirs.entries(name), Vec::<String>::new(), "{name}: {argv:?}");
+                }
+                assert_eq!(dirs.entries("temp"), ["ryuzi/"], "{argv:?}");
+            }
+            _ => dirs.assert_untouched(),
+        }
+    }
+}
+
+/// An attached value on an option that takes none or one outside its choices, `-vx`, and an
+/// unknown option of `mcp`. The reference's own version line for `-vx` carries its product
+/// name, which ADR 0001 and ADR 0003 make Ryuzi's.
+#[test]
+fn attached_value_and_subcommand_option_shapes_match_their_fixture() {
+    let fixture = fixture("attached-value-and-subcommand-option-shapes.json");
+    for case in fixture["cases"].array() {
+        let argv = case["argv"].strings();
+        let expect = &case["expect"];
+        let output = common::run_in_fresh_pipe(&argv);
+        assert_eq!(
+            output.status.code().map(i64::from),
+            Some(expect["exitCode"].integer()),
+            "{argv:?}"
+        );
+        assert_text(&output.stderr, expect["stderrUtf8"].str());
+        let stdout = match expect.get("stdoutUtf8Template") {
+            Some(_) => version_line(expect).replace("(Claude Code)", "(Ryuzi)"),
+            None => expect["stdoutUtf8"].str().to_owned(),
+        };
+        assert_text(&output.stdout, &stdout);
+    }
+}
+
+/// `-pd` and `-p -d` with a filter and a prompt: one request whose prompt block is the prompt
+/// and whose messages leave the filter out, and the reply on stdout. Three unknown options in
+/// either order: only the first is reported, and nothing is sent. The debug files of the split
+/// form are ticket 24's and are not compared.
+#[test]
+fn parser_short_and_unknown_shapes_match_their_fixture() {
+    let fixture = fixture("parser-short-and-unknown.json");
+    for case in fixture["cases"].array() {
+        let argv = case["argv"].strings();
+        let expect = &case["expect"];
+        let reply = case["provider"]["queuedReplies"][0]["text"].str();
+        let dirs = common::FreshDirs::new();
+        let launch = launch_against_mock(&dirs, &argv, &[reply]);
+        let output = &launch.output;
+        assert_eq!(
+            output.status.code().map(i64::from),
+            Some(expect["exitCode"].integer()),
+            "{argv:?}"
+        );
+        assert_text(&output.stderr, expect["stderrUtf8"].str());
+        assert_text(&output.stdout, expect["stdoutUtf8"].str());
+        assert_eq!(
+            launch.requests.len() as i64,
+            expect["providerRequests"].integer(),
+            "{argv:?}"
+        );
+        if let Some(prompt) = expect.get("promptBlockUtf8") {
+            let body = Json::parse(launch.requests[0]["bodyUtf8"].str());
+            assert_eq!(
+                body["messages"][0]["content"][1]["text"].str(),
+                prompt.str(),
+                "{argv:?}: the prompt block"
+            );
+            let filter = &argv[argv.iter().position(|arg| arg.ends_with('d')).unwrap() + 1];
+            assert!(
+                !body["messages"].to_text().contains(filter.as_str()),
+                "{argv:?}: the messages hold the filter"
+            );
+        }
+    }
+}
+
+/// `help` at the root, alone or with a second word (`help`, an unknown name or the command
+/// `mcp`), is the prompt `help` when stdout is piped: one request whose prompt block is `help`
+/// alone, the reply on stdout, empty stderr and exit 0. The recording shows no other route.
+#[test]
+fn help_operand_is_a_prompt_as_its_fixture_records() {
+    let fixture = fixture("help-command.json");
+    let cases = fixture["cases"].array();
+    assert_eq!(cases.len(), 4, "the four recorded cases");
+    for case in cases {
+        let argv = case["argv"].strings();
+        assert_eq!(
+            case["route"].str(),
+            "prompt",
+            "{argv:?}: only the prompt route is built"
+        );
+        let expect = &case["expect"];
+        let reply = case["provider"]["queuedReplies"][0]["text"].str();
+        let dirs = common::FreshDirs::new();
+        // Ryuzi has no default Model; the comparator's default is the recorded one.
+        let model = [("ANTHROPIC_MODEL", RECORDED_MODEL)];
+        let launch = launch_in_turn_with(&dirs, std::slice::from_ref(&argv), &[reply], &model)
+            .pop()
+            .unwrap();
+        let output = &launch.output;
+        assert_eq!(
+            output.status.code().map(i64::from),
+            Some(expect["exitCode"].integer()),
+            "{argv:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_text(&output.stderr, expect["stderrUtf8"].str());
+        assert_text(&output.stdout, expect["stdoutUtf8"].str());
+        assert_eq!(
+            launch.requests.len() as i64,
+            expect["providerRequests"].integer(),
+            "{argv:?}"
+        );
+        let body = Json::parse(launch.requests[0]["bodyUtf8"].str());
+        assert_eq!(
+            body["messages"][0]["content"][1]["text"].str(),
+            expect["promptBlockUtf8"].str(),
+            "{argv:?}: the prompt block"
+        );
+        // `help help` is told apart by the prompt block, which holds one word.
+        for second in argv.iter().skip(1).filter(|word| *word != "help") {
+            assert!(
+                !body["messages"]
+                    .to_text()
+                    .contains(&format!("\"{second}\"")),
+                "{argv:?}: the second word reaches the request"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_the_root_help_prompt_accepts_one_extra_operand() {
+    for argv in [
+        &["hello", "world"][..],
+        &["hello", "help"],
+        &["help", "mcp", "extra"],
+        &["-p", "hello", "world"],
+        &["-p", "help", "mcp"],
+    ] {
+        let output = common::run_in_fresh_pipe(argv);
+        assert_eq!(output.status.code(), Some(1), "{argv:?}");
+        assert_text(&output.stderr, "ryuzi: unsupported invocation\n");
+        assert_text(&output.stdout, "");
+    }
+}
+
+/// `-pc` and `-cp` with a prompt after a first run in the same working directory continue that
+/// Session: its request carries the first exchange before the new prompt, and the result names
+/// the first run's Session. With no earlier Session the same argument list starts a fresh one.
+/// The result is compared by the members the fixture lists.
+#[test]
+fn combined_continue_prompt_matches_its_fixture() {
+    let fixture = fixture("combined-continue-prompt.json");
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let replies: Vec<&str> = case["provider"]["queuedReplies"]
+            .array()
+            .iter()
+            .map(|reply| reply["text"].str())
+            .collect();
+        let dirs = common::FreshDirs::new();
+        let mut launches = vec![];
+        if let Some(seed) = case.get("seed") {
+            launches.push((seed["argv"].strings(), &seed["expect"]));
+        }
+        launches.push((case["argv"].strings(), &case["expect"]));
+        let argvs: Vec<Vec<String>> = launches.iter().map(|(argv, _)| argv.clone()).collect();
+        let runs = launch_in_turn(&dirs, &argvs, &replies);
+
+        let mut first_session = None;
+        for ((argv, expect), launch) in launches.iter().zip(&runs) {
+            let output = &launch.output;
+            assert_eq!(
+                output.status.code().map(i64::from),
+                Some(expect["exitCode"].integer()),
+                "{name} {argv:?}"
+            );
+            assert_text(&output.stderr, expect["stderrUtf8"].str());
+            let stdout = String::from_utf8(output.stdout.clone()).unwrap();
+            let result = Json::parse(stdout.strip_suffix('\n').expect("one line and LF"));
+            for (member, value) in match &expect["stdoutJson"] {
+                Json::Object(members) => members,
+                _ => panic!("stdoutJson is an object"),
+            } {
+                match member.as_str() {
+                    "session_id" => {
+                        let id = result["session_id"].str().to_owned();
+                        assert!(!id.is_empty(), "{name}: a session_id");
+                        let first = first_session.get_or_insert(id.clone());
+                        assert_eq!(&id, first, "{name}: the first run's Session");
+                    }
+                    _ => assert_eq!(&result[member.as_str()], value, "{name}: {member}"),
+                }
+            }
+            assert_eq!(
+                launch.requests.len() as i64,
+                expect["providerRequests"].integer(),
+                "{name} {argv:?}"
+            );
+            let request = &expect["request"];
+            let body = Json::parse(launch.requests[0]["bodyUtf8"].str());
+            let messages = body["messages"].to_text();
+            let markers: Vec<&str> = match &request["markers"] {
+                Json::Object(markers) => markers.iter().map(|(_, text)| text.str()).collect(),
+                _ => panic!("markers is an object"),
+            };
+            let mut from = 0;
+            for marker in &markers {
+                let quoted = format!("\"{marker}\"");
+                let at = messages[from..]
+                    .find(&quoted)
+                    .unwrap_or_else(|| panic!("{name}: {marker} after the markers before it"));
+                from += at + quoted.len();
+            }
+            for text in ["CONTINUE_FIRST", "CONTINUE_FIRST_DONE", "CONTINUE_SECOND"] {
+                let held = messages.contains(&format!("\"{text}\""));
+                assert_eq!(
+                    held,
+                    markers.contains(&text),
+                    "{name}: {text} in the request"
+                );
+            }
+            let roles: Vec<&str> = (body["messages"].array().iter())
+                .map(|message| message["role"].str())
+                .collect();
+            assert_eq!(
+                roles,
+                request["messageRoles"].strings(),
+                "{name}: the roles"
+            );
+        }
+    }
+}
+
+/// What one launch against the mock Provider returned: its output and the requests the mock
+/// received during it.
+struct MockLaunch {
+    output: Output,
+    requests: Vec<Json>,
+}
+
+/// The model the recordings of the mock Provider name.
+const RECORDED_MODEL: &str = "claude-opus-5-5";
+/// The key the mock Provider is given: a dummy, never a real credential.
+const DUMMY_KEY: &str = "sk-ant-dummy-key-for-tests";
+
+/// Runs `argv` once in `dirs` with stdin at EOF against a mock Provider answering its targeted
+/// requests with `replies`, in order.
+fn launch_against_mock(dirs: &common::FreshDirs, argv: &[String], replies: &[&str]) -> MockLaunch {
+    launch_in_turn(dirs, &[argv.to_vec()], replies)
+        .pop()
+        .unwrap()
+}
+
+/// Runs each argument list of `argvs` in turn in `dirs`, with stdin at EOF and the profile in
+/// its config directory, against one mock Provider that answers its targeted requests with
+/// `replies`, in order; returns each launch with the requests it sent.
+fn launch_in_turn(
+    dirs: &common::FreshDirs,
+    argvs: &[Vec<String>],
+    replies: &[&str],
+) -> Vec<MockLaunch> {
+    launch_in_turn_with(dirs, argvs, replies, &[])
+}
+
+/// [`launch_in_turn`] with the variables `env` added to each launch's environment.
+fn launch_in_turn_with(
+    dirs: &common::FreshDirs,
+    argvs: &[Vec<String>],
+    replies: &[&str],
+    env: &[(&str, &str)],
+) -> Vec<MockLaunch> {
+    let plans: Vec<String> = replies.iter().map(|text| format!("reply:{text}")).collect();
+    let mut args = vec!["--target-model", RECORDED_MODEL];
+    for plan in &plans {
+        args.extend(["--respond", plan.as_str()]);
+    }
+    let mock = common::mock::MockProvider::start_with(dirs.harness(), &args);
+    let mut seen = 0;
+    let mut launches = vec![];
+    for argv in argvs {
+        let output = dirs
+            .command(argv)
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .envs(env.iter().copied())
+            .stdin(Stdio::piped())
+            .output()
+            .expect("launch the packaged binary with piped EOF");
+        let requests: Vec<Json> = mock
+            .log()
+            .into_iter()
+            .filter(|record| record["type"].str() == "request")
+            .collect();
+        launches.push(MockLaunch {
+            output,
+            requests: requests[seen..].to_vec(),
+        });
+        seen = requests.len();
+    }
+    mock.finish();
+    launches
 }
 
 /// The five parser errors with stderr's reader closed before the start, after one read of at
@@ -606,12 +1060,58 @@ fn hidden_option_checks_match_their_fixtures_in_a_fresh_pipe() {
 }
 
 /// The uses wave 6 recorded that hidden-options.json keeps pinned (a boundary, not
-/// parity): a URL whose segment is a session ID, an empty value, and two different values.
-const PINNED_CHECK_USES: [&[&str]; 3] = [
+/// parity): a URL whose segment is a session ID, and an empty value.
+const PINNED_CHECK_USES: [&[&str]; 2] = [
     &["--attach-serve", "https://127.0.0.1:9/code/session_x"],
     &["--forward-home-settings", ""],
-    &["--sdk-url", "x", "--sdk-url", "y"],
 ];
+
+/// `-p` with `--sdk-url` twice and a Model: the identical pair is checked as one value, and two
+/// different values are refused as conflicting, each with the line of sdk-url-refusals.json the
+/// recording names and ADR 0022's wording. Nothing on stdout, status 1 and no request.
+#[test]
+fn sdk_url_duplicates_match_their_fixture() {
+    let fixture = fixture("sdk-url-duplicates.json");
+    let refusals = self::fixture("sdk-url-refusals.json");
+    let expected = &fixture["expected"];
+    assert_eq!(
+        expected["stdoutUtf8"].str(),
+        "fixtures/cli/sdk-url-refusals.json $.expected.stdoutUtf8"
+    );
+    assert_eq!(
+        expected["exitCode"].str(),
+        "fixtures/cli/sdk-url-refusals.json $.expected.exitCode"
+    );
+    for case in fixture["cases"].array() {
+        let argv = case["argv"].strings();
+        let expect = &case["expect"];
+        let index = match expect["stderrUtf8"].str() {
+            "fixtures/cli/sdk-url-refusals.json $.cases[0].stderrUtf8" => 0,
+            "fixtures/cli/sdk-url-refusals.json $.cases[4].stderrUtf8" => 4,
+            other => panic!("an unexpected reference: {other}"),
+        };
+        let stderr = with_hosted_wording(refusals["cases"][index]["stderrUtf8"].str());
+        assert_eq!(
+            stderr.lines().count() as i64,
+            expect["stderrLineCount"].integer()
+        );
+        let dirs = common::FreshDirs::new();
+        let launch = launch_against_mock(&dirs, &argv, &["DEBUG_DONE"]);
+        let output = &launch.output;
+        assert_eq!(
+            output.status.code().map(i64::from),
+            Some(refusals["expected"]["exitCode"].integer()),
+            "{argv:?}"
+        );
+        assert_text(&output.stderr, &stderr);
+        assert_text(&output.stdout, refusals["expected"]["stdoutUtf8"].str());
+        assert_eq!(
+            launch.requests.len() as i64,
+            expected["providerRequests"].integer(),
+            "{argv:?}"
+        );
+    }
+}
 
 /// `--pool`'s checks, which only differentials measured on the comparator
 /// (`ae768f8b-7487-4d71-a6e5-aa35ecf3bdf6`, `2d659b16-906a-4b36-8d60-5c1cc111b34c`), and
@@ -927,6 +1427,114 @@ fn source_commit() -> Option<String> {
             .trim_end()
             .to_owned()
     })
+}
+
+/// A temporary repository whose `apps/cli` holds a package built by a copy of this package's
+/// build script, which prints the `RYUZI_BUILD_COMMIT` it embedded. Every build of one probe goes
+/// into the same target folder, so cargo decides whether the script runs again.
+struct CommitProbe {
+    dirs: common::FreshDirs,
+    repo: PathBuf,
+    git_config: PathBuf,
+}
+
+impl CommitProbe {
+    fn new(init: &[&str]) -> CommitProbe {
+        let dirs = common::FreshDirs::new();
+        let git_config = dirs.harness().join("gitconfig");
+        fs::write(
+            &git_config,
+            "[user]\n\tname = Probe\n\temail = probe@example.invalid\n\
+             [init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n",
+        )
+        .unwrap();
+        let repo = dirs.harness().join("repo");
+        let package = repo.join("apps").join("cli");
+        fs::create_dir_all(package.join("src")).unwrap();
+        let probe = CommitProbe {
+            dirs,
+            repo,
+            git_config,
+        };
+        let mut args = vec!["init", "--quiet"];
+        args.extend_from_slice(init);
+        probe.git(&probe.repo, &args);
+        fs::write(
+            package.join("Cargo.toml"),
+            "[package]\nname = \"commit-probe\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+             [workspace]\n",
+        )
+        .unwrap();
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("build.rs"),
+            package.join("build.rs"),
+        )
+        .unwrap();
+        fs::write(
+            package.join("src").join("main.rs"),
+            "fn main() {\n    print!(\"{}\", env!(\"RYUZI_BUILD_COMMIT\"));\n}\n",
+        )
+        .unwrap();
+        probe
+    }
+
+    /// Runs git in `dir` with this probe's configuration only, and returns its trimmed stdout.
+    fn git(&self, dir: &Path, args: &[&str]) -> String {
+        let mut command = Command::new("git");
+        self.isolate_git(&mut command);
+        let output = command.args(args).current_dir(dir).output().unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .trim_end()
+            .to_owned()
+    }
+
+    fn isolate_git(&self, command: &mut Command) {
+        command
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", &self.git_config)
+            .env("GIT_CEILING_DIRECTORIES", self.dirs.harness())
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_COMMON_DIR")
+            .env_remove("GIT_INDEX_FILE");
+    }
+
+    /// Makes an empty commit in the worktree at `dir` and returns its id.
+    fn commit(&self, dir: &Path) -> String {
+        self.git(dir, &["commit", "--quiet", "--allow-empty", "-m", "probe"]);
+        self.git(dir, &["rev-parse", "HEAD"])
+    }
+
+    /// The commit `HEAD` of the main worktree names.
+    fn head(&self) -> String {
+        self.git(&self.repo, &["rev-parse", "--verify", "HEAD^{commit}"])
+    }
+
+    /// Builds the package and returns the commit the build embedded.
+    fn build(&self) -> String {
+        let target = self.dirs.harness().join("target");
+        let mut command = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+        self.isolate_git(&mut command);
+        command
+            .args(["build", "--quiet", "--offline", "--manifest-path"])
+            .arg(self.repo.join("apps").join("cli").join("Cargo.toml"))
+            .arg("--target-dir")
+            .arg(&target);
+        let status = command.status().expect("run cargo to build the probe");
+        assert!(status.success(), "building the probe failed: {status}");
+        let binary = target
+            .join("debug")
+            .join(format!("commit-probe{}", env::consts::EXE_SUFFIX));
+        let output = Command::new(binary).output().expect("run the probe");
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    }
 }
 
 fn workspace_root() -> &'static Path {

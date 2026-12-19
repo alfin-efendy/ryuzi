@@ -13,6 +13,7 @@ use crate::application::session::{Journal, MessageDetail, ToolRecord};
 use crate::application::tools::Change;
 use crate::domain::journal::{self, Record, Reopened};
 use crate::domain::permission::Mode;
+use crate::domain::retry::Retrying;
 use crate::domain::session::Message;
 
 impl Journal for Writer {
@@ -230,6 +231,11 @@ impl Journal for Writer {
 
     fn append(&mut self, record: &Record) -> Result<(), String> {
         self.append_prompt(record, None)
+    }
+
+    fn provider_error(&mut self, retrying: &Retrying) -> Result<(), String> {
+        self.write_api_error(retrying)
+            .map_err(|error| failure(&self.journal, error))
     }
 
     fn append_prompt(&mut self, record: &Record, mode: Option<Mode>) -> Result<(), String> {

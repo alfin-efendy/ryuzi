@@ -1,0 +1,173 @@
+{
+  "case": "print-stream-json-permission-decision",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "bd59f980-9f2f-418c-b84a-f69896eda00d",
+  "platform": "Windows",
+  "host": "print cases: stdin, stdout and stderr piped, stdout and stderr captured separately; terminal cases: a 120x40 pseudo console",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "The offline harness of the comparator, run on the host: each run has its own home, trusted workspace, profile, app data and temporary directory, a dummy key, no sign-in, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, the loopback mock Provider and no settings file or permission rule. The harness reports no non-loopback endpoint and no leftover process.",
+    "The print cases replay authorization/bash-default-deny-print.json and authorization/bash-allowed-tools-print.json in stream-json: the prompt is the argument, stdin is closed at once, no --permission-mode is given.",
+    "The mock answers the main Model's first request with one tool_use block (id toolu_c08_000001, name Bash, input {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}, stop_reason tool_use) and the second with the streamed text 'Mock reply.'. Any other request gets the streamed reply 'ok'.",
+    "The terminal cases start the comparator with --permission-mode default. The mock queues the same Bash call followed by two 'AFTER-DONE' replies. The person types the prompt, answers the question, then types /permissions."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "loopback mock Provider",
+    "args": ["--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "reply": ["tool_use toolu_c08_000001 Bash mkdir marker", "Mock reply."]
+  },
+  "argv": ["-p", "Create the marker directory.", "{caseArguments}", "--output-format", "stream-json", "--verbose"],
+  "stdinUtf8": "",
+  "expected": {
+    "cases": [
+      {
+        "name": "default-mode refusal",
+        "argv": ["-p", "Create the marker directory.", "--output-format", "stream-json", "--verbose"],
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": ["system/init", "assistant", "system/permission_denied", "user", "assistant", "result/success"],
+          "toolUse": { "record": 1, "id": "toolu_c08_000001", "name": "Bash", "input": { "command": "mkdir marker", "description": "Create a marker directory" } },
+          "records": [
+            {
+              "type": "system",
+              "subtype": "permission_denied",
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_c08_000001",
+              "message": "{denial}",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  { "type": "tool_result", "content": "{denial}", "is_error": true, "tool_use_id": "toolu_c08_000001" }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "tool_use_result": "Error: {denial}",
+              "tool_result_meta": [
+                { "id": "toolu_c08_000001", "non_execution_kind": "user-rejected", "permission_decision": { "decision": "reject", "source": "config" } }
+              ]
+            }
+          ],
+          "denial": "mkdir in '{ws}\\marker' needs approval. The path is inside the working directories for this session ('{ws}'), and Claude Code asks before a shell command creates, changes or removes files there.",
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "Mock reply.",
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [
+              { "tool_name": "Bash", "tool_use_id": "toolu_c08_000001", "tool_input": { "command": "mkdir marker", "description": "Create a marker directory" } }
+            ]
+          },
+          "workspaceAfterExit": []
+        },
+        "note": "system/permission_denied comes after the assistant record that holds the call and before the user record with its tool_result; its tool_use_id is the call's id and its message is the tool_result's content. No system/permission_retry record."
+      },
+      {
+        "name": "allowed control",
+        "argv": ["-p", "Create the marker directory.", "--allowedTools", "Bash(mkdir marker)", "--output-format", "stream-json", "--verbose"],
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": ["system/init", "assistant", "user", "assistant", "result/success"],
+          "toolUse": { "record": 1, "id": "toolu_c08_000001", "name": "Bash", "input": { "command": "mkdir marker", "description": "Create a marker directory" } },
+          "records": [
+            {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  { "tool_use_id": "toolu_c08_000001", "type": "tool_result", "content": "(Bash completed with no output)", "is_error": false }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "tool_use_result": { "stdout": "", "stderr": "", "interrupted": false, "isImage": false, "noOutputExpected": true },
+              "tool_result_meta": [
+                { "id": "toolu_c08_000001", "permission_decision": { "decision": "accept", "source": "config", "reason_type": "rule" } }
+              ]
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "Mock reply.",
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": []
+          },
+          "workspaceAfterExit": ["marker/"]
+        },
+        "note": "The command runs in Git Bash; no system/permission_denied and no system/permission_retry record."
+      },
+      {
+        "name": "AS2: terminal denial, then /permissions",
+        "kind": "terminal",
+        "argv": ["--permission-mode", "default"],
+        "steps": [
+          "type 'Create the marker directory.' and Enter; wait for 'Do you want'",
+          "tty-panel uses Escape. tty-no uses the key 4 (No).",
+          "In both runs type '/permissions' and Enter, then Left to the Recently blocked tab.",
+          "tty-panel continues with Left and three Right presses. tty-no tries r and Enter on Recently blocked.",
+          "In both runs press Escape, then Ctrl+C twice."
+        ],
+        "expected": {
+          "exitCode": 0,
+          "question": [" Do you want to proceed?", " ❯ 1. Yes", "   2. Yes, and always allow access to {ws} from this", "      project", "   3. Yes, and switch to auto mode · auto mode handles these prompts for you", "   4. No"],
+          "screenAfterDenial": ["  Did not run 1 call", "  ⎿ \u00a0$ mkdir marker", "  ⎿ \u00a0Interrupted · What should Claude do instead?"],
+          "panelTabs": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+          "panelOpensOn": "Allow",
+          "recentlyBlocked": ["  No recent blocks. Commands auto mode blocks will appear here.", "  ←/→ to switch · Esc to close"],
+          "retryOffered": false,
+          "sessionFileAfterExit": {
+            "deniedResult": {
+              "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+              "is_error": true,
+              "toolUseResult": "User rejected tool use",
+              "toolDenialKind": "user-rejected",
+              "toolDenialBeforeRun": true
+            },
+            "next": "a prompt_snapshot attachment followed by a user entry with the text '[Request interrupted by user for tool use]'",
+            "systemSubtypes": [],
+            "permissionRetryEntry": null
+          }
+        },
+        "note": "Escape and 4 gave the same screen and Session file. The panel lists only the blocks of auto mode, so it offers no retry for a default-mode denial; r and Enter on that tab change nothing. No permission_retry entry is saved, and nothing here is evidence of a stdout record."
+      }
+    ]
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "'Claude Code' in the denial text is the product name (ADR 0001): Ryuzi writes 'Ryuzi'."
+    },
+    "undecided": {
+      "toolVocabulary": "Bash, its input keys and '(Bash completed with no output)' are the comparator's tool vocabulary, as in authorization/bash-default-deny-print.json."
+    }
+  },
+  "normalizations": [
+    "{ws} is the workspace's absolute path with backslashes (the screen showed the same backslash spelling); the run folder is <run> in the case notes.",
+    "{uuid} is a fresh 36-character UUID v4, distinct per record; {sessionId} is the run's Session id, the same in every record and the result; {isoTime} is an ISO 8601 UTC time ending in Z.",
+    "{dummyKey} and {mockPort} as in print/json-result.json. Usage, cost, timing and ID fields of the result record are not compared; its keys are those of result/success in print/stream-json-two-deltas.json.",
+    "The system/init and assistant records are compared by kind and by the tool_use block; their other members belong to their own fixtures."
+  ],
+  "coverage": "The case file driver/f01_18_denial.py of the stock harness, cases deny-stream, allowed-stream, deny-json, tty-panel and tty-no. Two runs of each print stream-json case agreed after masking uuids and times; deny-json agreed with authorization/bash-default-deny-print.json. One terminal run per answer (Escape, 4). The /permissions panel offers no retry for a default-mode denial: its Recently blocked tab lists only auto mode blocks and was empty, and the Session file holds no permission_retry entry. A retry from the panel after an auto mode block is not covered: auto mode's classifier is deferred (R39, ADR 0025). Not covered: denials by a rule or a hook (extensions/pretooluse-*-print.json), other tools, json output beyond the replay, and an untrusted workspace."
+}

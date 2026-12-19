@@ -1,0 +1,850 @@
+{
+  "case": "print-stream-json-plugin-install",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "360e3756-1840-466d-8b50-f3f65af4252c",
+  "platform": "Windows",
+  "host": "none: print mode with stdin piped and closed at once, stdout and stderr captured separately",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "The offline harness of the comparator: each run has its own home, trusted workspace, profile, app data and temporary directory, a dummy key, no sign-in, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, the loopback mock Provider and no user settings file. The harness reports no non-loopback endpoint and no leftover process in any run.",
+    "Every case also sets ANTHROPIC_MODEL=claude-opus-5-5 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, so that nothing is fetched. The profile is fresh: no plugins folder, no installed plugin, no known or configured marketplace. env lists the variables a case adds.",
+    "The prompt is the argument; stdin is piped and closed at once. Each process was read through EOF.",
+    "The task cases run two launches in one profile: the first with --session-id, the second with --resume of the same id. {givenSessionId} is a fixed UUID v4 the harness chose."
+  ],
+  "argv": [
+    "-p",
+    "{prompt}",
+    "{caseArguments}",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "expected": {
+    "cases": [
+      {
+        "name": "sync",
+        "title": "the variable set to 1",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "1"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/plugin_install",
+            "system/plugin_install",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "plugin_install",
+              "status": "started",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "plugin_install",
+              "status": "completed",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "unset",
+        "title": "the variable unset",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {},
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "sync-bare",
+        "title": "the variable set to 1, with --bare",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--bare",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "1"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/ui_invalidate",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "ui_invalidate",
+              "event": "ui.render",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "bare",
+        "title": "--bare without the variable",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--bare",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {},
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/ui_invalidate",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "ui_invalidate",
+              "event": "ui.render",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "sync-true",
+        "title": "the variable set to true",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "true"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/plugin_install",
+            "system/plugin_install",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "plugin_install",
+              "status": "started",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "plugin_install",
+              "status": "completed",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "sync-yes",
+        "title": "the variable set to yes",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "yes"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/plugin_install",
+            "system/plugin_install",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "plugin_install",
+              "status": "started",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "plugin_install",
+              "status": "completed",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "sync-zero",
+        "title": "the variable set to 0",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "0"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "sync-simple",
+        "title": "the variable set to 1, with CLAUDE_CODE_SIMPLE=1",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "1",
+          "CLAUDE_CODE_SIMPLE": "1"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/ui_invalidate",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "ui_invalidate",
+              "event": "ui.render",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "sync-simple-zero",
+        "title": "the variable set to 1, with CLAUDE_CODE_SIMPLE=0",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "1",
+          "CLAUDE_CODE_SIMPLE": "0"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/plugin_install",
+            "system/plugin_install",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "plugin_install",
+              "status": "started",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "plugin_install",
+              "status": "completed",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "sync-name-emit",
+        "title": "the variable set to 1, with a Session name and the state switch",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--name",
+          "Probe title",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "1",
+          "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS": "1"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/plugin_install",
+            "system/session_title_changed",
+            "system/session_state_changed",
+            "system/plugin_install",
+            "system/init",
+            "assistant",
+            "result/success",
+            "system/session_state_changed"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "plugin_install",
+              "status": "started",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "session_title_changed",
+              "title": "Probe title",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "session_state_changed",
+              "state": "running",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "plugin_install",
+              "status": "completed",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "session_state_changed",
+              "state": "idle",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "sync-json",
+        "title": "the variable set to 1, with --output-format json",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "json"
+        ],
+        "env": {
+          "CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "1"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "result/success"
+          ],
+          "records": [],
+          "note": "stdout is the one json result object, with no plugin_install text."
+        }
+      },
+      {
+        "name": "tasks-no-update",
+        "title": "two TaskCreate calls and no TaskUpdate, then a resumed Turn",
+        "env": {
+          "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+        },
+        "calls": [
+          {
+            "id": "toolu_tk_1",
+            "name": "ToolSearch",
+            "input": {
+              "query": "select:TaskCreate,TaskUpdate,TaskList,TaskGet"
+            }
+          },
+          {
+            "id": "toolu_tk_2",
+            "name": "TaskCreate",
+            "input": {
+              "subject": "Task one",
+              "description": "First task description",
+              "activeForm": "Working on task one"
+            }
+          },
+          {
+            "id": "toolu_tk_3",
+            "name": "TaskCreate",
+            "input": {
+              "subject": "Task two",
+              "description": "Second task description",
+              "activeForm": "Working on task two"
+            }
+          }
+        ],
+        "mock": "each call in its own reply, then the reply 'TK-DONE'; the resumed Turn gets the reply 'ok'",
+        "launches": [
+          {
+            "argv": [
+              "-p",
+              "Hi.",
+              "--session-id",
+              "{givenSessionId}",
+              "--model",
+              "claude-opus-5-5",
+              "--output-format",
+              "stream-json",
+              "--verbose"
+            ],
+            "expected": {
+              "exitCode": 0,
+              "stderrUtf8": "",
+              "stdoutKinds": [
+                "system/init",
+                "assistant",
+                "user",
+                "assistant",
+                "user",
+                "assistant",
+                "user",
+                "assistant",
+                "result/success"
+              ],
+              "records": [],
+              "result": {
+                "subtype": "success",
+                "is_error": false,
+                "num_turns": 4
+              },
+              "toolResults": [
+                {
+                  "tool_use_id": "toolu_tk_1",
+                  "content": "(tool_reference blocks)",
+                  "tool_use_result": {
+                    "matches": [
+                      "TaskCreate",
+                      "TaskUpdate",
+                      "TaskList",
+                      "TaskGet"
+                    ],
+                    "query": "select:TaskCreate,TaskUpdate,TaskList,TaskGet",
+                    "total_deferred_tools": 15
+                  }
+                },
+                {
+                  "tool_use_id": "toolu_tk_2",
+                  "content": "Task #1 created successfully: Task one",
+                  "tool_use_result": {
+                    "task": {
+                      "id": "1",
+                      "subject": "Task one",
+                      "description": "First task description"
+                    }
+                  }
+                },
+                {
+                  "tool_use_id": "toolu_tk_3",
+                  "content": "Task #2 created successfully: Task two",
+                  "tool_use_result": {
+                    "task": {
+                      "id": "2",
+                      "subject": "Task two",
+                      "description": "Second task description"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "argv": [
+              "-p",
+              "Again.",
+              "--resume",
+              "{givenSessionId}",
+              "--model",
+              "claude-opus-5-5",
+              "--output-format",
+              "stream-json",
+              "--verbose"
+            ],
+            "expected": {
+              "exitCode": 0,
+              "stderrUtf8": "",
+              "stdoutKinds": [
+                "system/init",
+                "assistant",
+                "result/success"
+              ],
+              "records": [],
+              "result": {
+                "subtype": "success",
+                "is_error": false,
+                "num_turns": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "tasks-update",
+        "title": "the control: the same calls and an explicit TaskUpdate, then a resumed Turn",
+        "env": {
+          "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+        },
+        "calls": [
+          {
+            "id": "toolu_tk_1",
+            "name": "ToolSearch",
+            "input": {
+              "query": "select:TaskCreate,TaskUpdate,TaskList,TaskGet"
+            }
+          },
+          {
+            "id": "toolu_tk_2",
+            "name": "TaskCreate",
+            "input": {
+              "subject": "Task one",
+              "description": "First task description",
+              "activeForm": "Working on task one"
+            }
+          },
+          {
+            "id": "toolu_tk_3",
+            "name": "TaskCreate",
+            "input": {
+              "subject": "Task two",
+              "description": "Second task description",
+              "activeForm": "Working on task two"
+            }
+          },
+          {
+            "id": "toolu_tk_4",
+            "name": "TaskUpdate",
+            "input": {
+              "taskId": "1",
+              "status": "in_progress"
+            }
+          }
+        ],
+        "mock": "each call in its own reply, then the reply 'TK-DONE'; the resumed Turn gets the reply 'ok'",
+        "launches": [
+          {
+            "argv": [
+              "-p",
+              "Hi.",
+              "--session-id",
+              "{givenSessionId}",
+              "--model",
+              "claude-opus-5-5",
+              "--output-format",
+              "stream-json",
+              "--verbose"
+            ],
+            "expected": {
+              "exitCode": 0,
+              "stderrUtf8": "",
+              "stdoutKinds": [
+                "system/init",
+                "assistant",
+                "user",
+                "assistant",
+                "user",
+                "assistant",
+                "user",
+                "assistant",
+                "user",
+                "assistant",
+                "result/success"
+              ],
+              "records": [],
+              "result": {
+                "subtype": "success",
+                "is_error": false,
+                "num_turns": 5
+              },
+              "toolResults": [
+                {
+                  "tool_use_id": "toolu_tk_1",
+                  "content": "(tool_reference blocks)",
+                  "tool_use_result": {
+                    "matches": [
+                      "TaskCreate",
+                      "TaskUpdate",
+                      "TaskList",
+                      "TaskGet"
+                    ],
+                    "query": "select:TaskCreate,TaskUpdate,TaskList,TaskGet",
+                    "total_deferred_tools": 15
+                  }
+                },
+                {
+                  "tool_use_id": "toolu_tk_2",
+                  "content": "Task #1 created successfully: Task one",
+                  "tool_use_result": {
+                    "task": {
+                      "id": "1",
+                      "subject": "Task one",
+                      "description": "First task description"
+                    }
+                  }
+                },
+                {
+                  "tool_use_id": "toolu_tk_3",
+                  "content": "Task #2 created successfully: Task two",
+                  "tool_use_result": {
+                    "task": {
+                      "id": "2",
+                      "subject": "Task two",
+                      "description": "Second task description"
+                    }
+                  }
+                },
+                {
+                  "tool_use_id": "toolu_tk_4",
+                  "content": "Updated task #1 status",
+                  "tool_use_result": {
+                    "success": true,
+                    "taskId": "1",
+                    "updatedFields": [
+                      "status"
+                    ],
+                    "statusChange": {
+                      "from": "pending",
+                      "to": "in_progress"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "argv": [
+              "-p",
+              "Again.",
+              "--resume",
+              "{givenSessionId}",
+              "--model",
+              "claude-opus-5-5",
+              "--output-format",
+              "stream-json",
+              "--verbose"
+            ],
+            "expected": {
+              "exitCode": 0,
+              "stderrUtf8": "",
+              "stdoutKinds": [
+                "system/init",
+                "assistant",
+                "result/success"
+              ],
+              "records": [],
+              "result": {
+                "subtype": "success",
+                "is_error": false,
+                "num_turns": 1
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "subtypes": {
+    "plugin_install": {
+      "stdout": "written",
+      "cases": [
+        "sync",
+        "sync-true",
+        "sync-yes",
+        "sync-simple-zero",
+        "sync-name-emit"
+      ],
+      "note": "status started, then completed, around the synchronous plugin installation; with an empty registry no name and no error. In stream-json output only, and not in simple mode (--bare or a truthy CLAUDE_CODE_SIMPLE). The variable is truthy for 1, true and yes, and not for 0."
+    },
+    "session_title_changed": {
+      "stdout": "written",
+      "cases": [
+        "sync-name-emit"
+      ],
+      "note": "Owned by fixtures/print/stream-json-session-state-records.json; listed here for its order beside plugin_install."
+    },
+    "session_state_changed": {
+      "stdout": "written",
+      "cases": [
+        "sync-name-emit"
+      ],
+      "note": "As session_title_changed."
+    },
+    "ui_invalidate": {
+      "stdout": "written",
+      "cases": [
+        "sync-bare",
+        "bare",
+        "sync-simple"
+      ],
+      "note": "Local print writes this record first with event ui.render in simple mode without a host. The comparison remains open pending review of D36."
+    },
+    "task_list_statuses": {
+      "stdout": "not written",
+      "cases": [],
+      "note": "No record in either task case, with or without TaskUpdate, in the first launch or the resumed one (D37)."
+    }
+  },
+  "normalizations": [
+    "{uuid} is a fresh UUID v4 of the run, {sessionId} the run's session id (system/init's, the same in every record of a launch) and {isoTime} the time a record was written (YYYY-MM-DDTHH:MM:SS.mmmZ).",
+    "records lists, in stdout order, only the records of the subtypes this fixture lists under subtypes; stdoutKinds gives every record's type and subtype from process start through EOF. result keeps only the result's subtype, is_error and num_turns; toolResults the content of each tool_result block and the record's tool_use_result."
+  ],
+  "coverage": "13 cases, each run at least twice in fresh profiles (sync-name-emit four times); the runs agreed on exit status, stderr, the stdout record kinds, the listed records and the tool results after the normalizations. Recorded: plugin_install started and completed before system/init with the variable in stream-json (with title and running state written between them when those are on), none without it, with 0, in json output, with --bare or with CLAUDE_CODE_SIMPLE=1; ui_invalidate first without a host in sync-simple, sync-bare and bare. Ryuzi does not yet compare ui_invalidate. The --bare cases (sync-bare and bare) check plugin_install absence only because Ryuzi refuses --bare pending F10. The comparator wrote no task_list_statuses around two TaskCreate calls without or with an explicit TaskUpdate, nor in the resumed Turn. Not covered: a plugin_install with a name or an error (an installation that runs or fails needs a configured marketplace or plugin, F10), --input-format stream-json, text output, a task status change made by anything other than TaskUpdate (none was observed), and elicitation_complete, control_request_progress, scheduled_task_fire and peer_message_hold, which wait for their named tickets."
+}
