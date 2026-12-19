@@ -678,6 +678,9 @@ fn conversation(conversation: Conversation, selected: Selection) -> Conversation
         Refusal::Combo(message) => message,
         Refusal::Model(refused) => selection::refused(&refused),
     });
+    // The level decides which colours are drawn: the terminal writer must not drop them all
+    // under NO_COLOR, which FORCE_COLOR overrides and the diff rows ignore.
+    crossterm::style::force_color_output(true);
     let conversation = conversation
         .with_launch_error(error)
         .with_model_sources(selected.sources)

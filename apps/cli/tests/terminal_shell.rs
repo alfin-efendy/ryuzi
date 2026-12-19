@@ -587,6 +587,45 @@ fn first_run_kitty_enter_and_escape_with_both_keys() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn first_run_selects_saved_themes_and_toggles_syntax_without_an_editor() {
+    use common::shell::raw;
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    fs::write(
+        probe.dir(r"profile\themes").join("mine.json"),
+        r#"{"name":"Mine","base":"dark","overrides":{}}"#,
+    )
+    .unwrap();
+    probe.write_settings(r#"{"theme":"light-ansi"}"#);
+    let capture = probe.launch(
+        &ws,
+        SIZE,
+        &[
+            wait_for("theme", "Choose the text style"),
+            keys("last", &["Down", "Down"]),
+            wait_for("mine", "❯   Mine"),
+            raw("edit", "\x05"),
+            keys("ignore", &["Esc"]),
+            raw("toggle", "\x14"),
+            wait_for("off", "Syntax highlighting disabled (ctrl+t to enable)"),
+            keys("choose", &["Enter"]),
+            wait_for("key", "Do you want to use this API key?"),
+            keys("quit", &["Ctrl+C", "Ctrl+C"]),
+            wait_exit("exit"),
+        ],
+    );
+    let rows = capture.screen("mine")["rows"].strings().join("\n");
+    assert!(rows.contains("Mine   custom"));
+    assert!(!rows.contains("New custom theme"));
+    assert_eq!(probe.settings()["theme"], Json::parse(r#""custom:mine""#));
+    assert_eq!(
+        probe.settings()["syntaxHighlightingDisabled"],
+        Json::Bool(true)
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn first_run_reports_a_failed_theme_save() {
     let probe = Probe::new();
     let ws = probe.dir("ws");

@@ -71,6 +71,19 @@ impl Syntax {
     pub fn off(&self) -> bool {
         self.disabled || self.variable.is_some()
     }
+
+    fn hint(&self, palette: Option<&Palette>) -> String {
+        match (&self.variable, self.disabled) {
+            (Some(value), _) => {
+                format!("Syntax highlighting disabled (via {SYNTAX_VARIABLE}={value})")
+            }
+            (None, true) => "Syntax highlighting disabled (ctrl+t to enable)".to_owned(),
+            (None, false) => {
+                let name = palette.map_or(MONOKAI.syntax, |palette| palette.preview.syntax);
+                format!("Syntax theme: {name} (ctrl+t to disable)")
+            }
+        }
+    }
 }
 
 /// The value of `RYUZI_SYNTAX_HIGHLIGHT` when it is a false value: `0`, `false`, `no` or `off`,
@@ -148,9 +161,6 @@ impl Theme {
     pub fn from_environment(setting: Option<String>) -> Theme {
         let var = |name: &str| env::var(name).ok();
         let level = Level::of(var);
-        // The level decides which colours are drawn: the terminal writer must not drop them all
-        // under NO_COLOR, which FORCE_COLOR overrides and the diff rows ignore.
-        crossterm::style::force_color_output(true);
         Theme {
             setting,
             colorfgbg: var("COLORFGBG"),
@@ -987,6 +997,14 @@ impl Picker {
         }
     }
 
+    fn labels(&self) -> impl Iterator<Item = (&str, bool)> {
+        THEMES.iter().map(|(_, label)| (*label, false)).chain(
+            self.customs
+                .iter()
+                .map(|custom| (custom.name.as_str(), true)),
+        )
+    }
+
     fn list_rows(
         &self,
         width: usize,
@@ -1003,14 +1021,8 @@ impl Picker {
         let text = |rows: &[String], row: usize, from: usize, style: Style| -> Span {
             (row, from, rows[row].chars().count(), style)
         };
-        let labels = THEMES
-            .iter()
-            .map(|(_, label)| (*label, false))
-            .chain(
-                self.customs
-                    .iter()
-                    .map(|custom| (custom.name.as_str(), true)),
-            )
+        let labels = self
+            .labels()
             .chain(std::iter::once(("New custom theme…", false)));
         for (index, (label, custom)) in labels.enumerate() {
             let highlighted = index == self.highlight;
@@ -1036,16 +1048,7 @@ impl Picker {
                 }
             }
         }
-        let syntax_line = match (&syntax.variable, syntax.disabled) {
-            (Some(value), _) => {
-                format!("   Syntax highlighting disabled (via {SYNTAX_VARIABLE}={value})")
-            }
-            (None, true) => "   Syntax highlighting disabled (ctrl+t to enable)".to_owned(),
-            (None, false) => {
-                let name = palette.map_or(MONOKAI.syntax, |palette| palette.preview.syntax);
-                format!("   Syntax theme: {name} (ctrl+t to disable)")
-            }
-        };
+        let syntax_line = format!("   {}", syntax.hint(palette));
         let hints = if self.custom(self.highlight).is_some() {
             "  ↑/↓ to navigate · Enter to select · ctrl+e to edit · Esc to cancel"
         } else {
@@ -1083,11 +1086,21 @@ impl Picker {
         (rows, spans)
     }
 
-    /// The picker as the first launch shows it below the welcome rows, one column further left
-    /// than /theme's, with an intro and no title, custom row or key hints (rows 17 to 36 of
-    /// fixtures/terminal/first-run-120x40.json; rows 2 to 21 at 80x24). `palette` is the
-    /// previewed theme's, which names the syntax theme.
-    pub fn first_run_rows(&self, width: usize, palette: Option<&Palette>) -> Vec<Line<'static>> {
+    /// The intro has no editor callback (chunk-k4y2synw.js, bUt). Stop at the last
+    /// saved theme and ignore edit and cancel. Onboarding handles Ctrl+C itself.
+    pub fn first_run_key(&mut self, key: Key) -> Option<Decision> {
+        match key {
+            Key::Down if self.value(self.highlight + 1).is_none() => None,
+            Key::Up | Key::Down | Key::Enter | Key::CtrlT => self.list_key(key),
+            _ => None,
+        }
+    }
+
+    /// The first launch lists saved themes one column further left than /theme,
+    /// below the welcome rows (first-run-120x40.json and first-run-80x24.json).
+    pub fn first_run_rows(&self, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+        let colours = theme.colours(self.previewed());
+        let palette = colours.panel_palette();
         let mut rows = vec![
             " Let's get started.".to_owned(),
             String::new(),
@@ -1095,9 +1108,10 @@ impl Picker {
             " To change this later, run /theme".to_owned(),
             String::new(),
         ];
-        for (index, (_, label)) in THEMES.iter().enumerate() {
+        for (index, (label, custom)) in self.labels().enumerate() {
+            let note = if custom { "   custom" } else { "" };
             rows.push(format!(
-                " {} {} {label}",
+                " {} {} {label}{note}",
                 if index == self.highlight { '❯' } else { ' ' },
                 if self.current == Some(index) {
                     '✔'
@@ -1106,23 +1120,31 @@ impl Picker {
                 }
             ));
         }
-        let preview = palette.map_or(&FIRST_RUN_INDEXED, |palette| &palette.preview);
+        let indexed = Palette {
+            preview: FIRST_RUN_INDEXED,
+            ..DARK
+        };
+        let palette = palette.unwrap_or(&indexed);
         let rule = format!(" {}", "╌".repeat(width.saturating_sub(2)));
         rows.extend([String::new(), rule.clone()]);
         let mut rows: Vec<_> = rows.into_iter().map(Line::raw).collect();
-        for mut segments in preview_rows(width) {
+        for mut segments in preview_rows(width, !theme.syntax.off()) {
             segments[0].0.pop(); // One column less indentation than /theme.
             let spans = segments.into_iter().map(|(part, role)| {
-                ratatui::text::Span::styled(part, role.style(preview).unwrap_or_default())
+                let mut style = role.style(palette).unwrap_or_default();
+                if colours.level == Level::Palette256
+                    || (colours.level == Level::None && theme.syntax.off())
+                {
+                    style.fg = style.fg.map(palette_256);
+                    style.bg = style.bg.map(palette_256);
+                }
+                ratatui::text::Span::styled(part, style)
             });
             rows.push(Line::from(spans.collect::<Vec<_>>()));
         }
         rows.extend([
             Line::raw(rule),
-            Line::raw(format!(
-                "  Syntax theme: {} (ctrl+t to disable)",
-                preview.syntax
-            )),
+            Line::raw(format!("  {}", theme.syntax.hint(Some(palette)))),
         ]);
         rows
     }
@@ -1833,6 +1855,27 @@ mod tests {
             assert_eq!(
                 theme.customs()[0].current(custom::token("autoAccept").unwrap()),
                 "#ff0000"
+            );
+        }
+    }
+
+    #[test]
+    fn first_run_preview_converts_custom_backgrounds_at_the_terminal_level() {
+        for (level, expected) in [
+            (Level::TrueColour, rgb(0xff0000)),
+            (Level::Palette256, Color::Indexed(196)),
+            (Level::None, Color::Indexed(22)),
+        ] {
+            let theme = custom_at(level);
+            let picker = Picker::new(&theme, String::new());
+            let rows = picker.first_run_rows(120, &theme);
+            let added = &rows[rows.len() - 4];
+            assert!(
+                added
+                    .spans
+                    .iter()
+                    .any(|span| span.style.bg == Some(expected)),
+                "{level:?}"
             );
         }
     }
