@@ -18,8 +18,7 @@ use std::path::{Path, PathBuf};
 use common::json::Json;
 use common::mock::{text_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, keys, sleep, text, tree, wait_for, Capture, Probe, Step, PRODUCT,
-    VERSION,
+    exit_by_ctrl_c_twice, keys, sleep, text, tree, wait_for, Capture, Probe, Step, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -77,7 +76,11 @@ fn debug_repaints_and_terminal_recording_change_nothing_as_the_recording_shows()
     );
     for case in ["repaints", "terminal-recording"] {
         let recorded = recorded(case);
-        assert_eq!(launched.1, recorded["exitCode"].integer(), "{case}: exit code");
+        assert_eq!(
+            launched.1,
+            recorded["exitCode"].integer(),
+            "{case}: exit code"
+        );
         assert_same_as_control(&recorded, &control, &launched);
         assert!(recorded["files"]["runFolder"].array().is_empty());
     }
@@ -241,7 +244,11 @@ fn capture_models(probe: &Probe) -> Vec<String> {
         .lines()
         .map(Json::parse)
         .filter(|record| record["type"].str() == "request")
-        .map(|record| Json::parse(record["bodyUtf8"].str())["model"].str().to_owned())
+        .map(|record| {
+            Json::parse(record["bodyUtf8"].str())["model"]
+                .str()
+                .to_owned()
+        })
         .collect()
 }
 

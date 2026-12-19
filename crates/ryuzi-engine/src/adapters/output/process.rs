@@ -232,7 +232,11 @@ mod windows {
             unsafe { GetProcessTimes(process, &mut creation, &mut exit, &mut kernel, &mut user) };
         let (kernel, user) = if timed != 0 { (kernel, user) } else { (0, 0) };
         super::Usage {
-            rss: if read != 0 { counters.working_set as u64 } else { 0 },
+            rss: if read != 0 {
+                counters.working_set as u64
+            } else {
+                0
+            },
             // FILETIME counts 100-nanosecond intervals.
             user_us: user / 10,
             system_us: kernel / 10,
