@@ -18,7 +18,7 @@ tracker_url: ""
 
 ## Outcome
 
-A terminal user's reviewer finds, for each open requirement of F02, one ticket that builds it, and for each delivered requirement the record that it is done. Demo path: `tickets.mjs plan --list` on this folder shows every requirement that is not withdrawn covered.
+A terminal user's reviewer finds, for each open requirement of F02, the tickets that build it, and for each delivered requirement the record that it is done. Demo path: `tickets.mjs plan --list` on this folder shows every requirement that is not withdrawn covered.
 
 ## Why
 
@@ -44,7 +44,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 1 | 01 Delivered before this plan | task | none | XS | low | review |
 | 1 | 02 Keys are decoded as the reference decodes them | story | none | M | medium | review |
 | 1 | 08 The draft is edited in the external editor and prefilled at launch | story | none | S | low | review |
-| 1 | 10 The draft completes emoji, checks spelling and shows hidden characters | story | none | M | low | review |
+| 1 | 10 The draft completes emoji shortcodes | story | none | M | low | review |
 | 1 | 14 The exit and kill recordings are compared | story | none | S | low | review |
 | 1 | 15 The renderer variables and /tui follow their recordings | story | none | M | medium | review |
 | 1 | 17 The theme picker previews, saves and restores a theme | story | none | M | medium | review |
@@ -57,33 +57,52 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 1 | 34 The terminal title follows the Session and a progress bar is written | story | none | S | low | review |
 | 1 | 36 The screen-reader mode draws flat output | story | none | M | medium | review |
 | 1 | 37 /terminal-setup installs the newline binding and the terminal is identified | story | none | M | medium | review |
-| 1 | 38 The question dialog pages through its questions | story | none | M | low | review |
+| 1 | 38 The question dialog pages through its questions | story | none | S | low | review |
 | 1 | 39 The screen diagnostic variables log frame timing and record the terminal | story | none | S | low | review |
 | 1 | 40 Mobile push, the feedback survey, push-to-talk and cloud artifacts | story | none | M | low | review |
 | 1 | 41 Give 16 environment variables one owner each in the surface lists | task | none | S | low | review |
+| 1 | 42 The draft marks misspelled words | story | none | M | medium | review |
+| 1 | 43 The draft and transcript reveal hidden characters | story | none | S | low | review |
+| 1 | 53 Terminal glyphs fall back when Unicode support is unmarked | story | none | S | low | review |
+| 1 | 54 Windows Terminal reports native Shift+Enter support after the kitty query | story | none | S | medium | review |
+| 1 | 56 Submitted command backgrounds end at the recorded cell | story | none | S | low | review |
 | 2 | 03 A key runs the action its context binds it to | story | 02 | M | medium | review |
 | 2 | 16 The classic renderer offers fullscreen and a failed start turns it off | story | 15 | M | medium | review |
 | 2 | 18 Custom themes and the highlighting toggle work | story | 17 | M | low | review |
 | 2 | 19 A first launch shows the theme picker and the other first-run screens | story | 17 | M | medium | review |
 | 2 | 20 Colours follow the terminal's support and the colour variables | story | 17 | S | low | review |
 | 2 | 35 Notifications, announcements and break nudges are shown | story | 37 | M | low | review |
+| 2 | 52 The question dialog shows option previews and takes notes | story | 38 | M | medium | review |
 | 3 | 04 Every other context has the reference's default keys | story | 03 | M | low | review |
 | 3 | 06 The composer matches its editing, paste and clearing recordings | story | 03 | M | low | review |
 | 3 | 07 The composer searches the history, stashes the draft and undoes edits | story | 03 | M | low | review |
 | 3 | 09 Images are pasted into the draft and drawn inline | story | 03 | M | medium | review |
-| 3 | 11 The draft is edited in Vim modes | story | 03 | M | medium | review |
+| 3 | 11 The draft enters Vim modes and shows the current mode | story | 03 | M | medium | review |
 | 3 | 12 Enter queues a draft while a Turn runs and Ctrl+X Enter sends it at once | story | 03 | S | low | review |
 | 3 | 13 The composer enters shell mode on a leading ! | story | 03 | M | medium | review |
+| 3 | 55 Choose how to carry the syntax highlighter and its grammars | spike | 18 | M | medium | decision |
+| 3 | 57 The effort indicator returns after a key notice expires | story | 03 | S | medium | review |
+| 3 | 60 Repeating the stop chord stops running background work | story | 03 | S | medium | review |
 | 4 | 05 The keybindings file rebinds, unbinds and chords actions | story | 03, 04 | M | medium | review |
-| 4 | 24 The verbose setting and the detailed transcript show everything | story | 04 | M | low | review |
-| 4 | 26 The fullscreen transcript scrolls by key and wheel | story | 04 | M | medium | review |
+| 4 | 24 Verbose output and the detailed transcript show full results and reply times | story | 04 | M | low | review |
+| 4 | 26 Keys scroll the fullscreen transcript and preserve partial rows | story | 04 | M | medium | review |
 | 4 | 30 The status line runs its command and draws its output | story | 11 | M | medium | review |
 | 4 | 32 The footer shows the mode row, the badges and its items | story | 04 | M | low | review |
-| 5 | 25 /focus and /brief toggle their views | story | 03, 24 | M | low | review |
+| 4 | 44 Vim motions and finds move through the draft | story | 11 | M | medium | review |
+| 5 | 25 The /focus command toggles focus view | story | 03, 24 | S | low | review |
 | 5 | 27 The mouse selects and copies text in the fullscreen renderer | story | 03, 26 | M | medium | review |
-| 5 | 31 /statusline sets up the status line and subagentStatusLine draws a line for each sub-agent | story | 30 | M | medium | review |
+| 5 | 31 subagentStatusLine draws a line for each background agent | story | 30 | M | medium | review |
+| 5 | 45 Vim operators edit motions and visual selections | story | 44 | M | medium | review |
+| 5 | 48 The fullscreen transcript remembers the diff sidebar | story | 24 | S | medium | review |
+| 5 | 49 Brief mode shows messages sent through SendUserMessage | story | 03, 24 | M | low | review |
+| 5 | 50 The mouse wheel follows the selected speed and acceleration | story | 26 | M | medium | review |
+| 5 | 51 The /statusline command delegates setup from the shell prompt | story | 30 | S | medium | review |
+| 5 | 58 The /powerup list teaches available features and remembers progress | story | 24 | M | medium | review |
+| 6 | 46 Vim operators select inner and surrounding text objects | story | 45 | M | medium | review |
+| 6 | 59 Banner and step offers open the lesson tour after onboarding | story | 24, 58 | S | medium | review |
+| 7 | 47 Vim puts saved text back and repeats or undoes a change | story | 07, 46 | M | medium | review |
 
-5 waves; at most 20 tickets to build at the same time.
+7 waves; at most 25 tickets to build at the same time.
 
 ## Coverage
 
@@ -92,7 +111,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R1 | 19 |
 | R2 | 17 |
 | R3 | 18 |
-| R4 | 18 |
+| R4 | 18, 55 (spike) |
 | R5 | 20 |
 | R6 | 15 |
 | R7 | 15 |
@@ -107,15 +126,15 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R16 | 24 |
 | R17 | 24 |
 | R18 | 25 |
-| R19 | 25 |
-| R20 | 26 |
-| R21 | 26 |
+| R19 | 49 |
+| R20 | 26, 50 |
+| R21 | 50 |
 | R22 | 27 |
-| R23 | 28 |
+| R23 | 24 |
 | R24 | 29 |
 | R25 | 28 |
 | R27 | 30 |
-| R28 | 31 |
+| R28 | 51 |
 | R29 | 31 |
 | R30 | 32, 41 |
 | R31 | 33 |
@@ -137,40 +156,43 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R47 | 07 |
 | R48 | 06 |
 | R49 | 08 |
-| R50 | 11 |
+| R50 | 11, 44, 45, 46, 47 |
 | R51 | 08 |
 | R52 | 10 |
-| R53 | 10 |
-| R54 | 10 |
+| R53 | 42 |
+| R54 | 43 |
 | R55 | 12 |
 | R56 | 02 |
-| R57 | 03, 04 |
+| R57 | 03, 04, 60 |
 | R58 | 05 |
 | R59 | 14 |
 | R60 | 01 |
 | R61 | 14 |
 | R62 | 01 |
-| R63 | 37, 41 |
+| R63 | 37, 41, 54 |
 | R64 | 37, 41 |
-| R65 | 38 |
+| R65 | 38, 52 |
 | R66 | 39 |
 | R67 | 13 |
 | R68 | 40 |
 | R69 | 40 |
-| R73 | 19 |
-| R74 | 24 |
+| R73 | 58, 59 |
+| R74 | 48 |
+| R75 | 53 |
+| R76 | 56 |
+| R77 | 57 |
 | SC1 | 01 |
 | SC2 | 01 |
 
 ## Risks and gates
 
 - The tickets whose first criterion records the reference (every ticket with an `unmeasured` row) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
-- 02, 03, 05, 09, 11, 13, 15, 16, 17, 19, 26, 27, 30, 31, 36 and 37 are risk medium: each changes the key reader, the renderer choice, the theme, the first frame or the terminal's state, which the screen's other tickets also draw on.
-- 03 and 04 split R57: 03 builds the action table with the default keys of the Global, Chat, Composer and Autocomplete contexts, and 04 adds the other contexts. 05, 06, 07, 11, 12, 13 and 25 wait for 03, because each binds a key through the table. 24, 26 and 32 wait for 04, because the Transcript and Footer contexts hold their keys.
-- The tickets of the screen and the composer all change the one frame and the one key handler. They share no area, so they carry no edge, and a merge conflict is a few lines. Agent's call: the owner may chain them instead.
+- The Plan names risk and gate per ticket. Spike 55 needs the owner or delegated orchestrator to choose a highlighting engine after 18 records the styles.
+- 03 and 04 split R57: 03 builds the action table with the default keys of the Global, Chat, Autocomplete, HistorySearch, Attachments and Task contexts, and 04 adds the other contexts. 05, 06, 07, 11, 12, 13 and 25 wait for 03, because each binds a key through the table. 24, 26 and 32 wait for 04, because the Transcript and Footer contexts hold their keys.
+- The tickets of the screen and the composer all change the one frame and the one key handler. The Vim edits share a command state and run in order. The keyboard work in 26 can land before either mouse recording.
 - 03 states the effect of an action whose subject is another family's as a call to that family's code. Where that code does not exist yet, the action does nothing and the ledger row of R57 keeps the gap.
-- 4 waves; wave 1 holds 23 tickets to build (01 is done), wave 2 holds 5 (03 heads the key chain after 02), wave 3 holds 8 and wave 4 holds 3 (24, 26, 32, which wait for 04). The owner caps how many run at once by how many changes they can review. Agent's call: start with 02, 08, 14, 15, 20 to 23, 28, 33 and 34, which need no new keys.
-- 31 runs a delegated setup through a sub-agent, which F12 owns; it is built last of its group.
+- Read wave numbers with ticket status. External dependencies cannot appear in `blocked_by`. Ticket 48 waits for f08-actions-and-tools/04, 49 for f08-actions-and-tools/22, 51 for f12-background-and-delegated-work/03 and 54 for the second console host.
+- Tickets 09, 27 and 50 start with a transport recording. Stop for a decision if input or output fails to cross the pseudo console.
 - 40 stays draft: R36, R39, R68 and R69 are deferred to the server and web-app phase, and the hosts spec does not exist yet.
 - Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. R70 and R71 are withdrawn and covered by no ticket.
 
