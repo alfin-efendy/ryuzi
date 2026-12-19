@@ -1,7 +1,8 @@
 //! What the boot record and the Session journal's lock need to know about this machine: whether
 //! a process id still names a running process and when that process started, the host name, the
-//! platform name and the time; the local time of day a finished Turn shows; and the console's
-//! control events, which interrupt print mode's Turn.
+//! platform name and the time; the local time of day a finished Turn shows; the console's
+//! control events, which interrupt print mode's Turn; and this process's memory and CPU time,
+//! which the frame timing log samples.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -76,9 +77,20 @@ pub fn platform() -> &'static str {
     std::env::consts::OS
 }
 
+/// This process's resident memory and the CPU time it has used so far.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Usage {
+    /// The working set, in bytes.
+    pub rss: u64,
+    /// User-mode CPU time, in microseconds.
+    pub user_us: u64,
+    /// Kernel-mode CPU time, in microseconds.
+    pub system_us: u64,
+}
+
 #[cfg(windows)]
 pub use windows::{
-    gone, host_name, interrupt_on_console_events, local_file_stamp, local_time, started,
+    gone, host_name, interrupt_on_console_events, local_file_stamp, local_time, started, usage,
 };
 
 #[cfg(windows)]
@@ -125,6 +137,12 @@ mod windows {
             user: *mut u64,
         ) -> i32;
         fn CloseHandle(handle: *mut c_void) -> i32;
+        fn GetCurrentProcess() -> *mut c_void;
+        fn K32GetProcessMemoryInfo(
+            process: *mut c_void,
+            counters: *mut MemoryCounters,
+            size: u32,
+        ) -> i32;
         fn GetLastError() -> u32;
         fn GetComputerNameExW(format: i32, buffer: *mut u16, size: *mut u32) -> i32;
         fn GetLocalTime(time: *mut [u16; 8]);
@@ -180,6 +198,45 @@ mod windows {
         // SAFETY: the handle was opened above and is closed once.
         unsafe { CloseHandle(process) };
         (read != 0).then_some(creation)
+    }
+
+    /// PROCESS_MEMORY_COUNTERS.
+    #[repr(C)]
+    #[derive(Default)]
+    struct MemoryCounters {
+        size: u32,
+        page_faults: u32,
+        peak_working_set: usize,
+        working_set: usize,
+        quota_peak_paged_pool: usize,
+        quota_paged_pool: usize,
+        quota_peak_non_paged_pool: usize,
+        quota_non_paged_pool: usize,
+        pagefile: usize,
+        peak_pagefile: usize,
+    }
+
+    /// This process's working set and CPU times; a value Windows does not give is 0.
+    pub fn usage() -> super::Usage {
+        // SAFETY: the pseudo handle of the current process needs no closing.
+        let process = unsafe { GetCurrentProcess() };
+        let mut counters = MemoryCounters {
+            size: std::mem::size_of::<MemoryCounters>() as u32,
+            ..MemoryCounters::default()
+        };
+        // SAFETY: `counters` is valid for writes of the size it states.
+        let read = unsafe { K32GetProcessMemoryInfo(process, &mut counters, counters.size) };
+        let (mut creation, mut exit, mut kernel, mut user) = (0, 0, 0, 0);
+        // SAFETY: each FILETIME is a u64 valid for writes.
+        let timed =
+            unsafe { GetProcessTimes(process, &mut creation, &mut exit, &mut kernel, &mut user) };
+        let (kernel, user) = if timed != 0 { (kernel, user) } else { (0, 0) };
+        super::Usage {
+            rss: if read != 0 { counters.working_set as u64 } else { 0 },
+            // FILETIME counts 100-nanosecond intervals.
+            user_us: user / 10,
+            system_us: kernel / 10,
+        }
     }
 
     /// Whether `pid` no longer names a running process. A process this one may not open, such
@@ -256,6 +313,12 @@ pub fn started(pid: u32) -> Option<u64> {
         .ok()
 }
 
+/// Not measured off Windows yet.
+#[cfg(not(windows))]
+pub fn usage() -> Usage {
+    Usage::default()
+}
+
 #[cfg(not(windows))]
 pub fn host_name() -> String {
     std::env::var("HOSTNAME").unwrap_or_default()
@@ -327,5 +390,20 @@ mod tests {
     #[test]
     fn the_host_has_a_name() {
         assert!(!host_name().is_empty());
+    }
+
+    /// The test process has a working set, and its CPU time only grows.
+    #[cfg(windows)]
+    #[test]
+    fn this_process_has_memory_and_cpu_time() {
+        let first = usage();
+        assert!(first.rss > 0, "{first:?}");
+        let spin = std::time::Instant::now();
+        while spin.elapsed() < std::time::Duration::from_millis(50) {
+            std::hint::black_box(0u64);
+        }
+        let later = usage();
+        assert!(later.user_us + later.system_us > 0, "{later:?}");
+        assert!(later.user_us >= first.user_us && later.system_us >= first.system_us);
     }
 }

@@ -4,7 +4,7 @@
 use std::io::{self, Stdout};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::Terminal;
@@ -27,6 +27,7 @@ use super::{
 use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
 use crate::adapters::input::session::{self as sessions, Opened, Opener};
+use crate::adapters::output::frame_timing::{self, Phases};
 use crate::adapters::output::{commands, history, process, profile, settings};
 use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
@@ -1762,6 +1763,7 @@ impl Shell<'_> {
         mut size: impl FnMut() -> io::Result<(usize, usize)>,
         rewrite_inline: impl FnOnce(&mut usize, &[String], &[String]) -> io::Result<()>,
     ) -> io::Result<bool> {
+        let started = Instant::now();
         self.sync_effort_levels();
         let (width, height) = match drawing.screen {
             Screen::Fullscreen(_) => drawing.size()?,
@@ -1778,14 +1780,19 @@ impl Shell<'_> {
         if drawing.shown.as_ref() == Some(&shown) {
             return Ok(false);
         }
+        let built = started.elapsed();
+        let mut rendered = Duration::ZERO;
         let mut offered = false;
         let mut painted = (width, height);
+        let writing = Instant::now();
         match &mut drawing.screen {
             Screen::Fullscreen(terminal) => {
                 let drawn = terminal.draw(|area| {
+                    let rendering = Instant::now();
                     let rect = area.area();
                     painted = (usize::from(rect.width), usize::from(rect.height));
                     area.render_widget(&frame, rect);
+                    rendered = rendering.elapsed();
                 })?;
                 // A menu, small screen or scroll position can hide the group's last row.
                 let hint = conversation::MOVE_HINT;
@@ -1816,7 +1823,9 @@ impl Shell<'_> {
                         rows
                     })
                     .collect();
+                let rendering = Instant::now();
                 let rows = view::classic_frame(width, height, &frame);
+                rendered = rendering.elapsed();
                 rewrite_inline(drawn, &printed, &rows)?;
                 // Classic has no second layout pass, but the console may
                 // have resized while the inline rows were being written.
@@ -1833,6 +1842,11 @@ impl Shell<'_> {
             shown.size = painted;
         }
         drawing.shown = (painted == shown.size).then_some(shown);
+        frame_timing::record(&Phases {
+            total: started.elapsed(),
+            renderer: built + rendered,
+            write: writing.elapsed().saturating_sub(rendered),
+        });
         Ok(offered)
     }
 }
