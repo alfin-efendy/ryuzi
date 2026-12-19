@@ -105,7 +105,10 @@ impl Composer {
         }
     }
 
-    fn update_hints(&mut self, lines: usize, now: Instant) {
+    pub(super) fn update_hints(&mut self, lines: usize, now: Instant) {
+        if self.draft.is_empty() {
+            self.prefilled = None;
+        }
         let editor = self.editor_hint;
         match self.draft.lines() {
             1 => self.editor_hint = None,
@@ -178,13 +181,8 @@ impl Composer {
             Key::Newline => draft.insert("\n"),
             Key::CtrlG => return vec![Effect::EditDraft],
             Key::Char(c) => draft.insert(c.encode_utf8(&mut [0; 4])),
-            Key::CtrlU => {
-                let start = draft.chars()[..draft.cursor()]
-                    .iter()
-                    .rposition(|&c| c == '\n')
-                    .map_or(0, |i| i + 1);
-                draft.replace_before_cursor(start, "");
-            }
+            Key::CtrlA => draft.move_to_line_start(),
+            Key::CtrlU => draft.replace_before_cursor(draft.line_start(), ""),
             Key::Backspace => draft.backspace(),
             Key::Delete => draft.delete(),
             Key::Left => draft.left(),
@@ -219,7 +217,6 @@ impl Composer {
             | Key::CtrlP
             | Key::CtrlR
             | Key::CtrlN
-            | Key::CtrlA
             | Key::CtrlB
             | Key::CtrlO
             | Key::SendNow

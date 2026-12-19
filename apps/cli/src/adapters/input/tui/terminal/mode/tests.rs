@@ -1903,6 +1903,114 @@ fn turn_keys_paste_interrupt() {
     );
 }
 
+/// Esc and Ctrl+C in the kitty and modifyOtherKeys encodings, as a console host that honours the
+/// shell's request for kitty flags 5 sends them (Windows Terminal 1.25).
+const ENCODED_CANCELS: [(&str, Key); 4] = [
+    ("\x1b[27u", Key::Esc),
+    ("\x1b[91;5u", Key::Esc),
+    ("\x1b[99;5u", Key::CtrlC),
+    ("\x1b[27;5;99~", Key::CtrlC),
+];
+
+#[test]
+fn encoded_cancels_pass_the_early_input_gates() {
+    // As turn_keys_frame_picker_invalid and turn_keys_frame_question_fresh for the bytes.
+    for prefix in ["\x1b[1;", "\x1bO", "\x1b"] {
+        for (text, key) in ENCODED_CANCELS {
+            let mut console = console();
+            deliver(&console, prefix);
+            console.first_frame().unwrap();
+            deliver(&console, text);
+            assert_eq!(
+                console.next(Some(Instant::now())).unwrap(),
+                Some(Event::Input(Input::Key(key))),
+                "{prefix:?} followed by {text:?} before the first frame"
+            );
+        }
+    }
+    for prefix in ["\x1b[1;", "\x1bO"] {
+        for (text, key) in ENCODED_CANCELS {
+            let mut console = across_question(prefix);
+            deliver(&console, text);
+            let until = Instant::now() + ESCAPE_HOLD * 2;
+            assert_eq!(
+                console.next(Some(until)).unwrap(),
+                Some(Event::Input(Input::Key(key))),
+                "{prefix:?} followed by {text:?} across a question"
+            );
+        }
+    }
+}
+
+#[test]
+fn encoded_cancels_close_rewind_and_history_early() {
+    // As rewind_and_history_accept_only_early_cancellation for the bytes: the question's quiet
+    // time lets a cancel through.
+    for rewind in [true, false] {
+        for (key, _) in ENCODED_CANCELS {
+            let mut boot = Boot::default();
+            let (mut shell, recipient) = history_shell(&mut boot, false);
+            let mut console = console();
+            if rewind {
+                shell.conversation.show_rewind();
+            } else {
+                shell.conversation.ask_about_saved_account();
+            }
+            send_at(&console, 0, key, Instant::now());
+            if !rewind {
+                console.history_frame().unwrap();
+            }
+            close_later(&console);
+            take(&mut console, &mut shell);
+            assert!(!shell.conversation.modal(), "{key:?} rewind={rewind}");
+            assert!(recipient.requests().is_empty());
+        }
+    }
+}
+
+#[test]
+fn encoded_interrupts_exit_within_the_window() {
+    for interrupt in ["\x1b[99;5u", "\x1b[27;5;99~"] {
+        let mut boot = Boot::default();
+        let (mut shell, _) = history_shell(&mut boot, false);
+        let mut console = console();
+        let at = Instant::now() - Duration::from_secs(2);
+        let mut press = |console: &mut Console, at| {
+            send_at(console, 0, interrupt, at);
+            shell.conversation.show_waiting_prompt();
+            let until = Instant::now() + Duration::from_secs(1);
+            let Some(Event::Input(input)) = console.next(Some(until)).unwrap() else {
+                panic!("{interrupt:?} was read as no key");
+            };
+            shell.console_input(console, input, Instant::now(), 120, 40)
+        };
+        assert!(press(&mut console, at).is_empty(), "{interrupt:?}");
+        assert_eq!(
+            press(&mut console, at + READ_GAP),
+            [Effect::Exit],
+            "{interrupt:?}"
+        );
+    }
+}
+
+#[test]
+fn encoded_interrupt_abandons_a_stalled_paste() {
+    // As turn_keys_paste_interrupt for the byte.
+    for interrupt in ["\x1b[99;5u", "\x1b[27;5;99~"] {
+        let mut console = console();
+        deliver(&console, "\x1b[200~unfinished");
+        console.draw_prompt(|| panic!("early")).unwrap();
+        assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+        console.last_read -= PASTE_IDLE;
+        deliver(&console, interrupt);
+        assert_eq!(
+            console.next(Some(Instant::now() + ESCAPE_HOLD)).unwrap(),
+            Some(Event::Input(Input::Key(Key::CtrlC))),
+            "{interrupt:?}"
+        );
+    }
+}
+
 #[test]
 fn turn_keys_multiple_partial_reads() {
     let mut console = console();

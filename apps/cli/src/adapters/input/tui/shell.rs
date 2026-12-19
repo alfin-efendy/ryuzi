@@ -26,7 +26,7 @@ use super::{
 };
 use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
-use crate::adapters::input::session::{self as sessions, Opened, Opener};
+use crate::adapters::input::session::{self as sessions, Opened};
 use crate::adapters::output::{commands, history, process, profile, settings};
 use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
@@ -677,7 +677,7 @@ impl Shell<'_> {
                 match sessions::try_open_in(
                     self.session_data.clone(),
                     &cli::Reopen::Resume(id.clone()),
-                    Opener::Shell,
+                    Entrypoint::Shell,
                     true,
                     &self.workspace,
                     None,
@@ -741,7 +741,7 @@ impl Shell<'_> {
         let opened = sessions::open_in(
             self.session_data.clone(),
             &cli::Reopen::New,
-            Opener::Shell,
+            Entrypoint::Shell,
             true,
             &self.workspace,
             None,
@@ -1647,12 +1647,13 @@ impl Shell<'_> {
                 .map(str::to_owned)
                 .or_else(|| self.composer.notice())
                 .or_else(|| self.conversation.dismissal()),
-            footer: self
-                .composer
-                .footer()
-                .map(str::to_owned)
-                .or_else(|| self.mode_footer(width, false))
-                .or_else(|| self.interrupt_hint().map(str::to_owned)),
+            footer: self.prefilled(
+                self.composer
+                    .footer()
+                    .map(str::to_owned)
+                    .or_else(|| self.mode_footer(width, false))
+                    .or_else(|| self.interrupt_hint().map(str::to_owned)),
+            ),
             shortcuts: self.composer.shortcuts,
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
@@ -1706,6 +1707,18 @@ impl Shell<'_> {
             panel_styles: shown.panel_styles.clone(),
         };
         (shown, frame)
+    }
+
+    /// `footer` under the notice of a prefilled draft, on the row below the draft's lower rule
+    /// (fixtures/terminal/prefill-at-launch-120x40.json). The classic renderer's notice was not
+    /// recorded, and it shows none.
+    fn prefilled(&self, footer: Option<String>) -> Option<String> {
+        match (self.composer.prefill_notice(), footer) {
+            (Some(notice), Some(footer)) if !self.composer.classic => {
+                Some(format!("  {notice}\n{footer}"))
+            }
+            (_, footer) => footer,
+        }
     }
 
     /// The footer's hint while a Turn runs with an empty draft: Esc interrupts it; with a draft
