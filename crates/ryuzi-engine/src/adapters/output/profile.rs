@@ -27,6 +27,20 @@ impl GlobalState {
         GlobalState::read(state_file()?)
     }
 
+    /// The global state of an interactive launch: the file as `load` reads it, or an empty state
+    /// when the file is missing, which a first launch onboards and then writes. `None` when there
+    /// is no profile location or the file is not a JSON object.
+    pub fn launch() -> Option<GlobalState> {
+        let path = state_file()?;
+        match fs::metadata(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Some(GlobalState {
+                path,
+                state: Map::new(),
+            }),
+            _ => GlobalState::read(path),
+        }
+    }
+
     fn read(path: PathBuf) -> Option<GlobalState> {
         let bytes = fs::read(&path).ok()?;
         match serde_json::from_slice(&bytes).ok()? {
@@ -55,6 +69,29 @@ impl GlobalState {
 impl Profile for GlobalState {
     fn onboarded(&self) -> bool {
         self.state.get("hasCompletedOnboarding") == Some(&Value::Bool(true))
+    }
+
+    /// Writes the file as an empty object when it is missing, and then keeps a copy of it in the
+    /// profile's `backups` folder, as the comparator backs up `.claude.json` at its first write
+    /// (fixtures/terminal/first-run-120x40.json, the first step's files).
+    fn start_onboarding(&mut self) -> io::Result<()> {
+        if self.path.exists() {
+            return Ok(());
+        }
+        replace(&self.path, |file| file.write_all(b"{}\n"))?;
+        self.state = Map::new();
+        back_up(&self.path)
+    }
+
+    fn complete_onboarding(&mut self, version: &str) -> io::Result<()> {
+        self.state = update_file(&self.path, |state| {
+            state.insert("hasCompletedOnboarding".into(), Value::Bool(true));
+            state.insert(
+                "lastOnboardingVersion".into(),
+                Value::String(version.into()),
+            );
+        })?;
+        Ok(())
     }
 
     fn accepted(&self, folder: &Path) -> bool {
@@ -440,6 +477,16 @@ pub(super) fn replace(
         let _ = fs::remove_file(&new);
     }
     replaced
+}
+
+/// Copies the global state file at `path` to `backups/<its name>.backup.<milliseconds since the
+/// epoch>` beside it.
+fn back_up(path: &Path) -> io::Result<()> {
+    let folder = path.with_file_name("backups");
+    fs::create_dir_all(&folder)?;
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".backup.{}", super::process::now_ms()));
+    fs::copy(path, folder.join(name)).map(drop)
 }
 
 /// The global state file's path, whether or not it exists.

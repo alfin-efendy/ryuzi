@@ -11,6 +11,11 @@ use crate::domain::workspace::{self, Decision, ProjectSettings, TrustRoot};
 pub trait Profile {
     /// Whether first-run onboarding has been completed.
     fn onboarded(&self) -> bool;
+    /// Starts first-run onboarding: the global state file exists from its first frame on, so
+    /// that the answers given before it ends can be recorded.
+    fn start_onboarding(&mut self) -> io::Result<()>;
+    /// Records that onboarding was completed by the program version `version`.
+    fn complete_onboarding(&mut self, version: &str) -> io::Result<()>;
     /// Whether the trust dialog was accepted for exactly this folder.
     fn accepted(&self, folder: &Path) -> bool;
     /// Records that the trust dialog was accepted for this folder, and for no other.
@@ -26,23 +31,36 @@ pub struct Opening<P> {
 }
 
 impl<P: Profile> Opening<P> {
-    /// `None` when the profile has not completed onboarding, which this build cannot do yet.
+    /// A launch in `workspace`. A profile that has not completed onboarding onboards before its
+    /// first decision.
     pub fn new(
         profile: P,
         workspace: PathBuf,
         root: TrustRoot,
         settings: &ProjectSettings,
-    ) -> Option<Self> {
-        if !profile.onboarded() {
-            return None;
-        }
+    ) -> Self {
         let trusted = root.trusts(&workspace, |folder| profile.accepted(folder));
-        Some(Opening {
+        Opening {
             pending: workspace::decisions(trusted, &root, settings).into(),
             profile,
             workspace,
             root,
-        })
+        }
+    }
+
+    /// Whether the first-run screens come before the first decision.
+    pub fn needs_onboarding(&self) -> bool {
+        !self.profile.onboarded()
+    }
+
+    /// The first-run screens are shown.
+    pub fn start_onboarding(&mut self) -> io::Result<()> {
+        self.profile.start_onboarding()
+    }
+
+    /// The first-run screens were gone through by the program version `version`.
+    pub fn complete_onboarding(&mut self, version: &str) -> io::Result<()> {
+        self.profile.complete_onboarding(version)
     }
 
     pub fn workspace(&self) -> &Path {
@@ -72,12 +90,23 @@ mod tests {
     #[derive(Default)]
     struct Memory {
         onboarded: bool,
+        started: bool,
+        version: Option<String>,
         trusted: Vec<PathBuf>,
     }
 
     impl Profile for &mut Memory {
         fn onboarded(&self) -> bool {
             self.onboarded
+        }
+        fn start_onboarding(&mut self) -> io::Result<()> {
+            self.started = true;
+            Ok(())
+        }
+        fn complete_onboarding(&mut self, version: &str) -> io::Result<()> {
+            self.onboarded = true;
+            self.version = Some(version.into());
+            Ok(())
         }
         fn accepted(&self, folder: &Path) -> bool {
             self.trusted.iter().any(|path| path == folder)
@@ -100,19 +129,30 @@ mod tests {
         workspace: &str,
         root: TrustRoot,
     ) -> Opening<&'a mut Memory> {
-        Opening::new(profile, workspace.into(), root, &ProjectSettings::Absent).unwrap()
+        Opening::new(profile, workspace.into(), root, &ProjectSettings::Absent)
     }
 
     #[test]
-    fn a_profile_without_onboarding_does_not_open() {
+    fn a_profile_without_onboarding_onboards_before_the_trust_decision() {
         let mut profile = Memory::default();
-        let opening = Opening::new(
-            &mut profile,
-            "A".into(),
-            TrustRoot::Folder,
-            &ProjectSettings::Absent,
-        );
-        assert!(opening.is_none());
+        let mut opening = open(&mut profile, "A", TrustRoot::Folder);
+        assert!(opening.needs_onboarding());
+        opening.start_onboarding().unwrap();
+        opening.complete_onboarding("9.8.7").unwrap();
+        assert!(!opening.needs_onboarding());
+        assert!(matches!(
+            opening.next_decision(),
+            Some(Decision::Trust { .. })
+        ));
+        assert!(profile.started);
+        assert_eq!(profile.version.as_deref(), Some("9.8.7"));
+    }
+
+    #[test]
+    fn an_onboarded_profile_needs_no_onboarding() {
+        let mut profile = onboarded();
+        assert!(!open(&mut profile, "A", TrustRoot::Folder).needs_onboarding());
+        assert!(!profile.started);
     }
 
     #[test]
@@ -179,6 +219,7 @@ mod tests {
         let mut profile = Memory {
             onboarded: true,
             trusted: vec!["A".into()],
+            ..Memory::default()
         };
         let error = SettingsError {
             file: r"A\.ryuzi\settings.json".into(),
@@ -186,8 +227,7 @@ mod tests {
             column: 1,
         };
         let settings = ProjectSettings::Invalid(error.clone());
-        let mut opening =
-            Opening::new(&mut profile, "A".into(), TrustRoot::Folder, &settings).unwrap();
+        let mut opening = Opening::new(&mut profile, "A".into(), TrustRoot::Folder, &settings);
         assert_eq!(
             opening.next_decision(),
             Some(Decision::InvalidSettings(error))

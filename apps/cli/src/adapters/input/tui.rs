@@ -27,6 +27,7 @@ mod memory;
 mod mentions;
 mod menu;
 mod model_picker;
+mod onboarding;
 mod permissions;
 mod plan;
 mod plugin_panel;

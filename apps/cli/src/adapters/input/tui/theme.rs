@@ -451,6 +451,44 @@ impl Picker {
         }
         (rows, spans)
     }
+
+    /// The picker as the first launch shows it below the welcome rows, one column further left
+    /// than /theme's, with an intro and no title, custom row or key hints (rows 17 to 36 of
+    /// fixtures/terminal/first-run-120x40.json; rows 2 to 21 at 80x24). `palette` is the
+    /// previewed theme's, which names the syntax theme.
+    pub fn first_run_rows(&self, width: usize, palette: Option<&Palette>) -> Vec<String> {
+        let mut rows = vec![
+            " Let's get started.".to_owned(),
+            String::new(),
+            " Choose the text style that looks best with your terminal".to_owned(),
+            " To change this later, run /theme".to_owned(),
+            String::new(),
+        ];
+        for (index, (_, label)) in THEMES.iter().enumerate() {
+            rows.push(format!(
+                " {} {} {label}",
+                if index == self.highlight { '❯' } else { ' ' },
+                if self.current == Some(index) {
+                    '✔'
+                } else {
+                    ' '
+                }
+            ));
+        }
+        let syntax = palette.map_or(MONOKAI.syntax, |palette| palette.preview.syntax);
+        let rule = format!(" {}", "╌".repeat(width.saturating_sub(2)));
+        rows.extend([String::new(), rule.clone()]);
+        rows.extend(
+            preview_rows(width)
+                .iter()
+                .map(|segments| line(segments).chars().skip(1).collect()),
+        );
+        rows.extend([
+            rule,
+            format!("  Syntax theme: {syntax} (ctrl+t to disable)"),
+        ]);
+        rows
+    }
 }
 
 /// What a part of a preview row is, for its style.
