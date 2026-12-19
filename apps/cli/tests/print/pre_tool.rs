@@ -918,6 +918,131 @@ fn no_hooks_no_allow_rule() {
     assert!(!dirs.workspace.join("marker").exists());
 }
 
+const DECISION: &str =
+    include_str!("../../../../tests/fixtures/print/stream-json-permission-decision.json");
+
+fn kind(record: &Value) -> String {
+    match record["subtype"].as_str() {
+        Some(subtype) => format!("{}/{subtype}", record["type"].as_str().unwrap()),
+        None => record["type"].as_str().unwrap().to_owned(),
+    }
+}
+
+/// The recorded template with this run's values: the denial text, the Session id, and the fresh
+/// uuid and time of each record once their form is checked.
+fn filled(template: &Value, actual: &Value, denial: &str, session: &Value) -> Value {
+    match (template, actual) {
+        (Value::String(text), _) if text == "{uuid}" => {
+            let uuid = actual.as_str().unwrap();
+            assert_eq!(uuid.len(), 36, "{uuid}");
+            assert_ne!(actual, session);
+            actual.clone()
+        }
+        (Value::String(text), _) if text == "{isoTime}" => {
+            assert!(actual.as_str().unwrap().ends_with('Z'), "{actual}");
+            actual.clone()
+        }
+        (Value::String(text), _) if text == "{sessionId}" => session.clone(),
+        (Value::String(text), _) => json!(text.replace("{denial}", denial)),
+        (Value::Array(items), _) => Value::Array(
+            items
+                .iter()
+                .enumerate()
+                .map(|(i, item)| filled(item, &actual[i], denial, session))
+                .collect(),
+        ),
+        (Value::Object(members), _) => Value::Object(
+            members
+                .iter()
+                .map(|(name, member)| {
+                    (
+                        name.clone(),
+                        filled(member, &actual[name], denial, session),
+                    )
+                })
+                .collect(),
+        ),
+        (other, _) => other.clone(),
+    }
+}
+
+/// R33: a print case of fixtures/print/stream-json-permission-decision.json, replayed in
+/// stream-json: the records in order, the permission records with their keys and values, their
+/// link to the call, stderr and the exit status, and no retry notice on stdout.
+fn decision_case(index: usize) {
+    let fixture: Value = serde_json::from_str(DECISION).unwrap();
+    let case = &fixture["expected"]["cases"][index];
+    let expected = &case["expected"];
+    let argv: Vec<&str> = case["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    let flags = &argv[2..argv.len() - 3];
+    let call = &expected["toolUse"];
+    let id = call["id"].as_str().unwrap();
+    let dirs = FreshDirs::new();
+    // execute asserts the recorded exit status 0.
+    assert_eq!(expected["exitCode"], 0);
+    let replay = execute(
+        &dirs,
+        &json!({}),
+        &[("Bash", id, call["input"].clone())],
+        flags,
+        "stream",
+    );
+    assert_eq!(replay.stderr, expected["stderrUtf8"].as_str().unwrap());
+    let kinds: Vec<String> = replay.records.iter().map(kind).collect();
+    assert_eq!(json!(kinds), expected["stdoutKinds"]);
+    assert!(!replay
+        .records
+        .iter()
+        .any(|record| record["subtype"] == "permission_retry"));
+    let tool_use = &replay.records[call["record"].as_u64().unwrap() as usize]["message"]["content"][0];
+    assert_eq!(tool_use["type"], "tool_use");
+    assert_eq!(tool_use["id"], call["id"]);
+    assert_eq!(tool_use["name"], call["name"]);
+    assert_eq!(tool_use["input"], call["input"]);
+    // ADR 0001: the product name in the denial text is Ryuzi's.
+    let denial = expected["denial"]
+        .as_str()
+        .unwrap_or("")
+        .replace("{ws}", &dirs.workspace.display().to_string())
+        .replace("Claude Code", "Ryuzi");
+    let session = &replay.result()["session_id"];
+    let mut rest = replay.records.iter();
+    for template in expected["records"].as_array().unwrap() {
+        let wanted = kind(template);
+        let actual = rest.find(|record| kind(record) == wanted).expect(&wanted);
+        let want = filled(template, actual, &denial, session);
+        assert_eq!(want.to_string(), actual.to_string());
+    }
+    let result = replay.result();
+    for (name, value) in expected["result"].as_object().unwrap() {
+        assert_eq!(&result[name], value, "{name}");
+    }
+    let entries: Vec<String> = fs::read_dir(&dirs.workspace)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            let slash = if entry.file_type().unwrap().is_dir() { "/" } else { "" };
+            format!("{}{slash}", entry.file_name().to_string_lossy())
+        })
+        .collect();
+    assert_eq!(json!(entries), expected["workspaceAfterExit"]);
+}
+
+#[test]
+fn permission_decision_default_refusal() {
+    decision_case(0)
+}
+
+#[test]
+fn permission_decision_allowed_control() {
+    decision_case(1)
+}
+
 pub(super) const PROJECT: &str = ".ryuzi/settings.json";
 pub(super) const LOCAL: &str = ".ryuzi/settings.local.json";
 

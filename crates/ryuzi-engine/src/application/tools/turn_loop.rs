@@ -637,6 +637,15 @@ pub fn run_with_hooks<E: Effects>(
                                 ),
                                 _ => unanswered_text(&call.name, ask),
                             };
+                            // Print reports the question nobody could answer as a refusal
+                            // (fixtures/print/stream-json-permission-decision.json); an MCP
+                            // call keeps its own record.
+                            if matches!(meta, Meta::Ordinary)
+                                && !child
+                                && !call.name.starts_with("mcp__")
+                            {
+                                meta = Meta::Unanswered;
+                            }
                             break (ToolResult::not_run(&call.id, text), Report::Denied);
                         }
                         Answer::Yes => Grant::Rule(Source::Session),
