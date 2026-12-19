@@ -147,7 +147,7 @@ fn assert_chat_request(probe: &Probe, request: &Json, messages: &[(&str, &str)])
         sent[1],
         (
             "system",
-            "You are Ryuzi, a coding agent that works in the user's terminal."
+            "You are Ryuzi, an interactive coding agent in the user's terminal."
         )
     );
     assert_eq!(sent[2].0, "system");
