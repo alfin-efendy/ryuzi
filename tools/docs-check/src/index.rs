@@ -50,8 +50,13 @@ pub fn render(root: &Path) -> String {
         rows.push(format!("| {} |", cols.join(" | ")));
 
         for r in &reqs {
-            if let Some(adr) = &r.deviates {
-                deviations.push(format!("| {} | {} | {} |", fam.spec_id, r.id, adr));
+            if !r.deviates.is_empty() {
+                deviations.push(format!(
+                    "| {} | {} | {} |",
+                    fam.spec_id,
+                    r.id,
+                    r.deviates.join(", ")
+                ));
             }
         }
         let mut by_req: Vec<_> = ledger.iter().collect();

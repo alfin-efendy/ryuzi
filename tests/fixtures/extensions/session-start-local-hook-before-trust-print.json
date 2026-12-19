@@ -1,0 +1,254 @@
+{
+  "case": "session-start-local-hook-before-trust-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "7c41ba0c-308a-4570-9c76-8737f37a5d65",
+  "platform": "Windows",
+  "host": "none: print with captured stdout and stderr",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "summary": "In print mode, the SessionStart hook from .claude/settings.local.json ran alongside the user hook both with and without a workspace trust entry. Both markers reached the first request in hook response order.",
+  "conditions": [
+    "Each run used a fresh home, profile, app data, temporary directory and workspace. Run 1 was inside a command sandbox. Run 2 was outside it with the same offline harness.",
+    "The untrusted case removes {profileDir}\\.claude.json before launch. The trusted case seeds only projects[\"{wsFwd}\"].hasTrustDialogAccepted true in that file. User settings are in {profileDir}\\settings.json.",
+    "PATH contains System32, Windows, Wbem and WindowsPowerShell. The mock Provider is on loopback. Both proxies point to a dead loopback port.",
+    "Both cases use {profileDir}\\settings.json for the user command and {ws}\\.claude\\settings.local.json for the local command.",
+    "The prompt follows -p. stdinUtf8 denotes no scripted input.",
+    "Provider args describe replay of the captured six-event streams. The original mock command line is absent."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "scripts": "queue-1 (msg_trust_done) text 'TRUST_DONE'"
+  },
+  "contributions": {
+    "{home}/hook_trust.py": "Reads JSON stdin, appends the marker, PID, time, hook_event_name and sorted stdin keys to the named log in {home}, then prints the marker and a newline.",
+    "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_trust.py {homeFwd} user.log USER_HOOK\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+    "workspace": {
+      ".claude/settings.local.json": "{\n  \"hooks\": {\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_trust.py {homeFwd} local.log LOCAL_HOOK\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+    }
+  },
+  "argv": [
+    "-p",
+    "TRUST_PROMPT",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-hook-events"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "local-hook-before-trust-untrusted",
+      "trusted": false,
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "SessionStart",
+            "log": "local.log",
+            "marker": "LOCAL_HOOK",
+            "exitCode": 0
+          },
+          "User SessionStart hook as in fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json $.cases[4].hooksRun. Here user.log contains USER_HOOK and the response follows LOCAL_HOOK with exit code 0."
+        ],
+        "records": [
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId1}",
+            "hook_name": "SessionStart:startup",
+            "hook_event": "SessionStart"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId2}",
+            "hook_name": "SessionStart:startup",
+            "hook_event": "SessionStart"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId2}",
+            "hook_name": "SessionStart:startup",
+            "hook_event": "SessionStart",
+            "stdout": "LOCAL_HOOK\r\n",
+            "exit_code": 0,
+            "outcome": "success"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId1}",
+            "hook_name": "SessionStart:startup",
+            "hook_event": "SessionStart",
+            "stdout": "USER_HOOK\r\n",
+            "exit_code": 0,
+            "outcome": "success"
+          },
+          "system/init with the keys of fixtures/print/stream-json-two-deltas.json expected.records[0].template and permissionMode default",
+          "assistant text TRUST_DONE from queue-1",
+          "result as in expected.stdoutJson"
+        ],
+        "request": {
+          "system": [
+            74,
+            62,
+            7161
+          ],
+          "environmentCharacters": 9377,
+          "hookContext": [
+            "LOCAL_HOOK at character 35",
+            "USER_HOOK at character 82"
+          ]
+        },
+        "trustRecord": "{profileDir}\\.claude.json exists after exit and has no projects key."
+      }
+    },
+    {
+      "name": "local-hook-before-trust-trusted",
+      "trusted": true,
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "SessionStart",
+            "log": "user.log",
+            "marker": "USER_HOOK",
+            "exitCode": 0
+          },
+          {
+            "event": "SessionStart",
+            "log": "local.log",
+            "marker": "LOCAL_HOOK",
+            "exitCode": 0
+          }
+        ],
+        "records": [
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId1}",
+            "hook_name": "SessionStart:startup",
+            "hook_event": "SessionStart"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId2}",
+            "hook_name": "SessionStart:startup",
+            "hook_event": "SessionStart"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId1}",
+            "hook_name": "SessionStart:startup",
+            "hook_event": "SessionStart",
+            "stdout": "USER_HOOK\r\n",
+            "exit_code": 0,
+            "outcome": "success"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId2}",
+            "hook_name": "SessionStart:startup",
+            "hook_event": "SessionStart",
+            "stdout": "LOCAL_HOOK\r\n",
+            "exit_code": 0,
+            "outcome": "success"
+          },
+          "system/init with the keys of fixtures/print/stream-json-two-deltas.json expected.records[0].template and permissionMode default",
+          "assistant text TRUST_DONE from queue-1",
+          "result as in expected.stdoutJson"
+        ],
+        "request": {
+          "system": [
+            74,
+            62,
+            7157
+          ],
+          "environmentCharacters": 9375,
+          "hookContext": [
+            "USER_HOOK at character 35",
+            "LOCAL_HOOK at character 81"
+          ]
+        },
+        "trustRecord": "{profileDir}\\.claude.json retains projects[\"{wsFwd}\"].hasTrustDialogAccepted true."
+      }
+    }
+  ],
+  "expected": {
+    "hookRuns": "One line each in local.log and user.log. Both have hook_event_name SessionStart and the key set of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.hookRuns[0].stdinJson. Other stdin values were not logged.",
+    "recordsNote": "The two starts and their responses use the keys of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json cases[2].expect.records[0..1]. Each response has output equal to stdout and empty stderr. Both responses precede system/init. Stderr has zero lines and an empty prefix.",
+    "providerRequests": 1,
+    "requestModel": "claude-opus-5-5",
+    "requests": "Request 1 receives queue-1. User messages[0].content[0].text is the 580-character attribution reminder. Block 1 is TRUST_PROMPT.",
+    "request": {
+      "main": "In request 1 the system message at messages[1].content[0].text begins with two hook notices in the form of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.request.hookContextForm, separated by a blank line. hookContext gives the markers in order and their offsets in this block, which has ephemeral cache_control.",
+      "toolsOffered": "fixtures/extensions/pretooluse-allow-and-updated-input-print.json expected.request for the tool order, input types and description lengths in every request."
+    },
+    "journal": "Lines 4 and 5 are hook_success attachments in hook_response order with renderedRole system. Outer keys match fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[0].expect.journal.keys and inner keys match fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json cases[4].expect.journalAttachment.attachmentKeys.",
+    "stdoutJson": {
+      "type": "result",
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 1,
+      "result": "TRUST_DONE",
+      "permission_denials": []
+    },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "workspaceGains": "nothing",
+    "entriesAfterExit": {
+      "workspace": [
+        ".claude/",
+        ".claude/settings.local.json"
+      ],
+      "home": [
+        "hook_trust.py",
+        "local.log",
+        "user.log"
+      ]
+    }
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the comparator version.",
+      "paths": "The .claude.json profile file and CLAUDE_* variables follow ADR 0004. The .claude/settings.local.json path follows ADR 0005."
+    },
+    "parity": "Hook event names, matchers, stdin members and output keys follow ADR 0046. Model IDs in argv and requests are Provider values.",
+    "undecided": {
+      "hookText": "The SessionStart:startup hook success prefix is recorded as sent."
+    },
+    "deliberateDifference": "ADR 0052 withholds local settings hooks in an untrusted workspace in print mode. This fixture records the comparator."
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {homeFwd} its forward-slash form, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {wsFwd} is the workspace with forward slashes. {python} is the forward-slash path of the helper interpreter.",
+    "{dummyKey} masks the API key, {mockPort} and {proxyPort} mask the loopback ports and {sshStub} replaces the git SSH command.",
+    "Requests and journal lines count from 1. Message, block, record and character indices start at 0. Lengths count Unicode characters before path substitution unless stated otherwise. Tool and input descriptions use the referenced character counts.",
+    "{hookId1} and {hookId2} replace distinct hook_id values in hook_started order within each run. Each hook_response retains its start's ID. Only the listed fields are compared. Stream identifiers, timestamps, usage and cost are omitted.",
+    "hookRuns lists invocations in response order. system lists system[i].text lengths in order. environmentCharacters includes both hook lines. Home lists the helper and its logs only."
+  ],
+  "coverage": "Two runs each of local-hook-before-trust-untrusted and local-hook-before-trust-trusted. Run 1 inside a command sandbox and run 2 outside it agreed on argv, user settings, queued replies, request count, empty stderr, exit status 0, no non-loopback endpoint and no leftover process. Hook observations and results are from run 2 alone. The trust key after exit agreed within each pair. One outside run per setting cannot establish that trust determines response order. No interactive trust decision was exercised."
+}

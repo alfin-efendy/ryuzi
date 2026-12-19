@@ -1,0 +1,486 @@
+{
+  "case": "subagent-scope-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "d87fb016-4728-4ffb-bebe-e660094a56fa",
+  "platform": "Windows",
+  "host": "print mode with separate stdout and stderr captures and conhost.exe in the process timeline",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "child-scope inside a command sandbox. Each run has a fresh home, profile, app data and temporary directory. The working directory is {ws}. The mock Provider and dead HTTP and HTTPS proxies use loopback.",
+    "The initial {profile}/.claude.json backup contains only projects with hasTrustDialogAccepted true for {ws}. Settings are in {profile}/settings.json. The prompt is an argument. No stdin payload is recorded.",
+    "The workspace is a Git repository with one local commit containing the three contributions. CLAUDE_CODE_DISABLE_CLAUDE_MDS is unset. PATH contains the Windows system directories and, in run 2 only, the Git cmd directory.",
+    "The cases array lists two consecutive launches with a shared profile, workspace and Provider. Launch 1 uses the top-level argv. The second launch resumes the first Session. Assignments and expected observations below use run 2. The same five scripts were queued in run 1, with requests [1, null, null, 2, 3] in queue order. Null means unused.",
+    "In run 1, only the main conversation reached the Provider. Requests 1–3 follow the main message layout of run 2 requests 1, 4 and 5. Message 0 block 1 has 561 characters. In requests 2 and 3, message 3 block 0 is a 93-character cs-agent setup error with is_error true and content \"Failed to resolve base branch \\\"HEAD\\\": git failed to start, or was stopped before it finished.\" The parent journal has 44 records and there is no child journal.",
+    "The Provider settings describe replay. The original command line is unavailable. A null targetModel means the rules match across Models."
+  ],
+  "provider": {
+    "tool": "pymock_p35a.py",
+    "targetModel": null,
+    "reply": "ok",
+    "queue": "The first matching rule supplies the reply. Entries follow queue file order. Request numbers identify matches. Both launches share one queue.",
+    "queueEvents": [
+      {
+        "id": "msg_cs-agent",
+        "directives": ["@match PARENT_PROMPT", "@no_tool_result cs-agent", "@not RESUME_PROMPT"],
+        "queuedToolUse": {
+          "id": "cs-agent",
+          "name": "Agent",
+          "input": {
+            "description": "Inspect worktree",
+            "prompt": "CHILD_PROMPT",
+            "subagent_type": "reader",
+            "model": "haiku",
+            "effort": "low",
+            "isolation": "worktree",
+            "run_in_background": false
+          }
+        },
+        "request": 1
+      },
+      {
+        "id": "msg_cs-read",
+        "directives": ["@match CHILD_PROMPT", "@not PARENT_PROMPT", "@no_tool_result cs-read", "@snapshot_run before-cs-read"],
+        "queuedToolUse": { "id": "cs-read", "name": "Read", "input": { "file_path": "owned.txt" } },
+        "request": 2
+      },
+      {
+        "id": "msg_cs_child_done",
+        "directives": ["@match CHILD_PROMPT", "@not PARENT_PROMPT", "@has_tool_result cs-read", "@snapshot_run after-cs-read"],
+        "text": "CHILD_HAND_BACK",
+        "request": 3
+      },
+      {
+        "id": "msg_cs_parent_done",
+        "directives": ["@match PARENT_PROMPT", "@has_tool_result cs-agent", "@not RESUME_PROMPT", "@snapshot_run parent-after-agent"],
+        "text": "PARENT_DONE",
+        "request": 4
+      },
+      { "id": "msg_cs_resume_done", "directives": ["@match RESUME_PROMPT"], "text": "RESUME_DONE", "request": 5 }
+    ]
+  },
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "userSettings": { "disableAutoMode": "disable" },
+  "contributions": {
+    "owned.txt": "CHILD_FILE\n",
+    "CLAUDE.md": "PARENT_CONTEXT\n",
+    ".claude/agents/reader.md": "---\nname: reader\ndescription: CHILD_READER\ntools: Read\n---\nCHILD_INSTRUCTIONS\n"
+  },
+  "argv": ["-p", "PARENT_PROMPT", "--model", "sonnet", "--output-format", "stream-json", "--verbose"],
+  "stdinUtf8": "",
+  "summary": "The reader runs with low effort in its own worktree. It reads owned.txt before the worktree disappears. The same hand-back reaches the main conversation and the resumed Turn.",
+  "cases": [
+    {
+      "name": "launch-1",
+      "expect": {
+        "requestSeqs": [1, 2, 3, 4],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "PARENT_DONE",
+          "subagent_stats": { "spawned": 1, "completed": 1, "failed": 0, "by_type": { "reader": 1 } }
+        },
+        "stdoutNotification": {
+          "index": 8,
+          "type": "system",
+          "subtype": "task_notification",
+          "tool_use_id": "cs-agent",
+          "status": "completed",
+          "summary": "CHILD_HAND_BACK"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "launch-2",
+      "argv": ["-p", "RESUME_PROMPT", "--resume", "{S}", "--model", "sonnet", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "requestSeqs": [5],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 1,
+          "result": "RESUME_DONE",
+          "subagent_stats": { "spawned": 0, "completed": 0, "failed": 0, "by_type": {} }
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": 5,
+    "requests": [
+      {
+        "seq": 1,
+        "conversation": "main",
+        "model": "claude-sonnet-5-5",
+        "stream": true,
+        "queueIndex": 1,
+        "systemChars": [74, 62, 6850],
+        "output_config": { "effort": "medium" },
+        "toolsOffered": "fixtures/background/subagent-custom-print.json expected.requests[0].toolsOffered",
+        "messages": [
+          {
+            "role": "user",
+            "blocks": [
+              { "type": "text", "chars": 385, "markers": ["CLAUDE.md", "PARENT_CONTEXT"] },
+              { "type": "text", "chars": 584, "markers": ["gitStatus", "Current branch: master"] },
+              { "type": "text", "chars": 582, "reminder": "attribution" },
+              { "type": "text", "text": "PARENT_PROMPT" }
+            ]
+          },
+          {
+            "role": "system",
+            "blocks": [{ "chars": 9302, "section": "Environment", "markers": ["claude-sonnet-5-5", "reader", "CHILD_READER", "Read"] }]
+          }
+        ]
+      },
+      {
+        "seq": 2,
+        "conversation": "sub-agent",
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "queueIndex": 2,
+        "systemChars": [95, 62, 1731],
+        "system2Markers": ["CHILD_INSTRUCTIONS"],
+        "systemBlocks": "CHILD_INSTRUCTIONS begins at offset 0 of system[2]. PARENT_PROMPT and CHILD_READER are absent from requests 2 and 3.",
+        "toolsOffered": "fixtures/background/subagent-tools-print.json expected.subagentTools",
+        "output_config": { "effort": "low" },
+        "thinking": { "type": "adaptive", "display": "omitted" },
+        "messages": [
+          {
+            "role": "user",
+            "blocks": [
+              { "type": "text", "chars": 385, "markers": ["CLAUDE.md", "PARENT_CONTEXT"] },
+              { "type": "text", "chars": 611, "markers": ["Current branch: worktree-agent-{agentId}"] },
+              { "type": "text", "text": "CHILD_PROMPT" }
+            ]
+          },
+          {
+            "role": "system",
+            "blocks": [
+              {
+                "chars": 1845,
+                "section": "Environment",
+                "markers": [
+                  "claude-haiku-5-5",
+                  "Primary working directory: {ws}\\.claude\\worktrees\\agent-{agentId}",
+                  "Is a git repository: true"
+                ],
+                "worktreeGuidance": { "line": 3, "chars": 146 }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "seq": 3,
+        "conversation": "sub-agent",
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "queueIndex": 3,
+        "systemChars": [95, 62, 1731],
+        "system2Markers": ["CHILD_INSTRUCTIONS"],
+        "toolsOffered": "As in request 2",
+        "output_config": { "effort": "low" },
+        "thinking": { "type": "adaptive", "display": "omitted" },
+        "messages": [
+          { "role": "user", "asIn": "request 2 messages[0]" },
+          { "role": "system", "string": { "chars": 1845, "asIn": "request 2 messages[1].blocks[0]" } },
+          { "role": "assistant", "blocks": [{ "type": "tool_use", "asIn": "provider.queueEvents[1].queuedToolUse" }] },
+          { "role": "user", "blocks": [{ "tool_use_id": "cs-read", "type": "tool_result", "content": "1\tCHILD_FILE\n2\t" }] },
+          { "role": "system", "blocks": [{ "type": "text", "text": "<total_tokens>14999983 tokens left</total_tokens>" }] }
+        ]
+      },
+      {
+        "seq": 4,
+        "conversation": "main",
+        "model": "claude-sonnet-5-5",
+        "stream": true,
+        "queueIndex": 4,
+        "systemChars": [74, 62, 6850],
+        "toolsOffered": "As in request 1",
+        "messages": [
+          { "role": "user", "asIn": "request 1 messages[0]" },
+          { "role": "system", "string": { "chars": 9302, "asIn": "request 1 messages[1].blocks[0]" } },
+          { "role": "assistant", "blocks": [{ "type": "tool_use", "asIn": "provider.queueEvents[0].queuedToolUse" }] },
+          {
+            "role": "user",
+            "blocks": [
+              {
+                "tool_use_id": "cs-agent",
+                "type": "tool_result",
+                "content": [
+                  {
+                    "type": "text",
+                    "chars": 750,
+                    "reminder": { "line": 0, "chars": 61, "markers": ["tools-used-before-summary", "Read"] },
+                    "handBack": {
+                      "line": 2,
+                      "asIn": "fixtures/background/subagent-custom-print.json $.expected.requests[2].messages[3].blocks[0].content[0].handBack except for the line number"
+                    },
+                    "replyLine": "  CHILD_HAND_BACK",
+                    "agentIdLine": {
+                      "line": 4,
+                      "asIn": "fixtures/background/subagent-custom-print.json $.expected.requests[2].messages[3].blocks[0].content[0].agentIdLine except for the line number"
+                    },
+                    "usage": "<usage>subagent_tokens: 17\ntool_uses: 1\nduration_ms: 2366</usage>"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "seq": 5,
+        "conversation": "main",
+        "model": "claude-sonnet-5-5",
+        "stream": true,
+        "queueIndex": 5,
+        "systemChars": [74, 62, 6850],
+        "toolsOffered": "As in request 1",
+        "messages": [
+          { "role": "user", "asIn": "request 4 messages[0]" },
+          { "role": "system", "asIn": "request 4 messages[1]" },
+          { "role": "assistant", "asIn": "request 4 messages[2]" },
+          { "role": "user", "asIn": "request 4 messages[3]" },
+          { "role": "assistant", "blocks": [{ "type": "text", "text": "PARENT_DONE" }] },
+          { "role": "user", "blocks": [{ "type": "text", "text": "RESUME_PROMPT" }] }
+        ]
+      }
+    ],
+    "toolDefinitions": {
+      "source": "For every offered name, see fixtures/background/subagent-offer-print.json expected.toolDefinitions for input types and description lengths. Both cs-read and cs-agent omit is_error in run 2."
+    },
+    "worktreesBeforeExit": [
+      {
+        "seq": 2,
+        "label": "before-cs-read",
+        "gitWorktrees": ["agent-{agentId}"],
+        "worktreeEntries": [
+          ".claude/worktrees/agent-{agentId}/",
+          ".claude/worktrees/agent-{agentId}/.claude/",
+          ".claude/worktrees/agent-{agentId}/.git",
+          ".claude/worktrees/agent-{agentId}/CLAUDE.md",
+          ".claude/worktrees/agent-{agentId}/owned.txt",
+          ".claude/worktrees/agent-{agentId}/.claude/agents/",
+          ".claude/worktrees/agent-{agentId}/.claude/agents/reader.md"
+        ],
+        "journals": [
+          { "file": "{profile}/projects/{projectKey}/{S}.jsonl", "count": 24, "messageRecords": [3, 16, 17, 20] },
+          { "file": "{profile}/projects/{projectKey}/{S}/subagents/agent-{agentId}.jsonl", "count": 3, "messageRecords": [0] }
+        ]
+      },
+      {
+        "seq": 3,
+        "label": "after-cs-read",
+        "gitWorktrees": ["agent-{agentId}"],
+        "worktreeEntries": "As in before-cs-read",
+        "journals": [
+          { "file": "{profile}/projects/{projectKey}/{S}.jsonl", "count": 25, "messageRecords": [3, 16, 17, 20] },
+          {
+            "file": "{profile}/projects/{projectKey}/{S}/subagents/agent-{agentId}.jsonl",
+            "count": 12,
+            "messageRecords": [0, 8, 9, 11]
+          }
+        ]
+      },
+      {
+        "seq": 4,
+        "label": "parent-after-agent",
+        "gitWorktrees": [],
+        "worktreeEntries": [],
+        "journals": [
+          { "file": "{profile}/projects/{projectKey}/{S}.jsonl", "count": 25, "messageRecords": [3, 16, 17, 20] },
+          {
+            "file": "{profile}/projects/{projectKey}/{S}/subagents/agent-{agentId}.jsonl",
+            "count": 18,
+            "messageRecords": [0, 8, 9, 11, 12, 15, 17]
+          }
+        ]
+      }
+    ],
+    "entriesAfterExit": {
+      "workspace": [".git/", ".git/worktrees/", ".claude/agents/reader.md", ".claude/worktrees/", "CLAUDE.md", "owned.txt"],
+      "gitWorktrees": [],
+      "worktreeEntries": [],
+      "profile": "fixtures/background/subagent-custom-print.json expected.entriesAfterExit.profile",
+      "metadata": {
+        "agentType": "reader",
+        "description": "Inspect worktree",
+        "toolUseId": "cs-agent",
+        "spawnDepth": 1,
+        "requestShape": "foreground",
+        "requestNonInteractive": true,
+        "model": "haiku",
+        "effort": "low",
+        "finished": true,
+        "pickedEffortModel": "claude-sonnet-5-5",
+        "worktreeCleanlyRemoved": true
+      },
+      "temporary directory": "fixtures/background/subagent-custom-print.json expected.entriesAfterExit temporary directory and taskOutput",
+      "journals": [
+        {
+          "file": "{profile}/projects/{projectKey}/{S}.jsonl",
+          "count": 45,
+          "records": [
+            { "i": 1, "type": "queue-operation", "uuidAbsent": true, "markers": ["PARENT_PROMPT"] },
+            { "i": 3, "type": "user", "role": "user", "blocks": ["str"], "uuid": "{parentPromptUuid}", "text": "PARENT_PROMPT" },
+            { "i": 7, "type": "attachment", "uuid": "{readerUuid}", "markers": ["CHILD_READER"] },
+            { "i": 10, "type": "attachment", "uuid": "{contextUuid}", "markers": ["PARENT_CONTEXT"] },
+            {
+              "i": 16,
+              "type": "api-request-blob",
+              "role": "user",
+              "blocks": ["text", "text", "text", "text"],
+              "uuidAbsent": true,
+              "markers": ["PARENT_CONTEXT", "PARENT_PROMPT"]
+            },
+            {
+              "i": 17,
+              "type": "api-request-blob",
+              "role": "system",
+              "blocks": ["text"],
+              "uuidAbsent": true,
+              "markers": ["CHILD_READER"]
+            },
+            {
+              "i": 20,
+              "type": "assistant",
+              "role": "assistant",
+              "blocks": ["tool_use"],
+              "uuid": "{agentCallUuid}",
+              "id": "cs-agent",
+              "markers": ["CHILD_PROMPT"]
+            },
+            { "i": 21, "type": "last-prompt", "uuidAbsent": true, "markers": ["PARENT_PROMPT"] },
+            {
+              "i": 25,
+              "type": "user",
+              "role": "user",
+              "blocks": ["tool_result"],
+              "uuid": "{agentResultUuid}",
+              "tool_use_id": "cs-agent",
+              "markers": ["CHILD_HAND_BACK"],
+              "toolUseResult": {
+                "status": "completed",
+                "prompt": "CHILD_PROMPT",
+                "agentId": "{agentId}",
+                "agentType": "reader",
+                "toolsUsed": ["Read"],
+                "content": [{ "type": "text", "text": "CHILD_HAND_BACK" }],
+                "resolvedModel": "claude-haiku-5-5",
+                "totalToolUseCount": 1,
+                "canContinueAgent": true
+              }
+            },
+            {
+              "i": 28,
+              "type": "assistant",
+              "role": "assistant",
+              "blocks": ["text"],
+              "uuid": "{parentDoneUuid}",
+              "text": "PARENT_DONE"
+            },
+            { "i": 29, "type": "last-prompt", "uuidAbsent": true, "markers": ["PARENT_PROMPT"] },
+            { "i": 35, "type": "queue-operation", "uuidAbsent": true, "markers": ["RESUME_PROMPT"] },
+            { "i": 38, "type": "user", "role": "user", "blocks": ["str"], "uuid": "{resumePromptUuid}", "text": "RESUME_PROMPT" },
+            {
+              "i": 40,
+              "type": "assistant",
+              "role": "assistant",
+              "blocks": ["text"],
+              "uuid": "{resumeDoneUuid}",
+              "text": "RESUME_DONE"
+            },
+            { "i": 41, "type": "last-prompt", "uuidAbsent": true, "markers": ["RESUME_PROMPT"] },
+            { "i": 44, "type": "cost-state", "uuidAbsent": true }
+          ]
+        },
+        {
+          "file": "{profile}/projects/{projectKey}/{S}/subagents/agent-{agentId}.jsonl",
+          "count": 18,
+          "records": [
+            { "i": 0, "type": "user", "role": "user", "blocks": ["str"], "uuid": "{childPromptUuid}", "text": "CHILD_PROMPT" },
+            { "i": 3, "type": "attachment", "uuid": "{childContextUuid}", "markers": ["PARENT_CONTEXT"] },
+            { "i": 6, "type": "attachment", "uuid": "{instructionsUuid}", "markers": ["CHILD_INSTRUCTIONS"] },
+            { "i": 7, "type": "api-request-shape", "uuidAbsent": true, "markers": ["CHILD_INSTRUCTIONS"] },
+            {
+              "i": 8,
+              "type": "api-request-blob",
+              "role": "user",
+              "blocks": ["text", "text", "text"],
+              "uuidAbsent": true,
+              "markers": ["PARENT_CONTEXT", "CHILD_PROMPT"]
+            },
+            { "i": 9, "type": "api-request-blob", "role": "system", "blocks": ["text"], "uuidAbsent": true },
+            { "i": 11, "type": "assistant", "role": "assistant", "blocks": ["tool_use"], "uuid": "{readCallUuid}", "id": "cs-read" },
+            {
+              "i": 12,
+              "type": "user",
+              "role": "user",
+              "blocks": ["tool_result"],
+              "uuid": "{readResultUuid}",
+              "tool_use_id": "cs-read",
+              "markers": ["CHILD_FILE"]
+            },
+            { "i": 13, "type": "attachment", "uuid": "{readInstructionsUuid}", "markers": ["CHILD_INSTRUCTIONS"] },
+            { "i": 15, "type": "api-request-blob", "role": "system", "blocks": ["text"], "uuidAbsent": true },
+            {
+              "i": 17,
+              "type": "assistant",
+              "role": "assistant",
+              "blocks": ["text"],
+              "uuid": "{childReplyUuid}",
+              "text": "CHILD_HAND_BACK"
+            }
+          ],
+          "cwd": "{ws}\\.claude\\worktrees\\agent-{agentId}"
+        }
+      ],
+      "note": "Before exit, messageRecords lists the zero-based indices of records with message roles. The roles and block types at those indices match the corresponding journal after both launches. The parent has 25 records before reply 4 and 45 after resume. The child stays at 18. The worktree directories under .git and .claude remain empty."
+    },
+    "network": "No non-loopback endpoints or leftover processes recorded."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator name.",
+      "provider": "Captured Model identifiers, x-anthropic-billing-header in system[0], Claude and Anthropic in identity text and Claude Code in instructions.",
+      "paths": "CLAUDE_ and ANTHROPIC_ environment names, .claude.json and the temporary claude directory. CLAUDE.md, .claude/agents and .claude/worktrees are captured project paths."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root. {ws}, {profile} and {temp} are its ws, profile and temp directories. {dummyKey} replaces the disposable credential, {mockPort} and {proxyPort} the loopback ports and {sshStub} the Git SSH command.",
+    "{projectKey} encodes {ws}. {S} is the Session UUID and {agentId} the child identifier within a run. {hex16} is the hexadecimal directory under {temp}/claude. {epochMs} denotes a backup timestamp in the referenced profile. {hex12} denotes the file watcher probe suffix in the referenced temporary directory.",
+    "Each placeholder ending in Uuid replaces the distinct uuid of the indicated journal record. uuidAbsent means the record has no uuid key. Record, message, block and line indices start at 0. Requests and queue indices start at 1. All requests stream to /v1/messages?beta=true. Lengths count Unicode code points before substitution. Tool results omit cache_control.",
+    "stdoutJson selects fields of the final stream-json record. Timings, costs, character counts and token counts are observations.",
+    "The journals show selected records. A str block denotes string content. References to tool definitions cover property names, types and description lengths."
+  ],
+  "coverage": "Two runs of child-scope. Both sent the same Agent input and printed PARENT_DONE and RESUME_DONE. In run 1 Git was absent from PATH, worktree creation failed before a child request and the hand-back was absent. Only run 2 measured the child scope, Read, cleanup and resumed hand-back. The files after exit include the resume launch. There is no separate post-exit journal capture between launches or measurement with a modified worktree."
+}

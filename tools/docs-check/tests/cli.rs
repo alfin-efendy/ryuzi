@@ -308,6 +308,24 @@ fn ac5_the_index_counts_scopes_states_tickets_deviations_and_missing_evidence() 
 }
 
 #[test]
+fn ac5_a_deviation_row_lists_every_adr_it_cites_once_in_its_order() {
+    let root = tree();
+    edit(
+        &root,
+        &format!("{F01}/spec.md"),
+        "in; Deviates: ADR 0007 |",
+        "in; Deviates: ADR 0007, ADR 0003, ADR 0007 |",
+    );
+    assert!(run(&root, "index").status.success());
+    let text = fs::read_to_string(root.join(ROOT).join("index.md")).unwrap();
+    assert!(
+        text.contains("| f01-alpha | R2 | ADR 0007, ADR 0003 |\n"),
+        "{text}"
+    );
+    assert_eq!(text.matches("| f01-alpha | R2 | ADR").count(), 1, "{text}");
+}
+
+#[test]
 fn ac5_an_empty_table_is_followed_by_none() {
     let root = tree();
     fs::remove_dir_all(root.join(F01)).unwrap();

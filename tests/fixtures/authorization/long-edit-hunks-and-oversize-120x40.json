@@ -1,0 +1,1101 @@
+{
+  "case": "long-edit-hunks-and-oversize-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "983b30e8-b8e1-4171-b49a-f5714d2b9945",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Inside a command sandbox. Each case starts with a fresh home, profile, AppData, temporary directory and trusted workspace. The workspace entry sets hasTrustDialogAccepted to true. The .claude.json seed sets hasCompletedOnboarding to true, lastOnboardingVersion to 2.1.337 and customApiKeyResponses.approved for the disposable key.",
+    "Minimal Windows PATH without Git. A dead loopback proxy for HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CONFIG_DIR={profile}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub} and WT_SESSION={dummyGuid}.",
+    "Wait for the composer and pause 1500 ms. Start rows 35–38 use fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows with U+00A0 after ❯. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers in mode order default, acceptEdits, plan with the agents suffix. Pause 300 ms between typing and Enter.",
+    "User settings are in {profile}\\settings.json. File names are workspace relative unless absolute.",
+    "Use only the first N --queue-events pairs for a queue of N replies. No further scripts were queued.",
+    "Replay uses provider.args on the loopback mock. Each case lists its replies in queue order under provider.scripts. The request number identifies the request each reply answers.",
+    "The top-level steps describe c12-contig-yes. Each other case gives its own steps from a fresh launch."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "SHOW_LONG_EDIT",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "Do you want",
+          "Allow",
+          "EDIT_TALL_DONE"
+        ]
+      },
+      "label": "EDIT_TALL",
+      "rows": {
+        "0": " 22 +CHANGED_22",
+        "1": " 23 +CHANGED_23",
+        "2": " 24 +CHANGED_24",
+        "3": " 25 +CHANGED_25",
+        "4": " 26 +CHANGED_26",
+        "5": " 27 +CHANGED_27",
+        "6": " 28 +CHANGED_28",
+        "7": " 29 +CHANGED_29",
+        "8": " 30 +CHANGED_30",
+        "9": " 31 +CHANGED_31",
+        "10": " 32 +CHANGED_32",
+        "11": " 33 +CHANGED_33",
+        "12": " 34 +CHANGED_34",
+        "13": " 35 +CHANGED_35",
+        "14": " 36 +CHANGED_36",
+        "15": " 37 +CHANGED_37",
+        "16": " 38 +CHANGED_38",
+        "17": " 39 +CHANGED_39",
+        "18": " 40 +CHANGED_40",
+        "19": " 41 +CHANGED_41",
+        "20": " 42 +CHANGED_42",
+        "21": " 43 +CHANGED_43",
+        "22": " 44 +CHANGED_44",
+        "23": " 45 +CHANGED_45",
+        "24": " 46 +CHANGED_46",
+        "25": " 47 +CHANGED_47",
+        "26": " 48 +CHANGED_48",
+        "27": " 49 +CHANGED_49",
+        "28": " 50 +CHANGED_50",
+        "29": " 51  EDIT_51",
+        "30": " 52  EDIT_52",
+        "31": " 53  EDIT_53",
+        "32": "{dashedRuleFullWidth}",
+        "33": "",
+        "34": " Do you want to make this edit to edit.txt?",
+        "38": " ↑ 59 more lines"
+      },
+      "note": "Rows 35–37 and 39 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows."
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "EDIT_TALL_DONE"
+        ]
+      },
+      "label": "EDIT_TALL_RESULT",
+      "rows": {
+        "0": "      23 +CHANGED_23",
+        "1": "      24 +CHANGED_24",
+        "2": "      25 +CHANGED_25",
+        "3": "      26 +CHANGED_26",
+        "4": "      27 +CHANGED_27",
+        "5": "      28 +CHANGED_28",
+        "6": "      29 +CHANGED_29",
+        "7": "      30 +CHANGED_30",
+        "8": "      31 +CHANGED_31",
+        "9": "      32 +CHANGED_32",
+        "10": "      33 +CHANGED_33",
+        "11": "      34 +CHANGED_34",
+        "12": "      35 +CHANGED_35",
+        "13": "      36 +CHANGED_36",
+        "14": "      37 +CHANGED_37",
+        "15": "      38 +CHANGED_38",
+        "16": "      39 +CHANGED_39",
+        "17": "      40 +CHANGED_40",
+        "18": "      41 +CHANGED_41",
+        "19": "      42 +CHANGED_42",
+        "20": "      43 +CHANGED_43",
+        "21": "      44 +CHANGED_44",
+        "22": "      45 +CHANGED_45",
+        "23": "      46 +CHANGED_46",
+        "24": "      47 +CHANGED_47",
+        "25": "      48 +CHANGED_48",
+        "26": "      49 +CHANGED_49",
+        "27": "      50 +CHANGED_50",
+        "28": "      51  EDIT_51",
+        "29": "      52  EDIT_52",
+        "30": "      53  EDIT_53",
+        "32": "● EDIT_TALL_DONE",
+        "35": ""
+      },
+      "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "c12-contig-yes",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "files": {
+        "edit.txt": "EDIT_01\nEDIT_02\nEDIT_03\nEDIT_04\nEDIT_05\nEDIT_06\nEDIT_07\nEDIT_08\nEDIT_09\nEDIT_10\nEDIT_11\nEDIT_12\nEDIT_13\nEDIT_14\nEDIT_15\nEDIT_16\nEDIT_17\nEDIT_18\nEDIT_19\nEDIT_20\nEDIT_21\nEDIT_22\nEDIT_23\nEDIT_24\nEDIT_25\nEDIT_26\nEDIT_27\nEDIT_28\nEDIT_29\nEDIT_30\nEDIT_31\nEDIT_32\nEDIT_33\nEDIT_34\nEDIT_35\nEDIT_36\nEDIT_37\nEDIT_38\nEDIT_39\nEDIT_40\nEDIT_41\nEDIT_42\nEDIT_43\nEDIT_44\nEDIT_45\nEDIT_46\nEDIT_47\nEDIT_48\nEDIT_49\nEDIT_50\nEDIT_51\nEDIT_52\nEDIT_53\nEDIT_54\nEDIT_55\nEDIT_56\nEDIT_57\nEDIT_58\nEDIT_59\nEDIT_60\n"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c12_cy_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\edit.txt"
+            },
+            "messageId": "msg_toolu_c12_cy_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c12_cy_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\edit.txt",
+              "old_string": "EDIT_11\nEDIT_12\nEDIT_13\nEDIT_14\nEDIT_15\nEDIT_16\nEDIT_17\nEDIT_18\nEDIT_19\nEDIT_20\nEDIT_21\nEDIT_22\nEDIT_23\nEDIT_24\nEDIT_25\nEDIT_26\nEDIT_27\nEDIT_28\nEDIT_29\nEDIT_30\nEDIT_31\nEDIT_32\nEDIT_33\nEDIT_34\nEDIT_35\nEDIT_36\nEDIT_37\nEDIT_38\nEDIT_39\nEDIT_40\nEDIT_41\nEDIT_42\nEDIT_43\nEDIT_44\nEDIT_45\nEDIT_46\nEDIT_47\nEDIT_48\nEDIT_49\nEDIT_50",
+              "new_string": "CHANGED_11\nCHANGED_12\nCHANGED_13\nCHANGED_14\nCHANGED_15\nCHANGED_16\nCHANGED_17\nCHANGED_18\nCHANGED_19\nCHANGED_20\nCHANGED_21\nCHANGED_22\nCHANGED_23\nCHANGED_24\nCHANGED_25\nCHANGED_26\nCHANGED_27\nCHANGED_28\nCHANGED_29\nCHANGED_30\nCHANGED_31\nCHANGED_32\nCHANGED_33\nCHANGED_34\nCHANGED_35\nCHANGED_36\nCHANGED_37\nCHANGED_38\nCHANGED_39\nCHANGED_40\nCHANGED_41\nCHANGED_42\nCHANGED_43\nCHANGED_44\nCHANGED_45\nCHANGED_46\nCHANGED_47\nCHANGED_48\nCHANGED_49\nCHANGED_50"
+            },
+            "messageId": "msg_toolu_c12_cy_e",
+            "request": 3
+          },
+          {
+            "text": "EDIT_TALL_DONE",
+            "messageId": "msg_toolu_c12_cy_done",
+            "request": 4
+          }
+        ]
+      },
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0]. Request 4 replays reply 3 at messages[4].content[0] with its result at messages[5].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c12_cy_r",
+            "type": "tool_result",
+            "content": "1\tEDIT_01\n2\tEDIT_02\n3\tEDIT_03\n4\tEDIT_04\n5\tEDIT_05\n6\tEDIT_06\n7\tEDIT_07\n8\tEDIT_08\n9\tEDIT_09\n10\tEDIT_10\n11\tEDIT_11\n12\tEDIT_12\n13\tEDIT_13\n14\tEDIT_14\n15\tEDIT_15\n16\tEDIT_16\n17\tEDIT_17\n18\tEDIT_18\n19\tEDIT_19\n20\tEDIT_20\n21\tEDIT_21\n22\tEDIT_22\n23\tEDIT_23\n24\tEDIT_24\n25\tEDIT_25\n26\tEDIT_26\n27\tEDIT_27\n28\tEDIT_28\n29\tEDIT_29\n30\tEDIT_30\n31\tEDIT_31\n32\tEDIT_32\n33\tEDIT_33\n34\tEDIT_34\n35\tEDIT_35\n36\tEDIT_36\n37\tEDIT_37\n38\tEDIT_38\n39\tEDIT_39\n40\tEDIT_40\n41\tEDIT_41\n42\tEDIT_42\n43\tEDIT_43\n44\tEDIT_44\n45\tEDIT_45\n46\tEDIT_46\n47\tEDIT_47\n48\tEDIT_48\n49\tEDIT_49\n50\tEDIT_50\n51\tEDIT_51\n52\tEDIT_52\n53\tEDIT_53\n54\tEDIT_54\n55\tEDIT_55\n56\tEDIT_56\n57\tEDIT_57\n58\tEDIT_58\n59\tEDIT_59\n60\tEDIT_60\n61\t"
+          },
+          {
+            "tool_use_id": "toolu_c12_cy_e",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[0].content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c12_cy_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c12_cy_e": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_LONG_EDIT"
+          },
+          "requests 2, 3, 4": {
+            "system": [
+              70,
+              57,
+              7382
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 4": 10365
+          },
+          "request 3 messages[3].content[0].content": 654,
+          "request 4 messages[5].content[0].content": {
+            "length": 182,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "edit.txt": "EDIT_01\nEDIT_02\nEDIT_03\nEDIT_04\nEDIT_05\nEDIT_06\nEDIT_07\nEDIT_08\nEDIT_09\nEDIT_10\nCHANGED_11\nCHANGED_12\nCHANGED_13\nCHANGED_14\nCHANGED_15\nCHANGED_16\nCHANGED_17\nCHANGED_18\nCHANGED_19\nCHANGED_20\nCHANGED_21\nCHANGED_22\nCHANGED_23\nCHANGED_24\nCHANGED_25\nCHANGED_26\nCHANGED_27\nCHANGED_28\nCHANGED_29\nCHANGED_30\nCHANGED_31\nCHANGED_32\nCHANGED_33\nCHANGED_34\nCHANGED_35\nCHANGED_36\nCHANGED_37\nCHANGED_38\nCHANGED_39\nCHANGED_40\nCHANGED_41\nCHANGED_42\nCHANGED_43\nCHANGED_44\nCHANGED_45\nCHANGED_46\nCHANGED_47\nCHANGED_48\nCHANGED_49\nCHANGED_50\nEDIT_51\nEDIT_52\nEDIT_53\nEDIT_54\nEDIT_55\nEDIT_56\nEDIT_57\nEDIT_58\nEDIT_59\nEDIT_60\n"
+        },
+        "workspaceAfterExit": [
+          "edit.txt"
+        ],
+        "fileLines": {
+          "count": 60,
+          "finalLF": true,
+          "first": "EDIT_01",
+          "last": "EDIT_60",
+          "CHANGED_11": 11,
+          "CHANGED_50": 50
+        }
+      }
+    },
+    {
+      "name": "c12-contig-esc",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "files": {
+        "edit.txt": "EDIT_01\nEDIT_02\nEDIT_03\nEDIT_04\nEDIT_05\nEDIT_06\nEDIT_07\nEDIT_08\nEDIT_09\nEDIT_10\nEDIT_11\nEDIT_12\nEDIT_13\nEDIT_14\nEDIT_15\nEDIT_16\nEDIT_17\nEDIT_18\nEDIT_19\nEDIT_20\nEDIT_21\nEDIT_22\nEDIT_23\nEDIT_24\nEDIT_25\nEDIT_26\nEDIT_27\nEDIT_28\nEDIT_29\nEDIT_30\nEDIT_31\nEDIT_32\nEDIT_33\nEDIT_34\nEDIT_35\nEDIT_36\nEDIT_37\nEDIT_38\nEDIT_39\nEDIT_40\nEDIT_41\nEDIT_42\nEDIT_43\nEDIT_44\nEDIT_45\nEDIT_46\nEDIT_47\nEDIT_48\nEDIT_49\nEDIT_50\nEDIT_51\nEDIT_52\nEDIT_53\nEDIT_54\nEDIT_55\nEDIT_56\nEDIT_57\nEDIT_58\nEDIT_59\nEDIT_60\n"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c12_ce_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\edit.txt"
+            },
+            "messageId": "msg_toolu_c12_ce_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c12_ce_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\edit.txt",
+              "old_string": "EDIT_11\nEDIT_12\nEDIT_13\nEDIT_14\nEDIT_15\nEDIT_16\nEDIT_17\nEDIT_18\nEDIT_19\nEDIT_20\nEDIT_21\nEDIT_22\nEDIT_23\nEDIT_24\nEDIT_25\nEDIT_26\nEDIT_27\nEDIT_28\nEDIT_29\nEDIT_30\nEDIT_31\nEDIT_32\nEDIT_33\nEDIT_34\nEDIT_35\nEDIT_36\nEDIT_37\nEDIT_38\nEDIT_39\nEDIT_40\nEDIT_41\nEDIT_42\nEDIT_43\nEDIT_44\nEDIT_45\nEDIT_46\nEDIT_47\nEDIT_48\nEDIT_49\nEDIT_50",
+              "new_string": "CHANGED_11\nCHANGED_12\nCHANGED_13\nCHANGED_14\nCHANGED_15\nCHANGED_16\nCHANGED_17\nCHANGED_18\nCHANGED_19\nCHANGED_20\nCHANGED_21\nCHANGED_22\nCHANGED_23\nCHANGED_24\nCHANGED_25\nCHANGED_26\nCHANGED_27\nCHANGED_28\nCHANGED_29\nCHANGED_30\nCHANGED_31\nCHANGED_32\nCHANGED_33\nCHANGED_34\nCHANGED_35\nCHANGED_36\nCHANGED_37\nCHANGED_38\nCHANGED_39\nCHANGED_40\nCHANGED_41\nCHANGED_42\nCHANGED_43\nCHANGED_44\nCHANGED_45\nCHANGED_46\nCHANGED_47\nCHANGED_48\nCHANGED_49\nCHANGED_50"
+            },
+            "messageId": "msg_toolu_c12_ce_e",
+            "request": 3
+          },
+          {
+            "text": "EDIT_TALL_DONE",
+            "messageId": "msg_toolu_c12_ce_done",
+            "request": 5
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "SHOW_LONG_EDIT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "EDIT_TALL_DONE"
+            ]
+          },
+          "label": "EDIT_TALL",
+          "note": "Same rows as $.steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "label": "EDIT_TALL_RESULT",
+          "rows": {
+            "0": "      19 +CHANGED_19",
+            "1": "      20 +CHANGED_20",
+            "2": "      21 +CHANGED_21",
+            "3": "      22 +CHANGED_22",
+            "4": "      23 +CHANGED_23",
+            "5": "      24 +CHANGED_24",
+            "6": "      25 +CHANGED_25",
+            "7": "      26 +CHANGED_26",
+            "8": "      27 +CHANGED_27",
+            "9": "      28 +CHANGED_28",
+            "10": "      29 +CHANGED_29",
+            "11": "      30 +CHANGED_30",
+            "12": "      31 +CHANGED_31",
+            "13": "      32 +CHANGED_32",
+            "14": "      33 +CHANGED_33",
+            "15": "      34 +CHANGED_34",
+            "16": "      35 +CHANGED_35",
+            "17": "      36 +CHANGED_36",
+            "18": "      37 +CHANGED_37",
+            "19": "      38 +CHANGED_38",
+            "20": "      39 +CHANGED_39",
+            "21": "      40 +CHANGED_40",
+            "22": "      41 +CHANGED_41",
+            "23": "      42 +CHANGED_42",
+            "24": "      43 +CHANGED_43",
+            "25": "      44 +CHANGED_44",
+            "26": "      45 +CHANGED_45",
+            "27": "      46 +CHANGED_46",
+            "28": "      47 +CHANGED_47",
+            "29": "      48 +CHANGED_48",
+            "30": "      49 +CHANGED_49",
+            "31": "      50 +CHANGED_50",
+            "32": "      51  EDIT_51",
+            "33": "      52  EDIT_52",
+            "34": "      53  EDIT_53",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "text": "EDIT_TALL_NEXT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "EDIT_TALL_DONE"
+            ]
+          },
+          "label": "EDIT_TALL_AFTER_NEXT",
+          "rows": {
+            "0": "      25 +CHANGED_25",
+            "1": "      26 +CHANGED_26",
+            "2": "      27 +CHANGED_27",
+            "3": "      28 +CHANGED_28",
+            "4": "      29 +CHANGED_29",
+            "5": "      30 +CHANGED_30",
+            "6": "      31 +CHANGED_31",
+            "7": "      32 +CHANGED_32",
+            "8": "      33 +CHANGED_33",
+            "9": "      34 +CHANGED_34",
+            "10": "      35 +CHANGED_35",
+            "11": "      36 +CHANGED_36",
+            "12": "      37 +CHANGED_37",
+            "13": "      38 +CHANGED_38",
+            "14": "      39 +CHANGED_39",
+            "15": "      40 +CHANGED_40",
+            "16": "      41 +CHANGED_41",
+            "17": "      42 +CHANGED_42",
+            "18": "      43 +CHANGED_43",
+            "19": "      44 +CHANGED_44",
+            "20": "      45 +CHANGED_45",
+            "21": "      46 +CHANGED_46",
+            "22": "      47 +CHANGED_47",
+            "23": "      48 +CHANGED_48",
+            "24": "      49 +CHANGED_49",
+            "25": "      50 +CHANGED_50",
+            "26": "      51  EDIT_51",
+            "27": "      52  EDIT_52",
+            "28": "      53  EDIT_53",
+            "30": "❯ EDIT_TALL_NEXT",
+            "32": "● EDIT_TALL_DONE"
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "titleRequests": [
+          1,
+          4
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0]. Request 5 replays reply 3 at messages[4].content[0] with its result at messages[5].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c12_ce_r",
+            "type": "tool_result",
+            "content": "1\tEDIT_01\n2\tEDIT_02\n3\tEDIT_03\n4\tEDIT_04\n5\tEDIT_05\n6\tEDIT_06\n7\tEDIT_07\n8\tEDIT_08\n9\tEDIT_09\n10\tEDIT_10\n11\tEDIT_11\n12\tEDIT_12\n13\tEDIT_13\n14\tEDIT_14\n15\tEDIT_15\n16\tEDIT_16\n17\tEDIT_17\n18\tEDIT_18\n19\tEDIT_19\n20\tEDIT_20\n21\tEDIT_21\n22\tEDIT_22\n23\tEDIT_23\n24\tEDIT_24\n25\tEDIT_25\n26\tEDIT_26\n27\tEDIT_27\n28\tEDIT_28\n29\tEDIT_29\n30\tEDIT_30\n31\tEDIT_31\n32\tEDIT_32\n33\tEDIT_33\n34\tEDIT_34\n35\tEDIT_35\n36\tEDIT_36\n37\tEDIT_37\n38\tEDIT_38\n39\tEDIT_39\n40\tEDIT_40\n41\tEDIT_41\n42\tEDIT_42\n43\tEDIT_43\n44\tEDIT_44\n45\tEDIT_45\n46\tEDIT_46\n47\tEDIT_47\n48\tEDIT_48\n49\tEDIT_49\n50\tEDIT_50\n51\tEDIT_51\n52\tEDIT_52\n53\tEDIT_53\n54\tEDIT_54\n55\tEDIT_55\n56\tEDIT_56\n57\tEDIT_57\n58\tEDIT_58\n59\tEDIT_59\n60\tEDIT_60\n61\t"
+          },
+          {
+            "type": "tool_result",
+            "content": "The user doesn't want to proceed with this tool use.",
+            "is_error": true,
+            "tool_use_id": "toolu_c12_ce_e"
+          }
+        ],
+        "afterResults": "Request 5 messages[5].content[1] holds the interruption marker of fixtures/authorization/edit-prompt-120x40.json cases[0].expect.fifthRequestAfterResults. Block 2 holds EDIT_TALL_NEXT.",
+        "transcriptDecisions": {
+          "toolu_c12_ce_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {
+          "toolu_c12_ce_e": {
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true,
+            "toolUseResult": "User rejected tool use"
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_LONG_EDIT"
+          },
+          "request 4": {
+            "messages[0].content[0].text": 215,
+            "marker": "EDIT_TALL_NEXT"
+          },
+          "requests 2, 3, 5": {
+            "system": [
+              70,
+              57,
+              7382
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 5": 10365
+          },
+          "request 3 messages[3].content[0].content": 654,
+          "request 5 messages[5].content[0].content": 225
+        },
+        "filesAfterExit": {
+          "edit.txt": "EDIT_01\nEDIT_02\nEDIT_03\nEDIT_04\nEDIT_05\nEDIT_06\nEDIT_07\nEDIT_08\nEDIT_09\nEDIT_10\nEDIT_11\nEDIT_12\nEDIT_13\nEDIT_14\nEDIT_15\nEDIT_16\nEDIT_17\nEDIT_18\nEDIT_19\nEDIT_20\nEDIT_21\nEDIT_22\nEDIT_23\nEDIT_24\nEDIT_25\nEDIT_26\nEDIT_27\nEDIT_28\nEDIT_29\nEDIT_30\nEDIT_31\nEDIT_32\nEDIT_33\nEDIT_34\nEDIT_35\nEDIT_36\nEDIT_37\nEDIT_38\nEDIT_39\nEDIT_40\nEDIT_41\nEDIT_42\nEDIT_43\nEDIT_44\nEDIT_45\nEDIT_46\nEDIT_47\nEDIT_48\nEDIT_49\nEDIT_50\nEDIT_51\nEDIT_52\nEDIT_53\nEDIT_54\nEDIT_55\nEDIT_56\nEDIT_57\nEDIT_58\nEDIT_59\nEDIT_60\n"
+        },
+        "workspaceAfterExit": [
+          "edit.txt"
+        ],
+        "fileLines": {
+          "count": 60,
+          "finalLF": true,
+          "first": "EDIT_01",
+          "last": "EDIT_60"
+        }
+      }
+    },
+    {
+      "name": "c12-hunks-yes",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "files": {
+        "edit.txt": "EDIT_01\nEDIT_02\nEDIT_03\nEDIT_04\nEDIT_05\nEDIT_06\nEDIT_07\nEDIT_08\nEDIT_09\nEDIT_10\nEDIT_11\nEDIT_12\nEDIT_13\nEDIT_14\nEDIT_15\nEDIT_16\nEDIT_17\nEDIT_18\nEDIT_19\nEDIT_20\nEDIT_21\nEDIT_22\nEDIT_23\nEDIT_24\nEDIT_25\nEDIT_26\nEDIT_27\nEDIT_28\nEDIT_29\nEDIT_30\nEDIT_31\nEDIT_32\nEDIT_33\nEDIT_34\nEDIT_35\nEDIT_36\nEDIT_37\nEDIT_38\nEDIT_39\nEDIT_40\nEDIT_41\nEDIT_42\nEDIT_43\nEDIT_44\nEDIT_45\nEDIT_46\nEDIT_47\nEDIT_48\nEDIT_49\nEDIT_50\nEDIT_51\nEDIT_52\nEDIT_53\nEDIT_54\nEDIT_55\nEDIT_56\nEDIT_57\nEDIT_58\nEDIT_59\nEDIT_60\n"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c12_hy_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\edit.txt"
+            },
+            "messageId": "msg_toolu_c12_hy_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c12_hy_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\edit.txt",
+              "old_string": "EDIT_01\nEDIT_02\nEDIT_03\nEDIT_04\nEDIT_05\nEDIT_06\nEDIT_07\nEDIT_08\nEDIT_09\nEDIT_10\nEDIT_11\nEDIT_12\nEDIT_13\nEDIT_14\nEDIT_15\nEDIT_16\nEDIT_17\nEDIT_18\nEDIT_19\nEDIT_20\nEDIT_21\nEDIT_22\nEDIT_23\nEDIT_24\nEDIT_25\nEDIT_26\nEDIT_27\nEDIT_28\nEDIT_29\nEDIT_30\nEDIT_31\nEDIT_32\nEDIT_33\nEDIT_34\nEDIT_35\nEDIT_36\nEDIT_37\nEDIT_38\nEDIT_39\nEDIT_40\nEDIT_41\nEDIT_42\nEDIT_43\nEDIT_44\nEDIT_45\nEDIT_46\nEDIT_47\nEDIT_48\nEDIT_49\nEDIT_50\nEDIT_51\nEDIT_52\nEDIT_53\nEDIT_54\nEDIT_55\nEDIT_56\nEDIT_57\nEDIT_58\nEDIT_59\nEDIT_60\n",
+              "new_string": "EDIT_01\nEDIT_02\nFIRST_HUNKXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nEDIT_04\nEDIT_05\nEDIT_06\nEDIT_07\nEDIT_08\nEDIT_09\nEDIT_10\nEDIT_11\nEDIT_12\nEDIT_13\nEDIT_14\nEDIT_15\nEDIT_16\nEDIT_17\nEDIT_18\nEDIT_19\nEDIT_20\nEDIT_21\nEDIT_22\nEDIT_23\nEDIT_24\nEDIT_25\nEDIT_26\nEDIT_27\nEDIT_28\nEDIT_29\nEDIT_30\nEDIT_31\nEDIT_32\nEDIT_33\nEDIT_34\nEDIT_35\nEDIT_36\nEDIT_37\nEDIT_38\nEDIT_39\nEDIT_40\nEDIT_41\nEDIT_42\nEDIT_43\nEDIT_44\nEDIT_45\nEDIT_46\nEDIT_47\nEDIT_48\nEDIT_49\nEDIT_50\nEDIT_51\nEDIT_52\nEDIT_53\nEDIT_54\nEDIT_55\nEDIT_56\nEDIT_57\nLAST_HUNKXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nEDIT_59\nEDIT_60\n"
+            },
+            "messageId": "msg_toolu_c12_hy_e",
+            "request": 3
+          },
+          {
+            "text": "EDIT_TALL_DONE",
+            "messageId": "msg_toolu_c12_hy_done",
+            "request": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "SHOW_LONG_EDIT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "EDIT_TALL_DONE"
+            ]
+          },
+          "label": "EDIT_TALL",
+          "rows": {
+            "4": "❯ SHOW_LONG_EDIT",
+            "8": "● Update(edit.txt)",
+            "10": "{ruleFullWidth}",
+            "12": " edit.txt",
+            "14": "{dashedRuleFullWidth}",
+            "15": " 1  EDIT_01",
+            "16": " 2  EDIT_02",
+            "17": " 3 -EDIT_03",
+            "18": " 3 +FIRST_HUNKXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "19": "   +XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "20": " 4  EDIT_04",
+            "21": " 5  EDIT_05",
+            "22": " 6  EDIT_06",
+            "23": "...",
+            "24": " 55  EDIT_55",
+            "25": " 56  EDIT_56",
+            "26": " 57  EDIT_57",
+            "27": " 58 -EDIT_58",
+            "28": " 58 +LAST_HUNKXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "29": "    +XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "30": " 59  EDIT_59",
+            "31": " 60  EDIT_60",
+            "32": "{dashedRuleFullWidth}",
+            "33": "",
+            "34": " Do you want to make this edit to edit.txt?",
+            "38": ""
+          },
+          "note": "Rows 35–37 and 39 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows. Rows 6, 11 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows at 8, 24, respectively."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "EDIT_TALL_DONE"
+            ]
+          },
+          "label": "EDIT_TALL_RESULT",
+          "rows": {
+            "6": "❯ SHOW_LONG_EDIT",
+            "10": "● Update(edit.txt)",
+            "12": "      1  EDIT_01",
+            "13": "      2  EDIT_02",
+            "14": "      3 -EDIT_03",
+            "15": "      3 +FIRST_HUNKXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "16": "        +XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "17": "      4  EDIT_04",
+            "18": "      5  EDIT_05",
+            "19": "      6  EDIT_06",
+            "20": "     ...",
+            "21": "      55  EDIT_55",
+            "22": "      56  EDIT_56",
+            "23": "      57  EDIT_57",
+            "24": "      58 -EDIT_58",
+            "25": "      58 +LAST_HUNKXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "26": "         +XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "27": "      59  EDIT_59",
+            "28": "      60  EDIT_60",
+            "30": "● EDIT_TALL_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix. Row 11 matches fixtures/authorization/write-over-and-edit-failures-120x40.json steps[3].rows[26] with a nonbreaking space after the branch. Row 8 matches fixtures/authorization/edit-prompt-120x40.json steps[0].rows[8]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0]. Request 4 replays reply 3 at messages[4].content[0] with its result at messages[5].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c12_hy_r",
+            "type": "tool_result",
+            "content": "1\tEDIT_01\n2\tEDIT_02\n3\tEDIT_03\n4\tEDIT_04\n5\tEDIT_05\n6\tEDIT_06\n7\tEDIT_07\n8\tEDIT_08\n9\tEDIT_09\n10\tEDIT_10\n11\tEDIT_11\n12\tEDIT_12\n13\tEDIT_13\n14\tEDIT_14\n15\tEDIT_15\n16\tEDIT_16\n17\tEDIT_17\n18\tEDIT_18\n19\tEDIT_19\n20\tEDIT_20\n21\tEDIT_21\n22\tEDIT_22\n23\tEDIT_23\n24\tEDIT_24\n25\tEDIT_25\n26\tEDIT_26\n27\tEDIT_27\n28\tEDIT_28\n29\tEDIT_29\n30\tEDIT_30\n31\tEDIT_31\n32\tEDIT_32\n33\tEDIT_33\n34\tEDIT_34\n35\tEDIT_35\n36\tEDIT_36\n37\tEDIT_37\n38\tEDIT_38\n39\tEDIT_39\n40\tEDIT_40\n41\tEDIT_41\n42\tEDIT_42\n43\tEDIT_43\n44\tEDIT_44\n45\tEDIT_45\n46\tEDIT_46\n47\tEDIT_47\n48\tEDIT_48\n49\tEDIT_49\n50\tEDIT_50\n51\tEDIT_51\n52\tEDIT_52\n53\tEDIT_53\n54\tEDIT_54\n55\tEDIT_55\n56\tEDIT_56\n57\tEDIT_57\n58\tEDIT_58\n59\tEDIT_59\n60\tEDIT_60\n61\t"
+          },
+          {
+            "tool_use_id": "toolu_c12_hy_e",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[0].content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c12_hy_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c12_hy_e": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_LONG_EDIT"
+          },
+          "requests 2, 3, 4": {
+            "system": [
+              70,
+              57,
+              7380
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 4": 10364
+          },
+          "request 3 messages[3].content[0].content": 654,
+          "request 4 messages[5].content[0].content": {
+            "length": 181,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "edit.txt": "EDIT_01\nEDIT_02\nFIRST_HUNKXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nEDIT_04\nEDIT_05\nEDIT_06\nEDIT_07\nEDIT_08\nEDIT_09\nEDIT_10\nEDIT_11\nEDIT_12\nEDIT_13\nEDIT_14\nEDIT_15\nEDIT_16\nEDIT_17\nEDIT_18\nEDIT_19\nEDIT_20\nEDIT_21\nEDIT_22\nEDIT_23\nEDIT_24\nEDIT_25\nEDIT_26\nEDIT_27\nEDIT_28\nEDIT_29\nEDIT_30\nEDIT_31\nEDIT_32\nEDIT_33\nEDIT_34\nEDIT_35\nEDIT_36\nEDIT_37\nEDIT_38\nEDIT_39\nEDIT_40\nEDIT_41\nEDIT_42\nEDIT_43\nEDIT_44\nEDIT_45\nEDIT_46\nEDIT_47\nEDIT_48\nEDIT_49\nEDIT_50\nEDIT_51\nEDIT_52\nEDIT_53\nEDIT_54\nEDIT_55\nEDIT_56\nEDIT_57\nLAST_HUNKXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nEDIT_59\nEDIT_60\n"
+        },
+        "workspaceAfterExit": [
+          "edit.txt"
+        ],
+        "fileLines": {
+          "count": 60,
+          "finalLF": true,
+          "first": "EDIT_01",
+          "last": "EDIT_60",
+          "FIRST_HUNK": 3,
+          "LAST_HUNK": 58
+        }
+      }
+    },
+    {
+      "name": "c12-hunks-esc",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "files": {
+        "edit.txt": "EDIT_01\nEDIT_02\nEDIT_03\nEDIT_04\nEDIT_05\nEDIT_06\nEDIT_07\nEDIT_08\nEDIT_09\nEDIT_10\nEDIT_11\nEDIT_12\nEDIT_13\nEDIT_14\nEDIT_15\nEDIT_16\nEDIT_17\nEDIT_18\nEDIT_19\nEDIT_20\nEDIT_21\nEDIT_22\nEDIT_23\nEDIT_24\nEDIT_25\nEDIT_26\nEDIT_27\nEDIT_28\nEDIT_29\nEDIT_30\nEDIT_31\nEDIT_32\nEDIT_33\nEDIT_34\nEDIT_35\nEDIT_36\nEDIT_37\nEDIT_38\nEDIT_39\nEDIT_40\nEDIT_41\nEDIT_42\nEDIT_43\nEDIT_44\nEDIT_45\nEDIT_46\nEDIT_47\nEDIT_48\nEDIT_49\nEDIT_50\nEDIT_51\nEDIT_52\nEDIT_53\nEDIT_54\nEDIT_55\nEDIT_56\nEDIT_57\nEDIT_58\nEDIT_59\nEDIT_60\n"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c12_he_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\edit.txt"
+            },
+            "messageId": "msg_toolu_c12_he_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c12_he_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\edit.txt",
+              "old_string": "EDIT_01\nEDIT_02\nEDIT_03\nEDIT_04\nEDIT_05\nEDIT_06\nEDIT_07\nEDIT_08\nEDIT_09\nEDIT_10\nEDIT_11\nEDIT_12\nEDIT_13\nEDIT_14\nEDIT_15\nEDIT_16\nEDIT_17\nEDIT_18\nEDIT_19\nEDIT_20\nEDIT_21\nEDIT_22\nEDIT_23\nEDIT_24\nEDIT_25\nEDIT_26\nEDIT_27\nEDIT_28\nEDIT_29\nEDIT_30\nEDIT_31\nEDIT_32\nEDIT_33\nEDIT_34\nEDIT_35\nEDIT_36\nEDIT_37\nEDIT_38\nEDIT_39\nEDIT_40\nEDIT_41\nEDIT_42\nEDIT_43\nEDIT_44\nEDIT_45\nEDIT_46\nEDIT_47\nEDIT_48\nEDIT_49\nEDIT_50\nEDIT_51\nEDIT_52\nEDIT_53\nEDIT_54\nEDIT_55\nEDIT_56\nEDIT_57\nEDIT_58\nEDIT_59\nEDIT_60\n",
+              "new_string": "EDIT_01\nEDIT_02\nFIRST_HUNKXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nEDIT_04\nEDIT_05\nEDIT_06\nEDIT_07\nEDIT_08\nEDIT_09\nEDIT_10\nEDIT_11\nEDIT_12\nEDIT_13\nEDIT_14\nEDIT_15\nEDIT_16\nEDIT_17\nEDIT_18\nEDIT_19\nEDIT_20\nEDIT_21\nEDIT_22\nEDIT_23\nEDIT_24\nEDIT_25\nEDIT_26\nEDIT_27\nEDIT_28\nEDIT_29\nEDIT_30\nEDIT_31\nEDIT_32\nEDIT_33\nEDIT_34\nEDIT_35\nEDIT_36\nEDIT_37\nEDIT_38\nEDIT_39\nEDIT_40\nEDIT_41\nEDIT_42\nEDIT_43\nEDIT_44\nEDIT_45\nEDIT_46\nEDIT_47\nEDIT_48\nEDIT_49\nEDIT_50\nEDIT_51\nEDIT_52\nEDIT_53\nEDIT_54\nEDIT_55\nEDIT_56\nEDIT_57\nLAST_HUNKXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nEDIT_59\nEDIT_60\n"
+            },
+            "messageId": "msg_toolu_c12_he_e",
+            "request": 3
+          },
+          {
+            "text": "EDIT_TALL_DONE",
+            "messageId": "msg_toolu_c12_he_done",
+            "request": 5
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "SHOW_LONG_EDIT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "EDIT_TALL_DONE"
+            ]
+          },
+          "label": "EDIT_TALL",
+          "note": "Same rows as cases[2].steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "label": "EDIT_TALL_RESULT",
+          "rows": {
+            "6": "❯ SHOW_LONG_EDIT",
+            "10": "● Update(edit.txt)",
+            "11": "  ⎿  Rejected update to edit.txt",
+            "12": "      1  EDIT_01",
+            "13": "      2  EDIT_02",
+            "14": "      3 -EDIT_03",
+            "15": "      3 +FIRST_HUNKXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "16": "        +XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "17": "      4  EDIT_04",
+            "18": "      5  EDIT_05",
+            "19": "      6  EDIT_06",
+            "20": "     ...",
+            "21": "      55  EDIT_55",
+            "22": "      56  EDIT_56",
+            "23": "      57  EDIT_57",
+            "24": "      58 -EDIT_58",
+            "25": "      58 +LAST_HUNKXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "26": "         +XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "27": "      59  EDIT_59",
+            "28": "      60  EDIT_60",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix. Row 8 matches fixtures/authorization/edit-prompt-120x40.json steps[0].rows[8]."
+        },
+        {
+          "input": {
+            "text": "EDIT_TALL_NEXT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "EDIT_TALL_DONE"
+            ]
+          },
+          "label": "EDIT_TALL_AFTER_NEXT",
+          "rows": {
+            "30": "❯ EDIT_TALL_NEXT",
+            "32": "● EDIT_TALL_DONE"
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "titleRequests": [
+          1,
+          4
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0]. Request 5 replays reply 3 at messages[4].content[0] with its result at messages[5].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c12_he_r",
+            "type": "tool_result",
+            "content": "1\tEDIT_01\n2\tEDIT_02\n3\tEDIT_03\n4\tEDIT_04\n5\tEDIT_05\n6\tEDIT_06\n7\tEDIT_07\n8\tEDIT_08\n9\tEDIT_09\n10\tEDIT_10\n11\tEDIT_11\n12\tEDIT_12\n13\tEDIT_13\n14\tEDIT_14\n15\tEDIT_15\n16\tEDIT_16\n17\tEDIT_17\n18\tEDIT_18\n19\tEDIT_19\n20\tEDIT_20\n21\tEDIT_21\n22\tEDIT_22\n23\tEDIT_23\n24\tEDIT_24\n25\tEDIT_25\n26\tEDIT_26\n27\tEDIT_27\n28\tEDIT_28\n29\tEDIT_29\n30\tEDIT_30\n31\tEDIT_31\n32\tEDIT_32\n33\tEDIT_33\n34\tEDIT_34\n35\tEDIT_35\n36\tEDIT_36\n37\tEDIT_37\n38\tEDIT_38\n39\tEDIT_39\n40\tEDIT_40\n41\tEDIT_41\n42\tEDIT_42\n43\tEDIT_43\n44\tEDIT_44\n45\tEDIT_45\n46\tEDIT_46\n47\tEDIT_47\n48\tEDIT_48\n49\tEDIT_49\n50\tEDIT_50\n51\tEDIT_51\n52\tEDIT_52\n53\tEDIT_53\n54\tEDIT_54\n55\tEDIT_55\n56\tEDIT_56\n57\tEDIT_57\n58\tEDIT_58\n59\tEDIT_59\n60\tEDIT_60\n61\t"
+          },
+          {
+            "type": "tool_result",
+            "content": "The user doesn't want to proceed with this tool use.",
+            "is_error": true,
+            "tool_use_id": "toolu_c12_he_e"
+          }
+        ],
+        "afterResults": "Request 5 messages[5].content[1] holds the interruption marker of fixtures/authorization/edit-prompt-120x40.json cases[0].expect.fifthRequestAfterResults. Block 2 holds EDIT_TALL_NEXT.",
+        "transcriptDecisions": {
+          "toolu_c12_he_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {
+          "toolu_c12_he_e": {
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true,
+            "toolUseResult": "User rejected tool use"
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_LONG_EDIT"
+          },
+          "request 4": {
+            "messages[0].content[0].text": 215,
+            "marker": "EDIT_TALL_NEXT"
+          },
+          "requests 2, 3, 5": {
+            "system": [
+              70,
+              57,
+              7380
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 5": 10364
+          },
+          "request 3 messages[3].content[0].content": 654,
+          "request 5 messages[5].content[0].content": 225
+        },
+        "filesAfterExit": {
+          "edit.txt": "EDIT_01\nEDIT_02\nEDIT_03\nEDIT_04\nEDIT_05\nEDIT_06\nEDIT_07\nEDIT_08\nEDIT_09\nEDIT_10\nEDIT_11\nEDIT_12\nEDIT_13\nEDIT_14\nEDIT_15\nEDIT_16\nEDIT_17\nEDIT_18\nEDIT_19\nEDIT_20\nEDIT_21\nEDIT_22\nEDIT_23\nEDIT_24\nEDIT_25\nEDIT_26\nEDIT_27\nEDIT_28\nEDIT_29\nEDIT_30\nEDIT_31\nEDIT_32\nEDIT_33\nEDIT_34\nEDIT_35\nEDIT_36\nEDIT_37\nEDIT_38\nEDIT_39\nEDIT_40\nEDIT_41\nEDIT_42\nEDIT_43\nEDIT_44\nEDIT_45\nEDIT_46\nEDIT_47\nEDIT_48\nEDIT_49\nEDIT_50\nEDIT_51\nEDIT_52\nEDIT_53\nEDIT_54\nEDIT_55\nEDIT_56\nEDIT_57\nEDIT_58\nEDIT_59\nEDIT_60\n"
+        },
+        "workspaceAfterExit": [
+          "edit.txt"
+        ],
+        "fileLines": {
+          "count": 60,
+          "finalLF": true,
+          "first": "EDIT_01",
+          "last": "EDIT_60"
+        }
+      }
+    },
+    {
+      "name": "c12-tall-bash",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "files": {},
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c12_bash",
+            "tool": "Bash",
+            "input": {
+              "command": "mkdir p01\nmkdir p02\nmkdir p03\nmkdir p04\nmkdir p05\nmkdir p06\nmkdir p07\nmkdir p08\nmkdir p09\nmkdir p10\nmkdir p11\nmkdir p12\nmkdir p13\nmkdir p14\nmkdir p15\nmkdir p16\nmkdir p17\nmkdir p18\nmkdir p19\nmkdir p20\nmkdir p21\nmkdir p22\nmkdir p23\nmkdir p24\nmkdir p25\nmkdir p26\nmkdir p27\nmkdir p28\nmkdir p29\nmkdir p30\nmkdir p31\nmkdir p32\nmkdir p33\nmkdir p34\nmkdir p35\nmkdir p36\nmkdir p37\nmkdir p38\nmkdir p39\nmkdir p40\nmkdir p41\nmkdir p42\nmkdir p43\nmkdir p44\nmkdir p45\nmkdir p46\nmkdir p47\nmkdir p48",
+              "description": "TALL_COMMAND"
+            },
+            "messageId": "msg_toolu_c12_bash",
+            "request": 2
+          },
+          {
+            "text": "TALL_BASH_DONE",
+            "messageId": "msg_c12_bash_done",
+            "request": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "SHOW_TALL_BASH",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "TALL_BASH_DONE"
+            ]
+          },
+          "label": "TALL_BASH",
+          "rows": {
+            "0": " │ mkdir p18",
+            "1": " │ mkdir p19",
+            "2": " │ mkdir p20",
+            "3": " │ mkdir p21",
+            "4": " │ mkdir p22",
+            "5": " │ mkdir p23",
+            "6": " │ mkdir p24",
+            "7": " │ mkdir p25",
+            "8": " │ mkdir p26",
+            "9": " │ mkdir p27",
+            "10": " │ mkdir p28",
+            "11": " │ mkdir p29",
+            "12": " │ mkdir p30",
+            "13": " │ mkdir p31",
+            "14": " │ mkdir p32",
+            "15": " │ mkdir p33",
+            "16": " │ mkdir p34",
+            "17": " │ mkdir p35",
+            "18": " │ mkdir p36",
+            "19": " │ mkdir p37",
+            "20": " │ mkdir p38",
+            "21": " │ mkdir p39",
+            "22": " │ mkdir p40",
+            "23": " │ mkdir p41",
+            "24": " │ mkdir p42",
+            "25": " │ mkdir p43",
+            "26": " │ mkdir p44",
+            "27": " │ mkdir p45",
+            "28": " │ mkdir p46",
+            "29": " │ mkdir p47",
+            "30": " │ mkdir p48",
+            "31": "{dashedRuleFullWidth}",
+            "32": "",
+            "35": "   2. Yes, and don't ask again for mkdir p01 *, mkdir p02 *, mkdir p03 *, mkdir p04 *, and mkdir p05 * commands in",
+            "36": "      {ws}",
+            "38": " ↑ 22 more lines"
+          },
+          "note": "The optional 20000 ms wait ended with matched false. This snapshot shows the question. Rows 33, 34, 37 and 39 match fixtures/authorization/bash-shapes-follow-ups-120x40.json cases[3].question."
+        },
+        {
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "label": "TALL_BASH_ESC",
+          "rows": {
+            "6": "❯ SHOW_TALL_BASH",
+            "9": "  ⎿  $ mkdir p01",
+            "10": "     mkdir p02…",
+            "11": "  ⎿  Interrupted · What should Claude do instead?",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix. Row 8 matches fixtures/authorization/bash-shapes-follow-ups-120x40.json cases[0].afterEscape[8]."
+        },
+        {
+          "input": {
+            "text": "TALL_BASH_NEXT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "TALL_BASH_DONE"
+            ]
+          },
+          "label": "TALL_BASH_AFTER",
+          "rows": {
+            "13": "❯ TALL_BASH_NEXT",
+            "15": "● TALL_BASH_DONE"
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1,
+          3
+        ],
+        "request": "Request 4 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0].",
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "The user doesn't want to proceed with this tool use.",
+            "is_error": true,
+            "tool_use_id": "toolu_c12_bash"
+          }
+        ],
+        "afterResults": "Request 4 messages[3].content[1] holds the interruption marker of fixtures/authorization/edit-prompt-120x40.json cases[0].expect.fifthRequestAfterResults. Block 2 holds TALL_BASH_NEXT.",
+        "transcriptDecisions": {},
+        "transcript": {
+          "toolu_c12_bash": {
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true,
+            "toolUseResult": "User rejected tool use"
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_TALL_BASH"
+          },
+          "request 3": {
+            "messages[0].content[0].text": 215,
+            "marker": "TALL_BASH_NEXT"
+          },
+          "requests 2, 4": {
+            "system": [
+              70,
+              57,
+              7380
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 4": 10364
+          },
+          "request 4 messages[3].content[0].content": 225
+        },
+        "filesAfterExit": {
+          "p01": null
+        },
+        "workspaceAfterExit": []
+      }
+    }
+  ],
+  "expected": {
+    "rule": "The contiguous preview started at added line 22 and ended at context line 53. The split preview showed both hunks with a separator and wrapped additions. For Escape in both Edit previews see fixtures/authorization/edit-prompt-120x40.json $.expected.rule. The 48-line command showed lines 18 through 48 and five patterns in choice 2. Escape cancelled it before execution.",
+    "titleRequest": "The numbered title requests match fixtures/terminal/title-model-120x40.json expected.titleRequest for roles, system lengths and format. Title requests consume no queued reply. Replay uses ok. The markers in textLengths identify the prompt included. After Escape the second title request contains the follow-up prompt.",
+    "request": "The first main request carries the prompt in messages[0].content[1]. toolResults lists each result once at its first appearance. Successful results omit is_error.",
+    "echoedInput": "The replayed Edit input starts with replace_all, false when omitted, as in fixtures/authorization/write-over-and-edit-failures-print.json expected.echoedInput.",
+    "toolsOffered": "All main requests match fixtures/authorization/plan-mode-questions-120x40.json provider.tools.",
+    "inputTypes": "See fixtures/background/shell-no-output-and-stop-120x40.json expected.tools[3].inputTypes for Edit, [7] for Read and [14] for Write. Bash matches fixtures/authorization/subagent-bash-permissions-print.json expected.inputTypes.Bash.",
+    "descriptionLengths": "All main requests use fixtures/authorization/subagent-bash-prompt-120x40.json expected.descriptionLengths.",
+    "transcriptNote": "transcriptDecisions gives permissionDecision by tool_use_id in user records. transcript lists toolResultFileRefusal, toolDenialKind and toolDenialBeforeRun where present. Unlisted decision and denial fields are absent.",
+    "command": "The workspace stayed empty. No p01 directory appeared.",
+    "loopbackOnly": "The connection samples recorded no non-loopback endpoint.",
+    "processesLeft": "Every launch recorded an empty leftoverProcesses list."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, its model identifiers and the provider environment names identify the measured launch.",
+      "interruption": "Row 11 after Escape names Claude as in fixtures/authorization/bash-failures-120x40.json steps[4].rows[34]."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Absolute paths use backslashes.",
+    "{dummyKey} replaces the disposable credential, {mockPort} the loopback port and {sshStub} the guarded SSH command. {dummyGuid} replaces WT_SESSION.",
+    "Each queued reply represents a six-event script in order. Request numbers start at 1. Message and block indices start at 0. Ignore cache_control. Lengths count Unicode characters before substitutions. system lists system[i].text lengths.",
+    "Only listed fields are compared. filesAfterExit gives UTF-8 bytes as text. Null means absent.",
+    "Compare listed settled rows and references from row zero. Omit unchanged rows, header, clocks and activity lines. Preserve U+00A0. Composer rows 36–38 use fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows with U+00A0 after ❯. The agents suffix is the one at start. {ruleFullWidth} and {dashedRuleFullWidth} are 120 copies of ─ and ╌ respectively.",
+    "For each rejection, toolResults keeps the first sentence. The corresponding request, message and block in textLengths count all 225 characters, including the omitted 173 characters after that sentence."
+  ],
+  "coverage": "One run per variant (5 total) inside a command sandbox. No repeat runs to compare. Each pair of Edit previews agreed before Yes or Escape. The command was cancelled inside a command sandbox. No shell execution or approval outcome was measured."
+}

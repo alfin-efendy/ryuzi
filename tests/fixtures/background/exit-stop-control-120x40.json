@@ -1,0 +1,434 @@
+{
+  "case": "exit-stop-control-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "72fde5e0-deb6-4ac5-902c-51ad1f1d479f",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5.",
+    "Run 1 was inside a command sandbox. Run 2 was a manual rerun outside it with the same offline harness, loopback mock Provider and dead proxy. Launches, requests and files below are from run 2.",
+    "Fresh home, profile, AppData and temporary directories per run. All launches in a run share {ws}, {profile} and the Provider queue. Each sets inheritEnv to [] and PATH to Windows system directories only.",
+    "In {profile}, .claude.json sets hasCompletedOnboarding to true, lastOnboardingVersion to 2.1.337, customApiKeyResponses.approved to the last 20 key characters in a one-element array and projects[{ws}].hasTrustDialogAccepted to true using forward slashes. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The workspace starts with .claude/settings.local.json holding {\"permissions\":{\"allow\":[\"Bash(*)\"]}}.",
+    "Launch 1 waits up to 90000 ms for “for shortcuts”, “/effort” or “shift+tab to cycle”, sleeps 1500 ms and takes the start snapshot. It matches fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].steps[0].rows with the prompt spacing of fixtures/background/attach-120x40.json launches[0].steps[0].rows[37].",
+    "Provider args describe the queue in fixture notation. Title requests get ok. Scripts are in numeric queue order. Each request number identifies the request assigned to that script."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "The first Ctrl+C stops the agent. The second opens a dialog listing only the shell. Down and Enter move the Session to the background. The fork receives a failed agent notification and a completed shell notification together.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "run-2",
+      "provider": {
+        "tool": "pymock.py",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse"
+        ],
+        "scripts": [
+          {
+            "id": "msg_st-shell",
+            "toolUse": {
+              "id": "st-shell",
+              "name": "Bash",
+              "input": {
+                "command": "sleep 25; echo SHELL_LATE",
+                "run_in_background": true,
+                "description": "Held shell"
+              }
+            },
+            "request": 1
+          },
+          {
+            "id": "msg_st-agent",
+            "toolUse": {
+              "id": "st-agent",
+              "name": "Agent",
+              "input": {
+                "description": "Held agent",
+                "prompt": "STOP_CHILD",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            },
+            "request": 2
+          },
+          { "id": "msg_st_idle", "text": "STOP_IDLE", "request": 3 },
+          {
+            "id": "msg_st_child",
+            "delayMs": 20000,
+            "text": "AGENT_LATE",
+            "request": 4,
+            "note": "The mock logged the delay. No response was recorded for this request."
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "stop-idle",
+          "input": [
+            { "text": "EXIT_STOP" },
+            { "keys": ["Enter"] },
+            { "waitFor": "STOP_IDLE", "timeoutMs": 25000, "required": false },
+            { "sleepMs": 1500 }
+          ],
+          "rows": {
+            "6": "❯ EXIT_STOP",
+            "10": "● Agent(Held agent)",
+            "13": "● STOP_IDLE",
+            "36": "  ⏸ manual mode on · 2 background tasks · ← for agents · ↓ to manage",
+            "39": "  ◯ general-purpose  Held agent{pad85}2s"
+          },
+          "note": "Row 8 matches fixtures/authorization/bash-process-control-120x40.json steps[1].rows[8]. Rows 11, 15, 34 and 38 match fixtures/background/subagent-navigation-120x40.json launches[0].steps[0].rows[9,13,34,38] respectively. Rows 32, 33 and 35 match start rows 35, 36 and 38. The footer counts both tasks while the list shows main and the agent."
+        },
+        {
+          "label": "stop-dialog-ctrlc-1",
+          "input": [
+            { "keys": ["Ctrl+C"] }
+          ],
+          "rows": { "39": "  ◯ general-purpose  Held agent{pad75}stopped · 2s" },
+          "note": "Row 17 matches fixtures/background/subagent-navigation-120x40.json launches[0].steps[4].rows[15]. Row 36 matches fixtures/authorization/bash-process-control-120x40.json steps[8].rows[39]. The first Ctrl+C stops the agent."
+        },
+        {
+          "label": "stop-dialog",
+          "input": [
+            { "keys": ["Ctrl+C"] },
+            { "sleepMs": 1500 }
+          ],
+          "rows": { "33": "  shell · Held shell" },
+          "note": "The second Ctrl+C arrived 488 ms after the first. It opened the dialog with only the shell listed. Rows 29–31, 35–37 and 39 match fixtures/authorization/bash-process-control-120x40.json steps[9].rows with choice 1 focused. Rows 32, 34 and 38 are blank. Rows 15 and 17 remain visible."
+        },
+        {
+          "label": "select-stop",
+          "input": [
+            { "keys": ["Down"] }
+          ],
+          "rows": { "35": "    1. Exit and stop tasks", "36": "  ❯ 2. Move to background and exit" },
+          "note": "Down selects choice 2. Row 37 is unchanged."
+        },
+        {
+          "label": "confirm-stop",
+          "input": [
+            { "sleepMs": 500 },
+            { "keys": ["Enter"] }
+          ],
+          "rows": { "39": "Moving to background…" },
+          "note": "Enter confirms choice 2. The dialog disappears."
+        },
+        {
+          "label": "stop-exit",
+          "input": [
+            { "sleepMs": 1500 }
+          ],
+          "note": "Rows 0–4 are the five lines of fixtures/background/bg-launch-piped.json expected.launches[0].stdoutUtf8 with {short} for the new Session. Other rows are blank."
+        },
+        {
+          "label": "wait-exit",
+          "input": [
+            { "waitExit": true, "timeoutMs": 20000 }
+          ],
+          "note": "The stop-exit rows remain.",
+          "exitCode": 0
+        }
+      ],
+      "requests": "Requests 1–9 including the fork."
+    },
+    {
+      "n": 2,
+      "label": "agents",
+      "argv": ["agents", "--json", "--all"],
+      "steps": [
+        {
+          "label": "wait-agents",
+          "input": [
+            { "waitExit": true, "timeoutMs": 20000 }
+          ],
+          "rows": { "8": "    \"name\": \"ok\"," },
+          "note": "Rows 0–12 show one JSON array entry in the key order of fixtures/background/agents-list-piped.json expected.running.afterTurn. Only the name differs. Row 3 gives {short} from stop-exit, row 7 gives {S}, status is idle and state is working. The pid and startedAt match {profile}/sessions/{sessionPid}.json.",
+          "exitCode": 0
+        }
+      ],
+      "requests": "No requests."
+    }
+  ],
+  "expected": {
+    "requests": {
+      "titles": "There is no initial title request. Request 5 streams claude-haiku-5-5 with no tools. Its system[0..2] lengths are 70, 57, 380. messages[0].content[0] has 50 characters with <conversation>, EXIT_STOP and STOP_IDLE.",
+      "main": "Requests 1–3 and 6 stream claude-opus-5-5 with the tool order of fixtures/authorization/plan-mode-questions-120x40.json provider.tools.",
+      "subagentTools": "fixtures/background/nested-agents-120x40.json expected.requests.subagentTools",
+      "prose": {
+        "main": "Main system[0..2] lengths are 70, 57, 7388. messages[1] has 10368 characters.",
+        "subagent": "Request 4 streams claude-opus-5-5. The system[0..2] lengths are 91, 62, 3096. messages[1].content[0] has 7599 characters.",
+        "initial": "Requests 1–4 and 6 have a 580-character reminder at messages[0].content[0]. The system message at index 1 has one text block in requests 1 and 4 and string content in the other main requests.",
+        "descriptions": "fixtures/background/nested-agents-120x40.json expected.descriptionLengths for each offered tool, including input schema descriptions.",
+        "background": "Requests 7–9 use claude-haiku-5-5 with no stream or tools key. In 7 and 8 system[0..2] lengths are 70, 16612, 2180. messages[0].content is a string of 233 and 321 characters respectively, containing tools-used-before-summary, Bash, Agent, EXIT_STOP and ok. Request 8 appends 88 characters to the text of 7. In 9 system[0] has 70 characters and messages[0].content has 459 with tools-used-before-summary, EXIT_STOP, Agent and STOP_IDLE."
+      },
+      "order": "Request 1 opens the main Turn with EXIT_STOP at message 0 block 1. Requests 2, 3 and 6 replay the Bash call from reply 1 at message 2 block 0 and its result at message 3 block 0. Requests 3 and 6 replay the Agent call from reply 2 at message 4 block 0 and its result at message 5 block 0. Request 4 is the sub-agent with STOP_CHILD at message 0 block 1. After 5, request 6 replays STOP_IDLE from reply 3 at message 6 block 0, followed by the two notifications at message 7. Requests 5 and 6 have unscripted responses. Responses 7–9 each record zero events written.",
+      "session": "X-Claude-Code-Session-Id and session_id in metadata.user_id agree. Requests 1–5 use {sessionId} and x-app cli. Request 4 also has x-claude-code-agent-id {agentId}. Request 6 is the first with {S} and x-app cli-bg. Requests 7–9 retain both.",
+      "markers": "SHELL_LATE occurs only in messages[2].content[0].input.command of requests 2, 3 and 6. AGENT_LATE is absent from all request bodies."
+    },
+    "toolResults": [
+      {
+        "request": 2,
+        "message": 3,
+        "block": 0,
+        "tool_use_id": "st-shell",
+        "type": "tool_result",
+        "content": {
+          "reference": "fixtures/authorization/bash-process-control-120x40.json expected.toolResults.startedInBackground.content through the period after {taskId}.output only",
+          "length": 465,
+          "guidanceLength": 229
+        },
+        "is_error": false
+      },
+      {
+        "request": 3,
+        "message": 5,
+        "block": 0,
+        "tool_use_id": "st-agent",
+        "type": "tool_result",
+        "content": [
+          {
+            "type": "text",
+            "length": 1105,
+            "reference": "fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json cases[2].expect.toolResult",
+            "guidanceLength": 1070
+          }
+        ]
+      }
+    ],
+    "notifications": [
+      {
+        "request": 6,
+        "message": 7,
+        "block": 0,
+        "type": "text",
+        "length": 1124,
+        "markers": [
+          "<system-reminder>",
+          "[SYSTEM NOTIFICATION - NOT USER INPUT]",
+          "<task-notification>",
+          "failed",
+          "Held agent"
+        ],
+        "noteLength": 188,
+        "reference": "fixtures/background/subagent-background-120x40.json launches[1].requests[5].messages[5].blocks[0] with Held agent for BG task and the output file under {sessionId}. No tool-use-id."
+      },
+      {
+        "request": 6,
+        "message": 7,
+        "block": 1,
+        "type": "text",
+        "length": 923,
+        "markers": [
+          "<system-reminder>",
+          "[SYSTEM NOTIFICATION - NOT USER INPUT]",
+          "<task-notification>",
+          "st-shell",
+          "completed",
+          "Held shell",
+          "exit code -1"
+        ],
+        "task-id": "{taskId}",
+        "tool-use-id": "st-shell",
+        "output-file": "{temp}\\claude\\{hex16}\\{S}\\tasks\\{taskId}.output",
+        "status": "completed",
+        "summary": "Background command \"Held shell\" completed (exit code -1)"
+      }
+    ],
+    "files": {
+      "workspace": "Only the seeded .claude/settings.local.json.",
+      "profile": "fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json cases[2].expect.files under {sessionId}. The sub-agent .meta.json matches fixtures/background/subagent-navigation-120x40.json expected.files.metadata.run1 with the following values.",
+      "metadata": { "description": "Held agent", "toolUseId": "st-agent", "stoppedByUser": true },
+      "temp": "The agent output file is empty. Shell output paths follow fixtures/authorization/bash-failures-120x40.json expected.files.temporaryDirectory[5].",
+      "output": {
+        "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output": "\n[process exited while detached; exit code unknown]\n",
+        "{temp}\\claude\\{hex16}\\{S}\\tasks\\{taskId}.output": "Same contents as the original shell output."
+      },
+      "markers": "SHELL_LATE occurs in the Bash tool_use input.command on line 21 of {profile}/projects/{projectKey}/{sessionId}.jsonl, line 19 of the fork journal {profile}/projects/{projectKey}/{S}.jsonl and line 15 of {profile}/jobs/{short}/state.json (fan[0].label). AGENT_LATE is absent from the captured profile, workspace and temporary files. No task output contains a late marker.",
+      "roster": "In {profile}/daemon/roster.json the entry for {short} has the pid from daemon/pty-pids/{short}.pid. Its sessionId is {S}. The selected dispatch fields below describe the fork. For the prompt launch see fixtures/background/bg-launch-piped.json expected.profile.roster.",
+      "dispatch": {
+        "source": "slash",
+        "launch": {
+          "mode": "resume",
+          "sessionId": "{profile}\\projects\\{projectKey}\\{sessionId}.jsonl",
+          "fork": true,
+          "flagArgs": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+          "restoresTranscript": true
+        },
+        "respawnFlags": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+        "seed": { "intent": "EXIT_STOP" },
+        "cols": 120,
+        "rows": 40
+      },
+      "job": {
+        "path": "{profile}/jobs/{short}/state.json",
+        "state": "working",
+        "detail": "ok",
+        "tempo": "idle",
+        "inFlight": { "tasks": 0, "queued": 0, "kinds": [], "drainableMonitors": 0 },
+        "fan": [
+          {
+            "id": "{taskId}",
+            "kind": "shell",
+            "label": "sleep 25; echo SHELL_LATE",
+            "startedAt": "{startedAt}",
+            "doneAt": "{doneAt}"
+          }
+        ],
+        "interactiveLineage": true,
+        "intent": "EXIT_STOP",
+        "sessionId": "{S}",
+        "resumeSessionId": "{S}",
+        "daemonShort": "{short}",
+        "backend": "daemon",
+        "name": "ok",
+        "nameSource": "auto"
+      },
+      "timeline": "The single record in {profile}/jobs/{short}/timeline.jsonl has keys at, state, detail and text. The state is working with detail and text both ok."
+    },
+    "journals": {
+      "main": {
+        "path": "{profile}/projects/{projectKey}/{sessionId}.jsonl",
+        "selected": [
+          {
+            "line": 27,
+            "type": "user",
+            "contentAsIn": "request 2 messages[3]",
+            "toolUseResult": {
+              "stdout": "",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false,
+              "backgroundTaskId": "{taskId}",
+              "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output"
+            },
+            "sandboxed": false,
+            "toolResultScreened": false,
+            "permissionDecision": { "decision": "accept", "source": "config", "reasonType": "rule", "ruleSource": "localSettings" }
+          },
+          {
+            "line": 32,
+            "type": "user",
+            "contentAsIn": "request 3 messages[5]",
+            "reference": "fixtures/background/subagent-bash-120x40.json expected.journals.main.selected[3] with description and prompt from launches[0].provider.scripts[1].toolUse.input and outputFile under {sessionId}."
+          },
+          { "line": 34, "type": "assistant", "text": "STOP_IDLE" },
+          {
+            "line": 41,
+            "type": "queue-operation",
+            "operation": "enqueue",
+            "content": "Background agent \"Held agent\" was stopped by the user."
+          },
+          {
+            "line": 42,
+            "type": "system",
+            "subtype": "agents_killed",
+            "keys": ["parentUuid", "isSidechain", "type", "subtype", "timestamp", "uuid", "isMeta", "userType", "entrypoint", "cwd", "sessionId", "version", "gitBranch"]
+          },
+          { "line": 43, "type": "attachment", "attachment": { "type": "session_cron_carry", "tasks": [] } },
+          {
+            "line": 45,
+            "type": "continued-in",
+            "keys": ["type", "timestamp", "sessionId", "continuedInSessionId"],
+            "sessionId": "{sessionId}",
+            "continuedInSessionId": "{S}"
+          }
+        ],
+        "queueKeys": "fixtures/background/shell-no-output-and-stop-120x40.json expected.files.queueOperations[0].keys for enqueue. Dequeue omits content."
+      },
+      "subagent": "The journal begins with STOP_CHILD and ends at line 14 with a user record whose message.content[0].text matches fixtures/print/interrupt-before-first-event.json expected.records[1].message.content[0].text.",
+      "fork": {
+        "path": "{profile}/projects/{projectKey}/{S}.jsonl",
+        "replay": "Lines 19–20 and 22–23 replay the two calls and results. Both result records have sessionId {S}, session_id {sessionId} and sessionKind bg. The two output paths still name {sessionId}. Line 24 holds STOP_IDLE and line 26 has subtype agents_killed.",
+        "queue": "Lines 7 and 34 enqueue the agent and shell task notifications. Lines 8 and 35 dequeue them. Line 40 has both reminders in an api-request-blob matching request 6 message 7.",
+        "selected": [
+          {
+            "line": 28,
+            "type": "user",
+            "queueTranscriptOnly": true,
+            "content": {
+              "length": 592,
+              "status": "failed",
+              "reference": "expected.notifications[0] inside task-notification"
+            },
+            "keys": ["parentUuid", "isSidechain", "promptId", "type", "message", "uuid", "timestamp", "permissionMode", "origin", "promptSource", "sentAtMs", "rowSource", "queueSkipAttachments", "queueTranscriptOnly", "sessionKind", "userType", "entrypoint", "cwd", "sessionId", "version", "gitBranch"]
+          },
+          {
+            "line": 36,
+            "type": "user",
+            "turnOrigin": "task_notification",
+            "content": {
+              "length": 392,
+              "status": "completed",
+              "reference": "expected.notifications[1] inside task-notification"
+            },
+            "keys": ["parentUuid", "isSidechain", "promptId", "type", "message", "uuid", "timestamp", "permissionMode", "origin", "promptSource", "sentAtMs", "rowSource", "turnOrigin", "turnPromptId", "turnPosition", "queueSkipAttachments", "sessionKind", "userType", "entrypoint", "cwd", "sessionId", "version", "gitBranch"]
+          },
+          { "line": 42, "type": "assistant", "text": "ok" }
+        ]
+      }
+    },
+    "processes": {
+      "leftoverProcesses": [],
+      "note": "The harness list was empty on every launch. The client exit is recorded at 13158 ms. Two bash.exe entries extend to 14.93 s at the end of the launch 1 timeline. The profile records a transient daemon in daemon.log, its supervisorPid in daemon.status.json and daemon/roster.json, a separate terminal host in daemon/pty-pids/{short}.pid and the fork in sessions/{sessionPid}.json. The three process IDs are distinct."
+    },
+    "bashInput": "fixtures/background/shell-turn-footer-120x40.json expected.bashInput",
+    "agentInput": "fixtures/background/nested-agents-120x40.json expected.agentInput.properties, required and additionalProperties. The scripted Agent input includes run_in_background true although the offered schema omits it.",
+    "identity": {
+      "undecided": {
+        "product": "Claude Code in the conditions and referenced header row 1, Opus 5.5 in row 2. Model IDs are recorded as sent.",
+        "command": "claude in the four command hints on stop-exit rows 1–4.",
+        "settings": ".claude.json, .claude in the local settings path and claude in the task paths.",
+        "provider": "ANTHROPIC_ and CLAUDE_ environment names, X-Claude-Code-Session-Id and x-claude-code-agent-id."
+      }
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile and {temp} its temp directory. {mockPort} and {proxyPort} are loopback ports, {dummyKey} the dummy credential, {dummyGuid} the WT_SESSION value and {sshStub} the Git SSH stub command.",
+    "Requests count from 1 across the run, including auxiliary requests. Message, block and screen row indices start at 0. Journal lines count from 1. Lengths count Unicode characters before substitution. Tool results omit cache_control and give the first request carrying each result. Guidance lengths exclude the space after the functional text.",
+    "Rows are selected from settled snapshots with trailing ordinary spaces removed. U+00A0 is retained. {padN} stands for N ordinary spaces. Timers and key intervals are observations. Intervals use the input timestamps.",
+    "{ruleFullWidth} is 120 copies of ─.",
+    "{sessionId} is the original Session UUID, {projectKey} the workspace directory name under projects, {hex16} the temporary path component, {taskId} the shell ID and {agentId} the sub-agent ID.",
+    "{S} is the distinct fork UUID and {short} its first eight characters. {sessionPid} and {sessionStartMs} in the referenced listing identify its process and start time. {startedAt} and {doneAt} replace the shell timestamps. The listing escapes backslashes in {ws}."
+  ],
+  "coverage": "Two runs of exit-stop-control. Run 1 inside a command sandbox and run 2 outside it agree on settings, launch arguments, submitted prompt and all four queued replies. Only the single outside run measures the live shell and exit choice. Run 2 confirmed choice 2. The empty harness list does not establish process cleanup. A separate check after exit found the daemon, terminal host and fork still running. They were stopped manually. How long they would have stayed was not measured. There was no attach attempt or process check at exactly one second. The actual shell exit code and any later delivery of the markers remain unknown."
+}

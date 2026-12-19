@@ -1,0 +1,343 @@
+{
+  "case": "mcp-stdio-removed-next-turn-120x40",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "fed341b7-0d2a-45e5-b098-54a0ac0f9118",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Inside a command sandbox with an isolated home, profile, app data, temporary directory and trusted workspace. The working directory is {ws}. The mock Provider uses loopback. Both proxies point to an unused loopback port. Telemetry is off.",
+    "The first backup of {profile}\\.claude.json has projects[\"{wsForward}\"].hasTrustDialogAccepted true and records hasCompletedOnboarding true, lastOnboardingVersion \"2.1.337\" and an approved 20-character key suffix.",
+    "User settings are in {profile}\\settings.json. The stdio peer script is in {root}. Its log is {root}\\out\\mcp_peer.log.",
+    "Win32 input records at 120 by 40. Title requests receive ok without consuming a queued reply.",
+    "Each file matching {root}\\out\\queue-*.sse holds one six-event reply with output_tokens 5. Each script gives the number of the request it answers, counting all requests from 1.",
+    "The peer sends notifications/tools/list_changed after answering echo. It then lists only late with the same input schema."
+  ],
+  "settings": {"theme": "auto", "disableAutoMode": "disable"},
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse", "--queue-events", "queue-4.sse", "--queue-events", "queue-5.sse", "--queue-events", "queue-6.sse"],
+    "argsNote": "Replay arguments for the captured queue and the fixed title reply. The mock command line was not logged.",
+    "scripts": [
+      {
+        "messageId": "msg_pr-search-1",
+        "tool": "ToolSearch",
+        "id": "pr-search-1",
+        "input": {"query": "select:mcp__probe__echo"},
+        "request": 2
+      },
+      {
+        "messageId": "msg_pr-first",
+        "tool": "mcp__probe__echo",
+        "id": "pr-first",
+        "input": {"text": "PEER_FIRST"},
+        "request": 3
+      },
+      {"messageId": "msg_pr_ready", "text": "PEER_READY", "request": 4},
+      {
+        "messageId": "msg_pr-search",
+        "tool": "ToolSearch",
+        "id": "pr-search",
+        "input": {"query": "select:mcp__probe__echo,mcp__probe__late"},
+        "request": 6
+      },
+      {
+        "messageId": "msg_pr-stale",
+        "tool": "mcp__probe__echo",
+        "id": "pr-stale",
+        "input": {"text": "PEER_STALE"},
+        "request": 7
+      },
+      {"messageId": "msg_pr_finish", "text": "PEER_FINISH", "request": 8}
+    ]
+  },
+  "peer": {
+    "tool": "{root}\\mcp_peer_p31a.py",
+    "clientDescriptionCharacters": "fixtures/protocols/mcp-stdio-list-changed-print.json peer.clientDescriptionCharacters for each process",
+    "config": {
+      "mcpServers": {
+        "probe": {
+          "command": "{python}",
+          "args": ["-I", "{root}\\mcp_peer_p31a.py", "{root}\\out\\mcp_peer.log", "removed_next_turn"]
+        }
+      }
+    },
+    "configNote": "{ws}\\mcp-config.json.",
+    "initialize": "fixtures/protocols/mcp-stdio-list-changed-print.json peer.serverInfo and peer.protocolVersion. No instructions. Only the tools capability is present.",
+    "capabilities": {"tools": {"listChanged": true}},
+    "tools": [
+      "The tools/list reply for id 1 contains only echo. See fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json peerTranscript.lines[6] result.tools[0] for the required string text and inputSchema."
+    ],
+    "descriptionCharacters": [19],
+    "descriptionNote": "Length of result.tools[0].description in the reply to tools/list id 1."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "HOME": "{root}",
+    "USERPROFILE": "{root}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "APPDATA": "{root}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{root}\\AppData\\Local",
+    "TEMP": "{root}\\temp",
+    "TMP": "{root}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshGuard}"
+  },
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--permission-mode", "default", "--mcp-config", "mcp-config.json", "--allowedTools", "mcp__probe__echo", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "The peer replaced echo with late. The second search returned only late. The stale call failed before reaching the peer.",
+  "steps": [
+    {
+      "input": {
+        "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"],
+        "timeoutMs": 90000,
+        "required": true,
+        "then": "1500 ms"
+      },
+      "note": "At start, row 3 spells the workspace ~\\ws as in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[0].observed.launches[0].steps[0].rows[3]. Rows 35–39 match fixtures/protocols/mcp-stdio-tool-permission-120x40.json steps[0].rows."
+    },
+    {
+      "input": {
+        "text": "Start peer first.",
+        "keys": ["Enter"],
+        "waitFor": "PEER_READY",
+        "timeoutMs": 60000,
+        "required": true,
+        "then": "1500 ms"
+      },
+      "rows": {"6": "❯ Start peer first.", "10": "● PEER_READY"},
+      "note": "At peer-ready, row 8 matches fixtures/protocols/mcp-echo-permission-120x40.json steps[3].rows[8]."
+    },
+    {
+      "input": {
+        "text": "PEER_SECOND",
+        "keys": ["Enter"],
+        "waitFor": "PEER_FINISH",
+        "timeoutMs": 60000,
+        "required": true,
+        "then": "1500 ms"
+      },
+      "rows": {
+        "14": "❯ PEER_SECOND",
+        "15": "  ⎿ \u00a0Error: No such tool available: mcp__probe__echo. Its MCP server 'probe' is connected but does not offer this tool",
+        "16": "     here. Continue without it.",
+        "18": "● PEER_FINISH"
+      },
+      "note": "At peer-stale-done the error wraps onto row 16."
+    },
+    {"input": {"keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true, "timeoutMs": 20000}, "exitCode": 0}
+  ],
+  "expected": {
+    "providerRequests": 8,
+    "titleRequests": {
+      "sameAs": "fixtures/protocols/mcp-stdio-tool-permission-120x40.json expected.titleRequest for the model, systemChars, roles, empty tools and user block location.",
+      "requests": [1, 5],
+      "userText": [
+        {
+          "request": 1,
+          "place": "messages[0].content[0].text",
+          "characters": 218,
+          "prompt": "Start peer first."
+        },
+        {"request": 5, "place": "messages[0].content[0].text", "characters": 212, "prompt": "PEER_SECOND"}
+      ]
+    },
+    "mainRequests": {
+      "requests": [2, 3, 4, 6, 7, 8],
+      "toolsOffered": "fixtures/protocols/mcp-stdio-tool-permission-120x40.json expected.toolsOffered before selection. Later lists use the same prefix up to the index given by tailStart, exclusive.",
+      "systemCharacters": [70, 57, 7400],
+      "reminder": "fixtures/protocols/mcp-echo-permission-120x40.json expected.mainRequests.reminder in every main request",
+      "deferredTools": {
+        "request": 2,
+        "place": "messages[1] (system).content[0].text",
+        "replay": {
+          "requests": [3, 4, 6, 7, 8],
+          "place": "messages[1].content",
+          "type": "string",
+          "note": "The same text, without a block array."
+        },
+        "characters": 10391,
+        "paragraph": 2,
+        "markers": ["ToolSearch", "WebFetch", "mcp__probe__echo"],
+        "absent": ["mcp__probe__late"]
+      },
+      "deferredToolsChange": {
+        "request": 6,
+        "place": "messages[8] (system).content[0].text",
+        "replay": {
+          "requests": [7, 8],
+          "place": "messages[8].content",
+          "type": "string",
+          "note": "The same text, without a block array."
+        },
+        "characters": 513,
+        "markers": ["ToolSearch", "mcp__probe__late", "mcp__probe__echo"],
+        "added": ["mcp__probe__late"],
+        "removed": ["mcp__probe__echo"],
+        "note": "Paragraph 0 adds late and paragraph 1 removes echo. The original announcement at messages[1] still lists echo alone from this peer."
+      },
+      "toolDescriptions": "fixtures/protocols/mcp-echo-permission-120x40.json expected.mainRequests.toolDescriptions for the original tools by name, including after reordering. Added definitions give their lengths below.",
+      "inputTypes": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json expected.tools by name, with fixtures/protocols/mcp-stdio-tool-permission-120x40.json expected.tools for Agent, AskUserQuestion and Bash.",
+      "definitions": {
+        "ToolSearch": "fixtures/context/tool-search-select-print.json cases[0].observed.definitions.ToolSearch",
+        "DeferredToolPlaceholder": "fixtures/context/tool-search-select-print.json cases[0].observed.definitions.DeferredToolPlaceholder",
+        "mcp__probe__echo": {
+          "input_schema": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json peerTranscript.lines[6] result.tools[0].inputSchema",
+          "descriptionCharacters": 19,
+          "defer_loading": true
+        },
+        "mcp__probe__late": {
+          "input_schema": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json peerTranscript.lines[6] result.tools[0].inputSchema",
+          "descriptionCharacters": 36,
+          "defer_loading": true
+        }
+      },
+      "prompt": {"place": "messages[0].content[1].text", "text": "Start peer first."},
+      "inventories": [
+        {"requests": [2], "toolCount": 15, "tools": "As in toolsOffered."},
+        {
+          "requests": [3, 4],
+          "toolCount": 16,
+          "tailStart": 13,
+          "toolsTail": ["Write", "DeferredToolPlaceholder", "mcp__probe__echo"]
+        },
+        {
+          "requests": [6],
+          "toolCount": 16,
+          "tailStart": 13,
+          "toolsTail": ["mcp__probe__echo", "DeferredToolPlaceholder", "Write"]
+        },
+        {
+          "requests": [7, 8],
+          "toolCount": 17,
+          "tailStart": 13,
+          "toolsTail": ["Write", "mcp__probe__echo", "DeferredToolPlaceholder", "mcp__probe__late"]
+        }
+      ]
+    },
+    "serverMethods": "After the startup exchange in expected.peer, the single call and refresh followed fixtures/protocols/mcp-stdio-list-changed-print.json $.expected.rule through the second list request.",
+    "calls": [
+      {
+        "method": "tools/call",
+        "params": {
+          "name": "echo",
+          "arguments": {"text": "PEER_FIRST"},
+          "_meta": {"claudecode/toolUseId": "pr-first", "progressToken": 2}
+        },
+        "jsonrpc": "2.0",
+        "id": 2
+      }
+    ],
+    "callReply": {
+      "dir": "out",
+      "line": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"PEER_ECHO\"}]}}"
+    },
+    "listChanged": {
+      "firstList": {"id": 1, "tools": ["echo"]},
+      "afterReply": "fixtures/protocols/mcp-stdio-list-changed-print.json $.peerTranscript.lines[4] (notifications/tools/list_changed)",
+      "secondList": {
+        "request": "fixtures/protocols/mcp-stdio-list-changed-print.json $.peerTranscript.lines[5] with the id below.",
+        "id": 3,
+        "tools": ["late"],
+        "lateInputSchema": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json peerTranscript.lines[6] result.tools[0].inputSchema",
+        "descriptionCharacters": [36]
+      },
+      "note": "The only tools/call was pr-first, id 2. No call for pr-stale reached the peer."
+    },
+    "toolResults": [
+      {
+        "request": 3,
+        "place": "messages[3].content[0]",
+        "tool_result": {
+          "type": "tool_result",
+          "tool_use_id": "pr-search-1",
+          "content": [
+            {"type": "tool_reference", "tool_name": "mcp__probe__echo"}
+          ]
+        },
+        "followingBlock": {
+          "place": "messages[3].content[1]",
+          "sameAs": "fixtures/context/tool-search-select-print.json $.cases[0].observed.launches[0].requests[1].newMessages[2].content[1]",
+          "cache_control": {"type": "ephemeral"},
+          "replay": {"requests": [4, 6, 7, 8], "note": "The same text block without cache_control."}
+        }
+      },
+      {
+        "request": 4,
+        "place": "messages[5].content[0]",
+        "tool_result": {
+          "tool_use_id": "pr-first",
+          "type": "tool_result",
+          "content": [
+            {"type": "text", "text": "PEER_ECHO"}
+          ]
+        }
+      },
+      {
+        "request": 7,
+        "place": "messages[10].content[0]",
+        "tool_result": {
+          "type": "tool_result",
+          "tool_use_id": "pr-search",
+          "content": [
+            {"type": "tool_reference", "tool_name": "mcp__probe__late"}
+          ]
+        },
+        "followingBlock": {
+          "place": "messages[10].content[1]",
+          "sameAs": "fixtures/context/tool-search-select-print.json $.cases[0].observed.launches[0].requests[1].newMessages[2].content[1]",
+          "cache_control": {"type": "ephemeral"},
+          "replay": {"requests": [8], "note": "The same text block without cache_control."}
+        }
+      },
+      {
+        "request": 8,
+        "place": "messages[12].content[0]",
+        "tool_result": {
+          "type": "tool_result",
+          "content": "<tool_use_error>Error: No such tool available: mcp__probe__echo. Its MCP server 'probe' is connected but does not offer this tool here. {guidance}</tool_use_error>",
+          "is_error": true,
+          "tool_use_id": "pr-stale"
+        },
+        "characters": 173,
+        "guidanceCharacters": 20
+      }
+    ],
+    "replay": "Each result is shown at its first appearance. The preceding assistant message carries the corresponding tool_use in content[0]. Request 6 also replays PEER_READY at messages[6].content[0] and carries PEER_SECOND as the string at messages[7].content.",
+    "peer": "fixtures/protocols/mcp-client-lifecycle-print.json peerTranscript.lines[0,1,2,3,4,5] through tools/list id 1. The initialize result uses the serverInfo and capabilities specified under peer. The server/discover capabilities match fixtures/protocols/mcp-panel-authenticate-120x40.json expected.startupExchange[0].body. Only server/discover includes the tasks extension.",
+    "captureExit": 0,
+    "stepFailures": []
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "fixtures/protocols/mcp-stdio-tool-permission-120x40.json identity.settled.clientInfo and serverDiscover",
+      "profile": "fixtures/protocols/mcp-stdio-tool-permission-120x40.json identity.settled.profile",
+      "environment": "fixtures/protocols/mcp-stdio-tool-permission-120x40.json identity.settled.environment",
+      "metaKey": "fixtures/protocols/mcp-stdio-tool-permission-120x40.json identity.settled.metaKey (claudecode/toolUseId)"
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory and home. {ws} and {profile} are its ws and profile children. {wsForward} is the workspace path with forward slashes.",
+    "{python} replaces the Python executable and {sshGuard} the Git SSH stub command. {dummyKey} replaces the API key, {mockPort} the mock Provider port and {proxyPort} the unused proxy port. {wtSession} replaces WT_SESSION.",
+    "Peer messages omit timestamps and process IDs. The peer logged parsed JSON. Keys in the recorded calls retain their logged order.",
+    "Requests start at 1. Tool, message, block and paragraph indexes start at 0. Paragraphs split at blank lines. Character counts are Unicode code points before substitution. systemCharacters follows system[i].text in order.",
+    "Tool results omit cache_control. An absent is_error stays absent.",
+    "Rows are zero-based with trailing ASCII spaces removed. \\u00a0 denotes a nonbreaking space. The screen spells the workspace ~\\ws. Delays are scripted waits.",
+    "{guidance} replaces the final sentence before </tool_use_error>. The characters field counts the complete string and guidanceCharacters counts the omitted sentence. The original sentence appears on screen in steps[2].rows[16]."
+  ],
+  "coverage": "One run (peer-removed-next-turn) inside a command sandbox. Two Turns in one Session. No call to late or further inventory change was measured. The launch log reports no leftover processes or non-loopback endpoints."
+}

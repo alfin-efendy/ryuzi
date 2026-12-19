@@ -1,0 +1,1415 @@
+{
+  "case": "long-create-and-overwrite-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "983b30e8-b8e1-4171-b49a-f5714d2b9945",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Inside a command sandbox. Each case starts with a fresh home, profile, AppData, temporary directory and trusted workspace. The workspace entry sets hasTrustDialogAccepted to true. The .claude.json seed sets hasCompletedOnboarding to true, lastOnboardingVersion to 2.1.337 and customApiKeyResponses.approved for the disposable key.",
+    "Minimal Windows PATH without Git. A dead loopback proxy for HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CONFIG_DIR={profile}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub} and WT_SESSION={dummyGuid}.",
+    "Wait for the composer and pause 1500 ms. Start rows 35–38 use fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows with U+00A0 after ❯. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers in mode order default, acceptEdits, plan with the agents suffix. Pause 300 ms between typing and Enter.",
+    "User settings are in {profile}\\settings.json. File names are workspace relative unless absolute.",
+    "Use only the first N --queue-events pairs for a queue of N replies. No further scripts were queued.",
+    "Replay uses provider.args on the loopback mock. Each case lists its replies in queue order under provider.scripts. The request number identifies the request each reply answers.",
+    "The top-level steps describe c11-create60-yes. Each other case gives its own steps from a fresh launch."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "SHOW_LONG_FILE",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "Do you want",
+          "Allow",
+          "LONG_FILE_DONE"
+        ]
+      },
+      "label": "LONG_PREVIEW",
+      "rows": {
+        "0": "  29 CREATE_29",
+        "1": "  30 CREATE_30",
+        "2": "  31 CREATE_31",
+        "3": "  32 CREATE_32",
+        "4": "  33 CREATE_33",
+        "5": "  34 CREATE_34",
+        "6": "  35 CREATE_35",
+        "7": "  36 CREATE_36",
+        "8": "  37 CREATE_37",
+        "9": "  38 CREATE_38",
+        "10": "  39 CREATE_39",
+        "11": "  40 CREATE_40",
+        "12": "  41 CREATE_41",
+        "13": "  42 CREATE_42",
+        "14": "  43 CREATE_43",
+        "15": "  44 CREATE_44",
+        "16": "  45 CREATE_45",
+        "17": "  46 CREATE_46",
+        "18": "  47 CREATE_47",
+        "19": "  48 CREATE_48",
+        "20": "  49 CREATE_49",
+        "21": "  50 CREATE_50",
+        "22": "  51 CREATE_51",
+        "23": "  52 CREATE_52",
+        "24": "  53 CREATE_53",
+        "25": "  54 CREATE_54",
+        "26": "  55 CREATE_55",
+        "27": "  56 CREATE_56",
+        "28": "  57 CREATE_57",
+        "29": "  58 CREATE_58",
+        "30": "  59 CREATE_59",
+        "31": "  60 CREATE_60",
+        "32": "{dashedRuleFullWidth}",
+        "33": "",
+        "38": " ↑ 33 more lines"
+      },
+      "note": "Rows 35–37 and 39 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows. Row 34 matches fixtures/authorization/edit-write-remaining-120x40.json steps[3].rows[33]."
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "LONG_FILE_DONE"
+        ]
+      },
+      "label": "LONG_RESULT",
+      "rows": {
+        "6": "❯ SHOW_LONG_FILE",
+        "9": "  ⎿  Wrote 60 lines to new.txt",
+        "10": "       1 CREATE_01",
+        "11": "       2 CREATE_02",
+        "12": "       3 CREATE_03",
+        "13": "       4 CREATE_04",
+        "14": "       5 CREATE_05",
+        "15": "       6 CREATE_06",
+        "16": "       7 CREATE_07",
+        "17": "       8 CREATE_08",
+        "18": "       9 CREATE_09",
+        "19": "      10 CREATE_10",
+        "20": "     … +50 lines",
+        "22": "● LONG_FILE_DONE",
+        "35": ""
+      },
+      "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix. Row 8 matches fixtures/authorization/plan-mode-questions-120x40.json outcomes.write[8]."
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "c11-create60-yes",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "files": {},
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c11_c60y_w",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\new.txt",
+              "content": "CREATE_01\nCREATE_02\nCREATE_03\nCREATE_04\nCREATE_05\nCREATE_06\nCREATE_07\nCREATE_08\nCREATE_09\nCREATE_10\nCREATE_11\nCREATE_12\nCREATE_13\nCREATE_14\nCREATE_15\nCREATE_16\nCREATE_17\nCREATE_18\nCREATE_19\nCREATE_20\nCREATE_21\nCREATE_22\nCREATE_23\nCREATE_24\nCREATE_25\nCREATE_26\nCREATE_27\nCREATE_28\nCREATE_29\nCREATE_30\nCREATE_31\nCREATE_32\nCREATE_33\nCREATE_34\nCREATE_35\nCREATE_36\nCREATE_37\nCREATE_38\nCREATE_39\nCREATE_40\nCREATE_41\nCREATE_42\nCREATE_43\nCREATE_44\nCREATE_45\nCREATE_46\nCREATE_47\nCREATE_48\nCREATE_49\nCREATE_50\nCREATE_51\nCREATE_52\nCREATE_53\nCREATE_54\nCREATE_55\nCREATE_56\nCREATE_57\nCREATE_58\nCREATE_59\nCREATE_60\n"
+            },
+            "messageId": "msg_toolu_c11_c60y_w",
+            "request": 2
+          },
+          {
+            "text": "LONG_FILE_DONE",
+            "messageId": "msg_toolu_c11_c60y_done",
+            "request": 3
+          }
+        ]
+      },
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c11_c60y_w",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-default-and-accept-edits-print.json cases[1].expect.secondRequestToolResult.content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c11_c60y_w": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_LONG_FILE"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7386
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10367
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 173,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "new.txt": "CREATE_01\nCREATE_02\nCREATE_03\nCREATE_04\nCREATE_05\nCREATE_06\nCREATE_07\nCREATE_08\nCREATE_09\nCREATE_10\nCREATE_11\nCREATE_12\nCREATE_13\nCREATE_14\nCREATE_15\nCREATE_16\nCREATE_17\nCREATE_18\nCREATE_19\nCREATE_20\nCREATE_21\nCREATE_22\nCREATE_23\nCREATE_24\nCREATE_25\nCREATE_26\nCREATE_27\nCREATE_28\nCREATE_29\nCREATE_30\nCREATE_31\nCREATE_32\nCREATE_33\nCREATE_34\nCREATE_35\nCREATE_36\nCREATE_37\nCREATE_38\nCREATE_39\nCREATE_40\nCREATE_41\nCREATE_42\nCREATE_43\nCREATE_44\nCREATE_45\nCREATE_46\nCREATE_47\nCREATE_48\nCREATE_49\nCREATE_50\nCREATE_51\nCREATE_52\nCREATE_53\nCREATE_54\nCREATE_55\nCREATE_56\nCREATE_57\nCREATE_58\nCREATE_59\nCREATE_60\n"
+        },
+        "workspaceAfterExit": [
+          "new.txt"
+        ],
+        "fileLines": {
+          "count": 60,
+          "finalLF": true,
+          "first": "CREATE_01",
+          "last": "CREATE_60"
+        }
+      }
+    },
+    {
+      "name": "c11-create60-esc",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "files": {},
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c11_c60e_w",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\new.txt",
+              "content": "CREATE_01\nCREATE_02\nCREATE_03\nCREATE_04\nCREATE_05\nCREATE_06\nCREATE_07\nCREATE_08\nCREATE_09\nCREATE_10\nCREATE_11\nCREATE_12\nCREATE_13\nCREATE_14\nCREATE_15\nCREATE_16\nCREATE_17\nCREATE_18\nCREATE_19\nCREATE_20\nCREATE_21\nCREATE_22\nCREATE_23\nCREATE_24\nCREATE_25\nCREATE_26\nCREATE_27\nCREATE_28\nCREATE_29\nCREATE_30\nCREATE_31\nCREATE_32\nCREATE_33\nCREATE_34\nCREATE_35\nCREATE_36\nCREATE_37\nCREATE_38\nCREATE_39\nCREATE_40\nCREATE_41\nCREATE_42\nCREATE_43\nCREATE_44\nCREATE_45\nCREATE_46\nCREATE_47\nCREATE_48\nCREATE_49\nCREATE_50\nCREATE_51\nCREATE_52\nCREATE_53\nCREATE_54\nCREATE_55\nCREATE_56\nCREATE_57\nCREATE_58\nCREATE_59\nCREATE_60\n"
+            },
+            "messageId": "msg_toolu_c11_c60e_w",
+            "request": 2
+          },
+          {
+            "text": "LONG_FILE_DONE",
+            "messageId": "msg_toolu_c11_c60e_done",
+            "request": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "SHOW_LONG_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "LONG_FILE_DONE"
+            ]
+          },
+          "label": "LONG_PREVIEW",
+          "note": "Same rows as $.steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "label": "LONG_RESULT",
+          "rows": {
+            "6": "❯ SHOW_LONG_FILE",
+            "10": "       1 CREATE_01",
+            "11": "       2 CREATE_02",
+            "12": "       3 CREATE_03",
+            "13": "       4 CREATE_04",
+            "14": "       5 CREATE_05",
+            "15": "       6 CREATE_06",
+            "16": "       7 CREATE_07",
+            "17": "       8 CREATE_08",
+            "18": "       9 CREATE_09",
+            "19": "      10 CREATE_10",
+            "20": "     … +50 lines",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix. Row 8 matches fixtures/authorization/plan-mode-questions-120x40.json outcomes.write[8]. Row 9 matches fixtures/authorization/plan-mode-questions-120x40.json outcomes.write[9] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "text": "LONG_NEXT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "LONG_FILE_DONE"
+            ]
+          },
+          "label": "LONG_AFTER_NEXT",
+          "rows": {
+            "22": "❯ LONG_NEXT",
+            "24": "● LONG_FILE_DONE"
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1,
+          3
+        ],
+        "request": "Request 4 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0].",
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "The user doesn't want to proceed with this tool use.",
+            "is_error": true,
+            "tool_use_id": "toolu_c11_c60e_w"
+          }
+        ],
+        "afterResults": "Request 4 messages[3].content[1] holds the interruption marker of fixtures/authorization/edit-prompt-120x40.json cases[0].expect.fifthRequestAfterResults. Block 2 holds LONG_NEXT.",
+        "transcriptDecisions": {},
+        "transcript": {
+          "toolu_c11_c60e_w": {
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true,
+            "toolUseResult": "User rejected tool use"
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_LONG_FILE"
+          },
+          "request 3": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_LONG_FILE"
+          },
+          "requests 2, 4": {
+            "system": [
+              70,
+              57,
+              7386
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 4": 10367
+          },
+          "request 4 messages[3].content[0].content": 225
+        },
+        "filesAfterExit": {
+          "new.txt": null
+        },
+        "workspaceAfterExit": []
+      }
+    },
+    {
+      "name": "c11-create60-ctrlo",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "files": {},
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c11_c60o_w",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\new.txt",
+              "content": "CREATE_01\nCREATE_02\nCREATE_03\nCREATE_04\nCREATE_05\nCREATE_06\nCREATE_07\nCREATE_08\nCREATE_09\nCREATE_10\nCREATE_11\nCREATE_12\nCREATE_13\nCREATE_14\nCREATE_15\nCREATE_16\nCREATE_17\nCREATE_18\nCREATE_19\nCREATE_20\nCREATE_21\nCREATE_22\nCREATE_23\nCREATE_24\nCREATE_25\nCREATE_26\nCREATE_27\nCREATE_28\nCREATE_29\nCREATE_30\nCREATE_31\nCREATE_32\nCREATE_33\nCREATE_34\nCREATE_35\nCREATE_36\nCREATE_37\nCREATE_38\nCREATE_39\nCREATE_40\nCREATE_41\nCREATE_42\nCREATE_43\nCREATE_44\nCREATE_45\nCREATE_46\nCREATE_47\nCREATE_48\nCREATE_49\nCREATE_50\nCREATE_51\nCREATE_52\nCREATE_53\nCREATE_54\nCREATE_55\nCREATE_56\nCREATE_57\nCREATE_58\nCREATE_59\nCREATE_60\n"
+            },
+            "messageId": "msg_toolu_c11_c60o_w",
+            "request": 2
+          },
+          {
+            "text": "LONG_FILE_DONE",
+            "messageId": "msg_toolu_c11_c60o_done",
+            "request": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "SHOW_LONG_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "LONG_FILE_DONE"
+            ]
+          },
+          "label": "LONG_PREVIEW",
+          "note": "Same rows as $.steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+O"
+            ]
+          },
+          "label": "LONG_DETAILS",
+          "rows": {
+            "6": "❯ SHOW_LONG_FILE",
+            "8": "● Write({ws}\\new.txt)",
+            "38": "{ruleFullWidth}",
+            "39": "  dialog waiting · Showing detailed transcript · ctrl+o to toggle · ? for shortcuts"
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+O"
+            ]
+          },
+          "label": "LONG_RETURN",
+          "note": "Same rows as $.steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "LONG_FILE_DONE"
+            ]
+          },
+          "label": "LONG_RESULT",
+          "note": "Same rows as $.steps[1]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c11_c60o_w",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-default-and-accept-edits-print.json cases[1].expect.secondRequestToolResult.content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c11_c60o_w": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_LONG_FILE"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7390
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10369
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 175,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "new.txt": "CREATE_01\nCREATE_02\nCREATE_03\nCREATE_04\nCREATE_05\nCREATE_06\nCREATE_07\nCREATE_08\nCREATE_09\nCREATE_10\nCREATE_11\nCREATE_12\nCREATE_13\nCREATE_14\nCREATE_15\nCREATE_16\nCREATE_17\nCREATE_18\nCREATE_19\nCREATE_20\nCREATE_21\nCREATE_22\nCREATE_23\nCREATE_24\nCREATE_25\nCREATE_26\nCREATE_27\nCREATE_28\nCREATE_29\nCREATE_30\nCREATE_31\nCREATE_32\nCREATE_33\nCREATE_34\nCREATE_35\nCREATE_36\nCREATE_37\nCREATE_38\nCREATE_39\nCREATE_40\nCREATE_41\nCREATE_42\nCREATE_43\nCREATE_44\nCREATE_45\nCREATE_46\nCREATE_47\nCREATE_48\nCREATE_49\nCREATE_50\nCREATE_51\nCREATE_52\nCREATE_53\nCREATE_54\nCREATE_55\nCREATE_56\nCREATE_57\nCREATE_58\nCREATE_59\nCREATE_60\n"
+        },
+        "workspaceAfterExit": [
+          "new.txt"
+        ],
+        "fileLines": {
+          "count": 60,
+          "finalLF": true,
+          "first": "CREATE_01",
+          "last": "CREATE_60"
+        }
+      }
+    },
+    {
+      "name": "c11-over60-yes",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "files": {
+        "old.txt": "OLD_01\nOLD_02\nOLD_03\nOLD_04\nOLD_05\nOLD_06\nOLD_07\nOLD_08\nOLD_09\nOLD_10\nOLD_11\nOLD_12\nOLD_13\nOLD_14\nOLD_15\nOLD_16\nOLD_17\nOLD_18\nOLD_19\nOLD_20\nOLD_21\nOLD_22\nOLD_23\nOLD_24\nOLD_25\nOLD_26\nOLD_27\nOLD_28\nOLD_29\nOLD_30\nOLD_31\nOLD_32\nOLD_33\nOLD_34\nOLD_35\nOLD_36\nOLD_37\nOLD_38\nOLD_39\nOLD_40\nOLD_41\nOLD_42\nOLD_43\nOLD_44\nOLD_45\nOLD_46\nOLD_47\nOLD_48\nOLD_49\nOLD_50\nOLD_51\nOLD_52\nOLD_53\nOLD_54\nOLD_55\nOLD_56\nOLD_57\nOLD_58\nOLD_59\nOLD_60\n"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c11_o60y_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\old.txt"
+            },
+            "messageId": "msg_toolu_c11_o60y_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c11_o60y_w",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\old.txt",
+              "content": "NEW_01\nNEW_02\nNEW_03\nNEW_04\nNEW_05\nNEW_06\nNEW_07\nNEW_08\nNEW_09\nNEW_10\nNEW_11\nNEW_12\nNEW_13\nNEW_14\nNEW_15\nNEW_16\nNEW_17\nNEW_18\nNEW_19\nNEW_20\nNEW_21\nNEW_22\nNEW_23\nNEW_24\nNEW_25\nNEW_26\nNEW_27\nNEW_28\nNEW_29\nNEW_30\nNEW_31\nNEW_32\nNEW_33\nNEW_34\nNEW_35\nNEW_36\nNEW_37\nNEW_38\nNEW_39\nNEW_40\nNEW_41\nNEW_42\nNEW_43\nNEW_44\nNEW_45\nNEW_46\nNEW_47\nNEW_48\nNEW_49\nNEW_50\nNEW_51\nNEW_52\nNEW_53\nNEW_54\nNEW_55\nNEW_56\nNEW_57\nNEW_58\nNEW_59\nNEW_60\n"
+            },
+            "messageId": "msg_toolu_c11_o60y_w",
+            "request": 3
+          },
+          {
+            "text": "LONG_FILE_DONE",
+            "messageId": "msg_toolu_c11_o60y_done",
+            "request": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "SHOW_LONG_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "LONG_FILE_DONE"
+            ]
+          },
+          "label": "LONG_PREVIEW",
+          "rows": {
+            "0": "  29 +NEW_29",
+            "1": "  30 +NEW_30",
+            "2": "  31 +NEW_31",
+            "3": "  32 +NEW_32",
+            "4": "  33 +NEW_33",
+            "5": "  34 +NEW_34",
+            "6": "  35 +NEW_35",
+            "7": "  36 +NEW_36",
+            "8": "  37 +NEW_37",
+            "9": "  38 +NEW_38",
+            "10": "  39 +NEW_39",
+            "11": "  40 +NEW_40",
+            "12": "  41 +NEW_41",
+            "13": "  42 +NEW_42",
+            "14": "  43 +NEW_43",
+            "15": "  44 +NEW_44",
+            "16": "  45 +NEW_45",
+            "17": "  46 +NEW_46",
+            "18": "  47 +NEW_47",
+            "19": "  48 +NEW_48",
+            "20": "  49 +NEW_49",
+            "21": "  50 +NEW_50",
+            "22": "  51 +NEW_51",
+            "23": "  52 +NEW_52",
+            "24": "  53 +NEW_53",
+            "25": "  54 +NEW_54",
+            "26": "  55 +NEW_55",
+            "27": "  56 +NEW_56",
+            "28": "  57 +NEW_57",
+            "29": "  58 +NEW_58",
+            "30": "  59 +NEW_59",
+            "31": "  60 +NEW_60",
+            "32": "{dashedRuleFullWidth}",
+            "33": "",
+            "34": " Do you want to overwrite old.txt?",
+            "38": " ↑ 93 more lines"
+          },
+          "note": "Rows 35–37 and 39 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "LONG_FILE_DONE"
+            ]
+          },
+          "label": "LONG_RESULT",
+          "rows": {
+            "0": "      30 +NEW_30",
+            "1": "      31 +NEW_31",
+            "2": "      32 +NEW_32",
+            "3": "      33 +NEW_33",
+            "4": "      34 +NEW_34",
+            "5": "      35 +NEW_35",
+            "6": "      36 +NEW_36",
+            "7": "      37 +NEW_37",
+            "8": "      38 +NEW_38",
+            "9": "      39 +NEW_39",
+            "10": "      40 +NEW_40",
+            "11": "      41 +NEW_41",
+            "12": "      42 +NEW_42",
+            "13": "      43 +NEW_43",
+            "14": "      44 +NEW_44",
+            "15": "      45 +NEW_45",
+            "16": "      46 +NEW_46",
+            "17": "      47 +NEW_47",
+            "18": "      48 +NEW_48",
+            "19": "      49 +NEW_49",
+            "20": "      50 +NEW_50",
+            "21": "      51 +NEW_51",
+            "22": "      52 +NEW_52",
+            "23": "      53 +NEW_53",
+            "24": "      54 +NEW_54",
+            "25": "      55 +NEW_55",
+            "26": "      56 +NEW_56",
+            "27": "      57 +NEW_57",
+            "28": "      58 +NEW_58",
+            "29": "      59 +NEW_59",
+            "30": "      60 +NEW_60",
+            "32": "● LONG_FILE_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0]. Request 4 replays reply 3 at messages[4].content[0] with its result at messages[5].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c11_o60y_r",
+            "type": "tool_result",
+            "content": "1\tOLD_01\n2\tOLD_02\n3\tOLD_03\n4\tOLD_04\n5\tOLD_05\n6\tOLD_06\n7\tOLD_07\n8\tOLD_08\n9\tOLD_09\n10\tOLD_10\n11\tOLD_11\n12\tOLD_12\n13\tOLD_13\n14\tOLD_14\n15\tOLD_15\n16\tOLD_16\n17\tOLD_17\n18\tOLD_18\n19\tOLD_19\n20\tOLD_20\n21\tOLD_21\n22\tOLD_22\n23\tOLD_23\n24\tOLD_24\n25\tOLD_25\n26\tOLD_26\n27\tOLD_27\n28\tOLD_28\n29\tOLD_29\n30\tOLD_30\n31\tOLD_31\n32\tOLD_32\n33\tOLD_33\n34\tOLD_34\n35\tOLD_35\n36\tOLD_36\n37\tOLD_37\n38\tOLD_38\n39\tOLD_39\n40\tOLD_40\n41\tOLD_41\n42\tOLD_42\n43\tOLD_43\n44\tOLD_44\n45\tOLD_45\n46\tOLD_46\n47\tOLD_47\n48\tOLD_48\n49\tOLD_49\n50\tOLD_50\n51\tOLD_51\n52\tOLD_52\n53\tOLD_53\n54\tOLD_54\n55\tOLD_55\n56\tOLD_56\n57\tOLD_57\n58\tOLD_58\n59\tOLD_59\n60\tOLD_60\n61\t"
+          },
+          {
+            "tool_use_id": "toolu_c11_o60y_w",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[0].content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c11_o60y_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c11_o60y_w": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_LONG_FILE"
+          },
+          "requests 2, 3, 4": {
+            "system": [
+              70,
+              57,
+              7382
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 4": 10365
+          },
+          "request 3 messages[3].content[0].content": 594,
+          "request 4 messages[5].content[0].content": {
+            "length": 181,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "old.txt": "NEW_01\nNEW_02\nNEW_03\nNEW_04\nNEW_05\nNEW_06\nNEW_07\nNEW_08\nNEW_09\nNEW_10\nNEW_11\nNEW_12\nNEW_13\nNEW_14\nNEW_15\nNEW_16\nNEW_17\nNEW_18\nNEW_19\nNEW_20\nNEW_21\nNEW_22\nNEW_23\nNEW_24\nNEW_25\nNEW_26\nNEW_27\nNEW_28\nNEW_29\nNEW_30\nNEW_31\nNEW_32\nNEW_33\nNEW_34\nNEW_35\nNEW_36\nNEW_37\nNEW_38\nNEW_39\nNEW_40\nNEW_41\nNEW_42\nNEW_43\nNEW_44\nNEW_45\nNEW_46\nNEW_47\nNEW_48\nNEW_49\nNEW_50\nNEW_51\nNEW_52\nNEW_53\nNEW_54\nNEW_55\nNEW_56\nNEW_57\nNEW_58\nNEW_59\nNEW_60\n"
+        },
+        "workspaceAfterExit": [
+          "old.txt"
+        ],
+        "fileLines": {
+          "count": 60,
+          "finalLF": true,
+          "first": "NEW_01",
+          "last": "NEW_60"
+        }
+      }
+    },
+    {
+      "name": "c11-over60-esc",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "files": {
+        "old.txt": "OLD_01\nOLD_02\nOLD_03\nOLD_04\nOLD_05\nOLD_06\nOLD_07\nOLD_08\nOLD_09\nOLD_10\nOLD_11\nOLD_12\nOLD_13\nOLD_14\nOLD_15\nOLD_16\nOLD_17\nOLD_18\nOLD_19\nOLD_20\nOLD_21\nOLD_22\nOLD_23\nOLD_24\nOLD_25\nOLD_26\nOLD_27\nOLD_28\nOLD_29\nOLD_30\nOLD_31\nOLD_32\nOLD_33\nOLD_34\nOLD_35\nOLD_36\nOLD_37\nOLD_38\nOLD_39\nOLD_40\nOLD_41\nOLD_42\nOLD_43\nOLD_44\nOLD_45\nOLD_46\nOLD_47\nOLD_48\nOLD_49\nOLD_50\nOLD_51\nOLD_52\nOLD_53\nOLD_54\nOLD_55\nOLD_56\nOLD_57\nOLD_58\nOLD_59\nOLD_60\n"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c11_o60e_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\old.txt"
+            },
+            "messageId": "msg_toolu_c11_o60e_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c11_o60e_w",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\old.txt",
+              "content": "NEW_01\nNEW_02\nNEW_03\nNEW_04\nNEW_05\nNEW_06\nNEW_07\nNEW_08\nNEW_09\nNEW_10\nNEW_11\nNEW_12\nNEW_13\nNEW_14\nNEW_15\nNEW_16\nNEW_17\nNEW_18\nNEW_19\nNEW_20\nNEW_21\nNEW_22\nNEW_23\nNEW_24\nNEW_25\nNEW_26\nNEW_27\nNEW_28\nNEW_29\nNEW_30\nNEW_31\nNEW_32\nNEW_33\nNEW_34\nNEW_35\nNEW_36\nNEW_37\nNEW_38\nNEW_39\nNEW_40\nNEW_41\nNEW_42\nNEW_43\nNEW_44\nNEW_45\nNEW_46\nNEW_47\nNEW_48\nNEW_49\nNEW_50\nNEW_51\nNEW_52\nNEW_53\nNEW_54\nNEW_55\nNEW_56\nNEW_57\nNEW_58\nNEW_59\nNEW_60\n"
+            },
+            "messageId": "msg_toolu_c11_o60e_w",
+            "request": 3
+          },
+          {
+            "text": "LONG_FILE_DONE",
+            "messageId": "msg_toolu_c11_o60e_done",
+            "request": 5
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "SHOW_LONG_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "LONG_FILE_DONE"
+            ]
+          },
+          "label": "LONG_PREVIEW",
+          "note": "Same rows as cases[3].steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "label": "LONG_RESULT",
+          "rows": {
+            "6": "❯ SHOW_LONG_FILE",
+            "10": "● Write(old.txt)",
+            "11": "  ⎿  Rejected write to old.txt",
+            "12": "       1 NEW_01",
+            "13": "       2 NEW_02",
+            "14": "       3 NEW_03",
+            "15": "       4 NEW_04",
+            "16": "       5 NEW_05",
+            "17": "       6 NEW_06",
+            "18": "       7 NEW_07",
+            "19": "       8 NEW_08",
+            "20": "       9 NEW_09",
+            "21": "      10 NEW_10",
+            "22": "     … +50 lines",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix. Row 8 matches fixtures/authorization/edit-prompt-120x40.json steps[0].rows[8]."
+        },
+        {
+          "input": {
+            "text": "LONG_NEXT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "LONG_FILE_DONE"
+            ]
+          },
+          "label": "LONG_AFTER_NEXT",
+          "rows": {
+            "24": "❯ LONG_NEXT",
+            "26": "● LONG_FILE_DONE"
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "titleRequests": [
+          1,
+          4
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0]. Request 5 replays reply 3 at messages[4].content[0] with its result at messages[5].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c11_o60e_r",
+            "type": "tool_result",
+            "content": "1\tOLD_01\n2\tOLD_02\n3\tOLD_03\n4\tOLD_04\n5\tOLD_05\n6\tOLD_06\n7\tOLD_07\n8\tOLD_08\n9\tOLD_09\n10\tOLD_10\n11\tOLD_11\n12\tOLD_12\n13\tOLD_13\n14\tOLD_14\n15\tOLD_15\n16\tOLD_16\n17\tOLD_17\n18\tOLD_18\n19\tOLD_19\n20\tOLD_20\n21\tOLD_21\n22\tOLD_22\n23\tOLD_23\n24\tOLD_24\n25\tOLD_25\n26\tOLD_26\n27\tOLD_27\n28\tOLD_28\n29\tOLD_29\n30\tOLD_30\n31\tOLD_31\n32\tOLD_32\n33\tOLD_33\n34\tOLD_34\n35\tOLD_35\n36\tOLD_36\n37\tOLD_37\n38\tOLD_38\n39\tOLD_39\n40\tOLD_40\n41\tOLD_41\n42\tOLD_42\n43\tOLD_43\n44\tOLD_44\n45\tOLD_45\n46\tOLD_46\n47\tOLD_47\n48\tOLD_48\n49\tOLD_49\n50\tOLD_50\n51\tOLD_51\n52\tOLD_52\n53\tOLD_53\n54\tOLD_54\n55\tOLD_55\n56\tOLD_56\n57\tOLD_57\n58\tOLD_58\n59\tOLD_59\n60\tOLD_60\n61\t"
+          },
+          {
+            "type": "tool_result",
+            "content": "The user doesn't want to proceed with this tool use.",
+            "is_error": true,
+            "tool_use_id": "toolu_c11_o60e_w"
+          }
+        ],
+        "afterResults": "Request 5 messages[5].content[1] holds the interruption marker of fixtures/authorization/edit-prompt-120x40.json cases[0].expect.fifthRequestAfterResults. Block 2 holds LONG_NEXT.",
+        "transcriptDecisions": {
+          "toolu_c11_o60e_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {
+          "toolu_c11_o60e_w": {
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true,
+            "toolUseResult": "User rejected tool use"
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_LONG_FILE"
+          },
+          "request 4": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_LONG_FILE"
+          },
+          "requests 2, 3, 5": {
+            "system": [
+              70,
+              57,
+              7382
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 5": 10365
+          },
+          "request 3 messages[3].content[0].content": 594,
+          "request 5 messages[5].content[0].content": 225
+        },
+        "filesAfterExit": {
+          "old.txt": "OLD_01\nOLD_02\nOLD_03\nOLD_04\nOLD_05\nOLD_06\nOLD_07\nOLD_08\nOLD_09\nOLD_10\nOLD_11\nOLD_12\nOLD_13\nOLD_14\nOLD_15\nOLD_16\nOLD_17\nOLD_18\nOLD_19\nOLD_20\nOLD_21\nOLD_22\nOLD_23\nOLD_24\nOLD_25\nOLD_26\nOLD_27\nOLD_28\nOLD_29\nOLD_30\nOLD_31\nOLD_32\nOLD_33\nOLD_34\nOLD_35\nOLD_36\nOLD_37\nOLD_38\nOLD_39\nOLD_40\nOLD_41\nOLD_42\nOLD_43\nOLD_44\nOLD_45\nOLD_46\nOLD_47\nOLD_48\nOLD_49\nOLD_50\nOLD_51\nOLD_52\nOLD_53\nOLD_54\nOLD_55\nOLD_56\nOLD_57\nOLD_58\nOLD_59\nOLD_60\n"
+        },
+        "workspaceAfterExit": [
+          "old.txt"
+        ],
+        "fileLines": {
+          "count": 60,
+          "finalLF": true,
+          "first": "OLD_01",
+          "last": "OLD_60"
+        }
+      }
+    },
+    {
+      "name": "c11-short11-nolf",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "files": {},
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c11_s11n_w",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\short.txt",
+              "content": "SHORT_01\nSHORT_02\nSHORT_03\nSHORT_04\nSHORT_05\nSHORT_06\nSHORT_07\nSHORT_08\nSHORT_09\nSHORT_10\nSHORT_11"
+            },
+            "messageId": "msg_toolu_c11_s11n_w",
+            "request": 2
+          },
+          {
+            "text": "LONG_FILE_DONE",
+            "messageId": "msg_toolu_c11_s11n_done",
+            "request": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "SHOW_LONG_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "LONG_FILE_DONE"
+            ]
+          },
+          "label": "LONG_PREVIEW",
+          "rows": {
+            "6": "❯ SHOW_LONG_FILE",
+            "8": "● Write(short.txt)",
+            "16": "{ruleFullWidth}",
+            "18": " short.txt",
+            "20": "{dashedRuleFullWidth}",
+            "21": "   1 SHORT_01",
+            "22": "   2 SHORT_02",
+            "23": "   3 SHORT_03",
+            "24": "   4 SHORT_04",
+            "25": "   5 SHORT_05",
+            "26": "   6 SHORT_06",
+            "27": "   7 SHORT_07",
+            "28": "   8 SHORT_08",
+            "29": "   9 SHORT_09",
+            "30": "  10 SHORT_10",
+            "31": "  11 SHORT_11",
+            "32": "{dashedRuleFullWidth}",
+            "33": "",
+            "34": " Do you want to create short.txt?",
+            "38": ""
+          },
+          "note": "Rows 35–37 and 39 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows. Row 17 matches fixtures/authorization/edit-write-remaining-120x40.json steps[3].rows[26]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "LONG_FILE_DONE"
+            ]
+          },
+          "label": "LONG_RESULT",
+          "rows": {
+            "9": "  ⎿  Wrote 11 lines to short.txt",
+            "10": "       1 SHORT_01",
+            "11": "       2 SHORT_02",
+            "12": "       3 SHORT_03",
+            "13": "       4 SHORT_04",
+            "14": "       5 SHORT_05",
+            "15": "       6 SHORT_06",
+            "16": "       7 SHORT_07",
+            "17": "       8 SHORT_08",
+            "18": "       9 SHORT_09",
+            "19": "      10 SHORT_10",
+            "20": "     … +1 line",
+            "22": "● LONG_FILE_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c11_s11n_w",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-default-and-accept-edits-print.json cases[1].expect.secondRequestToolResult.content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c11_s11n_w": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_LONG_FILE"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7386
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10367
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 175,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "short.txt": "SHORT_01\nSHORT_02\nSHORT_03\nSHORT_04\nSHORT_05\nSHORT_06\nSHORT_07\nSHORT_08\nSHORT_09\nSHORT_10\nSHORT_11"
+        },
+        "workspaceAfterExit": [
+          "short.txt"
+        ],
+        "fileLines": {
+          "count": 11,
+          "finalLF": false,
+          "first": "SHORT_01",
+          "last": "SHORT_11"
+        }
+      }
+    },
+    {
+      "name": "c11-short11-lf",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "files": {},
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c11_s11l_w",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\short.txt",
+              "content": "SHORT_01\nSHORT_02\nSHORT_03\nSHORT_04\nSHORT_05\nSHORT_06\nSHORT_07\nSHORT_08\nSHORT_09\nSHORT_10\nSHORT_11\n"
+            },
+            "messageId": "msg_toolu_c11_s11l_w",
+            "request": 2
+          },
+          {
+            "text": "LONG_FILE_DONE",
+            "messageId": "msg_toolu_c11_s11l_done",
+            "request": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "SHOW_LONG_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "LONG_FILE_DONE"
+            ]
+          },
+          "label": "LONG_PREVIEW",
+          "note": "Same rows as cases[5].steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "LONG_FILE_DONE"
+            ]
+          },
+          "label": "LONG_RESULT",
+          "note": "Same rows as cases[5].steps[1]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c11_s11l_w",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-default-and-accept-edits-print.json cases[1].expect.secondRequestToolResult.content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c11_s11l_w": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_LONG_FILE"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7382
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10365
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 173,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "short.txt": "SHORT_01\nSHORT_02\nSHORT_03\nSHORT_04\nSHORT_05\nSHORT_06\nSHORT_07\nSHORT_08\nSHORT_09\nSHORT_10\nSHORT_11\n"
+        },
+        "workspaceAfterExit": [
+          "short.txt"
+        ],
+        "fileLines": {
+          "count": 11,
+          "finalLF": true,
+          "first": "SHORT_01",
+          "last": "SHORT_11"
+        }
+      }
+    },
+    {
+      "name": "c11-short11-wide",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "files": {},
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c11_s11w_w",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\short.txt",
+              "content": "SHORT_01XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nSHORT_02XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nSHORT_03XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nSHORT_04XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nSHORT_05\nSHORT_06\nSHORT_07\nSHORT_08\nSHORT_09\nSHORT_10\nSHORT_11\n"
+            },
+            "messageId": "msg_toolu_c11_s11w_w",
+            "request": 2
+          },
+          {
+            "text": "LONG_FILE_DONE",
+            "messageId": "msg_toolu_c11_s11w_done",
+            "request": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "SHOW_LONG_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "LONG_FILE_DONE"
+            ]
+          },
+          "label": "LONG_PREVIEW",
+          "rows": {
+            "6": "❯ SHOW_LONG_FILE",
+            "8": "● Write(short.txt)",
+            "12": "{ruleFullWidth}",
+            "14": " short.txt",
+            "16": "{dashedRuleFullWidth}",
+            "17": "   1 SHORT_01XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "18": "     XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "19": "   2 SHORT_02XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "20": "     XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "21": "   3 SHORT_03XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "22": "     XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "23": "   4 SHORT_04XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "24": "     XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "25": "   5 SHORT_05",
+            "26": "   6 SHORT_06",
+            "27": "   7 SHORT_07",
+            "28": "   8 SHORT_08",
+            "29": "   9 SHORT_09",
+            "30": "  10 SHORT_10",
+            "31": "  11 SHORT_11",
+            "32": "{dashedRuleFullWidth}",
+            "33": "",
+            "34": " Do you want to create short.txt?",
+            "38": ""
+          },
+          "note": "Rows 35–37 and 39 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows. Row 13 matches fixtures/authorization/edit-write-remaining-120x40.json steps[3].rows[26]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "LONG_FILE_DONE"
+            ]
+          },
+          "label": "LONG_RESULT",
+          "rows": {
+            "9": "  ⎿  Wrote 11 lines to short.txt",
+            "10": "       1 SHORT_01XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "11": "         XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "12": "       2 SHORT_02XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "13": "         XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "14": "       3 SHORT_03XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "15": "         XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "16": "       4 SHORT_04XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "17": "         XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+            "18": "       5 SHORT_05",
+            "19": "       6 SHORT_06",
+            "20": "     … +5 lines",
+            "22": "● LONG_FILE_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c11_s11w_w",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-default-and-accept-edits-print.json cases[1].expect.secondRequestToolResult.content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c11_s11w_w": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 215,
+            "marker": "SHOW_LONG_FILE"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7386
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10367
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 175,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "short.txt": "SHORT_01XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nSHORT_02XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nSHORT_03XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nSHORT_04XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nSHORT_05\nSHORT_06\nSHORT_07\nSHORT_08\nSHORT_09\nSHORT_10\nSHORT_11\n"
+        },
+        "workspaceAfterExit": [
+          "short.txt"
+        ],
+        "fileLines": {
+          "count": 11,
+          "finalLF": true,
+          "first": "SHORT_01XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+          "last": "SHORT_11"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "rule": "The 60-line prompts showed lines 29 through 60. Ctrl+O exposed the waiting dialog in the transcript and a second Ctrl+O restored the preview. The accepted creation showed ten lines and an omission count. The accepted overwrite showed lines 30 through 60 without an omission row. The 11-line results showed ten visual rows, through line 6 when four lines wrapped. Escape left the creation target absent. For Escape on overwrite see fixtures/authorization/edit-write-remaining-120x40.json $.steps[1].note.",
+    "titleRequest": "The numbered title requests match fixtures/terminal/title-model-120x40.json expected.titleRequest for roles, system lengths and format. Title requests consume no queued reply. Replay uses ok. The markers in textLengths identify the prompt included. After Escape the second title request still contains SHOW_LONG_FILE. The main request carries LONG_NEXT.",
+    "request": "The first main request carries the prompt in messages[0].content[1]. toolResults lists each result once at its first appearance. Successful results omit is_error.",
+    "toolsOffered": "All main requests match fixtures/authorization/plan-mode-questions-120x40.json provider.tools.",
+    "inputTypes": "See fixtures/background/shell-no-output-and-stop-120x40.json expected.tools[3].inputTypes for Edit, [7] for Read and [14] for Write.",
+    "descriptionLengths": "All main requests use fixtures/authorization/subagent-bash-prompt-120x40.json expected.descriptionLengths.",
+    "transcriptNote": "transcriptDecisions gives permissionDecision by tool_use_id in user records. transcript lists toolResultFileRefusal, toolDenialKind and toolDenialBeforeRun where present. Unlisted decision and denial fields are absent.",
+    "loopbackOnly": "The connection samples recorded no non-loopback endpoint.",
+    "processesLeft": "Every launch recorded an empty leftoverProcesses list."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, its model identifiers and the provider environment names identify the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Absolute paths use backslashes.",
+    "{dummyKey} replaces the disposable credential, {mockPort} the loopback port and {sshStub} the guarded SSH command. {dummyGuid} replaces WT_SESSION.",
+    "Each queued reply represents a six-event script in order. Request numbers start at 1. Message and block indices start at 0. Ignore cache_control. Lengths count Unicode characters before substitutions. system lists system[i].text lengths.",
+    "Only listed fields are compared. filesAfterExit gives UTF-8 bytes as text. Null means absent.",
+    "Compare listed settled rows and references from row zero. Omit unchanged rows, header, clocks and activity lines. Preserve U+00A0. Composer rows 36–38 use fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows with U+00A0 after ❯. The agents suffix is the one at start. {ruleFullWidth} and {dashedRuleFullWidth} are 120 copies of ─ and ╌ respectively.",
+    "For each rejection, toolResults keeps the first sentence. The corresponding request, message and block in textLengths count all 225 characters, including the omitted 173 characters after that sentence."
+  ],
+  "coverage": "One run per variant (8 total) inside a command sandbox. No repeat runs to compare. The two narrow 11-line previews and summaries agreed with and without final LF. Only the 60-line cases included Escape. Only creation included Ctrl+O. The wide case ended in LF."
+}
