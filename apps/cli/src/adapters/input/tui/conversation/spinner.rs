@@ -81,6 +81,140 @@ pub(super) fn look(settings: &Map<String, Value>, btw_uses: u64, seed: u64) -> L
     }
 }
 
+/// The reference picks a tip between Turns. Its history already reflects that pick
+/// after the first reply, even when only the /btw hint was visible.
+pub(super) fn record_pick(workspace: Option<&Path>) -> std::io::Result<()> {
+    use std::sync::OnceLock;
+
+    static START: OnceLock<u64> = OnceLock::new();
+    let Some(path) = profile::state_file() else {
+        return Ok(());
+    };
+    let settings = settings::spinner_settings(workspace);
+    if settings.get("spinnerTipsEnabled") == Some(&Value::Bool(false)) {
+        return Ok(());
+    }
+    let tips = settings.get("spinnerTipsOverride").unwrap_or(&Value::Null);
+    let candidates = candidates(tips);
+    profile::update_object(&path, |state| {
+        let start = *START.get_or_init(|| {
+            let n = state
+                .get("numStartups")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            state.insert("numStartups".into(), n.saturating_add(1).into());
+            n.saturating_add(1)
+        });
+        let last = |id: &str| {
+            state
+                .get("tipsHistory")
+                .and_then(|history| history[id].as_u64())
+        };
+        let selected = candidates
+            .iter()
+            .rev()
+            .filter_map(|tip| {
+                if tip.id == "new-user-warmup" && start >= 10 {
+                    return None;
+                }
+                let ago = last(&tip.id).map_or(u64::MAX, |n| start.saturating_sub(n));
+                (ago >= tip.cooldown).then_some(((ago, tip.priority), &tip.id))
+            })
+            .max_by_key(|(rank, _)| *rank);
+        let Some((_, id)) = selected else { return };
+        if last(id) == Some(start) {
+            return;
+        }
+        let history = state
+            .entry("tipsHistory")
+            .or_insert_with(|| serde_json::json!({}));
+        if !history.is_object() {
+            return;
+        }
+        history[id] = start.into();
+        let counts = state
+            .entry("tipLifetimeShownCounts")
+            .or_insert_with(|| serde_json::json!({}));
+        if counts.is_object() {
+            counts[id] = counts[id].as_u64().unwrap_or(0).saturating_add(1).into();
+        }
+    })?;
+    Ok(())
+}
+
+struct Candidate {
+    id: String,
+    cooldown: u64,
+    priority: i64,
+}
+
+fn candidates(tips: &Value) -> Vec<Candidate> {
+    let mut entries = Vec::new();
+    if tips["excludeDefault"] != true {
+        entries.push(Candidate {
+            id: "new-user-warmup".into(),
+            cooldown: 3,
+            priority: 2,
+        });
+    }
+    let mut add = |tip: &Value, fallback: String| {
+        let id = if let Some(text) = tip.as_str() {
+            if text.trim().is_empty() {
+                return;
+            }
+            fallback
+        } else {
+            let Some(id) = tip["id"].as_str() else { return };
+            if !(1..=64).contains(&id.len())
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                || tip["text"].as_str().is_none_or(|s| s.trim().is_empty())
+            {
+                return;
+            }
+            format!("org-tip:{id}")
+        };
+        if !entries.iter().any(|entry| entry.id == id) {
+            entries.push(Candidate {
+                id,
+                cooldown: tip["cooldownSessions"].as_u64().unwrap_or(0).min(1000),
+                priority: tip["priority"].as_i64().unwrap_or(0).clamp(-10, 10),
+            });
+        }
+    };
+    if let Some(inline) = tips["tips"].as_array() {
+        for (i, tip) in inline.iter().enumerate() {
+            add(tip, format!("custom-tip-{i}"));
+        }
+    }
+    if let Some(path) = tips["tipsFile"].as_str() {
+        static FILE: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+        let file = FILE.get_or_init(|| read_file(path).unwrap_or_default());
+        for (i, tip) in file.iter().enumerate() {
+            add(tip, format!("org-tip:file:{i}"));
+        }
+    }
+    entries
+}
+
+fn read_file(path: &str) -> Option<Vec<Value>> {
+    let path = match path.strip_prefix("~/") {
+        Some(rest) => profile::home_dir()?.join(rest),
+        None => Path::new(path).to_owned(),
+    };
+    let name = path.to_string_lossy();
+    if !path.is_absolute() || name.starts_with(r"\\") || name.starts_with("//") {
+        return None;
+    }
+    let metadata = path.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > 262144 {
+        return None;
+    }
+    let data: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    data.get("tips").unwrap_or(&data).as_array().cloned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

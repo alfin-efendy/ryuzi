@@ -422,6 +422,15 @@ impl Conversation {
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
         self.running = None;
+        if matches!(ended, Ok(Some(_))) && !stopped {
+            if let Some(places) = &self.places {
+                if let Err(error) = spinner::record_pick(places.root()) {
+                    transcript.push(Entry::Notice(format!(
+                        "Could not save tip history: {error}"
+                    )));
+                }
+            }
+        }
         if let Some(outgoing) = launched {
             self.launch_agents(outgoing, transcript);
         }

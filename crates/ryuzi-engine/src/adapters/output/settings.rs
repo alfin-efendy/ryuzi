@@ -694,11 +694,26 @@ pub fn spinner_settings(workspace: Option<&Path>) -> Map<String, Value> {
 
 fn spinner_settings_in(files: &[Option<PathBuf>]) -> Map<String, Value> {
     let mut found = Map::new();
-    for settings in files
-        .iter()
-        .flatten()
-        .filter_map(|file| serde_json::from_slice::<Value>(&fs::read(file).ok()?).ok())
-    {
+    for (index, file) in files.iter().enumerate() {
+        let Some(mut settings) = file
+            .as_ref()
+            .and_then(|file| serde_json::from_slice::<Value>(&fs::read(file).ok()?).ok())
+        else {
+            continue;
+        };
+        // Only plain string tips are read from a project. A project cannot name a file.
+        if index == 0 {
+            if let Some(tips) = settings
+                .get_mut("spinnerTipsOverride")
+                .and_then(Value::as_object_mut)
+            {
+                tips.remove("tipsFile");
+                tips.remove("label");
+                if let Some(entries) = tips.get_mut("tips").and_then(Value::as_array_mut) {
+                    entries.retain(Value::is_string);
+                }
+            }
+        }
         for key in ["spinnerVerbs", "spinnerTipsEnabled", "spinnerTipsOverride"] {
             if let Some(value) = settings.get(key) {
                 found.entry(key).or_insert_with(|| value.clone());

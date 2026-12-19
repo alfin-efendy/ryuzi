@@ -623,4 +623,12 @@ fn spinner_settings(name: &str) {
         );
     }
     assert_ended(&capture, "final", usize::MAX, name);
+    let state = probe.global_state();
+    for key in ["tipsHistory", "tipLifetimeShownCounts"] {
+        assert_eq!(
+            state.get(key).unwrap_or(&Json::Null),
+            &variant["globalStateAfter"]["r1"][key],
+            "{name}: {key} after exit"
+        );
+    }
 }
