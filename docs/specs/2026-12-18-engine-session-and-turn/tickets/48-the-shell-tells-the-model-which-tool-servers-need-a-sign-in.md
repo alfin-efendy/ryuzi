@@ -2,7 +2,7 @@
 id: engine-session-and-turn/48
 type: story
 title: "The shell offers the sign-in tools of tool servers that need a sign-in"
-status: ready-for-agent
+status: done
 blocked_by: [52]
 covers: [R20, SC1, SC2, SC4, R21, R22]
 areas: [engine/session-assembly, engine/chat-context, shell/turn/tool-server-discovery]
@@ -69,4 +69,4 @@ Out of scope: print mode's text; a sign-in step inside a Turn (D24); the `/mcp` 
 
 ## Open questions
 
-None.
+None. AC5 is open: f11-peer-and-control-protocols/20 (registration, authorization request, callback and token) was not on this ticket's base, so AC1 to AC4 and AC6 landed and AC5 follows that ticket (orchestrator ruling, 2026-12-19, in the run ledger). Until then a call to either sign-in tool fails plainly (`tools.rs` test of the shell sign-in call).
