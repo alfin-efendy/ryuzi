@@ -73,8 +73,7 @@ fn after_shell(capture: &Capture) -> Vec<String> {
 /// The classic frame that /tui fullscreen leaves on the main screen, still there after the
 /// fullscreen renderer exits: the header and two blank rows, the command echoed after '❯' and an
 /// ordinary space as the fixture's `afterExit` text writes it, a blank row, the comparator's
-/// spinner row (not compared: the comparator relaunches itself there, Ryuzi switches in its own
-/// process), a blank row and the emptied composer, its drawn cursor in column 2. The cursor is in
+/// spinner row, a blank row and the busy composer, its drawn cursor in column 2. The cursor is in
 /// column 0 of the row below the footer, with a blank row below it, as the comparator's relaunch
 /// leaves it (evidence 325ce115 exit/e1 and e2 launch 6, and 2d8c94ed). Returns the screen row of
 /// the emptied prompt.
@@ -95,21 +94,18 @@ fn assert_switched_from_classic(
         .map(|(_, text)| text)
         .collect();
     expected.extend([String::new(), String::new(), echo, String::new()]);
-    let spinner = expected.len();
     expected.extend([
-        String::new(),
+        "· Working…".into(),
         String::new(),
         rule(),
         "❯\u{a0}".into(),
         rule(),
     ]);
-    expected.push(common::shell::DEFAULT_FOOTER.into());
+    expected.push("  ⏸ manual mode on · esc to interrupt".into());
     let rows = after_shell(capture);
     assert_eq!(rows.len(), expected.len(), "{context}: {rows:?}");
     for (index, (got, want)) in rows.iter().zip(&expected).enumerate() {
-        if index != spinner {
-            assert_eq!(got, want, "{context}: row {index} after the shell lines");
-        }
+        assert_eq!(got, want, "{context}: row {index} after the shell lines");
     }
     let after = capture.screen("exit");
     let prompt = (0..SIZE.1)
@@ -746,6 +742,8 @@ const TARGET: &str = "CONSOLE_MODE_TARGET";
 const LABEL: &str = "CONSOLE_MODE_LABEL";
 /// The milliseconds after which the wrapper kills the program, when set.
 const KILL: &str = "CONSOLE_MODE_KILL_MS";
+/// Stop after the wrapper's own output so the test harness cannot move the cursor.
+const KEEP_SCREEN: &str = "CONSOLE_MODE_KEEP_SCREEN";
 
 /// The wrapper's report: the modes before and after, each sampled change and the exit code.
 struct Report {
@@ -1030,7 +1028,7 @@ fn console_modes_around_an_interactive_launch() {
 
 /// console-mode-classic-80x24.json: the classic renderer's console modes and exit status under
 /// the wrapper, and the screen each exit leaves. Ryuzi does not draw the comparator's auto-mode
-/// notice (ADR 0018), which takes rows 5-9 at 80 columns and the blank row after them, nor the
+/// notice, which takes rows 5-9 at 80 columns, nor the
 /// effort indicator, which waits for a Model.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
@@ -1072,6 +1070,7 @@ fn console_modes_in_the_classic_renderer() {
                 (REPORT, report.to_string_lossy().into_owned()),
                 (TARGET, env!("CARGO_BIN_EXE_ryuzi").to_owned()),
                 (LABEL, exit.to_owned()),
+                (KEEP_SCREEN, "1".into()),
             ],
         );
         let context = format!("classic, exit by {exit}");
@@ -1106,13 +1105,28 @@ fn console_modes_in_the_classic_renderer() {
             eprintln!("{context}: the sampler did not see the 0x0007 step");
         }
 
-        // The wrapper runs under the test harness, whose own lines follow the wrapper's, so the
-        // screen is compared through the main screen's lines from the wrapper's first line.
+        // The missing auto-mode notice moves the Ctrl+C cursor up five rows. The /exit menu
+        // fills the available rows, so the wrapper still ends at the bottom of the screen.
         let screen = capture.screen("exit");
         let member =
             &fixture["expected"]["screenAfterExit"][if exit == "ctrlc" { "ctrlC" } else { "exit" }];
         assert_eq!(screen["buffer"].str(), member["buffer"].str(), "{context}");
         assert_restored(screen, &context);
+        let cursor = &member["cursor"];
+        let row = cursor["row"].integer() - if exit == "ctrlc" { 5 } else { 0 };
+        let written = capture.output_after(if exit == "ctrlc" { "ctrl-c" } else { "enter" });
+        assert!(
+            contains(written, "\x1b[?1016l"),
+            "{context}: mode 1016 reset"
+        );
+        assert_eq!(
+            (
+                screen["cursor"]["row"].integer(),
+                screen["cursor"]["col"].integer()
+            ),
+            (row, cursor["column"].integer()),
+            "{context}: final cursor"
+        );
         let rows = &member["rows"];
         // A fixture row with Ryuzi's identity, without the effort indicator, with the prompt's
         // U+00A0 written as a space, as the transcript below is.
@@ -1243,6 +1257,7 @@ fn interactive_console_mode_wrapper() {
         .env_remove(TARGET)
         .env_remove(LABEL)
         .env_remove(KILL)
+        .env_remove(KEEP_SCREEN)
         .spawn()
         .expect("run the wrapped program on the console");
     // A forced kill: TerminateProcess with exit code 1, as console-mode-ctrld-and-kill-80x24.json
@@ -1264,6 +1279,10 @@ fn interactive_console_mode_wrapper() {
     text.push_str(&format!("after {input_after} {output_after}\n"));
     text.push_str(&format!("exit {}\n", status.code().unwrap_or(-1)));
     fs::write(report, text).unwrap();
+    if env::var_os(KEEP_SCREEN).is_some() {
+        // Only the isolated wrapper runs here. Its two final println! calls end in newlines.
+        std::process::exit(0);
+    }
 }
 
 fn mode_of(console: &fs::File) -> u32 {

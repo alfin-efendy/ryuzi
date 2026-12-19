@@ -1500,7 +1500,9 @@ impl Shell<'_> {
                 // reset there and set again below the frame
                 // (fixtures/terminal/kept-classic-frame-after-tui.json).
                 let (width, height) = size()?;
-                let (_, frame) = self.frame(drawing.message, width, height);
+                let (_, mut frame) = self.frame(drawing.message, width, height);
+                frame.spinner = Some("· Working…".into());
+                frame.footer = self.mode_footer(width, true);
                 let rows = view::classic_frame(width, height, &frame);
                 rewrite_inline(&mut drawn, &view::echo(command), &rows)?;
                 console.reset_modes()?;
@@ -1637,7 +1639,7 @@ impl Shell<'_> {
                 .composer
                 .footer()
                 .map(str::to_owned)
-                .or_else(|| self.mode_footer(width))
+                .or_else(|| self.mode_footer(width, false))
                 .or_else(|| self.interrupt_hint().map(str::to_owned)),
             shortcuts: self.composer.shortcuts,
             model: self.conversation.model_label(),
@@ -1698,10 +1700,11 @@ impl Shell<'_> {
     /// (fixtures/authorization/mode-cycle-no-auto-120x40.json,
     /// settings/permission-default-mode-and-bypass-120x40.json,
     /// terminal/classic-stream-and-esc-120x40.json).
-    fn mode_footer(&self, width: usize) -> Option<String> {
+    fn mode_footer(&self, width: usize, switching: bool) -> Option<String> {
         let empty = self.composer.draft().is_empty();
-        let busy = self.conversation.busy() && empty;
+        let busy = (switching || self.conversation.busy()) && empty;
         let footer = match (self.conversation.mode(), busy) {
+            (Mode::Default, true) if switching => "  ⏸ manual mode on · esc to interrupt",
             (Mode::Default, _) => return Some(self.conversation.shell_footer(empty, width)),
             (Mode::BypassPermissions, false) => "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
             (Mode::BypassPermissions, true) => {

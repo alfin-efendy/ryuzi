@@ -62,6 +62,11 @@ pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
 /// the boot record is read and tidied; when the settings ask for the fullscreen renderer and a
 /// fullscreen start failed, this launch uses the classic one and says why on stderr.
 fn start_renderer() -> (Renderer, Boot) {
+    // These renderer switches leave the buffer, rows and modes unchanged in the recorded
+    // launches, including the 60-line reply (renderer-variables-120x40.json, cases e).
+    let _ = env::var_os("RYUZI_NEW_RENDERER");
+    let _ = env::var_os("RYUZI_DISABLE_VIRTUAL_SCROLL");
+    let _ = env::var_os("RYUZI_ALT_SCREEN_FULL_REPAINT");
     let disable_alternate_screen = env::var("RYUZI_DISABLE_ALTERNATE_SCREEN").ok();
     let no_flicker = env::var("RYUZI_NO_FLICKER").ok();
     let chosen = renderer::by_environment(&Variables {

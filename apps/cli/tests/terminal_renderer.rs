@@ -8,8 +8,8 @@
 //!
 //! A fixture's rows become Ryuzi's by these rules: the comparator's auto-mode notice ('▎' rows)
 //! is not drawn and its label row is blank until M2 (ADR 0018), so the classic rows below the
-//! notice move up by its rows; the probe has no Model whose effort is shown, so the effort
-//! indicator '◐ medium · /effort' is not drawn; the footer's left text is Ryuzi's for its default
+//! notice move up by its rows; the effort indicator appears only for a configured Model;
+//! the footer's left text is Ryuzi's for its default
 //! permission mode (authorization/mode-cycle-no-auto-120x40.json); a hint keeps its place at the
 //! right end of its row, two cells before the edge.
 //!
@@ -33,12 +33,12 @@ use common::shell::{
 
 const SIZE: (usize, usize) = (120, 40);
 const PROMPT: &str = "❯\u{a0}";
-const MODEL: &str = "claude-sonnet-4-6";
+const MODEL: &str = "claude-opus-5-5";
 /// The comparator's footer left texts in its default auto mode, and Ryuzi's in their place.
 const FOOTERS: [(&str, &str); 3] = [
     (
         "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents",
-        DEFAULT_FOOTER,
+        "  ⏸ manual mode on · esc to interrupt",
     ),
     (
         "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents",
@@ -349,10 +349,32 @@ fn the_renderer_variables_and_the_tui_setting() {
         let screen = capture.screen(label);
         let buffer = launch["buffer"].str();
         assert_eq!(screen["buffer"].str(), buffer, "{context}: buffer");
-        if !reply {
-            let expected = frame(&launch["rows"], buffer, SIZE.0, &shown);
-            assert_screen(screen, &expected, &context);
+        let mut expected = frame(&launch["rows"], buffer, SIZE.0, &shown);
+        if reply {
+            // The two reply launches use the recorded Model and show its effort indicator.
+            let effort = launch["rows"]["35"]
+                .str()
+                .strip_prefix("{padTo100}")
+                .unwrap();
+            expected.push((35, ending_at(effort, SIZE.0 - 2)));
+            let (at, completion) = expected
+                .iter_mut()
+                .find(|(_, text)| text.contains("{spinnerVerb}"))
+                .expect("the reply's completion row");
+            let actual = row(screen, *at);
+            let (verb, clock) = actual
+                .strip_prefix("✻ ")
+                .and_then(|text| text.split_once(" for 0s · done "))
+                .unwrap_or_else(|| panic!("{context}: completion {actual:?}"));
+            assert!(
+                !verb.is_empty() && clock.contains(':'),
+                "{context}: {actual}"
+            );
+            *completion = completion
+                .replace("{spinnerVerb}", verb)
+                .replace("{clockTime}", clock);
         }
+        assert_screen(screen, &expected, &context);
         let notice = match buffer {
             "main" => 4,
             _ => 0,
@@ -483,6 +505,64 @@ fn classic_probe() -> (Probe, std::path::PathBuf) {
     (probe, workspace)
 }
 
+/// The bare /tui reports the running renderer, even when a variable overrides the setting.
+/// The reference's local /tui handler (chunk-7efwbsvy.js) returns the usage on the same line.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn tui_reports_the_running_renderer_even_when_the_setting_differs() {
+    for (value, renderer, buffer) in [("0", "classic", "main"), ("1", "fullscreen", "alternate")] {
+        let (probe, workspace) = classic_probe();
+        let steps = [
+            composer(),
+            text("command", "/tui"),
+            keys("enter", &["Enter"]),
+            keys("ctrl-c-1", &["Ctrl+C"]),
+            keys("ctrl-c-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ];
+        let capture = probe.launch_with(
+            &[],
+            &workspace,
+            SIZE,
+            &steps,
+            &[("RYUZI_NO_FLICKER", value.to_owned())],
+        );
+        let screen = capture.screen("enter");
+        assert_eq!(screen["buffer"].str(), buffer);
+        let message =
+            format!("  ⎿  Current renderer: {renderer}. Usage: /tui <classic|fullscreen>");
+        assert!(rows_of(screen).contains(&message), "missing {message:?}");
+        assert_eq!(probe.settings(), Json::parse(CLASSIC));
+        assert_eq!(capture.exit_code(), 0);
+    }
+}
+
+/// The classic case of tui-noops-120x40.json complements the two fullscreen cases.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn tui_classic_in_the_classic_composer() {
+    let fixture = common::fixture("terminal/tui-noops-120x40.json");
+    let case = &fixture["expected"]["cases"]["tui-noop-cl"];
+    let (probe, workspace) = classic_probe();
+    let steps = [
+        composer(),
+        text("command", "/tui classic"),
+        keys("enter", &["Enter"]),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let capture = probe.launch(&workspace, SIZE, &steps);
+    let screen = capture.screen("enter");
+    assert_eq!(screen["buffer"], case["buffer"]);
+    let rows = rows_of(screen);
+    for (at, text) in frame(&case["rows"], "main", SIZE.0, "") {
+        assert_eq!(rows[at - 4], text.replace('\u{a0}', " ").trim_end());
+    }
+    assert_eq!(probe.settings(), Json::parse(CLASSIC));
+    assert_eq!(capture.exit_code(), 0);
+}
+
 /// lone-esc-hold-classic-120x40.json: the frame, the composer with a draft and the Ctrl+C window.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
@@ -608,14 +688,15 @@ fn classic_draft_rows(screen: &Json) -> (usize, String, String) {
 
 /// esc-key-pairs-classic-120x40.json: Esc and a second key, written within the hold or after it,
 /// in the classic renderer. Rows are compared relative to the frame, as the transcript above it
-/// grows. meta-p opens the model picker, which waits for the Active Model, and the submitted
-/// draft waits for a Model (ADR 0018): for those two only the draft and hint are compared.
+/// grows. The Model picker itself belongs to Model selection. For meta-p, compare the draft
+/// and absence of a clear hint.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn esc_pairs_in_the_classic_renderer() {
     let fixture = common::fixture("terminal/esc-key-pairs-classic-120x40.json");
     let outcomes = &fixture["expected"]["outcomes"];
     let (probe, workspace) = classic_probe();
+    let mock = MockProvider::start(&probe.dir("mock"), "ok");
     let joinable = [
         ("b", "b"),
         ("f", "f"),
@@ -644,7 +725,12 @@ fn esc_pairs_in_the_classic_renderer() {
         ]);
     }
     steps.extend(exit_by_ctrl_c_twice());
-    let capture = probe.launch(&workspace, SIZE, &steps);
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.to_owned()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    mock.finish();
     let footer_left = FOOTERS[2].0;
     let footer = |text: &str| ours(&text.replace("{footerLeft}", footer_left), SIZE.0, "").unwrap();
     for (label, name, key, _) in &trials {
@@ -677,9 +763,22 @@ fn esc_pairs_in_the_classic_renderer() {
             want_draft.trim_end(),
             "{context}: the draft"
         );
+        if let Some(transcript) = outcome.get("transcript") {
+            let rows = rows_of(screen);
+            let expected = transcript.strings();
+            let echo = rows
+                .iter()
+                .position(|text| text == &expected[0])
+                .unwrap_or_else(|| panic!("{context}: missing echo before row {draft_row}"));
+            assert_eq!(rows[echo..echo + 4], expected[..4], "{context}: reply");
+            let completion = &rows[echo + 4];
+            assert!(
+                completion.starts_with("✻ Worked for 0s · done "),
+                "{context}: {completion}"
+            );
+        }
         match outcome.get("footer") {
-            // Escape, then Enter on a draft that is not a command: submitting waits for M2, and
-            // the emptied composer's footer keeps Ryuzi's own left text; the hint is compared.
+            // After a submission the emptied composer has Ryuzi's own footer on the left.
             Some(text) if *name == "enter" => {
                 let hint = &footer(text.str())[DRAFT_FOOTER.len()..];
                 assert!(
@@ -721,9 +820,8 @@ fn position(bytes: &[u8], text: &str) -> Option<usize> {
 
 /// kept-classic-frame-after-tui.json, `switch` and `fullscreen`: /tui fullscreen in the classic
 /// composer resets the input modes as an exit does, sets them again below the kept frame, enters
-/// the alternate screen with the fullscreen renderer's frame and saves the choice. The fullscreen
-/// frame's rows 6-9 are the tips of mouse selection, which Ryuzi does not have (R22, ticket 27),
-/// and rows 12-16 the auto-mode notice (ADR 0018): they are not drawn.
+/// the alternate screen with the fullscreen renderer's frame and saves the choice. Rows 12-16
+/// describe the comparator's auto mode, which this manual-mode launch does not use.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn tui_fullscreen_from_the_classic_composer() {
@@ -749,6 +847,21 @@ fn tui_fullscreen_from_the_classic_composer() {
     // The modes written: the exit's resets, then the shell's modes again, then the alternate
     // screen with the mouse modes.
     let written = capture.output_after("enter");
+    let kept = capture.screen("exit");
+    let prompt = expected["keptFrame"]["top"]["drawnCursor"]["row"].integer() as usize - 4;
+    let spinner = row(kept, prompt - 3);
+    let top = &expected["keptFrame"]["top"]["rows"];
+    assert_eq!(row(kept, prompt - 5), top["9"].str(), "{context}: echo");
+    assert_eq!(
+        row(kept, prompt + 2),
+        ours(top["16"].str(), SIZE.0, &shown).unwrap(),
+        "{context}: busy footer"
+    );
+    assert!(
+        spinner.ends_with('…') && spinner.contains(' '),
+        "{context}: spinner {spinner:?}"
+    );
+    assert_drawn_cursor(kept, prompt, 2, context);
     let reset = [
         "\x1b[?1006l",
         "\x1b[?1003l",
@@ -758,6 +871,7 @@ fn tui_fullscreen_from_the_classic_composer() {
         "\x1b[<u",
         "\x1b[?2031l",
         "\x1b[?2004l",
+        "\x1b[?1016l",
     ];
     let set = ["\x1b[?2004h", "\x1b[?2031h", "\x1b[>5u", "\x1b[>4;2m"];
     let alternate = position(written, "\x1b[?1049h").expect("the alternate screen");
@@ -789,7 +903,7 @@ fn tui_fullscreen_from_the_classic_composer() {
         .iter()
         .filter(|(index, _)| {
             let index: usize = index.parse().unwrap();
-            !(6..=9).contains(&index) && !(12..=16).contains(&index)
+            !(12..=16).contains(&index)
         })
         .cloned()
         .collect();

@@ -1001,7 +1001,11 @@ pub const DETAILED_FOOTER: &str = "  Showing detailed transcript · ctrl+o to to
 
 /// The message under the header after /tui fullscreen.
 pub const FULLSCREEN_ON: &str =
-    "  ✔ Using flicker-free rendering · if you want to go back, use /tui classic";
+    "  ✔ Using flicker-free rendering · if you want to go back, use /tui classic
+    · Click to move your cursor in the text input
+    · Click to expand collapsed tool results
+    · By default, text auto-copies when you select it (/config to change)
+    · Hold Shift while selecting to use your terminal's native copy instead";
 /// The message under the header after /tui classic.
 pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 
@@ -1220,7 +1224,9 @@ impl Frame<'_> {
         let mut above = vec![String::new()];
         above.extend(header(width, self.workspace, self.model.as_deref()));
         above.push(String::new());
-        above.extend(self.message.map(String::from));
+        if let Some(message) = self.message {
+            above.extend(message.lines().map(String::from));
+        }
         above.extend(info_rows(self.info.as_deref(), width));
         above.extend(startup_rows(self.startup.as_deref(), width));
         let mut prompts = Vec::new();
@@ -1390,17 +1396,9 @@ pub fn classic_header(
     rows
 }
 
-/// The rows a command submitted in the classic renderer leaves above its composer: the command
-/// after '❯' and an ordinary space, a blank row, the row of the comparator's spinner and a blank
-/// row (fixtures/terminal/exit-paths.json). The comparator's spinner runs there while it relaunches
-/// itself for /tui fullscreen; Ryuzi switches in its own process, so the row stays blank.
-pub fn echo(command: &str) -> [String; 4] {
-    [
-        format!("❯ {command}"),
-        String::new(),
-        String::new(),
-        String::new(),
-    ]
+/// The command and blank row above the busy classic frame at the switch.
+pub fn echo(command: &str) -> [String; 2] {
+    [format!("❯ {command}"), String::new()]
 }
 
 /// The classic renderer's frame on a screen `width` columns wide and `height` rows high, drawn
@@ -2686,7 +2684,7 @@ pub(super) mod tests {
     fn a_submitted_command_is_echoed_after_an_ordinary_space() {
         assert_eq!(
             echo("/tui fullscreen"),
-            ["❯ /tui fullscreen", "", "", ""].map(String::from)
+            ["❯ /tui fullscreen", ""].map(String::from)
         );
     }
 
