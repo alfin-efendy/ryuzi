@@ -15,7 +15,10 @@ use super::terminal::Console;
 use super::theme::Theme;
 use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
-use super::{memory, permissions, quit, resume, terminal, Boot, Ending, EnvironmentKey, Launched};
+use super::{
+    memory, permissions, quit, resume, terminal, terminal_setup, Boot, Ending, EnvironmentKey,
+    Launched,
+};
 use crate::adapters::input::session as sessions;
 use crate::adapters::input::{cli, combos, print, selection};
 use crate::adapters::output::assembly as assembly_files;
@@ -603,6 +606,7 @@ pub(super) fn session<P: Profile>(
     }
     composer.set_mcp_configured(has_mcp);
     composer.set_renderer(renderer);
+    composer.set_terminal_setup(terminal_setup::description_here());
     if let Some(text) = &launch.prefill {
         composer.prefill(text, Instant::now());
     }

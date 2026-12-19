@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/37
 type: story
 title: "/terminal-setup installs the newline binding and the terminal is identified"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R63, R64]
 areas: [terminal/setup-and-identification]

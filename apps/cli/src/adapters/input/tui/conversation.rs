@@ -195,6 +195,8 @@ pub struct Conversation {
     pub(super) restored_prompt: Option<String>,
     pub(super) blocked_draft: Option<Draft>,
     pub(super) summary_notice: Option<&'static str>,
+    /// The answer to the fullscreen offer, until the shell acts on it.
+    pub(super) offer_answer: Option<super::fullscreen_offer::Answer>,
     pub(super) previous: Option<String>,
     pub(super) resume: Option<String>,
     approved_command: Option<Invocation>,
@@ -1079,6 +1081,8 @@ struct Submission {
 enum Panel {
     Background(super::background_panel::Panel),
     BackgroundExit(super::background_exit::Dialog),
+    /// The offer of a trial of the fullscreen renderer.
+    Offer(super::fullscreen_offer::Offer),
     Status {
         panel: Box<status::Panel>,
         plans: Vec<PlanUsage>,
@@ -1680,6 +1684,7 @@ impl Conversation {
             restored_prompt: None,
             blocked_draft: None,
             summary_notice: None,
+            offer_answer: None,
             previous: None,
             resume: None,
             approved_command: None,
@@ -2218,6 +2223,18 @@ impl Conversation {
         }
     }
 
+    /// Opens the offer of a trial of the fullscreen renderer in the composer's place.
+    pub(super) fn offer_fullscreen(&mut self) {
+        self.panel = Some(Panel::Offer(Default::default()));
+    }
+
+    pub(super) fn fullscreen_offer(&mut self) -> Option<&mut super::fullscreen_offer::Offer> {
+        match &mut self.panel {
+            Some(Panel::Offer(offer)) => Some(offer),
+            _ => None,
+        }
+    }
+
     pub(super) fn background_exit_open(&self) -> bool {
         matches!(self.panel, Some(Panel::BackgroundExit(_)))
     }
@@ -2442,6 +2459,11 @@ impl Conversation {
     /// When the shell next looks for a running Turn's events, or for the end of a background
     /// command that runs, or for a queued notification to start its Turn.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        if let Some(Panel::Offer(offer)) = &self.panel {
+            if let Some(until) = offer.cancel_until {
+                return Some(until.min(now + POLL));
+            }
+        }
         if let Some(Panel::Plan(dialog)) = &self.panel {
             if let Some(until) = dialog.editor_deadline().filter(|until| *until > now) {
                 return Some(until.min(now + POLL));

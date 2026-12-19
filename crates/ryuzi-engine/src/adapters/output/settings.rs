@@ -31,6 +31,24 @@ pub fn user_renderer() -> Renderer {
     renderer(tui.as_deref())
 }
 
+/// Check for an explicit choice in the very object being edited. Only a successful write
+/// completes the offer (chunk-y7wnvg18.js, wOl).
+pub fn save_renderer_trial(fullscreen: bool) -> io::Result<bool> {
+    let Some(file) = user_settings_file() else {
+        return Ok(false);
+    };
+    let mut saved = false;
+    change(&file, |settings| {
+        saved =
+            crate::domain::renderer::keeps_trial(true, fullscreen, settings.contains_key("tui"));
+        if saved {
+            set_tui(settings, Renderer::Fullscreen);
+        }
+        Ok(saved)
+    })?;
+    Ok(saved)
+}
+
 fn renderer(tui: Option<&str>) -> Renderer {
     match tui {
         Some("default") => Renderer::Classic,

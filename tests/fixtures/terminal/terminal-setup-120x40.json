@@ -1,0 +1,5377 @@
+{
+ "case": "terminal-setup-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "5f0c2e37-9a41-4d6b-8e2f-37a1c0d5e902",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows, then 80 x 24 after a resize step",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "resizedTo": {
+  "columns": 80,
+  "rows": 24
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "conditions": [
+  "One interactive launch per case with a fresh run folder <run> that is HOME and USERPROFILE; APPDATA is <run>\\AppData\\Roaming and LOCALAPPDATA <run>\\AppData\\Local; the profile <run>\\profile is CLAUDE_CONFIG_DIR; the trusted workspace is <run>\\ws. The harness seeds <run>\\profile\\.claude.json with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved and hasTrustDialogAccepted for the workspace, and <run>\\profile\\settings.json with {\"theme\":\"auto\"}.",
+  "The harness inherits no environment variables. Its own terminal variable WT_SESSION is removed unless the case sets it; each case then sets the variables its table row names. No other terminal variable (TERM, TERM_PROGRAM, MSYSTEM, SESSIONNAME and the rest of the identity's list) is set.",
+  "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. ANTHROPIC_API_KEY is a dummy key and ANTHROPIC_BASE_URL a loopback mock Provider, which received no request in any case. HTTPS_PROXY and HTTP_PROXY name a closed loopback port. PATH holds the Windows system folders and PowerShell only.",
+  "The terminal answers no query: the harness offers no reply to the kitty keyboard query or any other.",
+  "Steps of every case: wait up to 90000 ms for the composer, 1500 ms, snapshot 'start'; type '/terminal-setup' in one write, 1500 ms, snapshot 'menu' (the command menu lists the one command); Enter, 3000 ms, snapshot 'run'; resize to 80x24, 1500 ms, snapshot 'small'; Ctrl+C twice and a wait for exit of up to 20000 ms.",
+  "The 'twice' cases type '/terminal-setup' and press Enter a second time after 'run' (snapshots 'menu-2' and 'run-2'), without the resize. The 'existing' cases seed the files of their 'seeded' member under <run> before the launch, and the folders of their 'seededFolders' member (empty folders); 'foldersLeft' lists the seeded folders still there after exit.",
+  "After exit the files under <run> other than the profile, the workspace, the temporary folder and the harness's output are read, and the global state file <run>\\profile\\.claude.json is read for shiftEnterKeyBindingInstalled."
+ ],
+ "comparatorEnvironment": {
+  "HOME": "<run>",
+  "USERPROFILE": "<run>",
+  "APPDATA": "<run>\\AppData\\Roaming",
+  "LOCALAPPDATA": "<run>\\AppData\\Local",
+  "TEMP": "<run>\\temp",
+  "TMP": "<run>\\temp",
+  "CLAUDE_CONFIG_DIR": "<run>\\profile",
+  "NO_COLOR": "1",
+  "DISABLE_TELEMETRY": "1",
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+  "DISABLE_AUTOUPDATER": "1",
+  "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+  "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+  "ANTHROPIC_API_KEY": "{dummyKey}",
+  "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+  "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+  "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+  "NO_PROXY": "127.0.0.1,localhost"
+ },
+ "summary": "The terminal's name comes from the first variable, in the comparator's order, that is set and not empty: CURSOR_TRACE_ID (cursor); VSCODE_GIT_ASKPASS_MAIN naming cursor, Windsurf or Devin (windsurf) or antigravity; __CFBundleIdentifier (codium, windsurf, androidstudio or the JetBrains IDE it names); VisualStudioVersion (visualstudio); TERMINAL_EMULATOR=JetBrains-JediTerm (pycharm); TERM=xterm-ghostty (ghostty) or a TERM holding kitty (kitty); TERM_PROGRAM, as it is, devin naming windsurf; TMUX (tmux), STY (screen), KONSOLE_VERSION, GNOME_TERMINAL_SERVICE, XTERM_VERSION, VTE_VERSION (vte-based), TERMINATOR_UUID, KITTY_WINDOW_ID (kitty), ALACRITTY_LOG (alacritty), TILIX_ID, WT_SESSION (windows-terminal); SESSIONNAME with TERM=cygwin (cygwin); MSYSTEM lower-cased; ConEmuANSI (conemu); WSL_DISTRO_NAME (wsl-<name>); SSH_CONNECTION (ssh-session); then TERM itself, alacritty, rxvt and termite for a TERM holding them; none otherwise. The menu describes /terminal-setup by that name, and running it prints, under '  ⎿ ' and a no-break space: for windows-terminal (which answered no kitty keyboard query) that Shift+Enter needs Windows Terminal 1.25; for ghostty, kitty, iTerm.app, WezTerm and WarpTerminal that Shift+Enter works natively; for vscode, cursor and windsurf it installs the Shift+Enter binding in the editor's keybindings.json under <run>\\AppData\\Roaming\\<Code|Cursor|Windsurf>\\User and sets the scroll sensitivity and turns GPU acceleration off in its settings.json; for alacritty and zed it writes the binding to <run>\\.config\\alacritty\\alacritty.toml or <run>\\.config\\zed\\keymap.json; the installing terminals record shiftEnterKeyBindingInstalled true; for any other name, or none, that the setup can't run there. A file it changes is first copied to <file>.<8 hex digits>.bak.",
+ "tables": {
+  "identities": [
+   {
+    "case": "none",
+    "variables": {},
+    "identity": null,
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "windows-terminal",
+    "variables": {
+     "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2"
+    },
+    "identity": "windows-terminal",
+    "menuDescription": "Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)"
+   },
+   {
+    "case": "vscode",
+    "variables": {
+     "TERM_PROGRAM": "vscode"
+    },
+    "identity": "vscode",
+    "menuDescription": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   {
+    "case": "cursor",
+    "variables": {
+     "CURSOR_TRACE_ID": "f02c37000000"
+    },
+    "identity": "cursor",
+    "menuDescription": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   {
+    "case": "windsurf",
+    "variables": {
+     "VSCODE_GIT_ASKPASS_MAIN": "C:\\Programs\\Windsurf\\resources\\app\\extensions\\git\\dist\\askpass-main.js"
+    },
+    "identity": "windsurf",
+    "menuDescription": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   {
+    "case": "antigravity",
+    "variables": {
+     "VSCODE_GIT_ASKPASS_MAIN": "C:\\Programs\\Antigravity\\resources\\app\\extensions\\git\\dist\\askpass-main.js"
+    },
+    "identity": "antigravity",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "codium",
+    "variables": {
+     "__CFBundleIdentifier": "com.vscodium"
+    },
+    "identity": "codium",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "androidstudio",
+    "variables": {
+     "__CFBundleIdentifier": "com.google.android.studio"
+    },
+    "identity": "androidstudio",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "goland",
+    "variables": {
+     "__CFBundleIdentifier": "com.jetbrains.goland"
+    },
+    "identity": "goland",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "intellij",
+    "variables": {
+     "__CFBundleIdentifier": "com.jetbrains.intellij"
+    },
+    "identity": "intellij",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "webstorm",
+    "variables": {
+     "__CFBundleIdentifier": "com.jetbrains.webstorm"
+    },
+    "identity": "webstorm",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "phpstorm",
+    "variables": {
+     "__CFBundleIdentifier": "com.jetbrains.phpstorm"
+    },
+    "identity": "phpstorm",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "rubymine",
+    "variables": {
+     "__CFBundleIdentifier": "com.jetbrains.rubymine"
+    },
+    "identity": "rubymine",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "clion",
+    "variables": {
+     "__CFBundleIdentifier": "com.jetbrains.clion"
+    },
+    "identity": "clion",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "rider",
+    "variables": {
+     "__CFBundleIdentifier": "com.jetbrains.rider"
+    },
+    "identity": "rider",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "datagrip",
+    "variables": {
+     "__CFBundleIdentifier": "com.jetbrains.datagrip"
+    },
+    "identity": "datagrip",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "appcode",
+    "variables": {
+     "__CFBundleIdentifier": "com.jetbrains.appcode"
+    },
+    "identity": "appcode",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "dataspell",
+    "variables": {
+     "__CFBundleIdentifier": "com.jetbrains.dataspell"
+    },
+    "identity": "dataspell",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "aqua",
+    "variables": {
+     "__CFBundleIdentifier": "com.jetbrains.aqua"
+    },
+    "identity": "aqua",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "gateway",
+    "variables": {
+     "__CFBundleIdentifier": "com.jetbrains.gateway"
+    },
+    "identity": "gateway",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "fleet",
+    "variables": {
+     "__CFBundleIdentifier": "com.jetbrains.fleet"
+    },
+    "identity": "fleet",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "jetbrains",
+    "variables": {
+     "__CFBundleIdentifier": "com.jetbrains.jetbrains"
+    },
+    "identity": "jetbrains",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "visualstudio",
+    "variables": {
+     "VisualStudioVersion": "17.0"
+    },
+    "identity": "visualstudio",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "pycharm",
+    "variables": {
+     "TERMINAL_EMULATOR": "JetBrains-JediTerm"
+    },
+    "identity": "pycharm",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "ghostty",
+    "variables": {
+     "TERM": "xterm-ghostty"
+    },
+    "identity": "ghostty",
+    "menuDescription": "Check terminal setup (Shift+Enter already works in Ghostty)"
+   },
+   {
+    "case": "kitty",
+    "variables": {
+     "TERM": "xterm-kitty"
+    },
+    "identity": "kitty",
+    "menuDescription": "Check terminal setup (Shift+Enter already works in Kitty)"
+   },
+   {
+    "case": "iterm",
+    "variables": {
+     "TERM_PROGRAM": "iTerm.app"
+    },
+    "identity": "iTerm.app",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "apple-terminal",
+    "variables": {
+     "TERM_PROGRAM": "Apple_Terminal"
+    },
+    "identity": "Apple_Terminal",
+    "menuDescription": "Turn on \"Use Option as Meta key\" for Option+Enter newlines and turn off the audible bell (stays on in screen-reader mode)"
+   },
+   {
+    "case": "wezterm",
+    "variables": {
+     "TERM_PROGRAM": "WezTerm"
+    },
+    "identity": "WezTerm",
+    "menuDescription": "Check terminal setup (Shift+Enter already works in WezTerm)"
+   },
+   {
+    "case": "warp",
+    "variables": {
+     "TERM_PROGRAM": "WarpTerminal"
+    },
+    "identity": "WarpTerminal",
+    "menuDescription": "Check terminal setup (Shift+Enter already works in Warp)"
+   },
+   {
+    "case": "zed",
+    "variables": {
+     "TERM_PROGRAM": "zed"
+    },
+    "identity": "zed",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "devin",
+    "variables": {
+     "TERM_PROGRAM": "devin"
+    },
+    "identity": "windsurf",
+    "menuDescription": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   {
+    "case": "tmux-term-program",
+    "variables": {
+     "TERM_PROGRAM": "tmux"
+    },
+    "identity": "tmux",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "tmux",
+    "variables": {
+     "TMUX": "/tmp/tmux-1000/default,1234,0"
+    },
+    "identity": "tmux",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "screen",
+    "variables": {
+     "STY": "1234.pts-0.host"
+    },
+    "identity": "screen",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "konsole",
+    "variables": {
+     "KONSOLE_VERSION": "230804"
+    },
+    "identity": "konsole",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "gnome-terminal",
+    "variables": {
+     "GNOME_TERMINAL_SERVICE": ":1.80"
+    },
+    "identity": "gnome-terminal",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "xterm",
+    "variables": {
+     "XTERM_VERSION": "XTerm(390)"
+    },
+    "identity": "xterm",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "vte-based",
+    "variables": {
+     "VTE_VERSION": "7600"
+    },
+    "identity": "vte-based",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "terminator",
+    "variables": {
+     "TERMINATOR_UUID": "urn:uuid:f02c3700"
+    },
+    "identity": "terminator",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "kitty-window",
+    "variables": {
+     "KITTY_WINDOW_ID": "1"
+    },
+    "identity": "kitty",
+    "menuDescription": "Check terminal setup (Shift+Enter already works in Kitty)"
+   },
+   {
+    "case": "alacritty",
+    "variables": {
+     "ALACRITTY_LOG": "/tmp/Alacritty-1234.log"
+    },
+    "identity": "alacritty",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "tilix",
+    "variables": {
+     "TILIX_ID": "f02c3700"
+    },
+    "identity": "tilix",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "cygwin",
+    "variables": {
+     "SESSIONNAME": "Console",
+     "TERM": "cygwin"
+    },
+    "identity": "cygwin",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "mingw64",
+    "variables": {
+     "MSYSTEM": "MINGW64"
+    },
+    "identity": "mingw64",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "conemu",
+    "variables": {
+     "ConEmuANSI": "ON"
+    },
+    "identity": "conemu",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "wsl",
+    "variables": {
+     "WSL_DISTRO_NAME": "Ubuntu"
+    },
+    "identity": "wsl-Ubuntu",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "ssh",
+    "variables": {
+     "SSH_CONNECTION": "127.0.0.1 50000 127.0.0.1 22"
+    },
+    "identity": "ssh-session",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "alacritty-term",
+    "variables": {
+     "TERM": "alacritty"
+    },
+    "identity": "alacritty",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "rxvt",
+    "variables": {
+     "TERM": "rxvt-unicode-256color"
+    },
+    "identity": "rxvt",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "termite",
+    "variables": {
+     "TERM": "xterm-termite"
+    },
+    "identity": "termite",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "term-other",
+    "variables": {
+     "TERM": "xterm-256color"
+    },
+    "identity": "xterm-256color",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   }
+  ],
+  "pairs": [
+   {
+    "case": "pair-cursor-vscode",
+    "variables": {
+     "CURSOR_TRACE_ID": "f02c37000000",
+     "TERM_PROGRAM": "vscode"
+    },
+    "identity": "cursor",
+    "menuDescription": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   {
+    "case": "pair-askpass-cursor-vscode",
+    "variables": {
+     "VSCODE_GIT_ASKPASS_MAIN": "C:\\Programs\\cursor\\resources\\app\\extensions\\git\\dist\\askpass-main.js",
+     "TERM_PROGRAM": "vscode"
+    },
+    "identity": "cursor",
+    "menuDescription": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   {
+    "case": "pair-vscode-tmux",
+    "variables": {
+     "TERM_PROGRAM": "vscode",
+     "TMUX": "/tmp/tmux-1000/default,1234,0"
+    },
+    "identity": "vscode",
+    "menuDescription": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   {
+    "case": "pair-tmux-wt",
+    "variables": {
+     "TMUX": "/tmp/tmux-1000/default,1234,0",
+     "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2"
+    },
+    "identity": "tmux",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "pair-ghostty-wezterm",
+    "variables": {
+     "TERM": "xterm-ghostty",
+     "TERM_PROGRAM": "WezTerm"
+    },
+    "identity": "ghostty",
+    "menuDescription": "Check terminal setup (Shift+Enter already works in Ghostty)"
+   },
+   {
+    "case": "pair-screen-wt",
+    "variables": {
+     "STY": "1234.pts-0.host",
+     "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2"
+    },
+    "identity": "screen",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "pair-alacritty-wt",
+    "variables": {
+     "ALACRITTY_LOG": "/tmp/Alacritty-1234.log",
+     "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2"
+    },
+    "identity": "alacritty",
+    "menuDescription": "Set up Shift+Enter for newlines"
+   },
+   {
+    "case": "pair-wt-msystem",
+    "variables": {
+     "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2",
+     "MSYSTEM": "MINGW64"
+    },
+    "identity": "windows-terminal",
+    "menuDescription": "Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)"
+   },
+   {
+    "case": "pair-wt-wsl",
+    "variables": {
+     "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2",
+     "WSL_DISTRO_NAME": "Ubuntu"
+    },
+    "identity": "windows-terminal",
+    "menuDescription": "Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)"
+   },
+   {
+    "case": "pair-wt-term",
+    "variables": {
+     "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2",
+     "TERM": "xterm-256color"
+    },
+    "identity": "windows-terminal",
+    "menuDescription": "Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)"
+   },
+   {
+    "case": "pair-empty-values",
+    "variables": {
+     "WT_SESSION": "",
+     "TERM_PROGRAM": ""
+    },
+    "identity": null,
+    "menuDescription": "Set up Shift+Enter for newlines"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "name": "none",
+   "table": "identities",
+   "variables": {},
+   "identity": null,
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from your current terminal.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from your current terminal.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from your current terminal.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 59
+  },
+  {
+   "name": "windows-terminal",
+   "table": "identities",
+   "variables": {
+    "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2"
+   },
+   "identity": "windows-terminal",
+   "menu": {
+    "row": 35,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)"
+    ],
+    "description": "Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Shift+Enter needs Windows Terminal 1.25 or later, and this looks like an older version.",
+     "",
+     "     To add a newline here, press Ctrl+J, or type a backslash and press Enter. For Shift+Enter, update Windows Terminal,",
+     "     or install Windows Terminal Preview if no update reaches 1.25."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Shift+Enter needs Windows Terminal 1.25 or later, and this looks like an older version.",
+     "",
+     "To add a newline here, press Ctrl+J, or type a backslash and press Enter. For Shift+Enter, update Windows Terminal, or install Windows Terminal Preview if no update reaches 1.25."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Shift+Enter needs Windows Terminal 1.25 or later, and this looks like an",
+     "     older version.",
+     "",
+     "     To add a newline here, press Ctrl+J, or type a backslash and press Enter.",
+     "     For Shift+Enter, update Windows Terminal, or install Windows Terminal",
+     "     Preview if no update reaches 1.25."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 71
+  },
+  {
+   "name": "vscode",
+   "table": "identities",
+   "variables": {
+    "TERM_PROGRAM": "vscode"
+   },
+   "identity": "vscode",
+   "menu": {
+    "row": 34,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to",
+     "                                prevent garbled text"
+    ],
+    "description": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed VSCode terminal Shift+Enter key binding",
+     "     See <run>\\AppData\\Roaming\\Code\\User\\keybindings.json",
+     "     Set VSCode terminal scroll sensitivity to 3",
+     "     See <run>\\AppData\\Roaming\\Code\\User\\settings.json",
+     "     Turned off VSCode GPU acceleration to fix garbled text",
+     "     Reload the VSCode window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run>\\AppData\\Roaming\\Code\\User\\settings.json"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed VSCode terminal Shift+Enter key binding",
+     "See <run>\\AppData\\Roaming\\Code\\User\\keybindings.json",
+     "Set VSCode terminal scroll sensitivity to 3",
+     "See <run>\\AppData\\Roaming\\Code\\User\\settings.json",
+     "Turned off VSCode GPU acceleration to fix garbled text",
+     "Reload the VSCode window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "See <run>\\AppData\\Roaming\\Code\\User\\settings.json"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 7,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed VSCode terminal Shift+Enter key binding",
+     "     See <run>\\AppData\\R",
+     "     oaming\\Code\\User\\keybindings.json",
+     "     Set VSCode terminal scroll sensitivity to 3",
+     "     See <run>\\AppData\\R",
+     "     oaming\\Code\\User\\settings.json",
+     "     Turned off VSCode GPU acceleration to fix garbled text",
+     "     Reload the VSCode window to apply. Undo: set",
+     "     \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run>\\AppData\\R",
+     "     oaming\\Code\\User\\settings.json"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": "AppData/Roaming/Code/User/keybindings.json",
+     "text": "[\n    {\n        \"key\": \"shift+enter\",\n        \"command\": \"workbench.action.terminal.sendSequence\",\n        \"args\": {\n            \"text\": \"\\u001b\\r\"\n        },\n        \"when\": \"terminalFocus\"\n    }\n]"
+    },
+    {
+     "path": "AppData/Roaming/Code/User/settings.json",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3,\n    \"terminal.integrated.gpuAcceleration\": \"off\"\n}"
+    },
+    {
+     "path": "AppData/Roaming/Code/User/settings.json.{hex8}.bak",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3\n}"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 61
+  },
+  {
+   "name": "cursor",
+   "table": "identities",
+   "variables": {
+    "CURSOR_TRACE_ID": "f02c37000000"
+   },
+   "identity": "cursor",
+   "menu": {
+    "row": 34,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to",
+     "                                prevent garbled text"
+    ],
+    "description": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Cursor terminal Shift+Enter key binding",
+     "     See <run>\\AppData\\Roaming\\Cursor\\User\\keybindings.json",
+     "     Set Cursor terminal scroll sensitivity to 3",
+     "     See <run>\\AppData\\Roaming\\Cursor\\User\\settings.json",
+     "     Turned off Cursor GPU acceleration to fix garbled text",
+     "     Reload the Cursor window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run>\\AppData\\Roaming\\Cursor\\User\\settings.json"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed Cursor terminal Shift+Enter key binding",
+     "See <run>\\AppData\\Roaming\\Cursor\\User\\keybindings.json",
+     "Set Cursor terminal scroll sensitivity to 3",
+     "See <run>\\AppData\\Roaming\\Cursor\\User\\settings.json",
+     "Turned off Cursor GPU acceleration to fix garbled text",
+     "Reload the Cursor window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "See <run>\\AppData\\Roaming\\Cursor\\User\\settings.json"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 7,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Cursor terminal Shift+Enter key binding",
+     "     See <run>\\AppData\\R",
+     "     oaming\\Cursor\\User\\keybindings.json",
+     "     Set Cursor terminal scroll sensitivity to 3",
+     "     See <run>\\AppData\\R",
+     "     oaming\\Cursor\\User\\settings.json",
+     "     Turned off Cursor GPU acceleration to fix garbled text",
+     "     Reload the Cursor window to apply. Undo: set",
+     "     \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run>\\AppData\\R",
+     "     oaming\\Cursor\\User\\settings.json"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": "AppData/Roaming/Cursor/User/keybindings.json",
+     "text": "[\n    {\n        \"key\": \"shift+enter\",\n        \"command\": \"workbench.action.terminal.sendSequence\",\n        \"args\": {\n            \"text\": \"\\u001b\\r\"\n        },\n        \"when\": \"terminalFocus\"\n    }\n]"
+    },
+    {
+     "path": "AppData/Roaming/Cursor/User/settings.json",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3,\n    \"terminal.integrated.gpuAcceleration\": \"off\"\n}"
+    },
+    {
+     "path": "AppData/Roaming/Cursor/User/settings.json.{hex8}.bak",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3\n}"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 61
+  },
+  {
+   "name": "windsurf",
+   "table": "identities",
+   "variables": {
+    "VSCODE_GIT_ASKPASS_MAIN": "C:\\Programs\\Windsurf\\resources\\app\\extensions\\git\\dist\\askpass-main.js"
+   },
+   "identity": "windsurf",
+   "menu": {
+    "row": 34,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to",
+     "                                prevent garbled text"
+    ],
+    "description": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Devin Desktop terminal Shift+Enter key binding",
+     "     See <run>\\AppData\\Roaming\\Windsurf\\User\\keybindings.json",
+     "     Set Devin Desktop terminal scroll sensitivity to 3",
+     "     See <run>\\AppData\\Roaming\\Windsurf\\User\\settings.json",
+     "     Turned off Devin Desktop GPU acceleration to fix garbled text",
+     "     Reload the Devin Desktop window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run>\\AppData\\Roaming\\Windsurf\\User\\settings.json"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed Devin Desktop terminal Shift+Enter key binding",
+     "See <run>\\AppData\\Roaming\\Windsurf\\User\\keybindings.json",
+     "Set Devin Desktop terminal scroll sensitivity to 3",
+     "See <run>\\AppData\\Roaming\\Windsurf\\User\\settings.json",
+     "Turned off Devin Desktop GPU acceleration to fix garbled text",
+     "Reload the Devin Desktop window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "See <run>\\AppData\\Roaming\\Windsurf\\User\\settings.json"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 7,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Devin Desktop terminal Shift+Enter key binding",
+     "     See <run>\\AppData",
+     "     \\Roaming\\Windsurf\\User\\keybindings.json",
+     "     Set Devin Desktop terminal scroll sensitivity to 3",
+     "     See <run>\\AppData",
+     "     \\Roaming\\Windsurf\\User\\settings.json",
+     "     Turned off Devin Desktop GPU acceleration to fix garbled text",
+     "     Reload the Devin Desktop window to apply. Undo: set",
+     "     \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run>\\AppData",
+     "     \\Roaming\\Windsurf\\User\\settings.json"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": "AppData/Roaming/Windsurf/User/keybindings.json",
+     "text": "[\n    {\n        \"key\": \"shift+enter\",\n        \"command\": \"workbench.action.terminal.sendSequence\",\n        \"args\": {\n            \"text\": \"\\u001b\\r\"\n        },\n        \"when\": \"terminalFocus\"\n    }\n]"
+    },
+    {
+     "path": "AppData/Roaming/Windsurf/User/settings.json",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3,\n    \"terminal.integrated.gpuAcceleration\": \"off\"\n}"
+    },
+    {
+     "path": "AppData/Roaming/Windsurf/User/settings.json.{hex8}.bak",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3\n}"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 63
+  },
+  {
+   "name": "antigravity",
+   "table": "identities",
+   "variables": {
+    "VSCODE_GIT_ASKPASS_MAIN": "C:\\Programs\\Antigravity\\resources\\app\\extensions\\git\\dist\\askpass-main.js"
+   },
+   "identity": "antigravity",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from antigravity.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from antigravity.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from antigravity.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 66
+  },
+  {
+   "name": "codium",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.vscodium"
+   },
+   "identity": "codium",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from codium.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from codium.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from codium.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 61
+  },
+  {
+   "name": "androidstudio",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.google.android.studio"
+   },
+   "identity": "androidstudio",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from androidstudio.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from androidstudio.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from androidstudio.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 68
+  },
+  {
+   "name": "goland",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.jetbrains.goland"
+   },
+   "identity": "goland",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from goland.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from goland.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from goland.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 61
+  },
+  {
+   "name": "intellij",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.jetbrains.intellij"
+   },
+   "identity": "intellij",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from intellij.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from intellij.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from intellij.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 63
+  },
+  {
+   "name": "webstorm",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.jetbrains.webstorm"
+   },
+   "identity": "webstorm",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from webstorm.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from webstorm.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from webstorm.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 63
+  },
+  {
+   "name": "phpstorm",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.jetbrains.phpstorm"
+   },
+   "identity": "phpstorm",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from phpstorm.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from phpstorm.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from phpstorm.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 63
+  },
+  {
+   "name": "rubymine",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.jetbrains.rubymine"
+   },
+   "identity": "rubymine",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from rubymine.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from rubymine.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from rubymine.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 63
+  },
+  {
+   "name": "clion",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.jetbrains.clion"
+   },
+   "identity": "clion",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from clion.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from clion.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from clion.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 60
+  },
+  {
+   "name": "rider",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.jetbrains.rider"
+   },
+   "identity": "rider",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from rider.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from rider.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from rider.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 60
+  },
+  {
+   "name": "datagrip",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.jetbrains.datagrip"
+   },
+   "identity": "datagrip",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from datagrip.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from datagrip.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from datagrip.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 63
+  },
+  {
+   "name": "appcode",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.jetbrains.appcode"
+   },
+   "identity": "appcode",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from appcode.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from appcode.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from appcode.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 62
+  },
+  {
+   "name": "dataspell",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.jetbrains.dataspell"
+   },
+   "identity": "dataspell",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from dataspell.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from dataspell.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from dataspell.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 64
+  },
+  {
+   "name": "aqua",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.jetbrains.aqua"
+   },
+   "identity": "aqua",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from aqua.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from aqua.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from aqua.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 59
+  },
+  {
+   "name": "gateway",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.jetbrains.gateway"
+   },
+   "identity": "gateway",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from gateway.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from gateway.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from gateway.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 62
+  },
+  {
+   "name": "fleet",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.jetbrains.fleet"
+   },
+   "identity": "fleet",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from fleet.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from fleet.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from fleet.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 60
+  },
+  {
+   "name": "jetbrains",
+   "table": "identities",
+   "variables": {
+    "__CFBundleIdentifier": "com.jetbrains.jetbrains"
+   },
+   "identity": "jetbrains",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from jetbrains.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from jetbrains.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from jetbrains.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 64
+  },
+  {
+   "name": "visualstudio",
+   "table": "identities",
+   "variables": {
+    "VisualStudioVersion": "17.0"
+   },
+   "identity": "visualstudio",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from visualstudio.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from visualstudio.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from visualstudio.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 67
+  },
+  {
+   "name": "pycharm",
+   "table": "identities",
+   "variables": {
+    "TERMINAL_EMULATOR": "JetBrains-JediTerm"
+   },
+   "identity": "pycharm",
+   "menu": {
+    "row": 35,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Terminal setup can't run from pycharm.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from pycharm.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Terminal setup can't run from pycharm.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 62
+  },
+  {
+   "name": "ghostty",
+   "table": "identities",
+   "variables": {
+    "TERM": "xterm-ghostty"
+   },
+   "identity": "ghostty",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Check terminal setup (Shift+Enter already works in Ghostty)"
+    ],
+    "description": "Check terminal setup (Shift+Enter already works in Ghostty)"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Shift+Enter is natively supported in Ghostty.",
+     "",
+     "     No configuration needed. Just use Shift+Enter to add newlines."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Shift+Enter is natively supported in Ghostty.",
+     "",
+     "No configuration needed. Just use Shift+Enter to add newlines."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Shift+Enter is natively supported in Ghostty.",
+     "",
+     "     No configuration needed. Just use Shift+Enter to add newlines."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 62
+  },
+  {
+   "name": "kitty",
+   "table": "identities",
+   "variables": {
+    "TERM": "xterm-kitty"
+   },
+   "identity": "kitty",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Check terminal setup (Shift+Enter already works in Kitty)"
+    ],
+    "description": "Check terminal setup (Shift+Enter already works in Kitty)"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Shift+Enter is natively supported in Kitty.",
+     "",
+     "     No configuration needed. Just use Shift+Enter to add newlines."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Shift+Enter is natively supported in Kitty.",
+     "",
+     "No configuration needed. Just use Shift+Enter to add newlines."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Shift+Enter is natively supported in Kitty.",
+     "",
+     "     No configuration needed. Just use Shift+Enter to add newlines."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 60
+  },
+  {
+   "name": "iterm",
+   "table": "identities",
+   "variables": {
+    "TERM_PROGRAM": "iTerm.app"
+   },
+   "identity": "iTerm.app",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Shift+Enter is natively supported in iTerm2.",
+     "",
+     "     No configuration needed. Just use Shift+Enter to add newlines."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Shift+Enter is natively supported in iTerm2.",
+     "",
+     "No configuration needed. Just use Shift+Enter to add newlines."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Shift+Enter is natively supported in iTerm2.",
+     "",
+     "     No configuration needed. Just use Shift+Enter to add newlines."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 60
+  },
+  {
+   "name": "apple-terminal",
+   "table": "identities",
+   "variables": {
+    "TERM_PROGRAM": "Apple_Terminal"
+   },
+   "identity": "Apple_Terminal",
+   "menu": {
+    "row": 34,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Turn on \"Use Option as Meta key\" for Option+Enter newlines and turn off the audible",
+     "                                bell (stays on in screen-reader mode)"
+    ],
+    "description": "Turn on \"Use Option as Meta key\" for Option+Enter newlines and turn off the audible bell (stays on in screen-reader mode)"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from Apple_Terminal.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from Apple_Terminal.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from Apple_Terminal.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 69
+  },
+  {
+   "name": "wezterm",
+   "table": "identities",
+   "variables": {
+    "TERM_PROGRAM": "WezTerm"
+   },
+   "identity": "WezTerm",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Check terminal setup (Shift+Enter already works in WezTerm)"
+    ],
+    "description": "Check terminal setup (Shift+Enter already works in WezTerm)"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Shift+Enter is natively supported in WezTerm.",
+     "",
+     "     No configuration needed. Just use Shift+Enter to add newlines."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Shift+Enter is natively supported in WezTerm.",
+     "",
+     "No configuration needed. Just use Shift+Enter to add newlines."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Shift+Enter is natively supported in WezTerm.",
+     "",
+     "     No configuration needed. Just use Shift+Enter to add newlines."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 62
+  },
+  {
+   "name": "warp",
+   "table": "identities",
+   "variables": {
+    "TERM_PROGRAM": "WarpTerminal"
+   },
+   "identity": "WarpTerminal",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Check terminal setup (Shift+Enter already works in Warp)"
+    ],
+    "description": "Check terminal setup (Shift+Enter already works in Warp)"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Shift+Enter is natively supported in Warp.",
+     "",
+     "     No configuration needed. Just use Shift+Enter to add newlines."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Shift+Enter is natively supported in Warp.",
+     "",
+     "No configuration needed. Just use Shift+Enter to add newlines."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Shift+Enter is natively supported in Warp.",
+     "",
+     "     No configuration needed. Just use Shift+Enter to add newlines."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 59
+  },
+  {
+   "name": "zed",
+   "table": "identities",
+   "variables": {
+    "TERM_PROGRAM": "zed"
+   },
+   "identity": "zed",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Zed Shift+Enter key binding",
+     "     See <run>\\.config\\zed\\keymap.json"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed Zed Shift+Enter key binding",
+     "See <run>\\.config\\zed\\keymap.json"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Zed Shift+Enter key binding",
+     "     See <run>\\.config\\zed\\",
+     "     keymap.json"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": ".config/zed/keymap.json",
+     "text": "[\n  {\n    \"context\": \"Terminal\",\n    \"bindings\": {\n      \"shift-enter\": [\n        \"terminal::SendText\",\n        \"\\u001b\\r\"\n      ]\n    }\n  }\n]\n"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 58
+  },
+  {
+   "name": "devin",
+   "table": "identities",
+   "variables": {
+    "TERM_PROGRAM": "devin"
+   },
+   "identity": "windsurf",
+   "menu": {
+    "row": 34,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to",
+     "                                prevent garbled text"
+    ],
+    "description": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Devin Desktop terminal Shift+Enter key binding",
+     "     See <run>\\AppData\\Roaming\\Windsurf\\User\\keybindings.json",
+     "     Set Devin Desktop terminal scroll sensitivity to 3",
+     "     See <run>\\AppData\\Roaming\\Windsurf\\User\\settings.json",
+     "     Turned off Devin Desktop GPU acceleration to fix garbled text",
+     "     Reload the Devin Desktop window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run>\\AppData\\Roaming\\Windsurf\\User\\settings.json"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed Devin Desktop terminal Shift+Enter key binding",
+     "See <run>\\AppData\\Roaming\\Windsurf\\User\\keybindings.json",
+     "Set Devin Desktop terminal scroll sensitivity to 3",
+     "See <run>\\AppData\\Roaming\\Windsurf\\User\\settings.json",
+     "Turned off Devin Desktop GPU acceleration to fix garbled text",
+     "Reload the Devin Desktop window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "See <run>\\AppData\\Roaming\\Windsurf\\User\\settings.json"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 7,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Devin Desktop terminal Shift+Enter key binding",
+     "     See <run>\\AppData\\Ro",
+     "     aming\\Windsurf\\User\\keybindings.json",
+     "     Set Devin Desktop terminal scroll sensitivity to 3",
+     "     See <run>\\AppData\\Ro",
+     "     aming\\Windsurf\\User\\settings.json",
+     "     Turned off Devin Desktop GPU acceleration to fix garbled text",
+     "     Reload the Devin Desktop window to apply. Undo: set",
+     "     \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run>\\AppData\\Ro",
+     "     aming\\Windsurf\\User\\settings.json"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": "AppData/Roaming/Windsurf/User/keybindings.json",
+     "text": "[\n    {\n        \"key\": \"shift+enter\",\n        \"command\": \"workbench.action.terminal.sendSequence\",\n        \"args\": {\n            \"text\": \"\\u001b\\r\"\n        },\n        \"when\": \"terminalFocus\"\n    }\n]"
+    },
+    {
+     "path": "AppData/Roaming/Windsurf/User/settings.json",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3,\n    \"terminal.integrated.gpuAcceleration\": \"off\"\n}"
+    },
+    {
+     "path": "AppData/Roaming/Windsurf/User/settings.json.{hex8}.bak",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3\n}"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 60
+  },
+  {
+   "name": "tmux-term-program",
+   "table": "identities",
+   "variables": {
+    "TERM_PROGRAM": "tmux"
+   },
+   "identity": "tmux",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from tmux.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively.",
+     "",
+     "     Inside tmux, Shift+Enter also needs these lines in ~/.tmux.conf:",
+     "       set -s extended-keys on",
+     "       set -as terminal-features 'xterm*:extkeys'",
+     "     Then run tmux source-file ~/.tmux.conf, detach and reattach, and restart {productName}."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from tmux.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively.",
+     "",
+     "Inside tmux, Shift+Enter also needs these lines in ~/.tmux.conf:",
+     "  set -s extended-keys on",
+     "  set -as terminal-features 'xterm*:extkeys'",
+     "Then run tmux source-file ~/.tmux.conf, detach and reattach, and restart {productName}."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": null,
+    "rows": [
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively.",
+     "",
+     "     Inside tmux, Shift+Enter also needs these lines in ~/.tmux.conf:",
+     "       set -s extended-keys on",
+     "       set -as terminal-features 'xterm*:extkeys'",
+     "     Then run tmux source-file ~/.tmux.conf, detach and reattach, and restart",
+     "     {productName}."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 72
+  },
+  {
+   "name": "tmux",
+   "table": "identities",
+   "variables": {
+    "TMUX": "/tmp/tmux-1000/default,1234,0"
+   },
+   "identity": "tmux",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from tmux.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from tmux.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from tmux.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 59
+  },
+  {
+   "name": "screen",
+   "table": "identities",
+   "variables": {
+    "STY": "1234.pts-0.host"
+   },
+   "identity": "screen",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from screen.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from screen.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from screen.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 61
+  },
+  {
+   "name": "konsole",
+   "table": "identities",
+   "variables": {
+    "KONSOLE_VERSION": "230804"
+   },
+   "identity": "konsole",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from konsole.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from konsole.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from konsole.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 62
+  },
+  {
+   "name": "gnome-terminal",
+   "table": "identities",
+   "variables": {
+    "GNOME_TERMINAL_SERVICE": ":1.80"
+   },
+   "identity": "gnome-terminal",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from gnome-terminal.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from gnome-terminal.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from gnome-terminal.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 69
+  },
+  {
+   "name": "xterm",
+   "table": "identities",
+   "variables": {
+    "XTERM_VERSION": "XTerm(390)"
+   },
+   "identity": "xterm",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from xterm.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from xterm.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from xterm.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 60
+  },
+  {
+   "name": "vte-based",
+   "table": "identities",
+   "variables": {
+    "VTE_VERSION": "7600"
+   },
+   "identity": "vte-based",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from vte-based.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from vte-based.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from vte-based.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 64
+  },
+  {
+   "name": "terminator",
+   "table": "identities",
+   "variables": {
+    "TERMINATOR_UUID": "urn:uuid:f02c3700"
+   },
+   "identity": "terminator",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from terminator.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from terminator.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from terminator.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 65
+  },
+  {
+   "name": "kitty-window",
+   "table": "identities",
+   "variables": {
+    "KITTY_WINDOW_ID": "1"
+   },
+   "identity": "kitty",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Check terminal setup (Shift+Enter already works in Kitty)"
+    ],
+    "description": "Check terminal setup (Shift+Enter already works in Kitty)"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Shift+Enter is natively supported in Kitty.",
+     "",
+     "     No configuration needed. Just use Shift+Enter to add newlines."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Shift+Enter is natively supported in Kitty.",
+     "",
+     "No configuration needed. Just use Shift+Enter to add newlines."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Shift+Enter is natively supported in Kitty.",
+     "",
+     "     No configuration needed. Just use Shift+Enter to add newlines."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 67
+  },
+  {
+   "name": "alacritty",
+   "table": "identities",
+   "variables": {
+    "ALACRITTY_LOG": "/tmp/Alacritty-1234.log"
+   },
+   "identity": "alacritty",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Alacritty Shift+Enter key binding",
+     "     Restart Alacritty if Shift+Enter doesn't work yet",
+     "     See <run>\\.config\\alacritty\\alacritty.toml"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed Alacritty Shift+Enter key binding",
+     "Restart Alacritty if Shift+Enter doesn't work yet",
+     "See <run>\\.config\\alacritty\\alacritty.toml"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Alacritty Shift+Enter key binding",
+     "     Restart Alacritty if Shift+Enter doesn't work yet",
+     "     See <run>\\.confi",
+     "     g\\alacritty\\alacritty.toml"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": ".config/alacritty/alacritty.toml",
+     "text": "\n[[keyboard.bindings]]\nkey = \"Return\"\nmods = \"Shift\"\nchars = \"\\u001B\\r\"\n"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 64
+  },
+  {
+   "name": "tilix",
+   "table": "identities",
+   "variables": {
+    "TILIX_ID": "f02c3700"
+   },
+   "identity": "tilix",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from tilix.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from tilix.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from tilix.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 60
+  },
+  {
+   "name": "cygwin",
+   "table": "identities",
+   "variables": {
+    "SESSIONNAME": "Console",
+    "TERM": "cygwin"
+   },
+   "identity": "cygwin",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from cygwin.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from cygwin.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from cygwin.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 61
+  },
+  {
+   "name": "mingw64",
+   "table": "identities",
+   "variables": {
+    "MSYSTEM": "MINGW64"
+   },
+   "identity": "mingw64",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from mingw64.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from mingw64.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from mingw64.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 62
+  },
+  {
+   "name": "conemu",
+   "table": "identities",
+   "variables": {
+    "ConEmuANSI": "ON"
+   },
+   "identity": "conemu",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from conemu.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from conemu.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from conemu.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 61
+  },
+  {
+   "name": "wsl",
+   "table": "identities",
+   "variables": {
+    "WSL_DISTRO_NAME": "Ubuntu"
+   },
+   "identity": "wsl-Ubuntu",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from wsl-Ubuntu.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from wsl-Ubuntu.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from wsl-Ubuntu.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 58
+  },
+  {
+   "name": "ssh",
+   "table": "identities",
+   "variables": {
+    "SSH_CONNECTION": "127.0.0.1 50000 127.0.0.1 22"
+   },
+   "identity": "ssh-session",
+   "menu": {
+    "row": 12,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 9,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from ssh-session.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from ssh-session.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 3,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from ssh-session.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 58
+  },
+  {
+   "name": "alacritty-term",
+   "table": "identities",
+   "variables": {
+    "TERM": "alacritty"
+   },
+   "identity": "alacritty",
+   "menu": {
+    "row": 35,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed Alacritty Shift+Enter key binding",
+     "     Restart Alacritty if Shift+Enter doesn't work yet",
+     "     See <run>\\.config\\alacritty\\alacritty.toml"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed Alacritty Shift+Enter key binding",
+     "Restart Alacritty if Shift+Enter doesn't work yet",
+     "See <run>\\.config\\alacritty\\alacritty.toml"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed Alacritty Shift+Enter key binding",
+     "     Restart Alacritty if Shift+Enter doesn't work yet",
+     "     See <run>\\.",
+     "     config\\alacritty\\alacritty.toml"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": ".config/alacritty/alacritty.toml",
+     "text": "\n[[keyboard.bindings]]\nkey = \"Return\"\nmods = \"Shift\"\nchars = \"\\u001B\\r\"\n"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 69
+  },
+  {
+   "name": "rxvt",
+   "table": "identities",
+   "variables": {
+    "TERM": "rxvt-unicode-256color"
+   },
+   "identity": "rxvt",
+   "menu": {
+    "row": 35,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Terminal setup can't run from rxvt.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from rxvt.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Terminal setup can't run from rxvt.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 59
+  },
+  {
+   "name": "termite",
+   "table": "identities",
+   "variables": {
+    "TERM": "xterm-termite"
+   },
+   "identity": "termite",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from termite.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from termite.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from termite.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 62
+  },
+  {
+   "name": "term-other",
+   "table": "identities",
+   "variables": {
+    "TERM": "xterm-256color"
+   },
+   "identity": "xterm-256color",
+   "menu": {
+    "row": 35,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Terminal setup can't run from xterm-256color.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from xterm-256color.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Terminal setup can't run from xterm-256color.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 65
+  },
+  {
+   "name": "pair-cursor-vscode",
+   "table": "pairs",
+   "variables": {
+    "CURSOR_TRACE_ID": "f02c37000000",
+    "TERM_PROGRAM": "vscode"
+   },
+   "identity": "cursor",
+   "menu": {
+    "row": 34,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to",
+     "                                prevent garbled text"
+    ],
+    "description": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed Cursor terminal Shift+Enter key binding",
+     "     See <run>\\AppData\\Roaming\\Cursor\\User\\keybindin",
+     "     gs.json",
+     "     Set Cursor terminal scroll sensitivity to 3",
+     "     See",
+     "     <run>\\AppData\\Roaming\\Cursor\\User\\settings.json",
+     "     Turned off Cursor GPU acceleration to fix garbled text",
+     "     Reload the Cursor window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See",
+     "     <run>\\AppData\\Roaming\\Cursor\\User\\settings.json"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed Cursor terminal Shift+Enter key binding",
+     "See <run>\\AppData\\Roaming\\Cursor\\User\\keybindings.json",
+     "Set Cursor terminal scroll sensitivity to 3",
+     "See <run>\\AppData\\Roaming\\Cursor\\User\\settings.json",
+     "Turned off Cursor GPU acceleration to fix garbled text",
+     "Reload the Cursor window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "See <run>\\AppData\\Roaming\\Cursor\\User\\settings.json"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 7,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed Cursor terminal Shift+Enter key binding",
+     "     See <run:start>",
+     "     <run:rest>\\AppData\\Roaming\\Cursor\\User\\keybindings.json",
+     "     Set Cursor terminal scroll sensitivity to 3",
+     "     See <run:start>",
+     "     <run:rest>\\AppData\\Roaming\\Cursor\\User\\settings.json",
+     "     Turned off Cursor GPU acceleration to fix garbled text",
+     "     Reload the Cursor window to apply. Undo: set",
+     "     \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run:start>",
+     "     <run:rest>\\AppData\\Roaming\\Cursor\\User\\settings.json"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": "AppData/Roaming/Cursor/User/keybindings.json",
+     "text": "[\n    {\n        \"key\": \"shift+enter\",\n        \"command\": \"workbench.action.terminal.sendSequence\",\n        \"args\": {\n            \"text\": \"\\u001b\\r\"\n        },\n        \"when\": \"terminalFocus\"\n    }\n]"
+    },
+    {
+     "path": "AppData/Roaming/Cursor/User/settings.json",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3,\n    \"terminal.integrated.gpuAcceleration\": \"off\"\n}"
+    },
+    {
+     "path": "AppData/Roaming/Cursor/User/settings.json.{hex8}.bak",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3\n}"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 73
+  },
+  {
+   "name": "pair-askpass-cursor-vscode",
+   "table": "pairs",
+   "variables": {
+    "VSCODE_GIT_ASKPASS_MAIN": "C:\\Programs\\cursor\\resources\\app\\extensions\\git\\dist\\askpass-main.js",
+    "TERM_PROGRAM": "vscode"
+   },
+   "identity": "cursor",
+   "menu": {
+    "row": 34,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to",
+     "                                prevent garbled text"
+    ],
+    "description": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed Cursor terminal Shift+Enter key binding",
+     "     See <run>\\AppData\\Roaming\\Cursor\\User\\k",
+     "     eybindings.json",
+     "     Set Cursor terminal scroll sensitivity to 3",
+     "     See <run>\\AppData\\Roaming\\Cursor\\User\\s",
+     "     ettings.json",
+     "     Turned off Cursor GPU acceleration to fix garbled text",
+     "     Reload the Cursor window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run>\\AppData\\Roaming\\Cursor\\User\\s",
+     "     ettings.json"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed Cursor terminal Shift+Enter key binding",
+     "See <run>\\AppData\\Roaming\\Cursor\\User\\keybindings.json",
+     "Set Cursor terminal scroll sensitivity to 3",
+     "See <run>\\AppData\\Roaming\\Cursor\\User\\settings.json",
+     "Turned off Cursor GPU acceleration to fix garbled text",
+     "Reload the Cursor window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "See <run>\\AppData\\Roaming\\Cursor\\User\\settings.json"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 7,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed Cursor terminal Shift+Enter key binding",
+     "     See <run:start>",
+     "     <run:rest>\\AppData\\Roaming\\Cursor\\User\\keybindings.json",
+     "     Set Cursor terminal scroll sensitivity to 3",
+     "     See <run:start>",
+     "     <run:rest>\\AppData\\Roaming\\Cursor\\User\\settings.json",
+     "     Turned off Cursor GPU acceleration to fix garbled text",
+     "     Reload the Cursor window to apply. Undo: set",
+     "     \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run:start>",
+     "     <run:rest>\\AppData\\Roaming\\Cursor\\User\\settings.json"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": "AppData/Roaming/Cursor/User/keybindings.json",
+     "text": "[\n    {\n        \"key\": \"shift+enter\",\n        \"command\": \"workbench.action.terminal.sendSequence\",\n        \"args\": {\n            \"text\": \"\\u001b\\r\"\n        },\n        \"when\": \"terminalFocus\"\n    }\n]"
+    },
+    {
+     "path": "AppData/Roaming/Cursor/User/settings.json",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3,\n    \"terminal.integrated.gpuAcceleration\": \"off\"\n}"
+    },
+    {
+     "path": "AppData/Roaming/Cursor/User/settings.json.{hex8}.bak",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3\n}"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 81
+  },
+  {
+   "name": "pair-vscode-tmux",
+   "table": "pairs",
+   "variables": {
+    "TERM_PROGRAM": "vscode",
+    "TMUX": "/tmp/tmux-1000/default,1234,0"
+   },
+   "identity": "vscode",
+   "menu": {
+    "row": 34,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to",
+     "                                prevent garbled text"
+    ],
+    "description": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed VSCode terminal Shift+Enter key binding",
+     "     See",
+     "     <run>\\AppData\\Roaming\\Code\\User\\keybindings.json",
+     "     Set VSCode terminal scroll sensitivity to 3",
+     "     See <run>\\AppData\\Roaming\\Code\\User\\settings.json",
+     "     Turned off VSCode GPU acceleration to fix garbled text",
+     "     Reload the VSCode window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run>\\AppData\\Roaming\\Code\\User\\settings.json"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed VSCode terminal Shift+Enter key binding",
+     "See <run>\\AppData\\Roaming\\Code\\User\\keybindings.json",
+     "Set VSCode terminal scroll sensitivity to 3",
+     "See <run>\\AppData\\Roaming\\Code\\User\\settings.json",
+     "Turned off VSCode GPU acceleration to fix garbled text",
+     "Reload the VSCode window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "See <run>\\AppData\\Roaming\\Code\\User\\settings.json"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 7,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed VSCode terminal Shift+Enter key binding",
+     "     See <run>",
+     "     \\AppData\\Roaming\\Code\\User\\keybindings.json",
+     "     Set VSCode terminal scroll sensitivity to 3",
+     "     See <run>",
+     "     \\AppData\\Roaming\\Code\\User\\settings.json",
+     "     Turned off VSCode GPU acceleration to fix garbled text",
+     "     Reload the VSCode window to apply. Undo: set",
+     "     \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run>",
+     "     \\AppData\\Roaming\\Code\\User\\settings.json"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": "AppData/Roaming/Code/User/keybindings.json",
+     "text": "[\n    {\n        \"key\": \"shift+enter\",\n        \"command\": \"workbench.action.terminal.sendSequence\",\n        \"args\": {\n            \"text\": \"\\u001b\\r\"\n        },\n        \"when\": \"terminalFocus\"\n    }\n]"
+    },
+    {
+     "path": "AppData/Roaming/Code/User/settings.json",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3,\n    \"terminal.integrated.gpuAcceleration\": \"off\"\n}"
+    },
+    {
+     "path": "AppData/Roaming/Code/User/settings.json.{hex8}.bak",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3\n}"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 71
+  },
+  {
+   "name": "pair-tmux-wt",
+   "table": "pairs",
+   "variables": {
+    "TMUX": "/tmp/tmux-1000/default,1234,0",
+    "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2"
+   },
+   "identity": "tmux",
+   "menu": {
+    "row": 35,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Terminal setup can't run from tmux.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from tmux.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Terminal setup can't run from tmux.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 67
+  },
+  {
+   "name": "pair-ghostty-wezterm",
+   "table": "pairs",
+   "variables": {
+    "TERM": "xterm-ghostty",
+    "TERM_PROGRAM": "WezTerm"
+   },
+   "identity": "ghostty",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Check terminal setup (Shift+Enter already works in Ghostty)"
+    ],
+    "description": "Check terminal setup (Shift+Enter already works in Ghostty)"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Shift+Enter is natively supported in Ghostty.",
+     "",
+     "     No configuration needed. Just use Shift+Enter to add newlines."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Shift+Enter is natively supported in Ghostty.",
+     "",
+     "No configuration needed. Just use Shift+Enter to add newlines."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Shift+Enter is natively supported in Ghostty.",
+     "",
+     "     No configuration needed. Just use Shift+Enter to add newlines."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 75
+  },
+  {
+   "name": "pair-screen-wt",
+   "table": "pairs",
+   "variables": {
+    "STY": "1234.pts-0.host",
+    "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2"
+   },
+   "identity": "screen",
+   "menu": {
+    "row": 35,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Terminal setup can't run from screen.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from screen.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Terminal setup can't run from screen.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 69
+  },
+  {
+   "name": "pair-alacritty-wt",
+   "table": "pairs",
+   "variables": {
+    "ALACRITTY_LOG": "/tmp/Alacritty-1234.log",
+    "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2"
+   },
+   "identity": "alacritty",
+   "menu": {
+    "row": 35,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed Alacritty Shift+Enter key binding",
+     "     Restart Alacritty if Shift+Enter doesn't work yet",
+     "     See <run>\\.config\\alacritty\\alacritty.toml"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed Alacritty Shift+Enter key binding",
+     "Restart Alacritty if Shift+Enter doesn't work yet",
+     "See <run>\\.config\\alacritty\\alacritty.toml"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed Alacritty Shift+Enter key binding",
+     "     Restart Alacritty if Shift+Enter doesn't work yet",
+     "     See <run:start>",
+     "     <run:rest>\\.config\\alacritty\\alacritty.toml"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": ".config/alacritty/alacritty.toml",
+     "text": "\n[[keyboard.bindings]]\nkey = \"Return\"\nmods = \"Shift\"\nchars = \"\\u001B\\r\"\n"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 72
+  },
+  {
+   "name": "pair-wt-msystem",
+   "table": "pairs",
+   "variables": {
+    "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2",
+    "MSYSTEM": "MINGW64"
+   },
+   "identity": "windows-terminal",
+   "menu": {
+    "row": 35,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)"
+    ],
+    "description": "Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Shift+Enter needs Windows Terminal 1.25 or later, and this looks like an older version.",
+     "",
+     "     To add a newline here, press Ctrl+J, or type a backslash and press Enter. For Shift+Enter, update Windows Terminal,",
+     "     or install Windows Terminal Preview if no update reaches 1.25."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Shift+Enter needs Windows Terminal 1.25 or later, and this looks like an older version.",
+     "",
+     "To add a newline here, press Ctrl+J, or type a backslash and press Enter. For Shift+Enter, update Windows Terminal, or install Windows Terminal Preview if no update reaches 1.25."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Shift+Enter needs Windows Terminal 1.25 or later, and this looks like an",
+     "     older version.",
+     "",
+     "     To add a newline here, press Ctrl+J, or type a backslash and press Enter.",
+     "     For Shift+Enter, update Windows Terminal, or install Windows Terminal",
+     "     Preview if no update reaches 1.25."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 70
+  },
+  {
+   "name": "pair-wt-wsl",
+   "table": "pairs",
+   "variables": {
+    "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2",
+    "WSL_DISTRO_NAME": "Ubuntu"
+   },
+   "identity": "windows-terminal",
+   "menu": {
+    "row": 35,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)"
+    ],
+    "description": "Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Shift+Enter needs Windows Terminal 1.25 or later, and this looks like an older version.",
+     "",
+     "     To add a newline here, press Ctrl+J, or type a backslash and press Enter. For Shift+Enter, update Windows Terminal,",
+     "     or install Windows Terminal Preview if no update reaches 1.25."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Shift+Enter needs Windows Terminal 1.25 or later, and this looks like an older version.",
+     "",
+     "To add a newline here, press Ctrl+J, or type a backslash and press Enter. For Shift+Enter, update Windows Terminal, or install Windows Terminal Preview if no update reaches 1.25."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Shift+Enter needs Windows Terminal 1.25 or later, and this looks like an",
+     "     older version.",
+     "",
+     "     To add a newline here, press Ctrl+J, or type a backslash and press Enter.",
+     "     For Shift+Enter, update Windows Terminal, or install Windows Terminal",
+     "     Preview if no update reaches 1.25."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 66
+  },
+  {
+   "name": "pair-wt-term",
+   "table": "pairs",
+   "variables": {
+    "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2",
+    "TERM": "xterm-256color"
+   },
+   "identity": "windows-terminal",
+   "menu": {
+    "row": 35,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)"
+    ],
+    "description": "Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Shift+Enter needs Windows Terminal 1.25 or later, and this looks like an older version.",
+     "",
+     "     To add a newline here, press Ctrl+J, or type a backslash and press Enter. For Shift+Enter, update Windows Terminal,",
+     "     or install Windows Terminal Preview if no update reaches 1.25."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Shift+Enter needs Windows Terminal 1.25 or later, and this looks like an older version.",
+     "",
+     "To add a newline here, press Ctrl+J, or type a backslash and press Enter. For Shift+Enter, update Windows Terminal, or install Windows Terminal Preview if no update reaches 1.25."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Shift+Enter needs Windows Terminal 1.25 or later, and this looks like an",
+     "     older version.",
+     "",
+     "     To add a newline here, press Ctrl+J, or type a backslash and press Enter.",
+     "     For Shift+Enter, update Windows Terminal, or install Windows Terminal",
+     "     Preview if no update reaches 1.25."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 67
+  },
+  {
+   "name": "pair-empty-values",
+   "table": "pairs",
+   "variables": {
+    "WT_SESSION": "",
+    "TERM_PROGRAM": ""
+   },
+   "identity": null,
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from your current terminal.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Terminal setup can't run from your current terminal.",
+     "",
+     "This command sets up Shift+Enter for multi-line prompts.",
+     "You can already use backslash (\\) + return to add newlines.",
+     "",
+     "To set up the shortcut (optional):",
+     "1. Exit tmux/screen temporarily",
+     "2. Run /terminal-setup directly in one of these terminals:",
+     "   • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "   • Other: Alacritty",
+     "3. Return to tmux/screen - settings will persist",
+     "",
+     "iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support Shift+Enter natively."
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 4,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Terminal setup can't run from your current terminal.",
+     "",
+     "     This command sets up Shift+Enter for multi-line prompts.",
+     "     You can already use backslash (\\) + return to add newlines.",
+     "",
+     "     To set up the shortcut (optional):",
+     "     1. Exit tmux/screen temporarily",
+     "     2. Run /terminal-setup directly in one of these terminals:",
+     "        • IDE: VSCode, Cursor, Devin Desktop, Zed",
+     "        • Other: Alacritty",
+     "     3. Return to tmux/screen - settings will persist",
+     "",
+     "     iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal support",
+     "     Shift+Enter natively."
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [],
+   "state": {},
+   "runFolderCells": 72
+  },
+  {
+   "name": "vscode-twice",
+   "table": "twice",
+   "variables": {
+    "TERM_PROGRAM": "vscode"
+   },
+   "identity": "vscode",
+   "menu": {
+    "row": 34,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to",
+     "                                prevent garbled text"
+    ],
+    "description": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed VSCode terminal Shift+Enter key binding",
+     "     See <run>\\AppData\\Roaming\\Code\\User\\keybindings.json",
+     "     Set VSCode terminal scroll sensitivity to 3",
+     "     See <run>\\AppData\\Roaming\\Code\\User\\settings.json",
+     "     Turned off VSCode GPU acceleration to fix garbled text",
+     "     Reload the VSCode window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run>\\AppData\\Roaming\\Code\\User\\settings.json"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed VSCode terminal Shift+Enter key binding",
+     "See <run>\\AppData\\Roaming\\Code\\User\\keybindings.json",
+     "Set VSCode terminal scroll sensitivity to 3",
+     "See <run>\\AppData\\Roaming\\Code\\User\\settings.json",
+     "Turned off VSCode GPU acceleration to fix garbled text",
+     "Reload the VSCode window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "See <run>\\AppData\\Roaming\\Code\\User\\settings.json"
+    ]
+   },
+   "secondRun": {
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  VSCode terminal Shift+Enter key binding already configured",
+     "     See <run>\\AppData\\Roaming\\Code\\User\\keybindings.json",
+     "     VSCode terminal.integrated.mouseWheelScrollSensitivity already set; leaving as-is",
+     "     See <run>\\AppData\\Roaming\\Code\\User\\settings.json",
+     "     VSCode GPU acceleration already off; leaving as-is",
+     "     See <run>\\AppData\\Roaming\\Code\\User\\settings.json"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "VSCode terminal Shift+Enter key binding already configured",
+     "See <run>\\AppData\\Roaming\\Code\\User\\keybindings.json",
+     "VSCode terminal.integrated.mouseWheelScrollSensitivity already set; leaving as-is",
+     "See <run>\\AppData\\Roaming\\Code\\User\\settings.json",
+     "VSCode GPU acceleration already off; leaving as-is",
+     "See <run>\\AppData\\Roaming\\Code\\User\\settings.json"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": "AppData/Roaming/Code/User/keybindings.json",
+     "text": "[\n    {\n        \"key\": \"shift+enter\",\n        \"command\": \"workbench.action.terminal.sendSequence\",\n        \"args\": {\n            \"text\": \"\\u001b\\r\"\n        },\n        \"when\": \"terminalFocus\"\n    }\n]"
+    },
+    {
+     "path": "AppData/Roaming/Code/User/keybindings.json.{hex8}.bak",
+     "text": "[\n    {\n        \"key\": \"shift+enter\",\n        \"command\": \"workbench.action.terminal.sendSequence\",\n        \"args\": {\n            \"text\": \"\\u001b\\r\"\n        },\n        \"when\": \"terminalFocus\"\n    }\n]"
+    },
+    {
+     "path": "AppData/Roaming/Code/User/settings.json",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3,\n    \"terminal.integrated.gpuAcceleration\": \"off\"\n}"
+    },
+    {
+     "path": "AppData/Roaming/Code/User/settings.json.{hex8}.bak",
+     "text": "{\n    \"terminal.integrated.mouseWheelScrollSensitivity\": 3\n}"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 67
+  },
+  {
+   "name": "vscode-existing",
+   "table": "existing",
+   "variables": {
+    "TERM_PROGRAM": "vscode"
+   },
+   "identity": "vscode",
+   "menu": {
+    "row": 34,
+    "pointer": "❯",
+    "rows": [
+     "  ❯ /terminal-setup             Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to",
+     "                                prevent garbled text"
+    ],
+    "description": "Set up Shift+Enter for newlines and faster scrolling, and turn off GPU acceleration to prevent garbled text"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed VSCode terminal Shift+Enter key binding",
+     "     See",
+     "     <run>\\AppData\\Roaming\\Code\\User\\keybindings.json",
+     "     Set VSCode terminal scroll sensitivity to 3",
+     "     See <run>\\AppData\\Roaming\\Code\\User\\settings.json",
+     "     Turned off VSCode GPU acceleration to fix garbled text",
+     "     Reload the VSCode window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run>\\AppData\\Roaming\\Code\\User\\settings.json"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed VSCode terminal Shift+Enter key binding",
+     "See <run>\\AppData\\Roaming\\Code\\User\\keybindings.json",
+     "Set VSCode terminal scroll sensitivity to 3",
+     "See <run>\\AppData\\Roaming\\Code\\User\\settings.json",
+     "Turned off VSCode GPU acceleration to fix garbled text",
+     "Reload the VSCode window to apply. Undo: set \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "See <run>\\AppData\\Roaming\\Code\\User\\settings.json"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 7,
+    "rows": [
+     "❯ /terminal-setup",
+     "  ⎿  Installed VSCode terminal Shift+Enter key binding",
+     "     See <run>\\",
+     "     AppData\\Roaming\\Code\\User\\keybindings.json",
+     "     Set VSCode terminal scroll sensitivity to 3",
+     "     See <run>\\",
+     "     AppData\\Roaming\\Code\\User\\settings.json",
+     "     Turned off VSCode GPU acceleration to fix garbled text",
+     "     Reload the VSCode window to apply. Undo: set",
+     "     \"terminal.integrated.gpuAcceleration\" back to \"auto\".",
+     "     See <run>\\",
+     "     AppData\\Roaming\\Code\\User\\settings.json"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": "AppData/Roaming/Code/User/keybindings.json",
+     "text": "[\n  {\n    \"key\": \"ctrl+k ctrl+t\",\n    \"command\": \"workbench.action.selectTheme\"\n},\n{\n    \"key\": \"shift+enter\",\n    \"command\": \"workbench.action.terminal.sendSequence\",\n    \"args\": {\n        \"text\": \"\\u001b\\r\"\n    },\n    \"when\": \"terminalFocus\"\n}\n]\n"
+    },
+    {
+     "path": "AppData/Roaming/Code/User/keybindings.json.{hex8}.bak",
+     "text": "[\n  {\n    \"key\": \"ctrl+k ctrl+t\",\n    \"command\": \"workbench.action.selectTheme\"\n  }\n]\n"
+    },
+    {
+     "path": "AppData/Roaming/Code/User/settings.json",
+     "text": "{\n\"editor.fontSize\": 14,\n\"terminal.integrated.mouseWheelScrollSensitivity\": 3,\n\"terminal.integrated.gpuAcceleration\": \"off\"\n}\n"
+    },
+    {
+     "path": "AppData/Roaming/Code/User/settings.json.{hex8}.bak",
+     "text": "{\n  \"editor.fontSize\": 14\n}\n"
+    },
+    {
+     "path": "AppData/Roaming/Code/User/settings.json.{hex8}.bak",
+     "text": "{\n\"editor.fontSize\": 14,\n\"terminal.integrated.mouseWheelScrollSensitivity\": 3\n}\n"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 70,
+   "seeded": {
+    "AppData/Roaming/Code/User/keybindings.json": "[\n  {\n    \"key\": \"ctrl+k ctrl+t\",\n    \"command\": \"workbench.action.selectTheme\"\n  }\n]\n",
+    "AppData/Roaming/Code/User/settings.json": "{\n  \"editor.fontSize\": 14\n}\n"
+   }
+  },
+  {
+   "name": "alacritty-twice",
+   "table": "twice",
+   "variables": {
+    "ALACRITTY_LOG": "/tmp/Alacritty-1234.log"
+   },
+   "identity": "alacritty",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Alacritty Shift+Enter key binding",
+     "     Restart Alacritty if Shift+Enter doesn't work yet",
+     "     See <run>\\.config\\alacritty\\alacritty.toml"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed Alacritty Shift+Enter key binding",
+     "Restart Alacritty if Shift+Enter doesn't work yet",
+     "See <run>\\.config\\alacritty\\alacritty.toml"
+    ]
+   },
+   "secondRun": {
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Alacritty Shift+Enter key binding already configured",
+     "     See <run>\\.config\\alacritty\\alacritty.toml"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Alacritty Shift+Enter key binding already configured",
+     "See <run>\\.config\\alacritty\\alacritty.toml"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": ".config/alacritty/alacritty.toml",
+     "text": "\n[[keyboard.bindings]]\nkey = \"Return\"\nmods = \"Shift\"\nchars = \"\\u001B\\r\"\n"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 70
+  },
+  {
+   "name": "alacritty-existing",
+   "table": "existing",
+   "variables": {
+    "ALACRITTY_LOG": "/tmp/Alacritty-1234.log"
+   },
+   "identity": "alacritty",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Alacritty Shift+Enter key binding",
+     "     Restart Alacritty if Shift+Enter doesn't work yet",
+     "     See <run>\\.config\\alacritty\\alacritty.toml"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed Alacritty Shift+Enter key binding",
+     "Restart Alacritty if Shift+Enter doesn't work yet",
+     "See <run>\\.config\\alacritty\\alacritty.toml"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Alacritty Shift+Enter key binding",
+     "     Restart Alacritty if Shift+Enter doesn't work yet",
+     "     See <run:start>",
+     "     <run:rest>\\.config\\alacritty\\alacritty.toml"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": ".config/alacritty/alacritty.toml",
+     "text": "[window]\nopacity = 0.9\n\n[[keyboard.bindings]]\nkey = \"Return\"\nmods = \"Shift\"\nchars = \"\\u001B\\r\"\n"
+    },
+    {
+     "path": ".config/alacritty/alacritty.toml.{hex8}.bak",
+     "text": "[window]\nopacity = 0.9\n"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 73,
+   "seeded": {
+    ".config/alacritty/alacritty.toml": "[window]\nopacity = 0.9\n"
+   }
+  },
+  {
+   "name": "zed-twice",
+   "table": "twice",
+   "variables": {
+    "TERM_PROGRAM": "zed"
+   },
+   "identity": "zed",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Zed Shift+Enter key binding",
+     "     See <run>\\.config\\zed\\keymap.json"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed Zed Shift+Enter key binding",
+     "See <run>\\.config\\zed\\keymap.json"
+    ]
+   },
+   "secondRun": {
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Zed Shift+Enter key binding already configured",
+     "     See <run>\\.config\\zed\\keymap.json"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Zed Shift+Enter key binding already configured",
+     "See <run>\\.config\\zed\\keymap.json"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": ".config/zed/keymap.json",
+     "text": "[\n  {\n    \"context\": \"Terminal\",\n    \"bindings\": {\n      \"shift-enter\": [\n        \"terminal::SendText\",\n        \"\\u001b\\r\"\n      ]\n    }\n  }\n]\n"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 64
+  },
+  {
+   "name": "zed-existing",
+   "table": "existing",
+   "variables": {
+    "TERM_PROGRAM": "zed"
+   },
+   "identity": "zed",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Zed Shift+Enter key binding",
+     "     See <run>\\.config\\zed\\keymap.json"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Installed Zed Shift+Enter key binding",
+     "See <run>\\.config\\zed\\keymap.json"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Installed Zed Shift+Enter key binding",
+     "     See <run>\\.co",
+     "     nfig\\zed\\keymap.json"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": ".config/zed/keymap.json",
+     "text": "[\n  {\n    \"context\": \"Editor\",\n    \"bindings\": {\n      \"ctrl-k\": \"editor::DeleteLine\"\n    }\n  },\n  {\n    \"context\": \"Terminal\",\n    \"bindings\": {\n      \"shift-enter\": [\n        \"terminal::SendText\",\n        \"\\u001b\\r\"\n      ]\n    }\n  }\n]\n"
+    },
+    {
+     "path": ".config/zed/keymap.json.{hex8}.bak",
+     "text": "[\n  {\n    \"context\": \"Editor\",\n    \"bindings\": {\n      \"ctrl-k\": \"editor::DeleteLine\"\n    }\n  }\n]\n"
+    }
+   ],
+   "state": {
+    "shiftEnterKeyBindingInstalled": true
+   },
+   "runFolderCells": 67,
+   "seeded": {
+    ".config/zed/keymap.json": "[\n  {\n    \"context\": \"Editor\",\n    \"bindings\": {\n      \"ctrl-k\": \"editor::DeleteLine\"\n    }\n  }\n]\n"
+   }
+  },
+  {
+   "name": "alacritty-folder",
+   "table": "existing",
+   "variables": {
+    "ALACRITTY_LOG": "/tmp/Alacritty-1234.log"
+   },
+   "identity": "alacritty",
+   "menu": {
+    "row": 35,
+    "pointer": ">",
+    "rows": [
+     "  > /terminal-setup             Set up Shift+Enter for newlines"
+    ],
+    "description": "Set up Shift+Enter for newlines"
+   },
+   "result": {
+    "echoRow": 10,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Error: EISDIR: illegal operation on a directory, read"
+    ],
+    "lead": "  ⎿  ",
+    "lines": [
+     "Error: EISDIR: illegal operation on a directory, read"
+    ]
+   },
+   "resultAt80x24": {
+    "echoRow": 11,
+    "rows": [
+     "> /terminal-setup",
+     "  ⎿  Error: EISDIR: illegal operation on a directory, read"
+    ]
+   },
+   "followsWrapRule": true,
+   "files": [
+    {
+     "path": "AppData/Roaming/alacritty/alacritty.toml",
+     "text": "[window]\nopacity = 0.9\n"
+    }
+   ],
+   "state": {},
+   "runFolderCells": 71,
+   "seeded": {
+    "AppData/Roaming/alacritty/alacritty.toml": "[window]\nopacity = 0.9\n"
+   },
+   "seededFolders": [
+    ".config/alacritty/alacritty.toml"
+   ],
+   "foldersLeft": [
+    ".config/alacritty/alacritty.toml"
+   ]
+  }
+ ],
+ "identity": {
+  "productName": "the tmux lines say 'restart {productName}': the comparator's name there is replaced by Ryuzi's (ADR 0003)",
+  "notThisTicket": [
+   "The prompt and menu pointer is '>' instead of '❯' when no variable marks a Unicode terminal (no WT_SESSION, TERM_PROGRAM=vscode, TERM=xterm-256color, alacritty or rxvt-unicode*, TERMINAL_EMULATOR=JetBrains-JediTerm): see each case's menu.pointer and the first row of result.rows. The rows after it are the same.",
+   "With TERM_PROGRAM=Apple_Terminal the header's logo rows differ from the other cases.",
+   "The footer's '· ← for agents' and the effort row above the composer appear in some snapshots and not others, independently of the variables."
+  ]
+ },
+ "normalizations": [
+  "<run> is the run folder (HOME and USERPROFILE); the screen spells it with backslashes, starting with the drive letter. Where a row break splits it, the part before the break is <run:start> and the part after it <run:rest>.",
+  "{hex8} is the 8 lower-case hexadecimal digits of a backup's random name.",
+  "{productName} is the comparator's name where a row shows it.",
+  "{dummyKey}, {mockPort} and {proxyPort} are the dummy key and the loopback ports.",
+  "Rows are without trailing spaces. result.rows start at the command's echo row and end at the last non-blank row of its result; result.lines are the message lines those rows wrap; result.lead is the first result row's lead. resultAt80x24.rows are the same block after the resize; when it is taller than the screen (echoRow null) they are the rows above the composer's top rule, the end of the block.",
+  "Wrap rule (followsWrapRule): each line wraps in the screen's width less five cells at single spaces, rows filled greedily; a word wider than a row breaks by character from the row it follows unless that takes more rows than starting a new one; leading spaces stay. With the run folder of each case (runFolderCells cells), the rule gives every recorded row at both sizes."
+ ],
+ "coverage": "One run per case; the vscode case ran twice in fresh run folders and agreed on the menu row, the rows, the files with the backup name masked and the global state. Not covered, because the harness cannot produce it or the case was not run: Windows Terminal itself and its reply to the kitty keyboard query (with a reply, windows-terminal would print the 'natively supported in Windows Terminal' message), stdout that is not a terminal, a remote VS Code session (.vscode-server in VSCODE_GIT_ASKPASS_MAIN or PATH), iTerm2's clipboard setting (__CFBundleIdentifier=com.googlecode.iterm2, LC_TERMINAL=iTerm2) and the other macOS-only branches, XDG_CONFIG_HOME, an existing Devin settings folder, an Alacritty file under APPDATA read because the first candidate is missing, a Zed keymap with a Terminal context but no shift-enter, files that are not JSON objects or arrays, comments, CRLF line ends, a VS Code binding with other args, and failures to back up or write a file. Of the failures to read an Alacritty candidate, one is recorded: alacritty-folder, a folder in place of the first candidate, .config/alacritty/alacritty.toml under <run>, with a valid file under APPDATA, where the read fails with EISDIR, which the reference's _n (chunk-qvmafw23.js) does not skip: the command prints 'Error: EISDIR: illegal operation on a directory, read', reads no further candidate, changes no file and records no state. Of the read errors that _n skips (ENOENT, EACCES, EPERM, ENOTDIR, ELOOP, ENAMETOOLONG, EROFS: the next candidate is read), ENOENT is the missing file of the other alacritty cases; the rest, and read errors other than EISDIR that _n does not skip, are built from the source and unit-tested, not recorded: EACCES and EPERM need changed access rights, and the others were not staged. All 16 names in the reference's JetBrains list (tXe in chunk-gw03y702.js) are recorded. Of these, 14 use __CFBundleIdentifier=com.jetbrains.<name>, androidstudio uses __CFBundleIdentifier=com.google.android.studio and pycharm uses TERMINAL_EMULATOR=JetBrains-JediTerm."
+}

@@ -56,6 +56,8 @@ pub struct Composer {
     /// Last number issued this launch, including placeholders since removed or expanded.
     pastes: usize,
     catalog: Catalog,
+    /// The menu's description of `/terminal-setup` for the terminal the shell runs in.
+    terminal_setup: Option<String>,
     /// The launch configured at least one MCP server.
     mcp_configured: bool,
     /// Leave a typed resume target editable when there is no session store.

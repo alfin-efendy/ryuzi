@@ -417,6 +417,16 @@ impl Catalog {
         self
     }
 
+    /// Gives the built-in command `name` this description, as the menu describes
+    /// `/terminal-setup` for the terminal the shell runs in.
+    pub fn describe(&mut self, name: &str, description: &str) {
+        for command in self.all.iter_mut().chain(self.commands.iter_mut()) {
+            if command.name == name && command.origin == Origin::Local && command.file.is_none() {
+                command.description = description.to_owned();
+            }
+        }
+    }
+
     /// Offers the commands of the classic renderer, or of the fullscreen one.
     pub fn set_classic(&mut self, classic: bool) {
         self.commands = self

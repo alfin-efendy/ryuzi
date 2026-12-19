@@ -75,6 +75,8 @@ pub enum Effect {
     Exit,
     /// Switches to this renderer, run by this command.
     Switch(Renderer, String),
+    /// `Yes, try it` on the fullscreen offer: the trial of the fullscreen renderer.
+    TryFullscreen,
     /// Adds this entry to the transcript.
     Transcript(Entry),
     /// Submits this prompt.
@@ -140,6 +142,8 @@ pub enum Effect {
     Permissions {
         line: String,
     },
+    /// `/terminal-setup`, typed as `line`.
+    TerminalSetup(String),
     /// `/add-dir <path>`, or bare `/add-dir` with `path` empty, typed as `line`.
     AddDirectory {
         path: String,

@@ -235,6 +235,7 @@ impl Composer {
                 line: line.clone(),
             },
             ("permissions", _) => Effect::Permissions { line: line.clone() },
+            ("terminal-setup", _) => Effect::TerminalSetup(line.clone()),
             ("add-dir", path) => Effect::AddDirectory {
                 path: path.to_owned(),
                 line: line.clone(),
