@@ -582,6 +582,61 @@ fn parser_short_and_unknown_shapes_match_their_fixture() {
     }
 }
 
+/// `help` at the root, alone or with a second word (`help`, an unknown name or the command
+/// `mcp`), is the prompt `help` when stdout is piped: one request whose prompt block is `help`
+/// alone, the reply on stdout, empty stderr and exit 0. The recording shows no other route.
+#[test]
+fn help_operand_is_a_prompt_as_its_fixture_records() {
+    let fixture = fixture("help-command.json");
+    let cases = fixture["cases"].array();
+    assert_eq!(cases.len(), 4, "the four recorded cases");
+    for case in cases {
+        let argv = case["argv"].strings();
+        assert_eq!(
+            case["route"].str(),
+            "prompt",
+            "{argv:?}: only the prompt route is built"
+        );
+        let expect = &case["expect"];
+        let reply = case["provider"]["queuedReplies"][0]["text"].str();
+        let dirs = common::FreshDirs::new();
+        // Ryuzi has no default Model; the comparator's default is the recorded one.
+        let model = [("ANTHROPIC_MODEL", RECORDED_MODEL)];
+        let launch = launch_in_turn_with(&dirs, std::slice::from_ref(&argv), &[reply], &model)
+            .pop()
+            .unwrap();
+        let output = &launch.output;
+        assert_eq!(
+            output.status.code().map(i64::from),
+            Some(expect["exitCode"].integer()),
+            "{argv:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_text(&output.stderr, expect["stderrUtf8"].str());
+        assert_text(&output.stdout, expect["stdoutUtf8"].str());
+        assert_eq!(
+            launch.requests.len() as i64,
+            expect["providerRequests"].integer(),
+            "{argv:?}"
+        );
+        let body = Json::parse(launch.requests[0]["bodyUtf8"].str());
+        assert_eq!(
+            body["messages"][0]["content"][1]["text"].str(),
+            expect["promptBlockUtf8"].str(),
+            "{argv:?}: the prompt block"
+        );
+        // `help help` is told apart by the prompt block, which holds one word.
+        for second in argv.iter().skip(1).filter(|word| *word != "help") {
+            assert!(
+                !body["messages"]
+                    .to_text()
+                    .contains(&format!("\"{second}\"")),
+                "{argv:?}: the second word reaches the request"
+            );
+        }
+    }
+}
+
 /// `-pc` and `-cp` with a prompt after a first run in the same working directory continue that
 /// Session: its request carries the first exchange before the new prompt, and the result names
 /// the first run's Session. With no earlier Session the same argument list starts a fresh one.
@@ -698,6 +753,16 @@ fn launch_in_turn(
     argvs: &[Vec<String>],
     replies: &[&str],
 ) -> Vec<MockLaunch> {
+    launch_in_turn_with(dirs, argvs, replies, &[])
+}
+
+/// [`launch_in_turn`] with the variables `env` added to each launch's environment.
+fn launch_in_turn_with(
+    dirs: &common::FreshDirs,
+    argvs: &[Vec<String>],
+    replies: &[&str],
+    env: &[(&str, &str)],
+) -> Vec<MockLaunch> {
     let plans: Vec<String> = replies.iter().map(|text| format!("reply:{text}")).collect();
     let mut args = vec!["--target-model", RECORDED_MODEL];
     for plan in &plans {
@@ -712,6 +777,7 @@ fn launch_in_turn(
             .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
             .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .output()
             .expect("launch the packaged binary with piped EOF");
