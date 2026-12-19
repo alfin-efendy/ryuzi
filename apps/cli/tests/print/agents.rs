@@ -950,3 +950,29 @@ fn a_sub_agents_call_and_result_are_forwarded_with_and_without_the_option() {
     forwarded_run("forwarded-tool");
     forwarded_run("plain-tool");
 }
+
+#[test]
+fn permission_decision_foreground_sub_agent_keeps_its_plain_denial() {
+    let agent = json!({"description":"Create marker","prompt":"Create marker.",
+        "run_in_background":false});
+    let input = json!({"command":"mkdir marker","description":"Create a marker directory"});
+    let queue = [
+        tool_use_script("msg_agent", CALL, "Agent", &agent.to_string()),
+        tool_use_script("msg_child", "toolu_child", "Bash", &input.to_string()),
+        text(3, "CHILD_SAYS"),
+        text(4, "MAIN_SAYS"),
+    ];
+    let run = launch(&STREAM, &[], &queue);
+    let records = run.records();
+    let result = records
+        .iter()
+        .find(|r| r["message"]["content"][0]["tool_use_id"] == "toolu_child")
+        .unwrap();
+    assert_eq!(result["parent_tool_use_id"], CALL);
+    assert_eq!(
+        result["tool_result_meta"],
+        json!([{"id":"toolu_child","non_execution_kind":"permission-denied"}])
+    );
+    assert!(!records.iter().any(|r| r["subtype"] == "permission_denied"));
+    assert!(!run.dirs.workspace.join("marker").exists());
+}

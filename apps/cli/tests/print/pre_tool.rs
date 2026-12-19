@@ -1045,6 +1045,94 @@ fn permission_decision_allowed_control() {
     decision_case(1)
 }
 
+#[test]
+fn permission_decision_journal_keeps_the_refusal() {
+    let dirs = FreshDirs::new();
+    let first = execute(&dirs, &json!({}), &[("Bash", ID, mkdir())], &[], "stream");
+    assert_eq!(
+        decision_members(&dirs, &first, ID),
+        (
+            json!("user-rejected"),
+            json!({"decision":"reject","source":"config","reasonCode":"unknown"})
+        )
+    );
+}
+
+#[test]
+fn permission_decision_resume_keeps_the_refusal_in_history() {
+    let dirs = FreshDirs::new();
+    let queue = dirs.harness().join("mkdir.sse");
+    fs::write(
+        &queue,
+        tool_use_script("msg_1", ID, "Bash", &mkdir().to_string()),
+    )
+    .unwrap();
+    let mock = MockProvider::start_with(
+        dirs.harness(),
+        &[
+            "--queue-events",
+            queue.to_str().unwrap(),
+            "--reply",
+            "Done.",
+        ],
+    );
+    let run = |args: &[&str]| {
+        let mut argv = vec!["--output-format", "stream-json", "--verbose"];
+        argv.extend_from_slice(args);
+        lines(&print(&dirs, &mock, &argv))
+    };
+    let first = run(&["-p", "Create the marker directory."]);
+    let session = first.last().unwrap()["session_id"].as_str().unwrap();
+    let resumed = run(&["-p", "Next.", "--resume", session]);
+    assert_eq!(resumed.last().unwrap()["session_id"], session);
+    assert_eq!(resumed.last().unwrap()["permission_denials"], json!([]));
+    let bodies = requests(mock, 3);
+    let messages = bodies[2]["messages"].as_array().unwrap();
+    assert_eq!(messages[2]["content"][0]["id"], ID);
+    let result = &messages[3]["content"][0];
+    assert_eq!(result["tool_use_id"], ID);
+    assert_eq!(result["content"], baseline(&dirs));
+    assert_eq!(result["is_error"], true);
+    assert!(!resumed.iter().any(|r| matches!(
+        r["subtype"].as_str(),
+        Some("permission_denied" | "permission_retry")
+    )));
+}
+
+/// authorization/stream-permission-records-print.json, spr-default-none.
+#[test]
+fn permission_decision_default_write() {
+    let dirs = FreshDirs::new();
+    let path = dirs.workspace.join("new.txt");
+    let input = json!({"file_path":path,"content":"CREATE_LINE\n"});
+    let id = "toolu_spr_def_1";
+    let replay = execute_with(
+        &dirs,
+        &json!({}),
+        &[("Write", id, input)],
+        &["--permission-mode", "default"],
+        "stream",
+        Options {
+            prompt: "PROBE_AUTH",
+            model: Some("claude-opus-5-5"),
+            reply: "PROBE_DONE",
+        },
+    );
+    let notice = &replay.records[2];
+    assert_eq!(kind(notice), "system/permission_denied");
+    assert_eq!(notice["tool_use_id"], id);
+    assert_eq!(notice["message"], replay.tool()["content"]);
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/authorization/stream-permission-records-print.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        replay.records[3]["tool_result_meta"],
+        fixture["cases"][0]["expect"]["streamJson"][0]["stdout[3]"]["tool_result_meta"]
+    );
+    assert!(!path.exists());
+}
+
 pub(super) const PROJECT: &str = ".ryuzi/settings.json";
 pub(super) const LOCAL: &str = ".ryuzi/settings.local.json";
 
