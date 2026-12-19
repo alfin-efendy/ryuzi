@@ -2,7 +2,9 @@
 //! checked against the terminal fixtures after Ryuzi's identity substitutions (seams S2 and
 //! S4): the exit paths under cmd.exe, a forced termination and what the next launches make of it
 //! (Ryuzi's boot record in `.ryuzi.json`, compared under ADR 0015 as clearance settles), and
-//! the console modes around an interactive launch.
+//! the console modes around an interactive launch; and the 120x40 recordings of the Ctrl+C exit
+//! window, Esc then Ctrl+C in the classic renderer, a kill on the reply frame before and after
+//! the boot check, and the boot check under classic settings.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -20,10 +22,11 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::json::Json;
+use common::mock::MockProvider;
 use common::shell::{
     assert_drawn_cursor, assert_restored, assert_rows, assert_shell_modes, composer_header, keys,
-    keys_apart, row, sleep, substitute, terminate, text, wait_exit, wait_for, Capture, Probe, Step,
-    PRODUCT, VERSION,
+    keys_apart, post, quick, row, sleep, substitute, terminate, terminate_when_raw, text,
+    wait_exit, wait_for, Capture, Probe, Step, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -1125,4 +1128,565 @@ fn console_mode(name: &str) -> u32 {
         .open(name)
         .unwrap_or_else(|error| panic!("open {name}: {error}"));
     mode_of(&console)
+}
+
+/// The rows 35 to 39 and the cursors of the fullscreen composer idle with an empty draft:
+/// ctrlc-window-120x40.json `liveComposer`, its rows from `before.rows` (mode-cycle-no-auto's
+/// first step). Row 35's effort notice and row 39's agents suffix are timed rows Ryuzi omits
+/// (ADR 0025), so the terminal cursor ends the footer 15 cells before the recording's column 51.
+fn assert_live_composer(capture: &Capture, label: &str, live: &Json, context: &str) {
+    let screen = common::shell::without_effort_notice(capture.screen(label), "◐ medium · /effort");
+    assert_eq!(screen["buffer"].str(), live["buffer"].str(), "{context}");
+    assert_rows(
+        &screen,
+        &[
+            (35, String::new()),
+            (36, rule()),
+            (37, "❯\u{a0}".into()),
+            (38, rule()),
+            (39, common::shell::DEFAULT_FOOTER.into()),
+        ],
+        context,
+    );
+    // The empty draft's drawn cursor, as fixtures/terminal/first-run-120x40.json draws it.
+    assert_drawn_cursor(&screen, 37, 2, context);
+    let cursor = &live["cursor"];
+    let suffix = " · ← for agents".chars().count() as i64;
+    assert_eq!(
+        screen["cursor"]["row"].integer(),
+        cursor["row"].integer(),
+        "{context}: cursor row"
+    );
+    assert_eq!(
+        screen["cursor"]["col"].integer(),
+        cursor["column"].integer() - suffix,
+        "{context}: cursor column"
+    );
+    assert_eq!(
+        screen["cursor"]["visible"].bool(),
+        cursor["visible"].bool(),
+        "{context}: cursor visibility"
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_c_twice_inside_and_outside_the_exit_window() {
+    let fixture = common::fixture("terminal/ctrlc-window-120x40.json");
+    let expected = &fixture["expected"];
+    let live = &expected["liveComposer"];
+    assert!(expected["hint"]
+        .str()
+        .starts_with("Row 39 as in fixtures/terminal/exit-paths.json timedEffects.ctrlCHint.text"));
+    let hint = common::fixture("terminal/exit-paths.json")["timedEffects"]["ctrlCHint"]["text"]
+        .str()
+        .to_owned();
+    assert_eq!(hint, CTRL_C_HINT);
+    // The console host writes a cell the footer and the hint share (column 20, a space) as a
+    // cursor move, so a draw is found by the text on either side of it: the hint's first words,
+    // and the normal footer's last ones, which a clear writes again.
+    let hint = "Press Ctrl-C again";
+    let cleared = "? for shortcuts";
+    // The gaps from 780 to 820 ms differ between the fixture's own runs under load and are not
+    // asserted (ctrlc-window-load). Of the two idle runs at 700 ms, the fixture schedules run 2's
+    // pair in one step as here; run 1 is in earlierRuns.
+    for case in expected["cases"]["ctrlc-window-idle"]["byGap"].array() {
+        let gap = case["requested"].integer() as u64;
+        if (780..=820).contains(&gap) {
+            continue;
+        }
+        let outcome = case["outcome"].str();
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        probe.write_settings("{\n  \"theme\": \"auto\"\n}\n");
+        let mut steps = vec![
+            composer(),
+            sleep("start", 1500),
+            keys_apart("post-pair", &["Ctrl+C", "Ctrl+C"], gap),
+            sleep("after-timeout", 1000),
+        ];
+        match outcome {
+            "exited" => steps.push(wait_exit("exit")),
+            _ => steps.extend(common::shell::exit_by_ctrl_c_twice()),
+        }
+        let capture = probe.launch(&workspace, SIZE, &steps);
+        let writes = capture.input_times("post-pair");
+        let (first, second) = (writes[0], writes[writes.len() - 1]);
+        let context = format!(
+            "Ctrl+C twice {gap} ms apart (written {} ms apart)",
+            second - first
+        );
+        let exit_at = capture.result["exit"]["atMs"].integer();
+        let shown = capture
+            .output_time_of(hint, first)
+            .unwrap_or_else(|| panic!("{context}: no hint after the first press"));
+        assert!(shown < second, "{context}: the hint after the first press");
+        match outcome {
+            "exited" => {
+                assert!(
+                    second <= exit_at && exit_at <= capture.snapshot_time("post-pair"),
+                    "{context}: exited at {exit_at} ms"
+                );
+                assert_eq!(capture.exit_code(), 0, "{context}");
+                for label in ["post-pair", "after-timeout"] {
+                    let after = capture.screen(label);
+                    assert_restored(after, &context);
+                    common::shell::assert_screen(after, &[], &context);
+                    assert_eq!(after["cursor"]["row"].integer(), 0, "{context}");
+                    assert_eq!(after["cursor"]["col"].integer(), 0, "{context}");
+                }
+            }
+            "twoHints" => {
+                let clear = capture
+                    .output_time_of(cleared, shown + 1)
+                    .unwrap_or_else(|| panic!("{context}: the first hint never cleared"));
+                let again = capture
+                    .output_time_of(hint, clear + 1)
+                    .unwrap_or_else(|| panic!("{context}: no second hint"));
+                assert!(again >= second, "{context}: the second hint at {again} ms");
+                let clear_again = capture
+                    .output_time_of(cleared, again + 1)
+                    .unwrap_or_else(|| panic!("{context}: the second hint never cleared"));
+                assert!(
+                    clear_again < capture.snapshot_time("after-timeout"),
+                    "{context}: the second hint cleared at {clear_again} ms"
+                );
+                for label in ["post-pair", "after-timeout"] {
+                    assert!(
+                        exit_at > capture.snapshot_time(label),
+                        "{context}: not running at {label}"
+                    );
+                    assert_live_composer(&capture, label, live, &format!("{context}, {label}"));
+                }
+                assert_eq!(capture.exit_code(), 0, "{context}");
+            }
+            other => panic!("unexpected outcome {other}"),
+        }
+        probe.assert_no_provider_request();
+    }
+}
+
+/// The settings of esc-window-ctrlc-classic-120x40.json: the classic renderer.
+const CLASSIC_SETTINGS: &str =
+    "{\n  \"theme\": \"auto\",\n  \"disableAutoMode\": \"disable\",\n  \"tui\": \"default\"\n}\n";
+
+/// The classic footer row: `left`, then `right` ending at cell 118.
+fn classic_footer(left: &str, right: &str) -> String {
+    let right = common::shell::ending_at(right, 118);
+    format!("{left}{}", &right[left.chars().count()..])
+}
+
+/// A recorded classic step's rows, with `{padTo100}` filled and the agents suffix, a timed row
+/// Ryuzi omits (ADR 0025), removed.
+fn classic_step_rows(rows: &Json) -> Vec<(usize, String)> {
+    let Json::Object(members) = rows else {
+        panic!("rows is not an object: {rows:?}")
+    };
+    members
+        .iter()
+        .map(|(index, text)| {
+            let text = text.str().replace(" · ← for agents", "");
+            let text = match text.split_once("{padTo100}") {
+                Some((left, right)) => classic_footer(left, right),
+                None => text,
+            };
+            (index.parse().unwrap(), text)
+        })
+        .collect()
+}
+
+/// Compares a recorded step's rows and drawn cursor with the screen of the same label.
+fn assert_classic_step(capture: &Capture, step: &Json, context: &str) {
+    let label = step["label"].str();
+    let context = format!("{context}: {label}");
+    let screen = capture.screen(label);
+    assert_eq!(screen["buffer"].str(), "main", "{context}");
+    let mut rows = classic_step_rows(&step["rows"]);
+    if let Some(left) = step.get("footerLeft") {
+        // lone-esc-hold-classic-120x40.json's first Esc puts the Esc hint at [100,118).
+        assert!(step["footerRight"]
+            .str()
+            .contains("composerWithDraft.firstEsc at [100,118)"));
+        let footer = classic_footer(left.str(), "esc again to clear");
+        rows.push((step["footerRow"].integer() as usize, footer));
+    }
+    assert_rows(screen, &rows, &context);
+    let drawn = &step["drawnCursor"];
+    assert_drawn_cursor(
+        screen,
+        drawn["row"].integer() as usize,
+        drawn["column"].integer() as usize,
+        &context,
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn esc_then_ctrl_c_in_the_classic_renderer() {
+    let fixture = common::fixture("terminal/esc-window-ctrlc-classic-120x40.json");
+    let expected = &fixture["expected"];
+    let argv = fixture["argv"].strings();
+    let args: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let extra = [("ANTHROPIC_MODEL", argv[1].clone())];
+    let pause = |from: i64, to: i64| (to - from) as u64;
+
+    // Launch 1: Esc on the draft, Ctrl+C about 720 ms later, and the snapshots at run 1's times.
+    let case = &expected["escThenCtrlC"];
+    let draft = case["input"]["text"].str();
+    assert_eq!(case["input"]["keys"].strings(), ["Escape", "Ctrl+C"]);
+    let observed = &case["observed"][0];
+    let recorded = case["rows"].array();
+    let at = |index: usize| recorded[index]["atMs"][0].integer();
+    let (typed, esc, ctrl_c) = (
+        observed["typeFirstMs"].integer(),
+        observed["firstEscMs"].integer(),
+        observed["ctrlCMs"].integer(),
+    );
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(CLASSIC_SETTINGS);
+    let mut steps = vec![
+        composer(),
+        sleep("start", 1500),
+        quick(text("type", draft)),
+        sleep("typed", pause(typed, esc)),
+        quick(keys("esc", &["Esc"])),
+        sleep(recorded[0]["label"].str(), pause(esc, at(0))),
+        sleep("before-ctrl-c", pause(at(0), ctrl_c)),
+        quick(keys("ctrl-c", &["Ctrl+C"])),
+        sleep(recorded[1]["label"].str(), pause(ctrl_c, at(1))),
+        sleep(recorded[2]["label"].str(), pause(at(1), at(2))),
+    ];
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&args, &workspace, SIZE, &steps, &extra);
+    let gap = capture.input_times("ctrl-c")[0] - capture.input_times("esc")[0];
+    let context = format!("Esc, then Ctrl+C written {gap} ms later");
+    for step in recorded {
+        assert_classic_step(&capture, step, &context);
+    }
+    assert_eq!(
+        capture.exit_code(),
+        expected["exit"]["exitCode"].integer(),
+        "{context}"
+    );
+
+    // Launch 2: a new draft and one Esc on it, at the gaps of the observed run whose draft
+    // before that Esc is the new draft alone (run 1; in run 2 ESC_FIRST came back after the
+    // Ctrl+C, so its Esc acted on ESC_FIRSTESC_NEW).
+    let case = &expected["newDraft"];
+    let observed = &case["observed"][0];
+    assert_eq!(observed["run"].integer(), 1);
+    assert_eq!(case["input"][0]["text"].str(), draft);
+    let new = case["input"][1]["text"].str();
+    let (typed, esc, ctrl_c, type_new, second_esc) = (
+        observed["typeFirstMs"].integer(),
+        observed["firstEscMs"].integer(),
+        observed["ctrlCMs"].integer(),
+        observed["typeNewMs"].integer(),
+        observed["secondEscMs"].integer(),
+    );
+    let recorded = observed["steps"].array();
+    let mut steps = vec![
+        composer(),
+        sleep("start", 1500),
+        quick(text("type", draft)),
+        sleep("typed", pause(typed, esc)),
+        quick(keys("esc", &["Esc"])),
+        sleep("before-ctrl-c", pause(esc, ctrl_c)),
+        quick(keys("ctrl-c", &["Ctrl+C"])),
+        sleep("before-new", pause(ctrl_c, type_new)),
+        quick(text("type-new", new)),
+        sleep("before-esc", pause(type_new, second_esc)),
+        quick(keys("second-esc", &["Esc"])),
+    ];
+    let mut last = second_esc;
+    for step in recorded {
+        let at = step["atMs"].integer();
+        steps.push(sleep(step["label"].str(), pause(last, at)));
+        last = at;
+    }
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(CLASSIC_SETTINGS);
+    let capture = probe.launch_with(&args, &workspace, SIZE, &steps, &extra);
+    let gap = capture.input_times("second-esc")[0] - capture.input_times("esc")[0];
+    let context = format!("a new draft, its Esc written {gap} ms after the first");
+    for step in recorded {
+        assert_classic_step(&capture, step, &context);
+    }
+    assert_eq!(capture.exit_code(), 0, "{context}");
+}
+
+/// The reply of forced-kill-mid-frame.json: 30 lines, line N being 'kill-line-NN ' followed by
+/// 'lorem ipsum dolor sit amet ' three times.
+fn kill_reply() -> String {
+    (1..=30)
+        .map(|n| {
+            format!(
+                "kill-line-{n:02} {}",
+                "lorem ipsum dolor sit amet ".repeat(3)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+const KILL_PROMPT: &str = "Write the lines.";
+
+/// What a forced kill leaves on the terminal: the members `exitCode`, `buffer`, `modesLeftSet`,
+/// `title` and `mainScreen` of forced-kill-mid-frame.json's early kill, at the kill, and its
+/// `consoleClose` once the harness closes the pseudo console.
+fn assert_killed_mid_frame(capture: &Capture, expect: &Json, context: &str) {
+    assert!(expect["exitCode"].str().contains("(1 here)"));
+    assert_eq!(capture.exit_code(), 1, "{context}: exit code");
+    let kill = capture.screen("kill");
+    assert_eq!(kill["buffer"].str(), expect["buffer"].str(), "{context}");
+    // modesLeftSet: the alternate screen, the mouse modes, bracketed paste, focus reporting,
+    // 2031, the kitty flags 5, modifyOtherKeys 2 and the hidden cursor.
+    assert_eq!(expect["modesLeftSet"].array().len(), 8);
+    assert_shell_modes(kill, true, context);
+    assert!(kill["modes"]["win32InputMode"].bool(), "{context}: 9001");
+    // title: '{titleSpinner} {productName}', the spinner frame ◐ or ◑ drawn last.
+    assert!(expect["title"]
+        .str()
+        .starts_with("{titleSpinner} {productName}"));
+    let title = kill["title"].str();
+    assert!(
+        [format!("◐ {PRODUCT}"), format!("◑ {PRODUCT}")].contains(&title.to_owned()),
+        "{context}: title {title:?}"
+    );
+    // mainScreen: the 45 shell lines once each under the alternate screen, no prompt after them.
+    assert_eq!(
+        capture.transcript(),
+        shell_lines(),
+        "{context}: main screen"
+    );
+    // consoleClose: the console host resets 9001 and 1004; every other mode stays set.
+    let closed = capture.screen("after-console-close");
+    assert!(expect["consoleClose"]
+        .str()
+        .contains("resets 9001 and 1004"));
+    let modes = &closed["modes"];
+    assert!(
+        !modes["win32InputMode"].bool(),
+        "{context}: 9001 after close"
+    );
+    assert!(
+        !modes["focusReporting"].bool(),
+        "{context}: 1004 after close"
+    );
+    assert_eq!(
+        closed["buffer"].str(),
+        "alternate",
+        "{context}: after close"
+    );
+    assert!(modes["alternateScreen"].bool(), "{context}: after close");
+    assert!(modes["bracketedPaste"].bool(), "{context}: after close");
+    assert_eq!(modes["kittyKeyboardStack"], Json::parse("[5]"), "{context}");
+    assert_eq!(modes["modifyOtherKeys"], Json::parse("[4, 2]"), "{context}");
+    assert_eq!(
+        modes["otherDecModes"]["2031"],
+        Json::Bool(true),
+        "{context}"
+    );
+    assert_eq!(
+        modes["mouse"],
+        Json::parse("[1000, 1002, 1003, 1006]"),
+        "{context}: mouse after close"
+    );
+    assert!(
+        !modes["cursorVisible"].bool(),
+        "{context}: cursor after close"
+    );
+}
+
+/// The members `files` of a kill: the prompt in the history and in a session transcript without
+/// an assistant message, and an unchanged (empty) workspace.
+fn assert_kill_files(probe: &Probe, workspace: &std::path::Path, prompts: usize, context: &str) {
+    let displays: Vec<String> = probe
+        .history()
+        .iter()
+        .map(|record| record["display"].str().to_owned())
+        .collect();
+    assert_eq!(displays, vec![KILL_PROMPT; prompts], "{context}: history");
+    let projects = probe.profile.join("projects");
+    let journals: Vec<String> = common::shell::tree(&projects)
+        .into_iter()
+        .filter(|file| file.ends_with(".jsonl"))
+        .collect();
+    assert_eq!(
+        journals.len(),
+        prompts,
+        "{context}: transcripts {journals:?}"
+    );
+    for journal in journals {
+        let records: Vec<Json> = fs::read_to_string(projects.join(&journal))
+            .unwrap()
+            .lines()
+            .map(Json::parse)
+            .collect();
+        assert!(
+            records
+                .iter()
+                .any(|record| record["type"].str() == "user"
+                    && record.to_text().contains(KILL_PROMPT)),
+            "{context}: no prompt in {journal}"
+        );
+        assert!(
+            records
+                .iter()
+                .all(|record| record.get("type").map(Json::str) != Some("assistant")),
+            "{context}: an assistant message in {journal}"
+        );
+    }
+    assert!(
+        common::shell::tree(workspace).is_empty(),
+        "{context}: workspace"
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_kill_on_the_reply_frame_before_and_after_the_boot_check() {
+    let fixture = common::fixture("terminal/forced-kill-mid-frame.json");
+    let launches = fixture["launches"].array();
+    let early = &launches[0]["expect"];
+    assert_eq!(
+        launches[2]["expect"]["terminal"].str(),
+        "the same modes, title, main screen and exit code as the early kill"
+    );
+    let trigger = &fixture["triggers"][0];
+    assert_eq!(trigger["whenRaw"].str(), "kill-line-01");
+    let model = "claude-opus-5-5";
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let reply = format!("reply:{}", kill_reply());
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--reply",
+            "ok",
+            "--manual-ticks",
+            "--target-model",
+            model,
+            "--respond",
+            &reply,
+            "--respond",
+            &reply,
+        ],
+    );
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", model.to_owned()),
+    ];
+    let tick =
+        |label: &str, n: usize| post(label, &format!("{}/__mock/tick?n={n}", mock.base_url()));
+    // The prompt, the spinner and the four ticks of the fixture's provider member, then the kill
+    // on the reply frame's content.
+    let killed = |idle: Option<u64>| {
+        let mut steps = vec![composer()];
+        if let Some(ms) = idle {
+            steps.push(sleep("idle", ms));
+        }
+        steps.extend([
+            text("prompt", KILL_PROMPT),
+            keys("send", &["Enter"]),
+            wait_for("spinner", "esc to interrupt"),
+            tick("message-start", 1),
+            tick("block-start", 1),
+            quick(tick("deltas", 480)),
+            quick(tick("block-stop", 1)),
+            terminate_when_raw("kill", trigger["whenRaw"].str(), 10_000),
+        ]);
+        steps
+    };
+
+    // Killed before the boot check turns healthy.
+    let capture = probe.launch_under_cmd_with(&workspace, SIZE, &killed(None), &extra);
+    let context = "the kill before the boot check";
+    assert_killed_mid_frame(&capture, early, context);
+    assert_kill_files(&probe, &workspace, 1, context);
+
+    // The relaunch takes the strike; it is ticket 16's to compare.
+    let relaunch = [
+        composer(),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let capture = probe.launch_under_cmd_with(&workspace, SIZE, &relaunch, &extra);
+    assert_eq!(capture.exit_code(), 0, "the relaunch");
+
+    // Fullscreen again, idle past the boot check (healthy 10 s after the first frame), killed.
+    let capture = probe.launch_under_cmd_with(&workspace, SIZE, &killed(Some(12_000)), &extra);
+    let context = "the kill after the boot check";
+    assert_killed_mid_frame(&capture, early, context);
+    assert_kill_files(&probe, &workspace, 2, context);
+    let main = mock
+        .finish()
+        .into_iter()
+        .filter(|request| Json::parse(request["bodyUtf8"].str())["model"].str() == model)
+        .count();
+    assert_eq!(main, 2, "one main request for each kill");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_boot_check_under_classic_settings_prints_no_notice() {
+    let fixture = common::fixture("terminal/boot-check-classic-settings.json");
+    let launches = fixture["expected"]["launches"].array();
+    assert_eq!(launches.len(), 6);
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let shown = workspace.to_string_lossy().into_owned();
+    let default = "{\n  \"theme\": \"auto\"\n}\n";
+    let classic = "{\n  \"theme\": \"auto\",\n  \"tui\": \"default\"\n}\n";
+    // Launches 1 and 3 are killed 2 s after their first frame; the others exit by Ctrl+C twice.
+    for (index, launch) in launches.iter().enumerate() {
+        let expect = &launch["expect"];
+        let context = launch["name"].str();
+        probe.write_settings(match index {
+            1 | 3 | 4 => classic,
+            _ => default,
+        });
+        let killed = index == 0 || index == 2;
+        let steps: Vec<Step> = match killed {
+            true => vec![composer(), sleep("idle", 2000), terminate("kill")],
+            false => vec![
+                composer(),
+                sleep("idle", 1500),
+                keys("ctrl-c-1", &["Ctrl+C"]),
+                keys("ctrl-c-2", &["Ctrl+C"]),
+                wait_exit("exit"),
+            ],
+        };
+        let capture = probe.launch(&workspace, SIZE, &steps);
+        assert_eq!(capture.exit_code(), expect["exit"].integer(), "{context}");
+        let first = capture.screen("composer");
+        let renderer = expect["renderer"].str();
+        if renderer.starts_with("fullscreen") {
+            assert!(renderer.contains("no notice"), "{context}");
+            assert_eq!(first["buffer"].str(), "alternate", "{context}");
+            // A notice is written to the main screen before the first frame.
+            assert_eq!(capture.transcript(), Vec::<String>::new(), "{context}");
+        } else {
+            assert!(renderer.starts_with("classic"), "{context}");
+            if let Some(notice) = expect.get("notice") {
+                assert!(notice.str().starts_with("none"), "{context}");
+            }
+            assert_eq!(first["buffer"].str(), "main", "{context}");
+            // The header in rows 0-2, two blank rows, a rule, the prompt, a rule and the footer.
+            let mut rows = classic_top(&shown);
+            rows.push(common::shell::DEFAULT_FOOTER.into());
+            let rows: Vec<(usize, String)> = rows.into_iter().enumerate().collect();
+            common::shell::assert_screen(first, &rows, context);
+        }
+    }
+    probe.assert_no_provider_request();
 }
