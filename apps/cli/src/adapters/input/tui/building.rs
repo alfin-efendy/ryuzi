@@ -581,7 +581,6 @@ pub(super) fn session<P: Profile>(
             public: public(),
         },
         journal: None,
-        count_saved_results: false,
         record_prompt_mode: true,
         fail_sub_agent_calls: false,
     };
@@ -610,7 +609,6 @@ pub(super) fn session<P: Profile>(
     let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
     let inputs = driver::Inputs {
-        count_saved_results: assembled.count_saved_results,
         record_prompt_mode: assembled.record_prompt_mode,
         fail_sub_agent_calls: assembled.fail_sub_agent_calls,
     };

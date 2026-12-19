@@ -263,8 +263,6 @@ pub struct Inputs<'a, A = Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 
     /// The journal the client has already opened, as print mode opens it for `-c` and
     /// `--resume`.
     pub journal: Option<Opened>,
-    /// Whether the tokens of saved tool-server results are counted.
-    pub count_saved_results: bool,
     /// Whether a prompt's record carries the permission mode.
     pub record_prompt_mode: bool,
     /// Whether a failed sub-agent request other than an interrupt fails the sub-agent's call
@@ -317,8 +315,6 @@ pub struct Session<E: Effects> {
     /// How its tool servers start, for a background start ([`ServerStart::begin`]).
     pub tool_servers: ServerStart,
     pub journal: Option<Arc<Journal>>,
-    /// Whether the Turn driver counts the tokens of saved tool-server results.
-    pub count_saved_results: bool,
     /// Whether the Turn driver records the permission mode with each prompt.
     pub record_prompt_mode: bool,
     /// Whether the Turn driver fails a sub-agent's call for its failed request (D55).
@@ -416,7 +412,6 @@ pub fn open<E: Effects, A: Access>(
         tool_servers,
         provider_access,
         journal,
-        count_saved_results,
         record_prompt_mode,
         fail_sub_agent_calls,
     } = inputs;
@@ -539,7 +534,6 @@ pub fn open<E: Effects, A: Access>(
         selection,
         tool_servers,
         journal: journal.map(|journal| Arc::new(Journal::from(journal))),
-        count_saved_results,
         record_prompt_mode,
         fail_sub_agent_calls,
     };
