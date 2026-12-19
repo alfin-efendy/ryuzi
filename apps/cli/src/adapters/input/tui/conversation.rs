@@ -2039,15 +2039,15 @@ impl Conversation {
         Some(hooks.turn(transcript, effort))
     }
 
-    /// Shows and changes the Actions' policy and working directories in the /permissions panel
-    /// and /add-dir, saving the changes in `files`, which also tell what a typed folder is. It
-    /// takes the Actions [`Conversation::with_actions`] gave.
     /// Draws the spinner and running groups without motion (`prefersReducedMotion`).
     pub fn with_reduced_motion(mut self, reduced: bool) -> Conversation {
         self.reduced_motion = reduced;
         self
     }
 
+    /// Shows and changes the Actions' policy and working directories in the /permissions panel
+    /// and /add-dir, saving the changes in `files`, which also tell what a typed folder is. It
+    /// takes the Actions [`Conversation::with_actions`] gave.
     pub fn with_files(mut self, files: Box<dyn Files>) -> Conversation {
         if self.actions.is_some() {
             self.policy = Some(Editor::new(self.judgement.clone(), files));

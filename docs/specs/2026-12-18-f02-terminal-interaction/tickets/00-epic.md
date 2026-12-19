@@ -111,7 +111,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R20 | 26 |
 | R21 | 26 |
 | R22 | 27 |
-| R23 | 28 |
+| R23 | 24 |
 | R24 | 29 |
 | R25 | 28 |
 | R27 | 30 |
