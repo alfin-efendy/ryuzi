@@ -2665,8 +2665,9 @@ impl Provider for RefusesSubAgents {
     }
 }
 
-/// Both clients fail the Agent call and continue the Turn after a failed sub-agent request,
-/// as measured in fixtures/background/failed-subagent-request.json. An interrupt ends the Turn.
+/// Both clients fail the Agent call with the comparator's text and continue the Turn after a
+/// failed sub-agent request, as measured in fixtures/background/failed-subagent-request.json.
+/// An interrupt ends the Turn.
 #[test]
 fn a_failed_sub_agent_request_fails_its_call_or_the_turn_as_the_session_says() {
     for actions_for_client in [print_actions, shell_actions] {
@@ -2681,7 +2682,8 @@ fn a_failed_sub_agent_request_fails_its_call_or_the_turn_as_the_session_says() {
             limited(&mut handle, &mut chat, "check", actions, Options::default());
         let turn = result.unwrap().expect("a Turn with Actions");
         assert_eq!(turn.reply.text, "Went on.", "{seen:?}");
-        let failed = "The sub-agent ended without a final message";
+        // The comparator's text for the call: comparatorPrint and comparatorForegroundShell.
+        let failed = "Agent terminated early due to an API error: API Error: Repeated 529";
         assert!(format!("{:?}", turn.messages).contains(failed), "{seen:?}");
         assert_eq!(inner.requests().len(), 2);
     }

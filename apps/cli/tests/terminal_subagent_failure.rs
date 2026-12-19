@@ -82,11 +82,19 @@ fn a_failed_sub_agent_request_notifies_the_shell_and_the_turn_continues() {
         .contains(agent["input"]["prompt"].str()));
     let follow_up = requests[3]["bodyUtf8"].str();
     assert!(follow_up.contains("<status>failed</status>"));
-    assert!(follow_up.contains("API Error: 400"));
     assert!(follow_up.contains(agent["id"].str()));
+    // The comparator's row of the failed agent, up to the Provider's error, which Ryuzi words
+    // as for any request: also the notification's summary.
+    let row = expected["screen"][2].str();
+    let (failed, _) = row.split_once("API Error: ").unwrap();
+    let failed = format!("{failed}API Error: 400 ");
+    let summary = format!("<summary>{failed}").replace('"', "\\\"");
+    let told = follow_up.split("<summary>").nth(1).unwrap_or_default();
+    assert!(follow_up.contains(&summary), "{told:.300}");
     let screen = capture.screen("failure notification")["rows"]
         .strings()
         .join("\n");
     assert!(screen.contains(fixture["mainReply"].str()));
+    assert!(screen.contains(&failed), "{screen}");
     assert!(screen.contains(fixture["notificationReply"].str()));
 }

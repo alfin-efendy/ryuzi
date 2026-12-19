@@ -410,8 +410,8 @@ impl Records {
     /// summary, marked as a report, and its usage
     /// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent, records
     /// 12 to 14); one that failed has the reason as the error of its change, as the summary and
-    /// as its failure's message, and no usage (the comparator's failure also has details,
-    /// which Ryuzi has no source for).
+    /// as its failure's message, the Provider's error alone for a failed request, and no usage
+    /// (the comparator's failure also has details, which Ryuzi has no source for).
     fn task_ended(&self, ended: &Background, (updated, notified): (&str, &str), summary: &str) {
         let now = process::now_ms();
         let task = &ended.task.id;
@@ -436,7 +436,10 @@ impl Records {
             Some(Err(reason)) => {
                 patch["error"] = json!(reason);
                 notification["summary"] = json!(reason);
-                notification["failure"] = json!({"message":reason});
+                // A failed request's failure is the Provider's error alone
+                // (fixtures/background/failed-subagent-request.json, comparatorPrint.taskEnd).
+                let message = reason.strip_prefix(agent::TERMINATED).unwrap_or(reason);
+                notification["failure"] = json!({"message":message});
             }
             None => {
                 notification["summary"] = json!(summary);
@@ -603,6 +606,11 @@ impl Records {
                             .to_string(),
                         ),
                     ]),
+                    // A sub-agent that a failed request ended is an error
+                    // (fixtures/background/failed-subagent-request.json, comparatorPrint).
+                    None if result.content.starts_with(agent::TERMINATED) => {
+                        string(&format!("Error: {}", result.content))
+                    }
                     // A stop's result is its object, as the journal keeps it.
                     None if call.name == bash::STOP.name => {
                         bash::stop_record(&result.content, true)
@@ -633,7 +641,24 @@ impl Records {
                     }
                     grant => decision(*grant),
                 };
-                (used, entry(("permission_decision", decision)))
+                // Its meta names the Provider's error as the remedy, without the details the
+                // comparator adds, which Ryuzi has no source for.
+                let meta = match result.content.strip_prefix(agent::TERMINATED) {
+                    Some(message) if shell.is_none() => {
+                        let remedy =
+                            object(&[("kind", string("api_error")), ("message", string(message))]);
+                        format!(
+                            "[{}]",
+                            object(&[
+                                ("id", string(&call.id)),
+                                ("remedy", remedy),
+                                ("permission_decision", decision),
+                            ])
+                        )
+                    }
+                    _ => entry(("permission_decision", decision)),
+                };
+                (used, meta)
             }
             Report::Fetched { grant, .. } | Report::Searched { grant, .. } => (
                 string(&result.content),

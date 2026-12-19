@@ -75,6 +75,10 @@ pub(super) const NOTICE: &str = "A background sub-agent ended. Ryuzi sent this n
 /// comparator's note tells of sending the sub-agent a message and resuming it, which Ryuzi does
 /// not do.
 const NOTE: &str = "The sub-agent has ended and cannot be continued or sent another message. The user has not seen what it wrote.";
+/// What the reason of a sub-agent that a failed request ended says before the Provider's error:
+/// the comparator's words, the whole text of the call's error result, of the task's error and of
+/// the notification's summary (fixtures/background/failed-subagent-request.json).
+pub const TERMINATED: &str = "Agent terminated early due to an API error: ";
 
 /// The calls counted by their run_in_background member (true, false, left out), the sub-agents
 /// launched in the background, and how the sub-agents that ended did.
@@ -248,11 +252,12 @@ pub struct Final {
 }
 
 /// How a sub-agent's run ended: with its final message, the tokens of its last reply and the
-/// number of its answered calls; without one, for this reason; or stopped by a refused call or
-/// an interrupt.
+/// number of its answered calls; without one, for this reason; ended by a failed request, with
+/// the comparator's reason ([`TERMINATED`]); or stopped by a refused call or an interrupt.
 enum Ended {
     Completed(String, u64, usize),
     Failed(String),
+    Terminated(String),
     Stopped,
 }
 
@@ -676,10 +681,12 @@ fn drive<E: Effects>(
     let mut rounds = 0;
     let mut calls = 0;
     let mut last = Usage::default();
+    let mut terminated = false;
     let result = run_with_hooks(
         actions,
         &[Message::User(child.prompt.clone())],
         &mut |request| {
+            let conversation = matches!(request, TurnRequest::Conversation(..));
             let (messages, tools, context, turn) = match request {
                 TurnRequest::Conversation(wire, ..) => {
                     if limit == Some(rounds) {
@@ -717,11 +724,15 @@ fn drive<E: Effects>(
                 apart,
             ))
             .map_err(|error| match error {
-                TurnError::Interrupted => error,
-                // A failed request ends the sub-agent. The foreground call returns an
-                // error result, and a background agent sends its failure notification
-                // (fixtures/background/failed-subagent-request.json).
-                _ => TurnError::Failed(failure::reason(&error).into_owned()),
+                TurnError::Interrupted | TurnError::Failed(_) | TurnError::Invalid(_) => error,
+                // A failed request of the sub-agent's conversation ends the sub-agent. The
+                // foreground call returns an error result, and a background agent sends its
+                // failure notification (fixtures/background/failed-subagent-request.json).
+                _ if conversation => {
+                    terminated = true;
+                    TurnError::Failed(format!("{TERMINATED}{}", failure::reason(&error)))
+                }
+                _ => error,
             })?;
             last = reply.usage.clone();
             Ok(reply)
@@ -770,7 +781,10 @@ fn drive<E: Effects>(
         }
         Err(TurnError::Failed(reason) | TurnError::Invalid(reason)) => {
             actions.agents.stats.failed += 1;
-            Ok(Ended::Failed(reason))
+            Ok(match terminated {
+                true => Ended::Terminated(reason),
+                false => Ended::Failed(reason),
+            })
         }
         Err(error) => Err(error),
     }
@@ -889,6 +903,7 @@ pub(super) fn run_with_questions<E: Effects>(
             format!("The sub-agent ended without a final message: {reason}"),
             Some(true),
         ),
+        Ended::Terminated(reason) => ToolResult::ran(&call.id, reason, Some(true)),
     };
     Ok((result, ran))
 }
@@ -921,7 +936,7 @@ pub(super) fn run_launched<E: Effects>(
                 tool_uses: calls,
                 duration_ms: child.started.elapsed().as_millis() as u64,
             }),
-            Ok(Ended::Failed(reason)) => Err(reason),
+            Ok(Ended::Failed(reason) | Ended::Terminated(reason)) => Err(reason),
             Ok(Ended::Stopped) | Err(_) => {
                 actions.agents.queued.clear();
                 return;

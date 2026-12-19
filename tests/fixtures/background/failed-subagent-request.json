@@ -37,7 +37,17 @@
       "is_error": true,
       "content": "Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR (error type unknown, HTTP 400, request id <request>, model sent to the API: claude-opus-5-5)"
     },
+    "toolUseResult": "Error: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR (error type unknown, HTTP 400, request id <request>, model sent to the API: claude-opus-5-5)",
+    "toolResultMetaRemedy": {"kind": "api_error", "message": "API Error: 400 CHILD-FAIL-FIFTY-FOUR", "details": "error type unknown, HTTP 400, request id <request>, model sent to the API: claude-opus-5-5"},
     "stdoutRecords": ["system/init", "assistant", "system/task_started", "user", "system/task_updated", "system/task_notification", "user (error tool_result)", "assistant", "result/success"],
+    "taskEnd": {
+      "updatedPatch": {"status": "failed", "error": "Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR (error type unknown, HTTP 400, request id <request>, model sent to the API: claude-opus-5-5)"},
+      "notification": {
+        "status": "failed",
+        "summary": "Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR (error type unknown, HTTP 400, request id <request>, model sent to the API: claude-opus-5-5)",
+        "failure": {"message": "API Error: 400 CHILD-FAIL-FIFTY-FOUR", "details": "error type unknown, HTTP 400, request id <request>, model sent to the API: claude-opus-5-5"}
+      }
+    },
     "result": {
       "subtype": "success",
       "is_error": false,
@@ -102,6 +112,7 @@
   "comparison": "Both comparator foreground callers return an error tool_result and continue to the main reply. Print already does so in Ryuzi. Both ordinary shells return a successful launch result and continue, but Ryuzi drops the failed child's notification instead of issuing the recorded follow-up request. The separate foreground shell measurement establishes the expected outcome of the driver's foreground path. Wording of the Provider's own error and retry counts are outside the ticket.",
   "normalizations": [
     "Request IDs replaced by <request>; title request and transport retries distinguished from logical Agent and main requests.",
-    "Selected records and screen text only; paths, IDs, timings, usage and unrelated UI omitted. All raw captures remain outside the repository."
+    "Selected records and screen text only; paths, IDs, timings, usage and unrelated UI omitted. All raw captures remain outside the repository.",
+    "comparatorPrint.toolUseResult, toolResultMetaRemedy and taskEnd were taken later from the same print run (the user record of the Agent result and the task_updated and task_notification records of the foreground sub-agent), with the same normalizations."
   ]
 }
