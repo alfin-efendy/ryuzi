@@ -9,8 +9,8 @@ use serde_json::{Map, Value};
 use super::mcp::{self, Dynamic};
 use super::{agents, hooks, instructions, journal, peers, plugins, profile, settings};
 use crate::application::assembly::{
-    AgentFiles, Background, Declared, Folders, HookFiles, InstructionFiles, PermissionSettings,
-    Ports, ToolServers,
+    AgentFiles, Background, Folders, HookFiles, InstructionFiles, PermissionSettings, Ports,
+    ToolServers,
 };
 use crate::application::hooks::PromptHooks;
 use crate::application::tools::mcp::Mcp;
@@ -72,24 +72,31 @@ impl<'a> Servers<'a> {
             project: Map::new(),
         }
     }
+
+    /// Adds the plugins' declared stdio servers after the shell's other launch servers.
+    pub fn background(self, mut servers: Vec<mcp::StartupServer>) -> Vec<mcp::StartupServer> {
+        servers.extend(mcp::Startup::plugin_servers(self.declared));
+        servers
+    }
 }
 
 impl ToolServers for Servers<'_> {
-    fn declare(&mut self, workspace: &Path, plugins: bool) -> Declared {
+    fn declare_plugins(&mut self) -> Vec<String> {
         let mut notices = Vec::new();
-        if plugins {
-            self.declared = plugins::mcp_servers(self.plugins, &mut notices);
-        }
+        self.declared = plugins::mcp_servers(self.plugins, &mut notices);
+        notices
+    }
+
+    fn declare(&mut self, workspace: &Path) -> Result<Vec<String>, String> {
         // The servers the user saved outside the Workspace's files start in an untrusted
         // Workspace too (ADR 0052), and the settings that name `.mcp.json` servers do not
         // concern them.
         self.saved = peers::saved(workspace);
-        let project = mcp::project_servers(workspace).map(|entries| {
+        mcp::project_servers(workspace).map(|entries| {
             let names = entries.keys().cloned().collect();
             self.project = entries;
             names
-        });
-        Declared { notices, project }
+        })
     }
 
     fn start(

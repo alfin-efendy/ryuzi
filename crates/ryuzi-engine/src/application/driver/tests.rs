@@ -255,7 +255,6 @@ fn start(turn: Turn<Ran>) -> (Receiver<Event>, Receiver<Result<(), PromptFailure
     thread::spawn(move || {
         // The shell's launch inputs, which these Turns had before the Session's inputs existed.
         let session = SessionState::following(Inputs {
-            count_saved_results: false,
             record_prompt_mode: true,
             fail_sub_agent_calls: false,
         });
@@ -1754,32 +1753,20 @@ fn a_blocking_stop_hook_is_told_and_capped() {
     );
 }
 
-/// A Session that counts the tokens of saved tool-server results counts each on the Turn's
-/// responder; one that does not counts none.
+/// The driver counts each saved tool-server result on the Turn's responder.
 #[test]
 fn saved_tool_server_results_are_counted_only_when_the_session_counts_them() {
     let provider = provider(Vec::new());
     let mut chat = signed_in(&provider);
     let outgoing = chat.submit("hello").unwrap();
-    let counting = Inputs {
-        count_saved_results: true,
-        record_prompt_mode: false,
-        fail_sub_agent_calls: false,
-    };
     count_saved(
-        counting,
         &outgoing,
         vec!["a long result".into()],
         &Interrupt::default(),
     );
     assert_eq!(provider.counted(), ["a long result"]);
-    count_saved(
-        Inputs::default(),
-        &outgoing,
-        vec!["another".into()],
-        &Interrupt::default(),
-    );
-    assert_eq!(provider.counted(), ["a long result"]);
+    count_saved(&outgoing, vec!["another".into()], &Interrupt::default());
+    assert_eq!(provider.counted(), ["a long result", "another"]);
 }
 
 /// A stdio tool server whose single text block reaches the persistence threshold.
@@ -1842,7 +1829,6 @@ fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
         }));
         let mut handle = Handle::new(environment());
         handle.follow(Inputs {
-            count_saved_results: !shell,
             record_prompt_mode: shell,
             fail_sub_agent_calls: !shell,
         });
@@ -1861,10 +1847,8 @@ fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
         )));
         assert_eq!(*prompts.0.lock().unwrap(), [shell.then_some(Mode::Default)]);
         let counted = provider.counted();
-        assert_eq!(counted.len(), usize::from(!shell));
-        if !shell {
-            assert!(counted[0] == "x".repeat(200_000));
-        }
+        assert_eq!(counted.len(), 1);
+        assert!(counted[0] == "x".repeat(200_000));
     }
 }
 
@@ -1913,7 +1897,6 @@ fn the_prompt_record_carries_the_mode_only_when_the_session_records_it() {
     let mut handle = Handle::new(environment());
     for record_prompt_mode in [true, false] {
         handle.follow(Inputs {
-            count_saved_results: false,
             record_prompt_mode,
             fail_sub_agent_calls: false,
         });
@@ -1924,15 +1907,14 @@ fn the_prompt_record_carries_the_mode_only_when_the_session_records_it() {
     assert_eq!(*prompts.0.lock().unwrap(), [Some(Mode::Default), None]);
 }
 
-/// A shell Session's Turns follow the shell's launch inputs, read from the Session: the prompt's
-/// record carries the mode, and no saved tool-server result is counted.
+/// A shell Session's Turns follow the shell's mode-record launch input and count saved
+/// tool-server results.
 #[test]
 fn a_shell_sessions_turns_record_the_mode_and_count_nothing() {
     let provider = provider(Vec::new());
     let mut chat = signed_in(&provider);
     let prompts = Prompts::default();
     let shell = Inputs {
-        count_saved_results: false,
         record_prompt_mode: true,
         fail_sub_agent_calls: false,
     };
@@ -1947,12 +1929,11 @@ fn a_shell_sessions_turns_record_the_mode_and_count_nothing() {
     chat.fail();
     let outgoing = chat.submit("count").unwrap();
     count_saved(
-        shell,
         &outgoing,
         vec!["a long result".into()],
         &Interrupt::default(),
     );
-    assert!(provider.counted().is_empty());
+    assert_eq!(provider.counted(), ["a long result"]);
 }
 
 /// Effects that start every background command as task `b1`, which ends with exit code 0 once

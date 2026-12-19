@@ -1988,3 +1988,289 @@ fn mcp_unsafe_title_description_input_and_result() {
         assert!(!output.contains("\x1b[777m") && !output.contains('\u{9b}'));
     }
 }
+
+fn plugin_workspace(probe: &Probe) -> PathBuf {
+    let fixture = common::fixture("extensions/plugin-dir-mcp-shell.json");
+    let contributions = &fixture["contributions"];
+    let ws = probe.dir(r"home\ws");
+    let plugin = ws.join("c10-plugin");
+    fs::create_dir_all(plugin.join(".ryuzi-plugin")).unwrap();
+    fs::write(
+        plugin.join(".ryuzi-plugin/plugin.json"),
+        contributions["c10-plugin/.claude-plugin/plugin.json"].to_text(),
+    )
+    .unwrap();
+    fs::create_dir(plugin.join("bin")).unwrap();
+    fs::copy(mcp_peer::peer(), plugin.join("bin/mcp-peer.exe")).unwrap();
+    fs::write(
+        plugin.join(".mcp.json"),
+        contributions["c10-plugin/.mcp.json"]
+            .to_text()
+            .replace("CLAUDE_PLUGIN_ROOT", "RYUZI_PLUGIN_ROOT"),
+    )
+    .unwrap();
+    probe.seed_profile(&[&ws]);
+    ws
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn plugin_mcp_shell_replays_recording() {
+    let fixture = common::fixture("extensions/plugin-dir-mcp-shell.json");
+    let probe = Probe::new();
+    let ws = plugin_workspace(&probe);
+    let mock = scripted_provider(
+        &probe.dir("mock"),
+        &[text_script("msg_plugin", "PLUGIN-DONE")],
+        false,
+    );
+    let mut steps = vec![
+        wait_for("ready", &composer()),
+        sleep("startup", 1500),
+        text("prompt", "Reply with one line."),
+        keys("submit", &["Enter"]),
+        wait_for("done", "PLUGIN-DONE"),
+        text("mcp", "/mcp"),
+        keys("panel", &["Enter"]),
+        sleep("settled-panel", 500),
+        keys("close", &["Esc"]),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--plugin-dir", "./c10-plugin"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ],
+    );
+    assert_eq!(cap.exit_code(), 0);
+    let tool = fixture["request"]["deferredToolsInclude"][0].str();
+    let requests = model_requests(mock);
+    assert!(
+        requests
+            .first()
+            .is_some_and(|request| request["messages"].to_string().contains(tool)),
+        "plugin tool {tool} was not offered"
+    );
+    // The panel row for row as recorded, except comparator row 37 as recorded:
+    //   "  Learn more: https://code.claude.com/docs/en/mcp"
+    // Ryuzi has no documentation address, so the row is not drawn.
+    let panel: Vec<(usize, String)> = fixture["panel"]["rows"]
+        .array()
+        .iter()
+        .map(|recorded| (recorded["row"].integer() as usize, recorded["text"].str()))
+        .map(|(index, text)| (index, if index == 37 { "" } else { text }.to_owned()))
+        .collect();
+    assert_recorded(&cap, "settled-panel", &panel);
+    let log = stopped_peer(&ws, "c10-peer.jsonl");
+    assert_eq!(log[0]["ryuziEntrypoint"], "cli");
+    assert_eq!(log.last().unwrap()["type"], "eof");
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn plugin_mcp_shell_strict_config_does_not_start_peer() {
+    let probe = Probe::new();
+    let ws = plugin_workspace(&probe);
+    let mock = scripted_provider(
+        &probe.dir("mock"),
+        &[text_script("msg_plugin", "PLUGIN-DONE")],
+        false,
+    );
+    let mut steps = vec![
+        wait_for("ready", &composer()),
+        sleep("startup", 1500),
+        text("prompt", "Reply with one line."),
+        keys("submit", &["Enter"]),
+        wait_for("done", "PLUGIN-DONE"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--strict-mcp-config", "--plugin-dir", "./c10-plugin"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ],
+    );
+    assert_eq!(cap.exit_code(), 0);
+    let requests = model_requests(mock);
+    assert!(!requests.is_empty());
+    assert!(!requests[0]
+        .to_string()
+        .contains("mcp__plugin_c10-plugin_c10-peer__echo"));
+    assert!(!ws.join("c10-peer.jsonl").exists());
+}
+
+fn saved_result_text() -> String {
+    use std::fmt::Write;
+
+    let mut text = String::new();
+    for i in 0..10_000 {
+        write!(text, "MARK_{i:06}_XXXXXXXX").unwrap();
+    }
+    text
+}
+
+// The recording's stdio peer, run in this test executable with piped input and output.
+#[test]
+fn saved_result_peer() {
+    use std::io::Write;
+
+    if std::env::var_os("MCP_SAVED_RESULT_PEER").is_none() {
+        return;
+    }
+    let mut out = std::io::stdout();
+    for line in std::io::stdin().lines() {
+        let request: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        let Some(id) = request.get("id") else {
+            continue;
+        };
+        let result = match request["method"].as_str().unwrap() {
+            "initialize" => json!({
+                "protocolVersion": request["params"]["protocolVersion"],
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "probe", "version": "1"}
+            }),
+            "tools/list" => json!({"tools": [{
+                "name": "large",
+                "description": "Return a large deterministic text.",
+                "inputSchema": {"type": "object", "properties": {}}
+            }]}),
+            "tools/call" => json!({"content": [{"type": "text", "text": saved_result_text()}]}),
+            "server/discover" => json!({}),
+            method => panic!("unexpected peer request: {method}"),
+        };
+        writeln!(out, "{}", json!({"jsonrpc":"2.0","id":id,"result":result})).unwrap();
+        out.flush().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn shell_counts_saved_tool_server_results() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/protocols/mcp-large-result-120x40.json"
+    ))
+    .unwrap();
+    let script = &fixture["provider"]["scripts"];
+    let expected = &fixture["expected"];
+    let probe = Probe::new();
+    let ws = probe.dir("home/ws");
+    probe.seed_profile(&[&ws]);
+    fs::write(
+        ws.join("mcp-config.json"),
+        json!({"mcpServers":{"probe":{
+            "command":std::env::current_exe().unwrap(),
+            "args":["--exact","saved_result_peer","--nocapture","--quiet"],
+            "env":{"MCP_SAVED_RESULT_PEER":"1"}
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    let mock = scripted_provider(
+        &probe.dir("mock"),
+        &[
+            tool_use_script(
+                script[0]["messageId"].as_str().unwrap(),
+                script[0]["id"].as_str().unwrap(),
+                script[0]["tool"].as_str().unwrap(),
+                &script[0]["input"].to_string(),
+            ),
+            text_script(
+                script[1]["messageId"].as_str().unwrap(),
+                script[1]["text"].as_str().unwrap(),
+            ),
+        ],
+        false,
+    );
+    let argv: Vec<_> = fixture["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|arg| arg.as_str().unwrap())
+        .collect();
+    let mut steps = vec![
+        wait_for("ready", &composer()),
+        text("prompt", fixture["prompt"].as_str().unwrap()),
+        keys("submit", &["Enter"]),
+        wait_for("done", script[1]["text"].as_str().unwrap()),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &argv,
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            (
+                "ENABLE_TOOL_SEARCH",
+                fixture["environment"]["ENABLE_TOOL_SEARCH"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned(),
+            ),
+        ],
+    );
+    assert_eq!(json!(cap.exit_code()), expected["exitCode"]);
+    let requests: Vec<_> = mock
+        .finish()
+        .iter()
+        .filter_map(|r| {
+            let body: Value = serde_json::from_str(r["bodyUtf8"].str()).unwrap();
+            (body["model"] == MODEL).then(|| (r["path"].str().to_owned(), body))
+        })
+        .collect();
+    let paths: Vec<_> = expected["providerRequests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["model"] == MODEL)
+        .map(|r| r["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        requests
+            .iter()
+            .map(|(path, _)| path.as_str())
+            .collect::<Vec<_>>(),
+        paths
+    );
+    let counted = &requests[1].1;
+    let full = saved_result_text();
+    assert_eq!(json!(full.len()), expected["countTokens"]["characters"]);
+    assert_eq!(counted["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(counted["messages"][0]["role"], "user");
+    assert!(
+        counted["messages"][0]["content"][0]["text"] == full,
+        "count must receive full result"
+    );
+    assert!(counted["tools"].as_array().is_none_or(Vec::is_empty));
+    let result = &requests[2].1["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"][0];
+    let wanted = &expected["nextRequestToolResult"];
+    assert_eq!(result["tool_use_id"], wanted["tool_use_id"]);
+    assert_eq!(
+        result["is_error"].as_bool().unwrap_or(false),
+        wanted["is_error"]
+    );
+    let content = result["content"].as_str().unwrap();
+    assert!(content.starts_with(wanted["contentStart"].as_str().unwrap()));
+    assert!(content.ends_with(wanted["contentEnd"].as_str().unwrap()));
+    let projects = probe.profile.join("projects");
+    let saved = common::shell::tree(&projects)
+        .into_iter()
+        .find(|path| path.ends_with(expected["savedFile"]["name"].as_str().unwrap()))
+        .unwrap();
+    let saved = fs::read_to_string(projects.join(saved)).unwrap();
+    assert_eq!(json!(saved.len()), expected["savedFile"]["bytes"]);
+    assert!(serde_json::from_str::<Value>(&saved).unwrap() == json!([{"type":"text","text":full}]));
+}

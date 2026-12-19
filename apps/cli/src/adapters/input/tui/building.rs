@@ -558,7 +558,6 @@ pub(super) fn session<P: Profile>(
         saved_mode: opened.reopened.saved_mode,
         system: SystemOptions::default(),
         plugins: &loaded,
-        plugin_agents: true,
         agent_turns: None,
         discard_outputs: false,
         skills: skills.as_ref().map(|skills| assembly::Skills {
@@ -569,7 +568,6 @@ pub(super) fn session<P: Profile>(
         environment: &environment,
         tool_servers: assembly::ServerInputs {
             start: assembly::Start::Background,
-            plugins: false,
             strict: launch.strict_mcp_config,
             disabled: Vec::new(),
         },
@@ -581,20 +579,23 @@ pub(super) fn session<P: Profile>(
             public: public(),
         },
         journal: None,
-        count_saved_results: false,
         record_prompt_mode: true,
         fail_sub_agent_calls: false,
     };
     let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(environment, false));
-    let mut tool_servers = assembly_files::Servers::new(Vec::new(), &loaded);
-    // A trusted Workspace withholds nothing, and no tool server starts here: no notice.
-    let (assembled, _) = assembly::open(
+    let mut server_files = assembly_files::Servers::new(Vec::new(), &loaded);
+    // A trusted Workspace withholds nothing; reading a plugin's servers can give notices.
+    let (assembled, notices) = assembly::open(
         inputs,
         ClientCapabilities::all(),
         effects,
-        &mut Disk.ports(&mut tool_servers),
+        &mut Disk.ports(&mut server_files),
     )
     .map_err(|failure| io::Error::other(failure.message))?;
+    mcp_notices.extend(notices.into_iter().filter_map(|notice| match notice {
+        assembly::Notice::ToolServer(message) => Some(message),
+        _ => None,
+    }));
     let mut chat = assembled.chat;
     // The @ list and the Agent tool use the same files, read once at launch.
     let agents = assembled
@@ -610,7 +611,6 @@ pub(super) fn session<P: Profile>(
     let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
     let inputs = driver::Inputs {
-        count_saved_results: assembled.count_saved_results,
         record_prompt_mode: assembled.record_prompt_mode,
         fail_sub_agent_calls: assembled.fail_sub_agent_calls,
     };
@@ -656,6 +656,7 @@ pub(super) fn session<P: Profile>(
     };
     // They start in the background through the Session, which gives the startup to poll.
     let servers = mcp::Startup::servers(saved.user, project_servers, saved.local, launch.servers);
+    let servers = server_files.background(servers);
     let has_mcp = !servers.is_empty();
     if let Some((startup, shutdown)) = tool_servers.begin(servers) {
         _shutdown = shutdown;
