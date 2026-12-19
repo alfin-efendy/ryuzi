@@ -34,7 +34,7 @@ fn invalid_keybindings_are_never_replaced_by_a_new_array() {
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
         assert_eq!(
             result.unwrap_err(),
-            "Couldn't install the VSCode terminal Shift+Enter key binding"
+            "Error: Couldn't install the VSCode terminal Shift+Enter key binding"
         );
         assert!(!folder.join("settings.json").exists());
     }
@@ -217,10 +217,22 @@ fn another_read_error_keeps_the_generic_failure() {
     drop(held);
     assert_eq!(
         result.unwrap_err(),
-        "Couldn't install the Alacritty Shift+Enter key binding"
+        "Error: Couldn't install the Alacritty Shift+Enter key binding"
     );
     assert_eq!(fs::read_to_string(&first).unwrap(), "# held");
     assert_eq!(fs::read_to_string(&roaming).unwrap(), "# user");
+}
+
+#[test]
+fn alacritty_reports_an_install_error_when_it_cannot_create_the_folder() {
+    let dir = Scratch::new("alacritty-install");
+    let path = dir.0.join("xdg/alacritty");
+    seed(&path, "# user");
+    assert_eq!(
+        alacritty(&places(&dir)).unwrap_err(),
+        "Error: Couldn't install the Alacritty Shift+Enter key binding"
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), "# user");
 }
 
 #[test]
@@ -344,10 +356,10 @@ fn unreadable_files_report_which_installation_failed() {
     );
     assert_eq!(
         zed(&places).unwrap_err(),
-        "Couldn't install the Zed Shift+Enter key binding"
+        "Error: Couldn't install the Zed Shift+Enter key binding"
     );
     assert_eq!(
         editor_setup(Editor::VsCode, &dir.0).unwrap_err(),
-        "Couldn't install the VSCode terminal Shift+Enter key binding"
+        "Error: Couldn't install the VSCode terminal Shift+Enter key binding"
     );
 }

@@ -191,8 +191,9 @@ fn editor_folder(editor: Editor, home: &Path) -> PathBuf {
 fn editor_setup(editor: Editor, home: &Path) -> Result<String, String> {
     let folder = editor_folder(editor, home);
     let name = editor.name();
-    let mut message = keybinding(name, &folder)
-        .map_err(|_| format!("Couldn't install the {name} terminal Shift+Enter key binding"))?;
+    let mut message = keybinding(name, &folder).map_err(|_| {
+        format!("Error: Couldn't install the {name} terminal Shift+Enter key binding")
+    })?;
     let settings = folder.join("settings.json");
     message.push_str(&setting(name, &settings, SCROLLING, Value::from(3)));
     message.push_str(&setting(name, &settings, GPU, Value::from("off")));
@@ -328,7 +329,7 @@ fn alacritty(places: &Places) -> Result<String, String> {
     if let Some(app_data) = &places.app_data {
         candidates.push(app_data.join("alacritty").join("alacritty.toml"));
     }
-    let failed = || "Couldn't install the Alacritty Shift+Enter key binding".to_owned();
+    let failed = || "Error: Couldn't install the Alacritty Shift+Enter key binding".to_owned();
     let mut found = None;
     for candidate in &candidates {
         match fs::read_to_string(candidate) {
@@ -384,7 +385,7 @@ fn zed(places: &Places) -> Result<String, String> {
     let folder = places.home.join(".config").join("zed");
     let path = folder.join("keymap.json");
     let see = format!("See {}\n", path.display());
-    let failed = || "Couldn't install the Zed Shift+Enter key binding".to_owned();
+    let failed = || "Error: Couldn't install the Zed Shift+Enter key binding".to_owned();
     let example = r#"{ "context": "Terminal", "bindings": { "shift-enter": ["terminal::SendText", "\u001b\r"] } }"#;
     let by_hand = format!(
         "To add the binding yourself, add this block to the keymap array in {}:\n{example}\n",
