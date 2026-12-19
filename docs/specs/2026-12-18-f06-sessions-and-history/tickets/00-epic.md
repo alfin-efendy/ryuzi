@@ -58,10 +58,11 @@ The open work of the family, cut from its approved spec. Spec: f06-sessions-and-
 | 1 | 18 --from-pr and --session-mirror | story | none | M | medium | review |
 | 1 | 19 Permission modes and the task list after a reopen | story | none | M | medium | review |
 | 1 | 20 Hold the deferred rows of sessions and history | story | none | M | low | review |
+| 1 | 21 The shell restores the recorded mode after a print Turn or plan dialog | story | none | M | high | review |
 | 2 | 06 A reopened Session reports its running model usage and reopens a shell Session in print | story | 05 | M | medium | review |
 | 2 | 08 The exit hint matches the reference after every launch | story | 03, 09 | S | low | review |
 
-2 waves; at most 18 tickets to build at the same time.
+2 waves; at most 19 tickets to build at the same time.
 
 ## Coverage
 
@@ -82,7 +83,7 @@ The open work of the family, cut from its approved spec. Spec: f06-sessions-and-
 | R13 | 06 |
 | R14 | 07 |
 | R15 | 08 |
-| R16 | 05 |
+| R16 | 05, 21 |
 | R17 | 09 |
 | R18 | 09 |
 | R19 | 10 |
@@ -104,7 +105,7 @@ The open work of the family, cut from its approved spec. Spec: f06-sessions-and-
 | R36 | 18 |
 | R37 | 20 |
 | R38 | 16 |
-| R39 | 19 |
+| R39 | 19, 21 |
 | R40 | 19 |
 | SC1 | 01 |
 | SC2 | 01 |

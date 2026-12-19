@@ -83,6 +83,8 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | 2 | 22 A skill with context fork runs in a sub-agent | story | 20 | M | medium | review |
 | 2 | 32 Marketplaces come from other sources and list, remove and update | story | 34 | M | medium | review |
 | 2 | 41 Managed settings restrict plugins and marketplaces | story | 26 | M | medium | review |
+| 2 | 45 SessionStart runs on shell --resume and --continue | story | 08 | S | medium | review |
+| 2 | 46 Automatic compaction runs PreCompact, SessionStart and PostCompact | story | 08, 10 | M | medium | review |
 | 3 | 33 plugin install covers all scopes and options and its fixtures | story | 32 | M | medium | review |
 | 4 | 29 Plugins read userConfig and fetch their binaries | story | 33 | M | medium | review |
 
@@ -100,11 +102,11 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | R6 | 06 |
 | R7 | 06 |
 | R8 | 07 |
-| R9 | 08 |
+| R9 | 08, 45, 46 |
 | R10 | 08 |
 | R11 | 09 |
 | R12 | 09 |
-| R13 | 10 |
+| R13 | 10, 46 |
 | R14 | 10 |
 | R15 | 11 |
 | R16 | 11 |

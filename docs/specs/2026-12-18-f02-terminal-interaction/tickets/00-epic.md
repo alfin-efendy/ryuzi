@@ -60,6 +60,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 1 | 38 The question dialog pages through its questions | story | none | M | low | review |
 | 1 | 39 The screen diagnostic variables log frame timing and record the terminal | story | none | S | low | review |
 | 1 | 40 Mobile push, the feedback survey, push-to-talk and cloud artifacts | story | none | M | low | review |
+| 1 | 41 Give 16 environment variables one owner each in the surface lists | task | none | S | low | review |
 | 2 | 03 A key runs the action its context binds it to | story | 02 | M | medium | review |
 | 2 | 16 The classic renderer offers fullscreen and a failed start turns it off | story | 15 | M | medium | review |
 | 2 | 18 Custom themes and the highlighting toggle work | story | 17 | M | low | review |
@@ -82,7 +83,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 5 | 27 The mouse selects and copies text in the fullscreen renderer | story | 03, 26 | M | medium | review |
 | 5 | 31 /statusline sets up the status line and subagentStatusLine draws a line for each sub-agent | story | 30 | M | medium | review |
 
-5 waves; at most 19 tickets to build at the same time.
+5 waves; at most 20 tickets to build at the same time.
 
 ## Coverage
 
@@ -116,7 +117,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R27 | 30 |
 | R28 | 31 |
 | R29 | 31 |
-| R30 | 32 |
+| R30 | 32, 41 |
 | R31 | 33 |
 | R32 | 34 |
 | R33 | 34 |
@@ -149,8 +150,8 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R60 | 01 |
 | R61 | 14 |
 | R62 | 01 |
-| R63 | 37 |
-| R64 | 37 |
+| R63 | 37, 41 |
+| R64 | 37, 41 |
 | R65 | 38 |
 | R66 | 39 |
 | R67 | 13 |
