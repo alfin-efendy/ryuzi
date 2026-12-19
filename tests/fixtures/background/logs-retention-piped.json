@@ -1,0 +1,153 @@
+{
+  "case": "logs-retention-piped",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "c7312a3f-4eeb-45a7-b89d-e479063b7a0e",
+  "platform": "Windows",
+  "host": "Piped with CREATE_NO_WINDOW, empty stdin and separate stdout and stderr pipes. One Windows job per run.",
+  "conditions": [
+    "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5. Inside a command sandbox with a fresh home, profile, AppData and temporary directory per run. Commands share one Windows job and one loopback mock per run.",
+    "Working directory {ws} unless specified. The seed in {profile}\\.claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, one approved 20-character dummy key suffix and hasTrustDialogAccepted true for {ws}. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "PATH contains Windows system directories, Wbem and Windows PowerShell. No workspace files seeded. Both proxies point to the same dead loopback endpoint. No non-loopback connection recorded.",
+    "Start logs {short} 150 ms after detecting the mid-stream hold. Poll agents --json --all until the entry for {short} has status idle, then run logs {short} again.",
+    "The mock command is bg_mock.py --reply ok --target-model claude-opus-5-5 --queue-events queue-1.sse. The queued reply answers request 2. All other requests receive ok.",
+    "The reply msg_log_ret_1 has one text block with BG_ROW_0000 through BG_ROW_0899 in ascending order, then BG_LOG_END. Every line ends in LF. The numbered lines arrive ten per delta, with @sleep 1500 after BG_ROW_0449 (event index 47). The last 45 numbered deltas are followed by a separate BG_LOG_END delta. The stream has 96 events written and output_tokens 500."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": ["--model", "claude-opus-5-5", "--bg", "BG_LOG_REQUEST"],
+  "stdinUtf8": "",
+  "summary": "The held replay contains no numbered markers. At idle the replay contains the last 42 distinct numbered rows and the end marker. The saved assistant block contains all 900 numbered rows.",
+  "expected": {
+    "launch": {
+      "exitCode": 0,
+      "output": "fixtures/background/bg-launch-piped.json expected.launches[0]"
+    },
+    "logs": {
+      "argv": ["logs", "{short}"],
+      "renderedAt": "fixtures/background/logs-piped.json expected.duringTurn.renderedAt",
+      "cursor": "fixtures/background/logs-piped.json expected.duringTurn.cursor. The last positioning sequence in both streams is ESC[48;3H. Neither stream reports a continuation cursor, gap or skipped range.",
+      "duringTurn": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "distinctMarkerRows": 0,
+        "firstMarker": null,
+        "lastMarker": null,
+        "hasBG_LOG_END": false,
+        "gapOrCursorNotices": [],
+        "rows": {
+          "6": "❯ BG_LOG_REQUEST",
+          "44": "✽ Recombobulating… (0s · ↓ 26 tokens)",
+          "47": "❯\u00a0",
+          "49": "  ⏸ manual mode on · ← for agents · esc to interrupt"
+        },
+        "note": "Header, rules and effort hint as in fixtures/background/logs-piped.json expected.duringTurn.rows[1..3,46,48] and timedRows[45] within the start window."
+      },
+      "afterTurn": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "distinctMarkerRows": 42,
+        "firstMarker": "BG_ROW_0858",
+        "lastMarker": "BG_ROW_0899",
+        "hasBG_LOG_END": true,
+        "gapOrCursorNotices": [],
+        "rows": {
+          "0": "  BG_ROW_0858",
+          "41": "  BG_ROW_0899",
+          "42": "  BG_LOG_END",
+          "44": "✻ Cooked for 1s · done {clock}",
+          "46": "{rule195} ok ─",
+          "47": "❯\u00a0"
+        },
+        "note": "Rows 0 through 41 are consecutive with two leading spaces. Seven draws each carry the same 42 markers and end marker. Rows 45 and 48 as in fixtures/background/logs-piped.json expected.afterTurn.timedRows[45] within the start window and rows[48]. Row 49 as in fixtures/background/subagent-background-120x40.json launches[1].steps[15].rows[39]."
+      }
+    },
+    "providerRequests": 5,
+    "requests": {
+      "order": "Five requests, all x-app cli-bg. Request 1 is the streamed title. Request 2 is the streamed Turn. Requests 3 and 4 classify its reply and 5 requests a label. Only request 2 uses claude-opus-5-5. The other four use claude-haiku-5-5.",
+      "request 1": {
+        "reference": "fixtures/background/bg-launch-piped.json expected.requests[1] and fixtures/background/subagent-background-120x40.json launches[0].requests[0].systemChars",
+        "messages[0].content[0]": {
+          "chars": 215,
+          "markers": ["BG_LOG_REQUEST"]
+        }
+      },
+      "request 2": {
+        "systemChars": [70, 57, 9397],
+        "system2Markers": ["claude-opus-5-5"],
+        "messages[0].content[0]": "fixtures/background/subagent-background-120x40.json launches[0].requests[5].messages[0].blocks[0]",
+        "messages[0].content[1].text": "BG_LOG_REQUEST",
+        "messages[1].content[0]": {
+          "chars": 10390,
+          "markers": ["claude-opus-5-5"]
+        }
+      },
+      "requests 3, 4": {
+        "reference": "fixtures/background/bg-launch-piped.json expected.requests[3..4] for classifications and label respectively. System lengths in fixtures/background/subagent-background-120x40.json launches[0].requests[6..7].systemChars for classifications and launches[0].requests[8].systemChars for labels.",
+        "messages[0].content": {
+          "chars": [2232, 2320],
+          "markers": ["BG_LOG_REQUEST", "BG_ROW_0735 through BG_ROW_0899", "BG_LOG_END"]
+        }
+      },
+      "request 5": {
+        "reference": "fixtures/background/bg-launch-piped.json expected.requests[3..4] for classifications and label respectively. System lengths in fixtures/background/subagent-background-120x40.json launches[0].requests[6..7].systemChars for classifications and launches[0].requests[8].systemChars for labels.",
+        "messages[0].content": {
+          "chars": [782],
+          "markers": ["BG_LOG_REQUEST", "BG_ROW_0000 through BG_ROW_0026"]
+        }
+      },
+      "toolsOffered": "Request 2. Tool order as in fixtures/background/subagent-background-120x40.json launches[0].requests[5].toolsOffered. Input keys, types and description lengths as in fixtures/background/shell-no-output-and-stop-120x40.json expected.tools, with EnterWorktree at index 4 as in fixtures/background/subagent-background-120x40.json expected.toolDefinitions.EnterWorktree. The remaining requests omit tools or have an empty list."
+    },
+    "files": {
+      "workspace": [],
+      "persistedAssistantBlock": {
+        "entry": 26,
+        "block": 0,
+        "type": "text",
+        "chars": 10811,
+        "distinctMarkerRows": 900,
+        "firstMarker": "BG_ROW_0000",
+        "lastMarker": "BG_ROW_0899",
+        "hasBG_LOG_END": true,
+        "note": "message.content[0].text equals the complete scripted reply including the final LF. Journal entry keys as in fixtures/background/worker-second-crash-piped.json expected.files.journal.userKeys and assistantKeys."
+      }
+    },
+    "cleanup": "stop {short} as in fixtures/background/stop-and-kill.json expected.stop, rm {short} as in fixtures/background/rm-piped.json expected.stopped, then agents --json --all as in fixtures/background/rm-piped.json expected.afterRemoval.agentsJsonAll. All three exit 0 with empty stderr."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the launch conditions and referenced header, Opus 5.5 in row 2.",
+      "provider": "The model identifiers, Claude and Anthropic in the request context, CLAUDE_ and ANTHROPIC_ environment names and .claude.json are captured identifiers.",
+      "commands": "claude in the referenced launch hints."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {ws} its ws directory, {profile} its profile and {temp} its temporary directory. {dummyKey} is the disposable credential, {dummyGuid} the WT_SESSION value, {mockPort} and {proxyPort} the loopback ports and {sshStub} the Git SSH command.",
+    "Requests start at 1 including any titles. Messages, blocks, tools, journal entries and rows start at 0. systemChars gives the lengths of system[i].text in order. Other length arrays follow the indicated request order. Character counts are Unicode code points before substitution. Durations, ages and lengths are observations.",
+    "{short} and {S} are the short job ID and full session ID from fixtures/background/bg-launch-piped.json expected.shortId. {projectKey} is the encoded workspace directory. The journal is {profile}\\projects\\{projectKey}\\{S}.jsonl.",
+    "Counts cover the full VT stream after removing control sequences and deduplicating numbered markers. Rows refer to the last draw at 200 columns with only trailing ASCII spaces trimmed. Row 47 retains the no-break space (U+00A0) after ❯. {rule195} is 195 copies of ─. {clock} replaces the completion time. Spinner and completion words are observations."
+  ],
+  "coverage": "One run of logs-retention. Two piped replays of one stream and the saved journal. Not covered are other replay times, the buffer limit and expired cursors."
+}

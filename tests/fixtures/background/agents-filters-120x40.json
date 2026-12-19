@@ -1,0 +1,366 @@
+{
+  "case": "agents-filters-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "c7312a3f-4eeb-45a7-b89d-e479063b7a0e",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set for the interactive list. Other commands use empty piped stdin and separate stdout and stderr pipes with CREATE_NO_WINDOW.",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Inside a command sandbox with a fresh home, profile, AppData and temporary directory per run. Piped commands share one Windows job per run. The interactive list launches separately. Both use the same loopback mock.",
+    "Working directory {ws} unless specified. The seed in {profile}\\.claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, one approved 20-character dummy key suffix and hasTrustDialogAccepted true for {ws} and {ws2}. User settings are in {profile}\\settings.json.",
+    "PATH contains Windows system directories, Wbem and Windows PowerShell. No workspace files seeded. Both proxies point to the same dead loopback endpoint. No non-loopback connection recorded.",
+    "Run 2. Start {short} in {ws}, wait for idle in agents --json --all, then start {short2} in {ws2}. The second script delays its first event by 15000 ms. Read the list during the delay. All three interactive launches use {ws} and inheritEnv [].",
+    "After agents-cwd, stop {short} and list again before opening agents --all. Each launch in run 2 waits for a list hint, sleeps 400 ms and takes a snapshot. The two Ctrl+C keys are separate writes.",
+    "Both background launches exit 0. Their stdout and stderr follow fixtures/background/bg-launch-piped.json expected.launches[0] and [1] respectively."
+  ],
+  "provider": {
+    "tool": "bg_mock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": "One queue per run in file order. @match selects a script by substring in user text on a target request. Each request number identifies the request answered by that script. Other requests receive the fixed reply.",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "queueEvents": [
+      {
+        "id": "msg_af_1",
+        "match": "BG_FILTER_DONE_PROMPT",
+        "text": "BG_FILTER_DONE",
+        "request": 2
+      },
+      {
+        "id": "msg_af_2",
+        "match": "BG_FILTER_ACTIVE",
+        "delayMs": 15000,
+        "text": "BG_FILTER_ACTIVE_DONE",
+        "request": 7
+      }
+    ]
+  },
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "userSettings": { "theme": "auto", "disableAutoMode": "disable" },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["agents"],
+  "stdinUtf8": null,
+  "summary": "With two workspaces, agents selects the Working group. Filtering by the first directory selects its sole session. After stop, --all shows the stopped entry under Completed.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "agents-all",
+      "argv": ["agents"],
+      "steps": [
+        {
+          "label": "agents-all",
+          "input": [
+            {
+              "waitFor": ["describe a task for a new session", "for shortcuts"],
+              "timeoutMs": 15000,
+              "required": false
+            },
+            {
+              "sleepMs": 400
+            }
+          ],
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "3": " ▝▝   ▝▝   2 working",
+            "5": "❯ Working",
+            "6": "  ✶ BG_FILTER_ACTIVE  starting…                                                                                       6s",
+            "7": "  ✻ ok                BG_FILTER_DONE                                                                                 14s",
+            "39": "  enter to collapse · ctrl+x to remove all · ? for shortcuts"
+          },
+          "note": "Row 6 is {short2} and row 7 is {short}, in reverse order from the JSON list."
+        },
+        {
+          "label": "exit-1",
+          "input": {
+            "keys": ["Ctrl+C"]
+          },
+          "rows": {
+            "39": "  Press Ctrl-C again to exit · 2 agents will keep running"
+          }
+        },
+        {
+          "label": "exit-2",
+          "input": [
+            {
+              "keys": ["Ctrl+C"]
+            },
+            {
+              "waitExit": true,
+              "timeoutMs": 10000,
+              "required": false
+            }
+          ],
+          "buffer": "main",
+          "exitCode": 0,
+          "terminatedByHarness": false
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "agents-cwd",
+      "argv": ["agents", "--cwd", "{ws}"],
+      "steps": [
+        {
+          "label": "agents-cwd",
+          "input": [
+            {
+              "waitFor": ["describe a task for a new session", "for shortcuts"],
+              "timeoutMs": 15000,
+              "required": false
+            },
+            {
+              "sleepMs": 400
+            }
+          ],
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "3": " ▝▝   ▝▝   1 working",
+            "6": "❯ ✻ ok            BG_FILTER_DONE                                                                                     20s"
+          },
+          "note": "Row 5 is Working without the selection mark. Row 39 has the open hint. No entry for {ws2}."
+        },
+        {
+          "label": "exit-1",
+          "input": {
+            "keys": ["Ctrl+C"]
+          },
+          "rows": {
+            "39": "  Press Ctrl-C again to exit · 2 agents will keep running"
+          }
+        },
+        {
+          "label": "exit-2",
+          "input": [
+            {
+              "keys": ["Ctrl+C"]
+            },
+            {
+              "waitExit": true,
+              "timeoutMs": 10000,
+              "required": false
+            }
+          ],
+          "buffer": "main",
+          "exitCode": 0,
+          "terminatedByHarness": false
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "label": "agents-stopped",
+      "argv": ["agents", "--all"],
+      "precondition": "stop {short} exited 0 as in fixtures/background/stop-and-kill.json expected.stop. The post-stop JSON listing still shows {short2} busy.",
+      "steps": [
+        {
+          "label": "agents-stopped",
+          "input": [
+            {
+              "waitFor": ["describe a task for a new session", "for shortcuts"],
+              "timeoutMs": 15000,
+              "required": false
+            },
+            {
+              "sleepMs": 400
+            }
+          ],
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "3": " ▝▝   ▝▝   1 working · 1 completed",
+            "5": "❯ Working",
+            "6": "  ✻ ok            BG_FILTER_ACTIVE_DONE                                                                              19s",
+            "9": "  ∙ ok            stopped                                                                                            24s",
+            "39": "  enter to collapse · ctrl+x to remove all · ? for shortcuts"
+          },
+          "note": "Row 6 is {short2}, now showing its reply. Row 8 is Completed and row 9 is {short}."
+        },
+        {
+          "label": "exit-1",
+          "input": {
+            "keys": ["Ctrl+C"]
+          },
+          "rows": {
+            "39": "  Press Ctrl-C again to exit · 1 agent will keep running"
+          }
+        },
+        {
+          "label": "exit-2",
+          "input": [
+            {
+              "keys": ["Ctrl+C"]
+            },
+            {
+              "waitExit": true,
+              "timeoutMs": 10000,
+              "required": false
+            }
+          ],
+          "buffer": "main",
+          "exitCode": 0,
+          "terminatedByHarness": false
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "background": [
+      {
+        "argv": ["--model", "claude-opus-5-5", "--bg", "BG_FILTER_DONE_PROMPT"],
+        "cwd": "{ws}",
+        "id": "{short}",
+        "sessionId": "{S}",
+        "exitCode": 0
+      },
+      {
+        "argv": ["--model", "claude-opus-5-5", "--bg", "BG_FILTER_ACTIVE"],
+        "cwd": "{ws2}",
+        "id": "{short2}",
+        "sessionId": "{S2}",
+        "exitCode": 0
+      }
+    ],
+    "agentsJsonAll": {
+      "argv": ["agents", "--json", "--all"],
+      "format": "fixtures/background/agents-list-piped.json expected.format, expected.running.duringTurn, expected.running.afterTurn and expected.stopped.withAll. Selected fields below identify the entries in listing order. Stopped entries omit pid and status.",
+      "before": [
+        {
+          "pid": "{sessionPid}",
+          "id": "{short}",
+          "cwd": "{ws}",
+          "name": "ok",
+          "status": "idle",
+          "state": "working"
+        },
+        {
+          "pid": "{sessionPid2}",
+          "id": "{short2}",
+          "cwd": "{ws2}",
+          "name": "BG_FILTER_ACTIVE",
+          "status": "busy",
+          "state": "working"
+        }
+      ],
+      "afterStop": [
+        {
+          "id": "{short}",
+          "cwd": "{ws}",
+          "name": "ok",
+          "state": "stopped"
+        },
+        {
+          "pid": "{sessionPid2}",
+          "id": "{short2}",
+          "cwd": "{ws2}",
+          "name": "BG_FILTER_ACTIVE",
+          "status": "busy",
+          "state": "working"
+        }
+      ]
+    },
+    "providerRequests": 10,
+    "requests": {
+      "order": "Run 2. All requests have x-app cli-bg. Requests 1–5 belong to {S}, 6–10 to {S2}. Each has a streamed title, a streamed Turn, two classifications and a label. Turns use claude-opus-5-5 and the rest use claude-haiku-5-5.",
+      "request 1": {
+        "reference": "fixtures/background/bg-launch-piped.json expected.requests[1] and fixtures/background/subagent-background-120x40.json launches[0].requests[0].systemChars",
+        "messages[0].content[0]": {
+          "chars": 222,
+          "markers": ["BG_FILTER_DONE_PROMPT"]
+        }
+      },
+      "request 2": {
+        "systemChars": [70, 57, 9397],
+        "system2Markers": ["claude-opus-5-5"],
+        "messages[0].content[0]": "fixtures/background/subagent-background-120x40.json launches[0].requests[5].messages[0].blocks[0]",
+        "messages[0].content[1].text": "BG_FILTER_DONE_PROMPT",
+        "messages[1].content[0]": {
+          "chars": 10390,
+          "markers": ["claude-opus-5-5"]
+        }
+      },
+      "requests 3, 4, 5": {
+        "reference": "fixtures/background/bg-launch-piped.json expected.requests[3..4] for classifications and label respectively. System lengths in fixtures/background/subagent-background-120x40.json launches[0].requests[6..7].systemChars for classifications and launches[0].requests[8].systemChars for labels.",
+        "messages[0].content": {
+          "chars": [251, 339, 476],
+          "markers": ["BG_FILTER_DONE_PROMPT", "BG_FILTER_DONE"]
+        }
+      },
+      "request 6": {
+        "reference": "fixtures/background/bg-launch-piped.json expected.requests[1] and fixtures/background/subagent-background-120x40.json launches[0].requests[0].systemChars",
+        "messages[0].content[0]": {
+          "chars": 217,
+          "markers": ["BG_FILTER_ACTIVE"]
+        }
+      },
+      "request 7": {
+        "systemChars": [70, 57, 9398],
+        "system2Markers": ["claude-opus-5-5"],
+        "messages[0].content[0]": "fixtures/background/subagent-background-120x40.json launches[0].requests[5].messages[0].blocks[0]",
+        "messages[0].content[1].text": "BG_FILTER_ACTIVE",
+        "messages[1].content[0]": {
+          "chars": 10391,
+          "markers": ["claude-opus-5-5"]
+        }
+      },
+      "requests 8, 9, 10": {
+        "reference": "fixtures/background/bg-launch-piped.json expected.requests[3..4] for classifications and label respectively. System lengths in fixtures/background/subagent-background-120x40.json launches[0].requests[6..7].systemChars for classifications and launches[0].requests[8].systemChars for labels.",
+        "messages[0].content": {
+          "chars": [253, 341, 478],
+          "markers": ["BG_FILTER_ACTIVE", "BG_FILTER_ACTIVE_DONE"]
+        }
+      },
+      "run 1": "Requests 1–9 have the same roles, lengths and markers. Requests 10–12 each have the label system length from request 10 above and a 511-character messages[0].content string with BG_FILTER_ACTIVE and BG_FILTER_ACTIVE_DONE.",
+      "toolsOffered": "Requests 2 and 7. Tool order as in fixtures/background/subagent-background-120x40.json launches[0].requests[5].toolsOffered. Input keys, types and description lengths as in fixtures/background/shell-no-output-and-stop-120x40.json expected.tools, with EnterWorktree at index 4 as in fixtures/background/subagent-background-120x40.json expected.toolDefinitions.EnterWorktree. The remaining requests omit tools or have an empty list."
+    },
+    "cleanup": "stop {short2} as in fixtures/background/stop-and-kill.json expected.stop, rm {short} and rm {short2} as in fixtures/background/rm-piped.json expected.stopped, then agents --json --all as in fixtures/background/rm-piped.json expected.afterRemoval.agentsJsonAll. All exit 0 with empty stderr.",
+    "files": {
+      "workspace": [],
+      "secondWorkspace": [],
+      "journals": "Each session retains its own prompt and scripted text in one user and one assistant entry."
+    }
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator name and referenced header, Opus 5.5 in row 2.",
+      "provider": "The model identifiers, Claude and Anthropic in the request context, CLAUDE_ and ANTHROPIC_ environment names and .claude.json are captured identifiers.",
+      "sessions": "claude agents in each title and claude in the referenced launch hints."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {ws} its ws directory, {profile} its profile and {temp} its temporary directory. {dummyKey} is the disposable credential, {dummyGuid} the WT_SESSION value, {mockPort} and {proxyPort} the loopback ports and {sshStub} the Git SSH command.",
+    "Requests start at 1 including any titles. Messages, blocks, tools, journal entries and rows start at 0. systemChars gives the lengths of system[i].text in order. Other length arrays follow the indicated request order. Character counts are Unicode code points before substitution. Durations, ages and lengths are observations.",
+    "{ws2} is the second workspace under {home}. {short}, {S}, {sessionPid} and {short2}, {S2}, {sessionPid2} are the short ID, full session ID and process ID in launch order. Paths use backslashes.",
+    "Snapshots use the alternate buffer. Rows 1, 2 and 36–38 match fixtures/background/subagent-background-120x40.json launches[0].steps[10].rows[1,2,36,37,38]. The unselected Working and Completed headings match rows 11 and 14 there. The open hint at row 39 matches fixtures/background/subagent-background-120x40.json launches[0].steps[20].rows[39]. Spaces are retained. Subsequent steps show selected changes."
+  ],
+  "coverage": "Two runs of agents-filters. Both agree on launch arguments, the initial JSON states, counts, selection, filtering, action hints and empty final list. Run 1 waited up to 15000 ms for the short IDs or agents without a match, then slept 700 ms. Its first snapshot already had BG_FILTER_ACTIVE_DONE, its post-stop JSON showed {short2} idle and the final screen still named it BG_FILTER_ACTIVE. It recorded 12 requests. Each launch sent q, Escape and Ctrl+C, then ended by harness termination (49374). Only run 2 recorded 10 requests and three normal exits. No other filters or key sequences covered."
+}

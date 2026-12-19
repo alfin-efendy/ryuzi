@@ -53,32 +53,39 @@ pub struct Req {
     pub id: String,
     pub line: usize,
     pub scope: Scope,
-    /// `ADR NNNN` of an `in; Deviates: ADR NNNN` row.
-    pub deviates: Option<String>,
+    /// Each `ADR NNNN` of an `in; Deviates: ADR NNNN, ADR MMMM` row, once and
+    /// in the row's order.
+    pub deviates: Vec<String>,
     pub scope_text: String,
 }
 
-fn classify(scope: &str) -> (Scope, Option<String>) {
+fn classify(scope: &str) -> (Scope, Vec<String>) {
     if scope.starts_with("Withdrawn (") {
         return if scope.contains("not-copied:") {
-            (Scope::NotCopied, None)
+            (Scope::NotCopied, Vec::new())
         } else {
-            (Scope::Withdrawn, None)
+            (Scope::Withdrawn, Vec::new())
         };
     }
     if scope == "in" || scope.starts_with("in;") {
-        let dev = scope
-            .find("Deviates:")
-            .and_then(|p| adr_numbers(&scope[p..]).first().map(|n| format!("ADR {n}")));
+        let mut dev: Vec<String> = Vec::new();
+        if let Some(p) = scope.find("Deviates:") {
+            for n in adr_numbers(&scope[p..]) {
+                let adr = format!("ADR {n}");
+                if !dev.contains(&adr) {
+                    dev.push(adr);
+                }
+            }
+        }
         return (Scope::In, dev);
     }
     if scope == "own" || scope.starts_with("own:") {
-        return (Scope::Own, None);
+        return (Scope::Own, Vec::new());
     }
     if scope.starts_with("deferred") {
-        return (Scope::Deferred, None);
+        return (Scope::Deferred, Vec::new());
     }
-    (Scope::Unknown, None)
+    (Scope::Unknown, Vec::new())
 }
 
 /// The rows `| **R<n>** | ... | <scope> |` under `## Requirements`.

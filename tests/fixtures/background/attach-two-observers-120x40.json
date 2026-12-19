@@ -1,0 +1,790 @@
+{
+  "case": "attach-two-observers-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "0ecf1fda-038c-48ee-85ff-0d1b3f68b134",
+  "platform": "Windows",
+  "host": "Windows pseudo console (conpty-capture) with WT_SESSION set for interactive attach. The background launch uses null-device stdin and separate stdout and stderr pipes.",
+  "conditions": [
+    "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5. two-observers ran inside a command sandbox. Each run has a fresh home, profile, AppData and temporary directory. The background Session and its clients share {ws} as cwd, the same profile and the same environment.",
+    "No workspace files seeded. The profile backup has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, one approved 20-character key suffix and hasTrustDialogAccepted true for {ws}. User settings in {profile}\\settings.json are {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The interactive scenarios have inheritEnv []. PATH contains Windows system directories, Wbem and Windows PowerShell. The mock Provider and dead proxy are on loopback.",
+    "The background job stays open across clients. The provider tool and args use the fixture replay notation. Title and other non-target requests get ok. Scripts are in queue order. Each request number identifies the request answered by that script. Null marks an unused reply.",
+    "Start B in a separate pseudo console after the a-waiting snapshot while A is attached. Run 1 ends after B closes. In run 2 wait for B1 and A to finish, then pause 1000 ms before reconnecting B2."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--bg", "--model", "claude-opus-5-5", "--permission-mode", "default", "ATTACH_SEED"],
+  "stdinUtf8": "",
+  "summary": "Attaching B replaces A at a pending Write question. A shows a handoff notice and exits. In run 2 the question survives closing B1. Escape in B2 rejects the write and the next Turn carries its error result.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "run-1",
+      "provider": {
+        "tool": "pymock.py",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse"
+        ],
+        "scripts": [
+          {
+            "id": "msg_ow-write",
+            "delayMs": 3000,
+            "toolUse": {
+              "id": "ow-write",
+              "name": "Write",
+              "input": { "file_path": "{wsFwd}/owned.txt", "content": "OWNED_WRITE" }
+            },
+            "request": 2
+          },
+          { "id": "msg_attach_done", "text": "ATTACH_DONE", "request": null },
+          { "id": "msg_attach_done_2", "text": "ATTACH_DONE_2", "request": null }
+        ]
+      },
+      "steps": [
+        {
+          "label": "a-waiting",
+          "client": "a",
+          "argv": ["attach", "{short}"],
+          "input": [
+            {
+              "waitFor": ["owned.txt", "Do you want", "Allow", "Create file"],
+              "timeoutMs": 30000,
+              "required": false
+            },
+            { "sleepMs": 1000 }
+          ],
+          "atMs": 9274,
+          "buffer": "alternate",
+          "title": "✳ ok",
+          "rows": {
+            "6": "❯ ATTACH_SEED",
+            "8": "● Write(owned.txt)",
+            "27": " owned.txt",
+            "30": "  1 OWNED_WRITE",
+            "33": " Do you want to create owned.txt?"
+          },
+          "note": "Rows 1–3 match fixtures/background/attach-120x40.json $.launches[0].steps[0].rows (first nonblank row 1). The Create file frame and choices match fixtures/authorization/plan-mode-questions-120x40.json $.questions[\"start-write\"] with rows 26–39 shifted up one row. The preview, filename and question are given here. Row 34 has the focus on choice 1. Row 39 matches fixtures/background/subagent-background-120x40.json $.launches[1].steps[20].rows[\"36\"] (last nonblank row, title ok)."
+        },
+        {
+          "label": "a-after-join",
+          "client": "a",
+          "input": [
+            { "sleepMs": 9000 }
+          ],
+          "atMs": 18690,
+          "buffer": "main",
+          "rows": { "0": "Session opened in another window" },
+          "note": "A has already exited by this snapshot."
+        },
+        {
+          "label": "a-wait-exit",
+          "client": "a",
+          "input": [
+            {
+              "keys": ["Ctrl+Z"]
+            },
+            { "waitExit": true, "timeoutMs": 10000 }
+          ],
+          "note": "The input log records Ctrl+Z at 18691 ms, after A exited. The key did not cause the handoff.",
+          "exit": { "atMs": 10929, "code": 0, "terminatedByHarness": false }
+        },
+        {
+          "label": "b-joining",
+          "client": "b",
+          "argv": ["attach", "{short}"],
+          "input": [
+            { "sleepMs": 4000 }
+          ],
+          "atMs": 5021,
+          "buffer": "alternate",
+          "rows": {
+            "6": "❯ ATTACH_SEED",
+            "8": "● Write(owned.txt)",
+            "27": " owned.txt",
+            "30": "  1 OWNED_WRITE",
+            "33": " Do you want to create owned.txt?",
+            "34": " ❯ 1. Yes"
+          },
+          "note": "Other rows match $.launches[0].steps[0] including its referenced rows. B receives no key."
+        },
+        {
+          "label": "b-joining-2",
+          "client": "b",
+          "input": [
+            { "sleepMs": 2000 }
+          ],
+          "atMs": 7451,
+          "buffer": "alternate",
+          "rows": {
+            "6": "❯ ATTACH_SEED",
+            "8": "● Write(owned.txt)",
+            "27": " owned.txt",
+            "30": "  1 OWNED_WRITE",
+            "33": " Do you want to create owned.txt?",
+            "34": " ❯ 1. Yes"
+          },
+          "note": "Other rows match $.launches[0].steps[0] including its referenced rows. The harness ends B after this snapshot.",
+          "exit": { "atMs": 7482, "code": 49374, "terminatedByHarness": true }
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "run-2",
+      "provider": {
+        "tool": "pymock.py",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse"
+        ],
+        "scripts": [
+          {
+            "id": "msg_ow-write",
+            "delayMs": 3000,
+            "toolUse": {
+              "id": "ow-write",
+              "name": "Write",
+              "input": { "file_path": "{wsFwd}/owned.txt", "content": "OWNED_WRITE" }
+            },
+            "request": 2
+          },
+          { "id": "msg_attach_done", "text": "ATTACH_DONE", "request": 4 },
+          { "id": "msg_attach_done_2", "text": "ATTACH_DONE_2", "request": null }
+        ]
+      },
+      "steps": [
+        {
+          "label": "a-waiting",
+          "client": "a",
+          "argv": ["attach", "{short}"],
+          "input": [
+            {
+              "waitFor": ["Do you want to create owned.txt?", "owned.txt"],
+              "timeoutMs": 30000,
+              "required": false
+            },
+            { "sleepMs": 1000 }
+          ],
+          "atMs": 11281,
+          "buffer": "alternate",
+          "title": "✳ ok",
+          "rows": {
+            "6": "❯ ATTACH_SEED",
+            "8": "● Write(owned.txt)",
+            "27": " owned.txt",
+            "30": "  1 OWNED_WRITE",
+            "33": " Do you want to create owned.txt?",
+            "34": " ❯ 1. Yes"
+          },
+          "note": "Other rows match $.launches[0].steps[0] including its referenced rows."
+        },
+        {
+          "label": "a-after-join",
+          "client": "a",
+          "input": [
+            { "waitFor": "Session opened in another window", "timeoutMs": 20000, "required": false }
+          ],
+          "atMs": 14574,
+          "buffer": "main",
+          "rows": { "0": "Session opened in another window" },
+          "note": "A has already exited by this snapshot."
+        },
+        {
+          "label": "a-wait-exit",
+          "client": "a",
+          "input": [
+            { "waitExit": true, "timeoutMs": 15000 }
+          ],
+          "exit": { "atMs": 13759, "code": 0, "terminatedByHarness": false }
+        },
+        {
+          "label": "b-joining",
+          "client": "b1",
+          "argv": ["attach", "{short}"],
+          "input": [
+            {
+              "waitFor": ["Do you want to create owned.txt?", "owned.txt"],
+              "timeoutMs": 20000,
+              "required": false
+            },
+            { "sleepMs": 1000 }
+          ],
+          "atMs": 4970,
+          "buffer": "alternate",
+          "rows": {
+            "6": "❯ ATTACH_SEED",
+            "8": "● Write(owned.txt)",
+            "27": " owned.txt",
+            "30": "  1 OWNED_WRITE",
+            "33": " Do you want to create owned.txt?",
+            "34": " ❯ 1. Yes"
+          },
+          "note": "Other rows match $.launches[0].steps[0] including its referenced rows. B1 receives no key. The harness ends the client after the snapshot.",
+          "exit": { "atMs": 4986, "code": 49374, "terminatedByHarness": true }
+        },
+        {
+          "label": "b-replay",
+          "client": "b2",
+          "argv": ["attach", "{short}"],
+          "input": [
+            {
+              "waitFor": ["Do you want to create owned.txt?", "owned.txt"],
+              "timeoutMs": 20000,
+              "required": false
+            },
+            { "sleepMs": 1000 }
+          ],
+          "atMs": 3160,
+          "buffer": "alternate",
+          "rows": {
+            "6": "❯ ATTACH_SEED",
+            "8": "● Write(owned.txt)",
+            "27": " owned.txt",
+            "30": "  1 OWNED_WRITE",
+            "33": " Do you want to create owned.txt?",
+            "34": " ❯ 1. Yes"
+          },
+          "note": "Other rows match $.launches[0].steps[0] including its referenced rows."
+        },
+        {
+          "label": "b-deny-esc",
+          "client": "b2",
+          "input": [
+            {
+              "keys": ["Escape"]
+            },
+            { "sleepMs": 2000 }
+          ],
+          "atMs": 6122,
+          "buffer": "alternate",
+          "rows": { "9": "  ⎿ \u00a0Rejected write to owned.txt", "10": "      1 OWNED_WRITE" },
+          "note": "Rows 1–8 remain. The dialog is gone. Rows 36–39 match fixtures/background/subagent-background-120x40.json $.launches[1].steps[20].rows. The empty composer has the left-arrow hint."
+        },
+        {
+          "label": "b-after-deny",
+          "client": "b2",
+          "input": [
+            {
+              "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"],
+              "timeoutMs": 15000,
+              "required": false
+            }
+          ],
+          "atMs": 12155,
+          "buffer": "alternate",
+          "rows": { "39": "  ⏸ manual mode on · ? for shortcuts" },
+          "note": "Other rows match b-deny-esc. Row 39 is the shortcuts form in fixtures/background/bg-worktree-permission.json $.expected.attach.steps[1].timedRows[\"39\"]."
+        },
+        {
+          "label": "b-after-turn",
+          "client": "b2",
+          "input": [
+            { "text": "ATTACH_AFTER" },
+            {
+              "keys": ["Enter"]
+            },
+            {
+              "waitFor": ["ATTACH_DONE", "ATTACH_DONE_2"],
+              "timeoutMs": 25000,
+              "required": false
+            },
+            { "sleepMs": 1500 }
+          ],
+          "atMs": 15576,
+          "buffer": "alternate",
+          "title": "✳ ok",
+          "rows": { "12": "❯ ATTACH_AFTER", "14": "● ATTACH_DONE", "16": "✻ Baked for 0s · done {clock}" },
+          "note": "The rejection and the footer from b-after-deny remain."
+        },
+        {
+          "label": "after-exit",
+          "client": "b2",
+          "input": [
+            {
+              "keys": ["Ctrl+Z"]
+            },
+            { "waitExit": true, "timeoutMs": 15000 }
+          ],
+          "atMs": 16991,
+          "source": "fixtures/background/attach-120x40.json $.launches[0].steps[5] for exitCode, buffer and rows.",
+          "exit": { "atMs": 15697, "terminatedByHarness": false }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "launch": {
+      "exitCode": 0,
+      "stdoutLen": 210,
+      "stderrLen": 31,
+      "output": "fixtures/background/bg-launch-piped.json $.expected.launches[0].stdoutUtf8 and stderrUtf8, with {short} as in $.expected.shortId."
+    },
+    "providerRequests": { "run-1": 3, "run-2": 6 },
+    "requests": [
+      {
+        "seq": 1,
+        "conversation": "title",
+        "source": "fixtures/background/bg-launch-piped.json $.expected.requests[1]. The system block lengths, stream and empty tool list match fixtures/background/subagent-run-120x40.json $.launches[0].requests[0].",
+        "messages": [
+          {
+            "role": "user",
+            "blocks": [
+              {
+                "chars": 212,
+                "markers": ["ATTACH_SEED"]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "seq": 2,
+        "conversation": "main",
+        "model": "claude-opus-5-5",
+        "stream": true,
+        "systemChars": [70, 57, 9394],
+        "system2Markers": ["claude-opus-5-5"],
+        "toolsOffered": "fixtures/background/subagent-background-120x40.json $.launches[0].requests[5].toolsOffered",
+        "messages": [
+          {
+            "role": "user",
+            "blocks": [
+              {
+                "type": "text",
+                "chars": 580,
+                "reminder": "fixtures/background/subagent-background-120x40.json $.launches[0].requests[5].messages[0].blocks[0]"
+              },
+              { "type": "text", "text": "ATTACH_SEED" }
+            ]
+          },
+          {
+            "role": "system",
+            "blocks": [
+              {
+                "chars": 10389,
+                "markers": ["claude-opus-5-5"]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "seq": 3,
+        "conversation": "label",
+        "model": "claude-haiku-5-5",
+        "source": "fixtures/background/bg-launch-piped.json $.expected.requests[4] with the fixed reply ok.",
+        "systemChars": [70],
+        "messages": [
+          {
+            "role": "user",
+            "chars": 467,
+            "markers": ["ATTACH_SEED", "[calling Write]"]
+          }
+        ]
+      },
+      {
+        "seq": 4,
+        "conversation": "main",
+        "model": "claude-opus-5-5",
+        "stream": true,
+        "systemChars": [70, 57, 9394],
+        "system2Markers": ["claude-opus-5-5"],
+        "note": "Run 2 only from this request onward. Same tools as request 2. The response to request 2 reappears at messages[2].content[0]. No intervening target request.",
+        "messages": [
+          { "role": "user", "blocks": "Same as request 2 messages[0].content." },
+          {
+            "role": "system",
+            "chars": 10389,
+            "markers": ["claude-opus-5-5"],
+            "note": "The text from request 2 messages[1].content[0] is now a string."
+          },
+          {
+            "role": "assistant",
+            "blocks": [
+              {
+                "type": "tool_use",
+                "id": "ow-write",
+                "name": "Write",
+                "input": "Same as launches[1].provider.scripts[0].toolUse.input."
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "blocks": [
+              {
+                "type": "tool_result",
+                "content": "The user doesn't want to proceed with this tool use.",
+                "chars": 225,
+                "guidanceChars": 173,
+                "note": "The 52-character rejection is followed by guidance. Its length includes the separating space.",
+                "is_error": true,
+                "tool_use_id": "ow-write"
+              },
+              {
+                "type": "text",
+                "text": "As in fixtures/authorization/grep-glob-default-mode-120x40.json $.expected.marker including the final LF.",
+                "chars": 43
+              },
+              { "type": "text", "text": "ATTACH_AFTER" }
+            ]
+          }
+        ]
+      },
+      {
+        "seq": 5,
+        "conversation": "classification",
+        "model": "claude-haiku-5-5",
+        "source": "fixtures/background/bg-launch-piped.json $.expected.requests[3] (first attempt).",
+        "systemChars": "fixtures/background/subagent-background-120x40.json $.launches[0].requests[6].systemChars",
+        "messages": [
+          {
+            "role": "user",
+            "chars": 240,
+            "markers": ["ATTACH_AFTER", "ATTACH_DONE"]
+          }
+        ]
+      },
+      {
+        "seq": 6,
+        "conversation": "classification",
+        "model": "claude-haiku-5-5",
+        "source": "fixtures/background/bg-launch-piped.json $.expected.requests[3] (retry).",
+        "systemChars": "fixtures/background/subagent-background-120x40.json $.launches[0].requests[7].systemChars",
+        "messages": [
+          {
+            "role": "user",
+            "chars": 328,
+            "markers": ["ATTACH_AFTER", "ATTACH_DONE"]
+          }
+        ]
+      }
+    ],
+    "toolDefinitions": {
+      "source": "For request 2 in both runs and request 4 in run 2, Agent, AskUserQuestion and Bash follow fixtures/background/subagent-run-120x40.json $.expected.toolDefinitions. EnterWorktree follows fixtures/background/subagent-background-120x40.json $.expected.toolDefinitions.EnterWorktree. Only the remaining tools follow fixtures/background/subagent-offer-print.json $.expected.toolDefinitions.",
+      "descriptionLengths": "fixtures/background/nested-agents-120x40.json $.expected.descriptionLengths plus fixtures/background/subagent-background-120x40.json $.expected.toolDefinitions.EnterWorktree."
+    },
+    "files": {
+      "workspace": [],
+      "ownedTxt": {
+        "path": "{ws}\\owned.txt",
+        "run": 2,
+        "exists": { "afterBg": false, "afterB1Close": false, "afterDenyAndTurn": false }
+      },
+      "sessionFile": {
+        "path": "{profile}/projects/{projectKey}/{S}.jsonl",
+        "recordCounts": { "run-1": 29, "run-2": 45 },
+        "note": "Both journals contain records 6 and 28. Run 1 ends at 28. Later records below are from run 2. Keys list the top-level fields of each selected record.",
+        "records": [
+          {
+            "index": 6,
+            "type": "user",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "promptId",
+              "type",
+              "message",
+              "uuid",
+              "timestamp",
+              "permissionMode",
+              "origin",
+              "promptSource",
+              "turnOrigin",
+              "turnPromptId",
+              "turnPosition",
+              "sessionKind",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "message": { "role": "user", "content": "ATTACH_SEED" }
+          },
+          {
+            "index": 28,
+            "type": "assistant",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "message",
+              "toolInputStreamMs",
+              "apiBlockIndex",
+              "requestId",
+              "requestRef",
+              "requestedModel",
+              "promptCacheRequested",
+              "type",
+              "uuid",
+              "timestamp",
+              "effort",
+              "perTurnEffort",
+              "madeBy",
+              "session_id",
+              "sessionKind",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "message": {
+              "id": "msg_ow-write",
+              "role": "assistant",
+              "content": "Block 0 is the Write tool_use from reply 2, as in request 4 messages[2].content[0]."
+            }
+          },
+          {
+            "index": 29,
+            "type": "user",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "promptId",
+              "type",
+              "message",
+              "uuid",
+              "timestamp",
+              "toolUseResult",
+              "toolDenialKind",
+              "toolDenialBeforeRun",
+              "sourceToolAssistantUUID",
+              "session_id",
+              "sessionKind",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "content": "The user doesn't want to proceed with this tool use.",
+                  "chars": 225,
+                  "guidanceChars": 173,
+                  "note": "The 52-character rejection is followed by guidance. Its length includes the separating space.",
+                  "is_error": true,
+                  "tool_use_id": "ow-write"
+                }
+              ]
+            },
+            "toolUseResult": "User rejected tool use",
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true,
+            "note": "parentUuid and sourceToolAssistantUUID both refer to record 28. No permissionDecision."
+          },
+          {
+            "index": 30,
+            "type": "attachment",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "attachment",
+              "type",
+              "uuid",
+              "timestamp",
+              "session_id",
+              "sessionKind",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "attachment": {
+              "type": "prompt_snapshot",
+              "keys": [
+                "type",
+                "systemPrompt",
+                "tools",
+                "cliPrefix",
+                "reminderFold",
+                "systemTurns",
+                "toolChangeHeader",
+                "inlineTools",
+                "keptReminders",
+                "echoWireToolInputs",
+                "contextRendering"
+              ],
+              "systemPromptChars": [2025, 357, 520, 424, 422, 2172, 620, 2012, 280, 277, 265],
+              "systemPromptMarker": "claude-opus-5-5 in element 6",
+              "cliPrefixChars": 57,
+              "tools": "Request 2 tools in order except DeferredToolPlaceholder. Each entry has name, description and schema. Both the description and the schema descriptions match the corresponding request tool."
+            }
+          },
+          {
+            "index": 31,
+            "type": "user",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "promptId",
+              "type",
+              "message",
+              "rowSource",
+              "uuid",
+              "timestamp",
+              "session_id",
+              "sessionKind",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "As in fixtures/authorization/grep-glob-default-mode-120x40.json $.expected.marker without the trailing LF."
+                }
+              ]
+            },
+            "rowSource": "harness"
+          },
+          {
+            "index": 40,
+            "type": "user",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "promptId",
+              "type",
+              "message",
+              "uuid",
+              "timestamp",
+              "permissionMode",
+              "origin",
+              "promptSource",
+              "turnOrigin",
+              "turnPromptId",
+              "turnPosition",
+              "sessionKind",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "message": { "role": "user", "content": "ATTACH_AFTER" }
+          },
+          {
+            "index": 43,
+            "type": "assistant",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "message",
+              "apiBlockIndex",
+              "requestId",
+              "requestRef",
+              "requestedModel",
+              "promptCacheRequested",
+              "type",
+              "uuid",
+              "timestamp",
+              "effort",
+              "perTurnEffort",
+              "madeBy",
+              "session_id",
+              "sessionKind",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "message": {
+              "id": "msg_attach_done",
+              "role": "assistant",
+              "content": [
+                { "type": "text", "text": "ATTACH_DONE" }
+              ]
+            }
+          }
+        ]
+      },
+      "job": {
+        "path": "{profile}/jobs/{short}/state.json",
+        "run-1": {
+          "state": "working",
+          "tempo": "blocked",
+          "detail": "Writing owned.txt",
+          "needs": "approve Write: {ws}\\owned.txt",
+          "name": "ok"
+        },
+        "run-2": { "state": "working", "tempo": "idle", "detail": "ATTACH_DONE", "name": "ok" }
+      }
+    },
+    "sequence": "No replay sequence was visible in the captured screens or in the final job state file.",
+    "network": "No non-loopback endpoints recorded.",
+    "processesLeft": []
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the conditions and referenced header row 1. Row 2 shows Opus 5.5. The referenced launch hints use claude.",
+      "provider": "Model identifiers, CLAUDE_ and ANTHROPIC_ environment names, .claude.json and the Claude, Claude Code and Anthropic spans in the omitted Provider text."
+    }
+  },
+  "normalizations": [
+    "{home} replaces HOME and USERPROFILE. Its ws, profile and temp directories are {ws}, {profile} and {temp}. {wsFwd} is {ws} with forward slashes. {projectKey} is the encoded workspace path. {S} is the Session UUID and {short} its first eight characters.",
+    "{dummyKey} replaces the credential, {dummyGuid} the WT_SESSION value, {sshStub} the Git SSH stub command and {mockPort} and {proxyPort} the loopback ports.",
+    "Each launch groups one run. Top-level argv starts the Session. Each interactive client uses the stated size and a separate elapsed clock. Piped stdinUtf8 denotes zero input bytes. A and B overlap. Steps are grouped by client. atMs and elapsed times are observations. {clock} replaces the time of day. The initial console title path is omitted.",
+    "Rows, messages, blocks and journal records start at 0. Trim trailing ordinary spaces only. Row 37 uses U+00A0 after ❯. Row 9 has an ordinary space and U+00A0 after ⎿. {rule115} and {rule120} are 115 and 120 copies of ─ respectively. In the referenced dialog, {ruleFullWidth} is 120 copies of ─ and {dashedRuleFullWidth} is 120 copies of ╌.",
+    "Requests count from 1 including the title. All use /v1/messages?beta=true and the Session headers in fixtures/background/bg-launch-piped.json $.expected.requests[0]. Blocks correspond to content array entries. A string has no block index. Omit cache_control. Lengths count Unicode characters before substitutions. systemChars counts system[i].text in order. File and stream sizes are bytes."
+  ],
+  "coverage": "Two runs of two-observers inside a command sandbox for f12/R44. Both agree on the launch output, first three requests by role and markers, A’s pending question, handoff row and exit 0, B’s focused question, harness termination and empty final workspace. Only run 2 covers reconnecting B, Escape, file checks and the follow-up Turn. No simultaneous focus comparison, A-Down/B-Up inputs, refusal of B, approval or replay from a specified sequence was measured. The snapshots do not establish exclusive input ownership at every instant."
+}

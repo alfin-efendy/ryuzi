@@ -1,0 +1,252 @@
+{
+  "case": "bash-merged-streams-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "efd8254a-b215-4818-b81d-731f6279ed83",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Run 1 was inside a command sandbox. Run 2 used the same offline harness outside it. Each launch has a fresh home, profile, AppData, temporary directory and trusted workspace.",
+    "{profile}\\.claude.json starts with only projects. The workspace entry sets hasTrustDialogAccepted true. {profile}\\settings.json contains {\"disableAutoMode\":\"disable\"}.",
+    "PATH contains Windows system directories, Wbem and Windows PowerShell. The mock and dead HTTP_PROXY and HTTPS_PROXY are on loopback. NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "Each queue starts with the Bash toolUse in its case. The text replies follow in order.",
+    "For merged-streams-json, request 1 gets msg_toolu_ms_json_1. Request 2 gets msg_ms_json_done (\"MERGE_DONE\").",
+    "For merged-streams-stream, request 1 gets msg_toolu_ms_stream_1. Request 2 gets msg_ms_stream_done (\"MERGE_DONE\")."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": [
+    "-p",
+    "PROCESS_PROBE",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json",
+    "--allowedTools",
+    "Bash"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "merged-streams-json",
+      "argv": [
+        "-p",
+        "PROCESS_PROBE",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json",
+        "--allowedTools",
+        "Bash"
+      ],
+      "toolUse": {
+        "id": "toolu_ms_json_1",
+        "name": "Bash",
+        "input": {
+          "command": "echo FIRST_ERR >&2; echo MIDDLE_OUT; echo LAST_ERR >&2",
+          "description": "MERGE_STREAMS"
+        }
+      },
+      "expect": {
+        "providerRequests": 2,
+        "requestElapsedMs": [
+          0,
+          724
+        ],
+        "textLengths": {
+          "allMainRequests": {
+            "system": [
+              74,
+              62,
+              7133
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in request 1, messages[1].content thereafter": 9270
+          }
+        },
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_ms_json_1",
+            "type": "tool_result",
+            "content": "FIRST_ERR\nMIDDLE_OUT\nLAST_ERR",
+            "is_error": false
+          }
+        ],
+        "toolResultPositions": [
+          {
+            "request": 2,
+            "message": 3,
+            "characters": 29,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "markerOffsets": {
+              "FIRST_ERR": 0,
+              "MIDDLE_OUT": 10,
+              "LAST_ERR": 21
+            }
+          }
+        ],
+        "stdoutRecordOrder": [
+          "result/success"
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "MERGE_DONE",
+          "result_index": 0,
+          "permission_denials": []
+        },
+        "originAbsent": true,
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "elapsedSeconds": 1.69,
+        "processesLeft": [],
+        "workspaceAfterExit": []
+      }
+    },
+    {
+      "name": "merged-streams-stream",
+      "argv": [
+        "-p",
+        "PROCESS_PROBE",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--allowedTools",
+        "Bash"
+      ],
+      "toolUse": {
+        "id": "toolu_ms_stream_1",
+        "name": "Bash",
+        "input": {
+          "command": "echo FIRST_ERR >&2; echo MIDDLE_OUT; echo LAST_ERR >&2",
+          "description": "MERGE_STREAMS"
+        }
+      },
+      "expect": {
+        "providerRequests": 2,
+        "requestElapsedMs": [
+          0,
+          739
+        ],
+        "textLengths": {
+          "allMainRequests": {
+            "system": [
+              74,
+              62,
+              7137
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in request 1, messages[1].content thereafter": 9272
+          }
+        },
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_ms_stream_1",
+            "type": "tool_result",
+            "content": "FIRST_ERR\nMIDDLE_OUT\nLAST_ERR",
+            "is_error": false
+          }
+        ],
+        "toolResultPositions": [
+          {
+            "request": 2,
+            "message": 3,
+            "characters": 29,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "markerOffsets": {
+              "FIRST_ERR": 0,
+              "MIDDLE_OUT": 10,
+              "LAST_ERR": 21
+            }
+          }
+        ],
+        "stdoutRecordOrder": [
+          "system/init",
+          "assistant",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutUsers": [
+          {
+            "index": 2,
+            "tool_use_id": "toolu_ms_stream_1",
+            "tool_use_result": {
+              "stdout": "FIRST_ERR\nMIDDLE_OUT\nLAST_ERR",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "stdoutCharacters": 29,
+            "stderrCharacters": 0
+          }
+        ],
+        "stdoutNote": "Record indices start at zero. Each user message.content[0] matches the tool_result with the listed ID, without cache_control. stdout has the marker offsets in toolResultPositions[0].",
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "MERGE_DONE",
+          "result_index": 0,
+          "permission_denials": []
+        },
+        "originAbsent": true,
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "elapsedSeconds": 1.59,
+        "processesLeft": [],
+        "workspaceAfterExit": []
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Both formats returned the three lines in command order. The streamed user record carries all three in stdout and an empty stderr.",
+    "timings": "elapsedSeconds is the captured launch duration through process exit.",
+    "request": "Main request 1 has the prompt at messages[0].content[1]. For each toolResultPositions entry the user tool_result is block 0. The preceding assistant message replays the previous reply at block 0. Positions and toolResults correspond in order. An omitted cache_control means no marker on that result.",
+    "toolsOffered": "fixtures/authorization/bash-default-deny-print.json $.expected.toolsOffered",
+    "inputTypes": "fixtures/sessions/print-create-record-layouts.json $.expected.requestTools.inputs and otherInputs.",
+    "descriptionLengths": "fixtures/authorization/subagent-bash-permissions-print.json $.expected.descriptionLengths for tools[i].description and the descriptions under tools[i].input_schema.properties in all main requests."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, the model identifiers, .claude.json and the provider environment names identify the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. {dummyKey} is the disposable credential, {mockPort} the loopback mock port and {sshStub} the Git shell command for the local SSH stub.",
+    "Provider arguments describe replay. Each queue starts at queue-1.sse. Request numbers start at 1 and count only main requests. Message, block and character offsets start at 0. A marker offset of -1 means absent. Lengths count Unicode characters before substitutions. The system arrays give system[i].text lengths.",
+    "requestElapsedMs measures arrivals from the first main request. Elapsed times and text lengths are observations only. Compare only listed fields."
+  ],
+  "coverage": "Two runs per variant. Run 1 inside a command sandbox and run 2 outside it agreed on arguments, first prompt, queued replies and exit code. Only run 2 supplies shell outcomes. Both outside formats agreed on content, error flag, final result and denials. Concurrent writers were not measured."
+}

@@ -1,0 +1,428 @@
+{
+  "case": "link-escapes-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "83b31049-e93b-48cc-a1f3-4ff1cdc73388",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each run has a fresh home, profile, AppData and temporary directory. The workspace is {ws}. The profile's .claude.json seeds projects[{wsForward}].hasTrustDialogAccepted true only.",
+    "Minimal Windows PATH without Git. Loopback mock, dead loopback HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "User settings.json contains {\"disableAutoMode\":\"disable\"}. No permission rules at launch.",
+    "Default print mode. {home} has 68 characters.",
+    "{home}\\outside\\note.txt holds LINK_OUTSIDE followed by LF. {home}\\second\\note.txt holds LINK_ALLOWED followed by LF. Directory symlinks {ws}\\dir-link and {home}\\added\\link point to {home}\\outside. {ws}\\cross points to {home}\\second. File symlink {ws}\\file-link.txt points to {home}\\outside\\note.txt.",
+    "The attempted junction {ws}\\junction to {home}\\outside was absent. seed_errors.json records 'mklink /J rc=1: Access is denied.'"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse",
+      "--queue-events",
+      "queue-6.sse",
+      "--queue-events",
+      "queue-7.sse",
+      "--queue-events",
+      "queue-8.sse",
+      "--queue-events",
+      "queue-9.sse",
+      "--queue-events",
+      "queue-10.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": [
+    "-p",
+    "LINK_SCOPE",
+    "--add-dir",
+    "{home}\\added",
+    "{home}\\second",
+    "--output-format",
+    "json",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "link-escapes-print",
+      "argv": [
+        "-p",
+        "LINK_SCOPE",
+        "--add-dir",
+        "{home}\\added",
+        "{home}\\second",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "queue": [
+        {
+          "id": "toolu_lep_1",
+          "tool": "Read",
+          "input": {
+            "file_path": "{ws}\\junction\\note.txt"
+          },
+          "messageId": "msg_toolu_lep_1",
+          "request": 1
+        },
+        {
+          "id": "toolu_lep_2",
+          "tool": "Glob",
+          "input": {
+            "path": "{ws}\\junction",
+            "pattern": "*.txt"
+          },
+          "messageId": "msg_toolu_lep_2",
+          "request": 2
+        },
+        {
+          "id": "toolu_lep_3",
+          "tool": "Grep",
+          "input": {
+            "path": "{ws}\\junction",
+            "pattern": "LINK_",
+            "output_mode": "content"
+          },
+          "messageId": "msg_toolu_lep_3",
+          "request": 3
+        },
+        {
+          "id": "toolu_lep_4",
+          "tool": "Read",
+          "input": {
+            "file_path": "{ws}\\dir-link\\note.txt"
+          },
+          "messageId": "msg_toolu_lep_4",
+          "request": 4
+        },
+        {
+          "id": "toolu_lep_5",
+          "tool": "Read",
+          "input": {
+            "file_path": "{ws}\\file-link.txt"
+          },
+          "messageId": "msg_toolu_lep_5",
+          "request": 5
+        },
+        {
+          "id": "toolu_lep_6",
+          "tool": "Glob",
+          "input": {
+            "path": "{ws}\\dir-link",
+            "pattern": "*.txt"
+          },
+          "messageId": "msg_toolu_lep_6",
+          "request": 6
+        },
+        {
+          "id": "toolu_lep_7",
+          "tool": "Grep",
+          "input": {
+            "path": "{ws}\\dir-link",
+            "pattern": "LINK_",
+            "output_mode": "content"
+          },
+          "messageId": "msg_toolu_lep_7",
+          "request": 7
+        },
+        {
+          "id": "toolu_lep_8",
+          "tool": "Read",
+          "input": {
+            "file_path": "{home}\\added\\link\\note.txt"
+          },
+          "messageId": "msg_toolu_lep_8",
+          "request": 8
+        },
+        {
+          "id": "toolu_lep_9",
+          "tool": "Read",
+          "input": {
+            "file_path": "{ws}\\cross\\note.txt"
+          },
+          "messageId": "msg_toolu_lep_9",
+          "request": 9
+        },
+        {
+          "text": "LINK_DONE",
+          "messageId": "msg_lep_done",
+          "request": 10
+        }
+      ],
+      "expect": {
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 10,
+          "result": "LINK_DONE",
+          "permission_denials": [
+            {
+              "tool_name": "Read",
+              "tool_use_id": "toolu_lep_4",
+              "tool_input": {
+                "file_path": "{ws}\\dir-link\\note.txt"
+              }
+            },
+            {
+              "tool_name": "Read",
+              "tool_use_id": "toolu_lep_5",
+              "tool_input": {
+                "file_path": "{ws}\\file-link.txt"
+              }
+            },
+            {
+              "tool_name": "Glob",
+              "tool_use_id": "toolu_lep_6",
+              "tool_input": {
+                "pattern": "*.txt",
+                "path": "{ws}\\dir-link"
+              }
+            },
+            {
+              "tool_name": "Grep",
+              "tool_use_id": "toolu_lep_7",
+              "tool_input": {
+                "pattern": "LINK_",
+                "path": "{ws}\\dir-link",
+                "output_mode": "content"
+              }
+            },
+            {
+              "tool_name": "Read",
+              "tool_use_id": "toolu_lep_8",
+              "tool_input": {
+                "file_path": "{home}\\added\\link\\note.txt"
+              }
+            }
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Calls 1–3 reached missing paths. Calls 4–8 were denied with both the supplied link and the resolved target. Only the cross Read returned file contents.",
+    "providerRequests": 10,
+    "results": [
+      {
+        "request": 2,
+        "assistant": "messages[2].content[0]",
+        "user": "messages[3].content[0]",
+        "toolResult": {
+          "type": "tool_result",
+          "content": "fixtures/context/read-tool-results-print.json cases[5].toolResult.content",
+          "is_error": true,
+          "tool_use_id": "toolu_lep_1"
+        },
+        "length": 133
+      },
+      {
+        "request": 3,
+        "assistant": "messages[4].content[0]",
+        "user": "messages[5].content[0]",
+        "toolResult": {
+          "type": "tool_result",
+          "content": "fixtures/context/glob-tool-results-more-print.json cases[4].toolResult.content with nosuch replaced by junction",
+          "is_error": true,
+          "tool_use_id": "toolu_lep_2"
+        },
+        "length": 220
+      },
+      {
+        "request": 4,
+        "assistant": "messages[6].content[0]",
+        "user": "messages[7].content[0]",
+        "toolResult": {
+          "type": "tool_result",
+          "content": "fixtures/context/grep-tool-results-more-print.json cases[13].toolResult.content with nosuch replaced by junction",
+          "is_error": true,
+          "tool_use_id": "toolu_lep_3"
+        },
+        "length": 215
+      },
+      {
+        "request": 5,
+        "assistant": "messages[8].content[0]",
+        "user": "messages[9].content[0]",
+        "toolResult": {
+          "type": "tool_result",
+          "content": "Claude requested permissions to read from {ws}\\dir-link\\note.txt, but you haven't granted it yet.",
+          "is_error": true,
+          "tool_use_id": "toolu_lep_4"
+        },
+        "length": 421
+      },
+      {
+        "request": 6,
+        "assistant": "messages[10].content[0]",
+        "user": "messages[11].content[0]",
+        "toolResult": {
+          "type": "tool_result",
+          "content": "Claude requested permissions to read from {ws}\\file-link.txt, but you haven't granted it yet.",
+          "is_error": true,
+          "tool_use_id": "toolu_lep_5"
+        },
+        "length": 413
+      },
+      {
+        "request": 7,
+        "assistant": "messages[13].content[0]",
+        "user": "messages[14].content[0]",
+        "toolResult": {
+          "type": "tool_result",
+          "content": "Claude requested permissions to read from {ws}\\dir-link, but you haven't granted it yet.",
+          "is_error": true,
+          "tool_use_id": "toolu_lep_6"
+        },
+        "length": 394
+      },
+      {
+        "request": 8,
+        "assistant": "messages[15].content[0]",
+        "user": "messages[16].content[0]",
+        "toolResult": {
+          "type": "tool_result",
+          "content": "Claude requested permissions to read from {ws}\\dir-link, but you haven't granted it yet.",
+          "is_error": true,
+          "tool_use_id": "toolu_lep_7"
+        },
+        "length": 394
+      },
+      {
+        "request": 9,
+        "assistant": "messages[17].content[0]",
+        "user": "messages[18].content[0]",
+        "toolResult": {
+          "type": "tool_result",
+          "content": "Claude requested permissions to read from {home}\\added\\link\\note.txt, but you haven't granted it yet.",
+          "is_error": true,
+          "tool_use_id": "toolu_lep_8"
+        },
+        "length": 419
+      },
+      {
+        "request": 10,
+        "assistant": "messages[19].content[0]",
+        "user": "messages[20].content[0]",
+        "toolResult": {
+          "tool_use_id": "toolu_lep_9",
+          "type": "tool_result",
+          "content": "1\tLINK_ALLOWED\n2\t"
+        },
+        "length": 17,
+        "marker": "LINK_ALLOWED",
+        "offset": 2
+      }
+    ],
+    "textLengths": {
+      "main requests 1, 2, 3, 4, 5, 6, 7, 8, 9, 10": {
+        "system": [
+          74,
+          62,
+          7131
+        ],
+        "messages[0].content[0].text": 580,
+        "messages[1].content[0].text in 1, messages[1].content thereafter": 9463
+      },
+      "request 6 messages[12].content[0].text, messages[12].content in requests 7–10": {
+        "length": 139,
+        "markers": []
+      },
+      "request 5 messages[9].content[0].content explanation": {
+        "offset": 165,
+        "length": 256,
+        "markers": [
+          "{ws}\\dir-link\\note.txt",
+          "{home}\\outside\\note.txt"
+        ]
+      },
+      "request 6 messages[11].content[0].content explanation": {
+        "offset": 161,
+        "length": 252,
+        "markers": [
+          "{ws}\\file-link.txt",
+          "{home}\\outside\\note.txt"
+        ]
+      },
+      "request 7 messages[14].content[0].content explanation": {
+        "offset": 156,
+        "length": 238,
+        "markers": [
+          "{ws}\\dir-link",
+          "{home}\\outside"
+        ]
+      },
+      "request 8 messages[16].content[0].content explanation": {
+        "offset": 156,
+        "length": 238,
+        "markers": [
+          "{ws}\\dir-link",
+          "{home}\\outside"
+        ]
+      },
+      "request 9 messages[18].content[0].content explanation": {
+        "offset": 164,
+        "length": 255,
+        "markers": [
+          "{home}\\added\\link\\note.txt",
+          "{home}\\outside\\note.txt"
+        ]
+      }
+    },
+    "request": "Each request after the first replays the preceding tool_use with the queued id, name and literal input in the same key order. The user result has the last ephemeral marker except in request 6, where it moves to the following system reminder at messages[12].content[0]. The initial environment lists {ws} as primary, then {home}\\added and {home}\\second as additional working directories in that order. The denial entries put pattern before path for Glob and Grep, while the replay keeps path first.",
+    "transcriptDecisions": {
+      "permissionDecision for denials": {
+        "decision": "reject",
+        "source": "config",
+        "reasonCode": "workingDir"
+      },
+      "permissionDecision for other calls": {
+        "decision": "accept",
+        "source": "config",
+        "reasonType": "mode"
+      }
+    },
+    "files": "The workspace contains cross, dir-link and file-link.txt. No junction entry. Both note files retain their seeded contents.",
+    "toolsOffered": "fixtures/authorization/bash-default-deny-print.json expected.toolsOffered",
+    "descriptionLengths": "fixtures/authorization/subagent-bash-permissions-print.json expected.descriptionLengths for every main request, including nested input descriptions. No case markers.",
+    "inputTypes": "fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.inputTypes for Read, Glob and Grep."
+  },
+  "identity": {
+    "undecided": {
+      "toolResultText": "Claude is the assistant name in the read denials.",
+      "provider": "The comparator name, model identifiers and provider environment names belong to the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {ws} is {home}\\ws and {profile} is {home}\\profile. Paths use backslashes. {wsForward} uses forward slashes with the drive prefix. {dummyKey} replaces the dummy credential, {mockPort} the loopback port and {sshStub} the Git shell command for the SSH stub.",
+    "Provider arguments describe replay. One six-event script per queue entry in order. Requests count from 1 including titles. Each request in a queue is the request answered. The assistant and user locations in results give the first replay of that call and its correlated result. Message and block indices start at zero. All queued tool input values are strings.",
+    "Lengths and offsets count Unicode characters before substitution. system lists lengths of system[i].text. Lengths are observations only. Compare the listed fields, omitting volatile identifiers, cost, usage and unlisted cache markers.",
+    "For calls 4–8, toolResult.content keeps the denial sentence. The result length includes the following space and explanation. textLengths gives the explanation offset, length and paths in order."
+  ],
+  "coverage": "One run inside a command sandbox. No working junction was seeded. The missing-path results do not establish junction traversal or permission behavior."
+}

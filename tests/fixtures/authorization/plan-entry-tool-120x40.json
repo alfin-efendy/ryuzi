@@ -1,0 +1,385 @@
+{
+  "case": "plan-entry-tool-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "abd9cf84-5d33-4946-b1c3-9432bdaf59f4",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, profile, app data and temporary directories per run. Trusted workspace, dummy key, loopback mock, dead HTTP and HTTPS proxy, telemetry off, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, file-only Git protocol and an SSH stub. All runs were inside a command sandbox.",
+    "Onboarding completed, WT_SESSION set and automatic marketplace installation disabled. Wait for the composer before typing. Exit with Ctrl+C twice.",
+    "The profile settings.json contains {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Start with an empty workspace. Send Enter after PLAN_TOOL_MODE even if the composer is back. Then submit PLAN_TOOL_WRITE. No permission rules.",
+    "The mock arguments reproduce the recorded queue. The mock command line was not captured. Title requests get ok without consuming a script, as in settings/webfetch-read-ask-prompt-120x40.json titleRequest.rule."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse"
+    ]
+  },
+  "cases": [
+    {
+      "name": "pet-default-ts",
+      "homeLength": 64,
+      "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "ToolSearch",
+            "id": "toolu_pet_default_ts",
+            "input": {"query": "select:EnterPlanMode", "max_results": 1},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"tool": "EnterPlanMode", "id": "toolu_pet_default_enter", "input": {}, "request": 3, "replayedIn": {"request": 4, "message": 4}},
+          {"text": "PLAN_ENTRY_DONE", "request": 4, "replayedIn": {"request": 6, "message": 7}},
+          {
+            "tool": "Write",
+            "id": "toolu_pet_default_write",
+            "input": {"file_path": "{ws}\\tool-entry.txt", "content": "TOOL_ENTRY_WRITE\n"},
+            "request": 6,
+            "replayedIn": {"request": 7, "message": 9}
+          },
+          {"text": "PLAN_TOOL_WRITE_DONE", "request": 7}
+        ]
+      },
+      "steps": [
+        {
+          "label": "PLAN_TOOL_BEFORE",
+          "input": null,
+          "cursor": {"row": 3, "col": 9, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "Row 39 as in authorization/mode-cycle-no-auto-120x40.json steps[0].rows.39 with the agents suffix."
+        },
+        {
+          "label": "PLAN_TOOL_MODE",
+          "input": {"text": "PLAN_TOOL_ENTRY", "keys": ["Enter"]},
+          "rows": {
+            "6": "❯ PLAN_TOOL_ENTRY",
+            "8": "● Entered plan mode",
+            "9": "  Claude is exploring and planning an approach.",
+            "11": "● PLAN_ENTRY_DONE",
+            "39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "No entry question. The next Enter goes to the empty composer."
+        },
+        {
+          "label": "PLAN_TOOL_AFTER_ENTRY",
+          "input": {"keys": ["Enter"]},
+          "rows": {"39": "  ⏸ plan mode on (shift+tab to cycle)"},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        },
+        {
+          "label": "PLAN_TOOL_ASK",
+          "input": {"text": "PLAN_TOOL_WRITE", "keys": ["Enter"]},
+          "rows": {
+            "15": "❯ PLAN_TOOL_WRITE",
+            "17": "● Write(tool-entry.txt)",
+            "28": " tool-entry.txt",
+            "31": "  1 TOOL_ENTRY_WRITE",
+            "34": " Do you want to create tool-entry.txt?"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 26, 27, 30, 32, 35, 36, 37, 39 as in authorization/plan-mode-questions-120x40.json questions.start-write."
+        },
+        {
+          "label": "PLAN_TOOL_AFTER_WRITE",
+          "input": {"keys": ["Enter"]},
+          "rows": {
+            "18": "  ⎿  Wrote 1 line to tool-entry.txt",
+            "19": "      1 TOOL_ENTRY_WRITE",
+            "21": "● PLAN_TOOL_WRITE_DONE",
+            "39": "  ⏸ plan mode on (shift+tab to cycle)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 7,
+        "titleRequests": [{"request": 1, "characters": 216, "markers": ["PLAN_TOOL_ENTRY"]}, {"request": 5, "characters": 216, "markers": ["PLAN_TOOL_WRITE"]}],
+        "prose": {"system": [70, 57, 7382], "environment": 10365},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "type": "tool_result",
+            "tool_use_id": "toolu_pet_default_ts",
+            "content": [{"type": "tool_reference", "tool_name": "EnterPlanMode"}]
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "type": "tool_result",
+            "content": "Entered plan mode.",
+            "tool_use_id": "toolu_pet_default_enter",
+            "characters": 581,
+            "guidanceCharacters": 562,
+            "markers": []
+          },
+          {
+            "request": 7,
+            "message": 10,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pet_default_write",
+            "type": "tool_result",
+            "content": "{created}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 178,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "followingBlocks": [
+          {"request": 3, "message": 3, "role": "user", "block": 1, "type": "text", "text": "{loaded}", "cache_control": {"type": "ephemeral"}},
+          {
+            "request": 4,
+            "message": 6,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 4950,
+            "cache_control": {"type": "ephemeral"},
+            "note": "Plan instructions.",
+            "markers": [],
+            "replayedAsString": [6, 7]
+          },
+          {
+            "request": 6,
+            "message": 8,
+            "role": "user",
+            "block": 0,
+            "type": "text",
+            "text": "PLAN_TOOL_WRITE",
+            "cache_control": {"type": "ephemeral"}
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "default"},
+          {"line": 5, "type": "user", "permissionMode": "default"},
+          {"line": 25, "type": "user", "tool_use_id": "toolu_pet_default_ts", "permissionDecision": {"decision": "accept", "source": "config"}},
+          {
+            "line": 30,
+            "type": "user",
+            "tool_use_id": "toolu_pet_default_enter",
+            "permissionDecision": {"decision": "accept", "source": "config"}
+          },
+          {"line": 31, "type": "attachment", "attachment": {"type": "plan_mode"}},
+          {"line": 34, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 42, "type": "user", "permissionMode": "plan"},
+          {
+            "line": 47,
+            "type": "user",
+            "tool_use_id": "toolu_pet_default_write",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          }
+        ],
+        "filesAfterExit": {"tool-entry.txt": "TOOL_ENTRY_WRITE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pet-acceptEdits-ts",
+      "homeLength": 68,
+      "argv": ["--permission-mode", "acceptEdits", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "ToolSearch",
+            "id": "toolu_pet_acceptEdits_ts",
+            "input": {"query": "select:EnterPlanMode", "max_results": 1},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"tool": "EnterPlanMode", "id": "toolu_pet_acceptEdits_enter", "input": {}, "request": 3, "replayedIn": {"request": 4, "message": 4}},
+          {"text": "PLAN_ENTRY_DONE", "request": 4, "replayedIn": {"request": 6, "message": 7}},
+          {
+            "tool": "Write",
+            "id": "toolu_pet_acceptEdits_write",
+            "input": {"file_path": "{ws}\\tool-entry.txt", "content": "TOOL_ENTRY_WRITE\n"},
+            "request": 6,
+            "replayedIn": {"request": 7, "message": 9}
+          },
+          {"text": "PLAN_TOOL_WRITE_DONE", "request": 7}
+        ]
+      },
+      "steps": [
+        {
+          "label": "PLAN_TOOL_BEFORE",
+          "input": null,
+          "cursor": {"row": 1, "col": 7, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "Row 39 as in authorization/mode-cycle-no-auto-120x40.json steps[1].rows.39 with the agents suffix."
+        },
+        {
+          "label": "PLAN_TOOL_MODE",
+          "input": {"text": "PLAN_TOOL_ENTRY", "keys": ["Enter"]},
+          "note": "Same rows and cursors as cases[0].steps[1]."
+        },
+        {"label": "PLAN_TOOL_AFTER_ENTRY", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[0].steps[2]."},
+        {
+          "label": "PLAN_TOOL_ASK",
+          "input": {"text": "PLAN_TOOL_WRITE", "keys": ["Enter"]},
+          "rows": {
+            "15": "❯ PLAN_TOOL_WRITE",
+            "17": "● Write(tool-entry.txt)",
+            "29": " tool-entry.txt",
+            "32": "  1 TOOL_ENTRY_WRITE",
+            "35": " Do you want to create tool-entry.txt?"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 27, 28, 31, 33, 36, 37, 39 as in authorization/plan-mode-questions-120x40.json questions.cycle-write."
+        },
+        {"label": "PLAN_TOOL_AFTER_WRITE", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[0].steps[4]."}
+      ],
+      "expect": {
+        "requests": 7,
+        "titleRequests": [{"request": 1, "characters": 216, "markers": ["PLAN_TOOL_ENTRY"]}, {"request": 5, "characters": 216, "markers": ["PLAN_TOOL_WRITE"]}],
+        "prose": {"system": [70, 57, 7390], "environment": 10369},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "type": "tool_result",
+            "tool_use_id": "toolu_pet_acceptEdits_ts",
+            "content": [{"type": "tool_reference", "tool_name": "EnterPlanMode"}]
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "type": "tool_result",
+            "content": "Entered plan mode.",
+            "tool_use_id": "toolu_pet_acceptEdits_enter",
+            "characters": 581,
+            "guidanceCharacters": 562,
+            "markers": []
+          },
+          {
+            "request": 7,
+            "message": 10,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pet_acceptEdits_write",
+            "type": "tool_result",
+            "content": "{created}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 182,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "followingBlocks": [
+          {"request": 3, "message": 3, "role": "user", "block": 1, "type": "text", "text": "{loaded}", "cache_control": {"type": "ephemeral"}},
+          {
+            "request": 4,
+            "message": 6,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 4951,
+            "cache_control": {"type": "ephemeral"},
+            "note": "Plan instructions.",
+            "markers": [],
+            "replayedAsString": [6, 7]
+          },
+          {
+            "request": 6,
+            "message": 8,
+            "role": "user",
+            "block": 0,
+            "type": "text",
+            "text": "PLAN_TOOL_WRITE",
+            "cache_control": {"type": "ephemeral"}
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {"line": 5, "type": "user", "permissionMode": "acceptEdits"},
+          {
+            "line": 25,
+            "type": "user",
+            "tool_use_id": "toolu_pet_acceptEdits_ts",
+            "permissionDecision": {"decision": "accept", "source": "config"}
+          },
+          {
+            "line": 30,
+            "type": "user",
+            "tool_use_id": "toolu_pet_acceptEdits_enter",
+            "permissionDecision": {"decision": "accept", "source": "config"}
+          },
+          {"line": 31, "type": "attachment", "attachment": {"type": "plan_mode"}},
+          {"line": 36, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 42, "type": "user", "permissionMode": "plan"},
+          {
+            "line": 47,
+            "type": "user",
+            "tool_use_id": "toolu_pet_acceptEdits_write",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          }
+        ],
+        "filesAfterExit": {"tool-entry.txt": "TOOL_ENTRY_WRITE\n"},
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Request 2 names EnterPlanMode in messages[1].content[0] among deferred tools. Request 3 adds it at tools[4] after Edit, with an empty object schema. Requests 4, 6 and 7 keep it. The entry runs without a question. The subsequent Write offers three choices from default and two from acceptEdits. Plain Yes keeps plan mode.",
+    "toolsOffered": "authorization/plan-mode-questions-120x40.json provider.tools with the insertion described above.",
+    "title": "✳ Claude Code",
+    "texts": {
+      "loaded": "context/tool-search-120x40.json cases[0].observed.launches[0].requests[1].newMessages[2].content[1].text",
+      "created": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 with the queued file_path"
+    }
+  },
+  "identity": {
+    "substitutions": [],
+    "undecided": {"title": "Claude Code in the window title.", "assistantName": "Claude in PLAN_TOOL_MODE row 9."},
+    "prose": {
+      "main": "For each main request, prose.system counts characters of system[].text in order. messages[0].content[0].text is a 580-character attribution reminder. prose.environment counts messages[1].content[0].text on the first main request and messages[1].content as a string thereafter. No case markers in these texts or tool descriptions.",
+      "toolDescriptionCharacters": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+      "title": "titleRequests gives lengths and markers of messages[0].content[0].text. Title requests offer no tools. Their system blocks hold no case markers.",
+      "titleSystemCharacters": [70, 57, 3059],
+      "deferred": "In requests 3, 4, 6 and 7 insert 3997 at tools[4].description. The 581-character result at messages[5].content[0] retains only its opening sentence. The guidance and messages[6] contain no case markers."
+    }
+  },
+  "normalizations": [
+    "{home} is the absolute run directory (HOME and USERPROFILE). {ws} is {home}\\ws. Files without a directory are in {ws}. File strings give the exact UTF-8 contents.",
+    "Selected settled rows and cursors are zero-based. Nonbreaking spaces are spaces. The inverse cell is drawnCursor. Omit unchanged rows, the header and timed completion lines. Full-width rules and the agents suffix follow authorization/bash-prompt-amend-120x40.json normalizations. Rewrap folder labels for the actual path length.",
+    "Count requests from 1, including titles. Each script names the request it answers. The next main request replays that reply, if there is a next request. Message, block and transcript line indices start at 0. toolResults and followingBlocks give the first appearance. Omitted is_error and cache_control members are absent on that block.",
+    "Lengths count Unicode code points before path replacement. Braced result and text references use expected.texts. Fixture paths are relative to fixtures/. Tool description lengths follow the order of expected.toolsOffered.",
+    "Each case uses the shared settings and provider arguments unless it gives its own. A repeated step reference copies the row changes and cursors only."
+  ],
+  "coverage": "One run each of pet-default-ts and pet-acceptEdits-ts. No direct call without ToolSearch, entry prompt answer or choice 2 on the Write was measured."
+}

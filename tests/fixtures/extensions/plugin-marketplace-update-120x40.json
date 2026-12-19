@@ -1,0 +1,723 @@
+{
+  "case": "plugin-marketplace-update-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "d46a3e6d-de23-4544-a664-986597f0635e",
+  "platform": "Windows",
+  "host": "conhost through ConPTY (tools/conpty-capture), 120 columns by 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "plugin-update runs 1 and 2 ran inside a command sandbox. Run 3 ran outside it and supplies the screens, requests and hook result here. The separate plugin-update-cli run was inside a command sandbox.",
+    "Each run starts in {ws} with its own home, profile, workspace, AppData and temp directories. Launches within a run share them. PATH contains system32, Windows, Wbem and WindowsPowerShell in that order. The mock Provider is on loopback and the proxy points to a closed loopback port.",
+    "For terminal launches the profile backup has hasCompletedOnboarding true, lastOnboardingVersion \"2.1.337\", the approved dummy key tail in customApiKeyResponses and projects[\"{wsFwd}\"].hasTrustDialogAccepted true. User settings are in {profileDir}\\settings.json. Project and local settings, plugin records, cache and data are absent initially.",
+    "Each named snapshot follows a 1500 ms pause. Each interactive launch waits for the composer before start and ends with two Ctrl+C keys. The other terminal launches only wait for exit.",
+    "The separate CLI run has stdin, stdout and stderr piped. It uses a fresh home with the same source edits and user settings. The initial .claude.json backup has only projects[\"{wsFwd}\"].hasTrustDialogAccepted set to true. Its comparatorEnvironment omits WT_SESSION and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL. It runs only the plugin CLI argv in the same order, with no input or requests. The piped fields give its stdout and stderr. Terminal rows and files are from the ConPTY launches.",
+    "Request 1 took the title fallback ok. Only request 2 used queue-1.sse. Neither reply was replayed in a subsequent request.",
+    "Provider args give replay options. The mock command line was not captured. The six events in queue-1.sse follow fixtures/extensions/plugin-marketplace-installed-init-print.json#/provider/scriptedReplies/0/events with the message ID and text given here."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitDirFwd}/bin/sh.exe' '{guardDirFwd}/ssh-stub.sh'",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "scripts": "queue-1 (msg_pu_1) text 'PLUGIN_RESULT'"
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "contributions": {
+    "userSettings": "{\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+    "{home}/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"probe-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"probe-plugin\",\n      \"source\": \"./plugins/probe-plugin\"\n    }\n  ]\n}",
+    "{home}/market/plugins/probe-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"probe-plugin\",\n  \"version\": \"1.0.0\"\n}",
+    "{home}/market/plugins/probe-plugin/commands/ping.md": "---\ndescription: PLUGIN_PING\n---\nPLUGIN_V1\n",
+    "{home}/market/plugins/probe-plugin/hooks/hooks.json": "{\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{pythonFwd} -I {homeFwd}/hook_write.py\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+    "{home}/hook_write.py": "import os\nd = os.environ.get('CLAUDE_PLUGIN_DATA', '')\nif d:\n    os.makedirs(d, exist_ok=True)\n    with open(os.path.join(d, 'marker.txt'), 'w', encoding='utf-8') as f:\n        f.write('PLUGIN_HOOK_DATA')\n"
+  },
+  "launches": [
+    {
+      "name": "plugin marketplace add (1)",
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "{home}\\market"
+      ],
+      "rows": {
+        "0": "✔ Added marketplace: probe-market (declared in user settings)"
+      },
+      "exitCode": 0,
+      "piped": {
+        "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8 with probe-market in place of c10-market.",
+        "stdoutBytes": 98,
+        "stdoutLineLengths": [
+          93
+        ],
+        "stderrBytes": 0,
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "files": {
+        "userSettings": "disableAutoMode remains first. extraKnownMarketplaces is appended with probe-market and the directory source {home}\\market.",
+        "profile": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/0 with probe-market and both paths {home}\\market. No installed_plugins.json, cache or data.",
+        "projectSettings": "absent"
+      }
+    },
+    {
+      "name": "plugin install (2)",
+      "argv": [
+        "plugin",
+        "install",
+        "probe-plugin@probe-market",
+        "--scope",
+        "project"
+      ],
+      "rows": {
+        "0": "✔ Installed plugin: probe-plugin@probe-market (scope: project)"
+      },
+      "exitCode": 0,
+      "piped": {
+        "stdoutUtf8": "As in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/cases/0/launches/1/stdoutUtf8 with probe-plugin@probe-market in both positions.",
+        "stdoutBytes": 126,
+        "stdoutLineLengths": [
+          123
+        ],
+        "stderrBytes": 0,
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "files": {
+        "projectSettings": "As in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/cases/0/launches/1/files/workspace with probe-plugin@probe-market enabled.",
+        "installedPlugins": "As in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/expected/recordBytes/plugins~1installed_plugins.json for the version 2 file layout and record keys. The only plugin is probe-plugin@probe-market with one project record, projectPath {ws}, installPath {profileDir}\\plugins\\cache\\probe-market\\probe-plugin\\1.0.0 and version 1.0.0. installedAt equals lastUpdated.",
+        "installedBytes": 510,
+        "cache": "The 1.0.0 directory contains .claude-plugin/plugin.json, commands/ping.md and hooks/hooks.json. The known marketplace is unchanged."
+      }
+    },
+    {
+      "name": "plugin install (3)",
+      "argv": [
+        "plugin",
+        "install",
+        "probe-plugin@probe-market",
+        "--scope",
+        "project"
+      ],
+      "rows": {
+        "0": "✔ Plugin \"probe-plugin@probe-market\" is already installed (scope: project) — it loads in place from",
+        "1": "{home}\\market\\plugins\\probe-plugin, so edits there take effect",
+        "2": "at the next session start or /reload-plugins"
+      },
+      "exitCode": 0,
+      "piped": {
+        "stdout": {
+          "line": 1,
+          "length": 316,
+          "prefix": "As in fixtures/extensions/plugin-marketplace-repeated-writes-print.json#/cases/2/expect/stdout/prefix for probe-plugin@probe-market at project scope, ending at {home}\\market\\plugins\\probe-plugin.",
+          "guidance": {
+            "offset": [
+              243,
+              316
+            ],
+            "length": 73,
+            "markers": [
+              "/reload-plugins"
+            ]
+          },
+          "updateSuffix": null
+        },
+        "stdoutBytes": 321,
+        "stdoutLineLengths": [
+          316
+        ],
+        "stderrBytes": 0,
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "files": "No change to the project true value, known marketplace, installed record or cache tree. Only 1.0.0 is recorded and cached."
+    },
+    {
+      "name": "plugin install (4)",
+      "beforeLaunch": {
+        "{home}/market/plugins/probe-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"probe-plugin\",\n  \"version\": \"2.0.0\"\n}",
+        "{home}/market/plugins/probe-plugin/commands/ping.md": "---\ndescription: PLUGIN_PING\n---\nPLUGIN_V2\n"
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "probe-plugin@probe-market",
+        "--scope",
+        "project"
+      ],
+      "rows": {
+        "0": "✔ Plugin \"probe-plugin@probe-market\" is already installed (scope: project) — it loads in place from",
+        "1": "{home}\\market\\plugins\\probe-plugin, so edits there take effect",
+        "2": "at the next session start or /reload-plugins; `claude plugin update probe-plugin@probe-market --scope project`",
+        "3": "re-records its version, 1.0.0 to 2.0.0"
+      },
+      "exitCode": 0,
+      "piped": {
+        "stdout": {
+          "line": 1,
+          "length": 421,
+          "prefix": "As in fixtures/extensions/plugin-marketplace-repeated-writes-print.json#/cases/2/expect/stdout/prefix for probe-plugin@probe-market at project scope, ending at {home}\\market\\plugins\\probe-plugin.",
+          "guidance": {
+            "offset": [
+              243,
+              316
+            ],
+            "length": 73,
+            "markers": [
+              "/reload-plugins"
+            ]
+          },
+          "updateSuffix": {
+            "offset": [
+              316,
+              421
+            ],
+            "length": 105,
+            "markers": [
+              "claude plugin update",
+              "probe-plugin@probe-market",
+              "--scope project",
+              "1.0.0",
+              "2.0.0"
+            ]
+          }
+        },
+        "stdoutBytes": 426,
+        "stdoutLineLengths": [
+          421
+        ],
+        "stderrBytes": 0,
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "files": "No change to the project true value, known marketplace, installed record or cache tree. Only 1.0.0 is recorded and cached."
+    },
+    {
+      "name": "plugin marketplace update (5)",
+      "argv": [
+        "plugin",
+        "marketplace",
+        "update",
+        "probe-market"
+      ],
+      "rows": {
+        "0": "Validating local marketplace",
+        "1": "✔ Updated marketplace: probe-market"
+      },
+      "exitCode": 0,
+      "piped": {
+        "stdoutUtf8": "Updating marketplace: probe-market...Validating local marketplace\n√ Successfully updated marketplace: probe-market\n",
+        "stdoutBytes": 117,
+        "stdoutLineLengths": [
+          65,
+          48
+        ],
+        "stderrBytes": 0,
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "files": "Only lastUpdated advances in plugins/known_marketplaces.json. Project enabledPlugins, the 1.0.0 record and the cache tree are unchanged."
+    },
+    {
+      "name": "plugin update (6)",
+      "argv": [
+        "plugin",
+        "update",
+        "probe-plugin@probe-market",
+        "--scope",
+        "project"
+      ],
+      "rows": {
+        "0": "Checking for updates for plugin \"probe-plugin@probe-market\" at project scope…"
+      },
+      "wrapped": {
+        "rows": [
+          1,
+          2
+        ],
+        "text": "✔ Plugin \"probe-plugin\" updated from 1.0.0 to 2.0.0 for scope project ({ws}). Restart to apply changes."
+      },
+      "exitCode": 0,
+      "piped": {
+        "stdout": {
+          "line": 1,
+          "text": "Checking for updates for plugin \"probe-plugin@probe-market\" at project scope…",
+          "secondLine": {
+            "line": 2,
+            "prefix": "√ Plugin \"probe-plugin\" updated from 1.0.0 to 2.0.0 for scope project ({ws}).",
+            "omitted": {
+              "offset": [
+                143,
+                169
+              ],
+              "length": 26
+            }
+          }
+        },
+        "stdoutBytes": 252,
+        "stdoutLineLengths": [
+          77,
+          169
+        ],
+        "stderrBytes": 0,
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "files": {
+        "projectSettings": "unchanged, probe-plugin@probe-market true",
+        "knownMarketplaces": "unchanged since marketplace update",
+        "installedPlugins": {
+          "version": 2,
+          "plugins": {
+            "probe-plugin@probe-market": [
+              {
+                "scope": "project",
+                "projectPath": "{ws}",
+                "installPath": "{profileDir}\\plugins\\cache\\probe-market\\probe-plugin\\2.0.0",
+                "version": "2.0.0",
+                "installedAt": "{installTime}",
+                "lastUpdated": "{updateTime}"
+              }
+            ]
+          }
+        },
+        "installedBytes": 510,
+        "cache": "Under plugins/cache/probe-market/probe-plugin/ the 1.0.0 files remain with a new 13-byte .orphaned_at. The new 2.0.0 directory contains the same file names with the 2.0.0 manifest, PLUGIN_V2 command and unchanged hook.",
+        "data": "absent"
+      }
+    },
+    {
+      "name": "plugin-update",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "steps": [
+        {
+          "input": [],
+          "snapshot": "start",
+          "rows": "As in fixtures/extensions/skill-tool-and-slash-120x40.json#/expected/start/rows with rows 35 and 39 from fixtures/extensions/skill-tool-and-slash-120x40.json#/launches/0/steps/0/rows.",
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ]
+        },
+        {
+          "input": {
+            "text": "/plugin",
+            "then": [
+              "Enter"
+            ]
+          },
+          "snapshot": "plugin-open",
+          "rows": "As in fixtures/extensions/plugin-panel-offline-120x40.json#/launches/0/steps/1/rows.",
+          "cursorVisible": false,
+          "inverse": [
+            [
+              31,
+              10,
+              20
+            ]
+          ],
+          "note": "Wait for Marketplaces before the snapshot pause."
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "snapshot": "tab-1",
+          "rows": {
+            "29": "{overlineFullWidth}",
+            "30": "As in fixtures/extensions/plugin-panel-offline-120x40.json#/launches/0/steps/2/rows/33.",
+            "32": "As in fixtures/extensions/plugin-panel-offline-120x40.json#/launches/0/steps/2/rows/35.",
+            "34": "    Project",
+            "35": "  ❯ ✔ probe-plugin       Plugin  probe-market",
+            "37": "    All 10 built-in plugins →",
+            "39": "As in fixtures/extensions/plugin-panel-offline-120x40.json#/launches/0/steps/3/rows/39.",
+            "rowRange": [
+              29,
+              39
+            ]
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              30,
+              21,
+              32
+            ]
+          ]
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "snapshot": "tab-2",
+          "rows": "As in fixtures/extensions/plugin-panel-offline-120x40.json#/launches/0/steps/3/rows.",
+          "cursorVisible": false,
+          "inverse": [
+            [
+              15,
+              33,
+              43
+            ]
+          ]
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "snapshot": "tab-3",
+          "rows": {
+            "36": "    ✔ probe-market          1 available · 1 installed · updated 16s ago",
+            "37": "      {home}\\market",
+            "rowRange": [
+              27,
+              39
+            ]
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              28,
+              44,
+              58
+            ]
+          ],
+          "note": "As in fixtures/extensions/plugin-panel-offline-120x40.json#/launches/0/steps/4/rows with rows 29 through 37 moved up two rows, the new rows 36 and 37 as shown and the footer still at 39."
+        },
+        {
+          "input": [],
+          "snapshot": "market-updated",
+          "rows": "Unchanged from tab-3.",
+          "cursorVisible": false,
+          "inverse": [
+            [
+              28,
+              44,
+              58
+            ]
+          ],
+          "files": {
+            "profile": "plugins/data and marker.txt still absent at the pre-prompt snapshot. The 2.0.0 project record and both cache directories remain."
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "snapshot": "close-plugin",
+          "rows": {
+            "6": "❯ /plugin",
+            "39": "As in fixtures/extensions/pretooluse-refusal-and-hooks-panel-120x40.json#/launches/0/steps/3/rows/39."
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ]
+        },
+        {
+          "input": {
+            "text": "/probe-plugin:ping",
+            "then": [
+              "Enter"
+            ]
+          },
+          "snapshot": "run-ping",
+          "rows": {
+            "8": "❯ /probe-plugin:ping",
+            "10": "● PLUGIN_RESULT",
+            "12": "✻ {verb} for 0s · done {clock}"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "Wait for PLUGIN_RESULT before the snapshot pause. Row 6 remains."
+        }
+      ],
+      "exit": "Ctrl+C twice, then wait for exit. Exit code 0.",
+      "expect": {
+        "providerRequests": 2,
+        "titleRequest": {
+          "request": 1,
+          "model": "claude-haiku-5-5",
+          "layout": "As in fixtures/terminal/title-model-120x40.json#/expected/titleRequest with no tools.",
+          "message": 0,
+          "block": 0,
+          "userTextCharacters": 231,
+          "markers": [
+            "/probe-plugin:ping",
+            "PLUGIN_PING"
+          ],
+          "offsets": [
+            10,
+            29
+          ],
+          "reply": "ok"
+        },
+        "request": {
+          "request": 2,
+          "model": "claude-opus-5-5",
+          "systemChars": [
+            70,
+            57,
+            7380
+          ],
+          "toolsOffered": "As in fixtures/extensions/skill-tool-and-slash-120x40.json#/expected/toolsOffered.",
+          "descriptionLengths": "As in fixtures/extensions/skill-tool-and-slash-120x40.json#/expected/descriptionLengths for tools 0 to 2. Tools 3 to 14 follow fixtures/extensions/plugin-dir-hook-data-print.json#/expected/request/tools indices 2 to 13 for input keys, types and description lengths. All description lengths in order also match fixtures/terminal/title-model-120x40.json#/expected/toolDescriptionLengths/opus.",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "length": 580,
+                  "markers": []
+                },
+                {
+                  "type": "text",
+                  "length": 218,
+                  "markers": [
+                    "local-command-caveat"
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "<command-name>/plugin</command-name>\n            <command-message>plugin</command-message>\n            <command-args></command-args>\n"
+                },
+                {
+                  "type": "text",
+                  "text": "<local-command-stdout>(no content)</local-command-stdout>\n"
+                },
+                {
+                  "type": "text",
+                  "text": "<command-message>probe-plugin:ping</command-message>\n<command-name>/probe-plugin:ping</command-name>\n"
+                },
+                {
+                  "type": "text",
+                  "text": "PLUGIN_V2\n"
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "length": 10397,
+                  "markers": [
+                    "probe-plugin:ping",
+                    "PLUGIN_PING"
+                  ],
+                  "offsets": [
+                    4114,
+                    4133
+                  ],
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ]
+            }
+          ],
+          "reply": "PLUGIN_RESULT"
+        },
+        "markers": "PLUGIN_V2 occurs only in request 2 messages[0].content[5]. Neither PLUGIN_V1 nor PLUGIN_HOOK_DATA occurs in either request. No case marker occurs in system[] or the tool descriptions.",
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/data/probe-plugin-probe-market/marker.txt": "PLUGIN_HOOK_DATA",
+            "installedPlugins": "unchanged at 2.0.0",
+            "cache": "unchanged"
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin disable (8)",
+      "argv": [
+        "plugin",
+        "disable",
+        "probe-plugin@probe-market",
+        "--scope",
+        "project"
+      ],
+      "rows": {
+        "0": "✔ Disabled plugin: probe-plugin (scope: project)"
+      },
+      "exitCode": 0,
+      "piped": {
+        "stdoutUtf8": "√ Successfully disabled plugin: probe-plugin (scope: project)\n",
+        "stdoutBytes": 64,
+        "stdoutLineLengths": [
+          61
+        ],
+        "stderrBytes": 0,
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "files": {
+        "projectSettings": {
+          "enabledPlugins": {
+            "probe-plugin@probe-market": false
+          }
+        },
+        "profile": "Installed record, marketplace and cache tree unchanged. The hook marker remains in the terminal run. The piped run had no interactive launch and no data directory."
+      }
+    },
+    {
+      "name": "after disable",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "steps": [
+        {
+          "input": [],
+          "snapshot": "start",
+          "rows": "As in fixtures/extensions/skill-tool-and-slash-120x40.json#/expected/start/rows with rows 35 and 39 from fixtures/extensions/skill-tool-and-slash-120x40.json#/launches/0/steps/0/rows.",
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ]
+        },
+        {
+          "input": {
+            "text": "/probe-plugin"
+          },
+          "snapshot": "filter-after-disable",
+          "rows": {
+            "35": "  No commands match \"/probe-plugin\"",
+            "37": "❯ /probe-plugin",
+            "39": "As in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/2/rows/39."
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              15,
+              16
+            ]
+          ],
+          "note": "As in fixtures/extensions/plugin-dir-120x40.json#/launches/1/steps/1/rows for the no-match layout with the draft and manual footer shown here."
+        }
+      ],
+      "exit": "Ctrl+C twice, then wait for exit. Exit code 0.",
+      "expect": {
+        "providerRequests": 0
+      }
+    }
+  ],
+  "expected": {
+    "piped": {
+      "name": "plugin-update-cli",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok"
+        ],
+        "scriptedReplies": []
+      },
+      "requests": [],
+      "knownMarketplaceBytes": 333,
+      "installedBytesAfterInstall": 518,
+      "installedBytesAfterUpdate": 518
+    },
+    "knownMarketplaceBytes": 325,
+    "files": "File observations are cumulative. Project settings are {ws}\\.claude\\settings.json. Registry and cache paths are under {profileDir}\\plugins. No local settings were written. At update projectPath moved from the last key of the record to the second.",
+    "captureStderr": "",
+    "stepFailures": [],
+    "network": "No non-loopback endpoint was recorded.",
+    "processes": "No leftover process was recorded."
+  },
+  "identity": {
+    "substitutions": {
+      "profile": ".claude.json, CLAUDE_CONFIG_DIR and CLAUDE_CODE_* follow ADR 0004.",
+      "pluginDirectory": ".claude-plugin/ and the profile plugins/ layout follow ADR 0046.",
+      "projectSettingsPath": ".claude/settings.json and .claude/settings.local.json follow ADR 0005.",
+      "branding": "Claude Code in the startup header, restart Claude Code on Discover and Claude on Built-in follow ADR 0001.",
+      "pluginVariables": "CLAUDE_PLUGIN_DATA in hook_write.py follows ADR 0046."
+    },
+    "undecided": {
+      "catalog": "Anthropic Directory, anthropic-plugin-directory and the built-in plugin catalog in the referenced panel rows.",
+      "updateCommand": "claude in the repeated install suffix claude plugin update.",
+      "request": "Claude Code, Claude, Anthropic, claude, anthropic and claude.ai in omitted request text and tool descriptions.",
+      "model": "Opus 5.5 in the header."
+    },
+    "provider": "ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL are captured environment names. claude-opus-5-5 in argv and the main request, and claude-haiku-5-5 in the title request, are captured identifiers."
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {wsFwd} is the workspace with forward slashes. File labels use / and decoded Windows paths use backslashes.",
+    "{dummyKey} replaces the API key. {mockPort} and {proxyPort} replace the loopback ports. {gitDirFwd} and {guardDirFwd} stand for the Git installation and guard directories with forward slashes.",
+    "Stream byte counts include the final LF. Lines start at 1. Line lengths and half-open offsets count Unicode characters before path substitution, excluding LF. Array indices start at 0.",
+    "Requests start at 1. Message, block, tool and record indices start at 0. Character counts and offsets use Unicode code points before normalization. Session IDs, record UUIDs, timing, usage and cost are omitted.",
+    "{homeFwd} is the forward-slash home. {pythonFwd} replaces the absolute forward-slash path to the isolated Python interpreter.",
+    "{verb} and {clock} replace the completion verb and local time. The elapsed marketplace age is an observation, not a timing bound. {overlineFullWidth} stands for 120 copies of ▔.",
+    "{wtSession} is the fixed WT_SESSION value. {installTime} is the original installedAt, retained on update. {updateTime} is the later lastUpdated. File byte counts include the original paths.",
+    "Rows and columns start at zero. Trailing spaces are removed, preserving U+00A0 after ❯ in the composer. Interactive steps give changed rows or a panel range with unlisted rows blank. Closing the panel restores the empty composer without the timed effort notice or agents suffix. Inverse spans give the row, first column and exclusive end column. Wrapped CLI rows are joined before substituting paths.",
+    "The {{model}} value in the referenced queue stands for the model in argv. Queue message IDs are fixed inputs. Referenced known marketplace timestamps are generated per run."
+  ],
+  "coverage": "f10/R57, f10/R61, f10/R60. Three plugin-update runs and one plugin-update-cli run. All agreed on CLI exit codes, version transitions, cache trees and the change to false at disable. All three terminal runs agreed on the two request models, marker positions and disabled filter. Run 1 stopped tabbing at Built-in after two Tabs. Runs 2 and 3 reached Marketplaces with three Tabs and showed ages of 18s and 16s. The hook shell could not run inside the command sandbox. Only run 3 outside it supplies the hook outcome. No repeat outside it or precise time of data creation was measured."
+}

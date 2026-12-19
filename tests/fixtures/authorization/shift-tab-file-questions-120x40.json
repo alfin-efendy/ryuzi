@@ -1,0 +1,575 @@
+{
+  "case": "shift-tab-file-questions-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "abd9cf84-5d33-4946-b1c3-9432bdaf59f4",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, profile, app data and temporary directories per run. Trusted workspace, dummy key, loopback mock, dead HTTP and HTTPS proxy, telemetry off, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, file-only Git protocol and an SSH stub. Run-1 was inside a command sandbox. Each Bash variant also ran outside it as run-2.",
+    "Onboarding completed, WT_SESSION set and automatic marketplace installation disabled. Wait for the composer before typing. Exit with Ctrl+C twice.",
+    "The profile settings.json contains {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Seed {ws}\\edit.txt with SHIFT_OLD\\n. Send Escape and then SHIFT_NEXT even if the question has closed. No permission rules.",
+    "The mock arguments reproduce the recorded queue. The mock command line was not captured. Title requests get ok without consuming a script, as in settings/webfetch-read-ask-prompt-120x40.json titleRequest.rule."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ]
+  },
+  "cases": [
+    {
+      "name": "stfq-default-bash",
+      "homeLength": 67,
+      "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Bash",
+            "id": "toolu_stfq_default_bash_1",
+            "input": {"command": "mkdir shift-dir", "description": "SHIFT_BASH"},
+            "request": 2,
+            "replayedIn": {"request": 4, "message": 2}
+          },
+          {"text": "SHIFT_DONE", "request": 4},
+          {"text": "SHIFT_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "SHIFT_BEFORE",
+          "input": {"text": "SHIFT_QUESTION", "keys": ["Enter"]},
+          "rows": {"6": "❯ SHIFT_QUESTION", "8": "{blink}SHIFT_BASH", "9": "  ⎿  $ mkdir shift-dir", "27": " SHIFT_BASH", "30": " mkdir shift-dir"},
+          "cursor": {"row": 8, "col": 1, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 25, 26, 29, 31, 33, 34, 35, 36, 37, 39 as in authorization/plan-mode-questions-120x40.json questions.bashWrapped."
+        },
+        {
+          "label": "SHIFT_AFTER",
+          "input": {"keys": ["Shift+Tab"]},
+          "cursor": {"row": 8, "col": 1, "visible": false},
+          "drawnCursor": {"row": 34, "column": 11},
+          "note": "Yes input as in authorization/bash-prompt-amend-120x40.json cases[1].rows[\"after Tab\"]."
+        },
+        {
+          "label": "esc-after",
+          "input": {"keys": ["Escape"]},
+          "rows": {"39": "  ⏸ manual mode on · ? for shortcuts"},
+          "cursor": {"row": 39, "col": 36, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "Rows 8 and 10 as in authorization/plan-mode-questions-120x40.json outcomes.bash, with Claude in row 10."
+        },
+        {
+          "label": "SHIFT_END",
+          "input": {"text": "SHIFT_NEXT", "keys": ["Enter"]},
+          "rows": {"12": "❯ SHIFT_NEXT", "14": "● SHIFT_DONE"},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 215, "markers": ["SHIFT_QUESTION"]}, {"request": 3, "characters": 211, "markers": ["SHIFT_NEXT"]}],
+        "prose": {"system": [70, 57, 7388], "environment": 10368},
+        "toolResults": [
+          {
+            "request": 4,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "type": "tool_result",
+            "content": "{rejection}",
+            "is_error": true,
+            "tool_use_id": "toolu_stfq_default_bash_1",
+            "characters": 225
+          }
+        ],
+        "followingBlocks": [
+          {"request": 4, "message": 3, "role": "user", "block": 1, "type": "text", "text": "{interruption}"},
+          {"request": 4, "message": 3, "role": "user", "block": 2, "type": "text", "text": "SHIFT_NEXT", "cache_control": {"type": "ephemeral"}}
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "default"},
+          {"line": 5, "type": "user", "permissionMode": "default"},
+          {"line": 23, "type": "permission-mode", "permissionMode": "default"},
+          {
+            "line": 26,
+            "type": "user",
+            "tool_use_id": "toolu_stfq_default_bash_1",
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true,
+            "toolUseResult": "User rejected tool use"
+          },
+          {"line": 31, "type": "permission-mode", "permissionMode": "default"},
+          {"line": 35, "type": "user", "permissionMode": "default"}
+        ],
+        "filesAfterExit": {"edit.txt": "SHIFT_OLD\n"},
+        "workspaceAfterExit": ["edit.txt"],
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "stfq-default-edit",
+      "homeLength": 67,
+      "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Edit",
+            "id": "toolu_stfq_default_edit_1",
+            "input": {"file_path": "{ws}\\edit.txt", "old_string": "SHIFT_OLD", "new_string": "SHIFT_NEW"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "SHIFT_DONE", "request": 3, "replayedIn": {"request": 5, "message": 4}},
+          {"text": "SHIFT_DONE_2", "request": 5}
+        ]
+      },
+      "steps": [
+        {
+          "label": "SHIFT_BEFORE",
+          "input": {"text": "SHIFT_QUESTION", "keys": ["Enter"]},
+          "rows": {
+            "6": "❯ SHIFT_QUESTION",
+            "8": "● Update(edit.txt)",
+            "27": " edit.txt",
+            "29": "{dashedRuleFullWidth}",
+            "30": " 1 -SHIFT_OLD",
+            "31": " 1 +SHIFT_NEW",
+            "32": "{dashedRuleFullWidth}",
+            "34": " Do you want to make this edit to edit.txt?"
+          },
+          "cursor": {"row": 31, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 25, 26, 35, 36, 37, 39 as in authorization/edit-write-remaining-120x40.json steps[6].rows."
+        },
+        {
+          "label": "SHIFT_AFTER",
+          "input": {"keys": ["Shift+Tab"]},
+          "rows": {
+            "9": "  ⎿  Added 1 line, removed 1 line",
+            "10": "      1 -SHIFT_OLD",
+            "11": "      1 +SHIFT_NEW",
+            "13": "● SHIFT_DONE",
+            "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        },
+        {
+          "label": "esc-after",
+          "input": {"keys": ["Escape"]},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "Escape reached the composer after approval."
+        },
+        {
+          "label": "SHIFT_END",
+          "input": {"text": "SHIFT_NEXT", "keys": ["Enter"]},
+          "rows": {"17": "❯ SHIFT_NEXT", "19": "● SHIFT_DONE_2"},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 5,
+        "titleRequests": [{"request": 1, "characters": 215, "markers": ["SHIFT_QUESTION"]}, {"request": 4, "characters": 211, "markers": ["SHIFT_NEXT"]}],
+        "prose": {"system": [70, 57, 7388], "environment": 10368},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_stfq_default_edit_1",
+            "type": "tool_result",
+            "content": "{updatedWithoutRead}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 119,
+            "fileStateNote": false
+          }
+        ],
+        "followingBlocks": [
+          {"request": 5, "message": 5, "role": "user", "block": 0, "type": "text", "text": "SHIFT_NEXT", "cache_control": {"type": "ephemeral"}}
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "default"},
+          {"line": 5, "type": "user", "permissionMode": "default"},
+          {"line": 23, "type": "permission-mode", "permissionMode": "default"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_stfq_default_edit_1",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "session", "reasonCode": "unknown"}
+          },
+          {"line": 34, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {"line": 37, "type": "user", "permissionMode": "acceptEdits"}
+        ],
+        "filesAfterExit": {"edit.txt": "SHIFT_NEW\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "stfq-default-write",
+      "homeLength": 68,
+      "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Write",
+            "id": "toolu_stfq_default_write_1",
+            "input": {"file_path": "{ws}\\new.txt", "content": "SHIFT_WRITE\n"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "SHIFT_DONE", "request": 3, "replayedIn": {"request": 5, "message": 4}},
+          {"text": "SHIFT_DONE_2", "request": 5}
+        ]
+      },
+      "steps": [
+        {
+          "label": "SHIFT_BEFORE",
+          "input": {"text": "SHIFT_QUESTION", "keys": ["Enter"]},
+          "rows": {"6": "❯ SHIFT_QUESTION", "31": "  1 SHIFT_WRITE"},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 8, 26, 27, 28, 30, 32, 34, 35, 36, 37, 39 as in authorization/plan-mode-questions-120x40.json questions.start-write."
+        },
+        {
+          "label": "SHIFT_AFTER",
+          "input": {"keys": ["Shift+Tab"]},
+          "rows": {
+            "9": "  ⎿  Wrote 1 line to new.txt",
+            "10": "      1 SHIFT_WRITE",
+            "12": "● SHIFT_DONE",
+            "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        },
+        {"label": "esc-after", "input": {"keys": ["Escape"]}, "note": "Same rows and cursors as cases[1].steps[2]."},
+        {
+          "label": "SHIFT_END",
+          "input": {"text": "SHIFT_NEXT", "keys": ["Enter"]},
+          "rows": {"16": "❯ SHIFT_NEXT", "18": "● SHIFT_DONE_2"},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 5,
+        "titleRequests": [{"request": 1, "characters": 215, "markers": ["SHIFT_QUESTION"]}, {"request": 4, "characters": 211, "markers": ["SHIFT_NEXT"]}],
+        "prose": {"system": [70, 57, 7390], "environment": 10369},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_stfq_default_write_1",
+            "type": "tool_result",
+            "content": "{created}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 175,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "followingBlocks": [
+          {"request": 5, "message": 5, "role": "user", "block": 0, "type": "text", "text": "SHIFT_NEXT", "cache_control": {"type": "ephemeral"}}
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "default"},
+          {"line": 6, "type": "user", "permissionMode": "default"},
+          {"line": 23, "type": "permission-mode", "permissionMode": "default"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_stfq_default_write_1",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "session", "reasonCode": "unknown"}
+          },
+          {"line": 34, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {"line": 37, "type": "user", "permissionMode": "acceptEdits"}
+        ],
+        "filesAfterExit": {"edit.txt": "SHIFT_OLD\n", "new.txt": "SHIFT_WRITE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "stfq-plan-bash",
+      "homeLength": 64,
+      "argv": ["--permission-mode", "plan", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Bash",
+            "id": "toolu_stfq_plan_bash_1",
+            "input": {"command": "mkdir shift-dir", "description": "SHIFT_BASH"},
+            "request": 2,
+            "replayedIn": {"request": 4, "message": 2}
+          },
+          {"text": "SHIFT_DONE", "request": 4},
+          {"text": "SHIFT_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "SHIFT_BEFORE",
+          "input": {"text": "SHIFT_QUESTION", "keys": ["Enter"]},
+          "note": "Same rows and cursors as cases[0].steps[0]."
+        },
+        {"label": "SHIFT_AFTER", "input": {"keys": ["Shift+Tab"]}, "note": "Same rows and cursors as cases[0].steps[1]."},
+        {
+          "label": "esc-after",
+          "input": {"keys": ["Escape"]},
+          "rows": {"39": "  ⏸ plan mode on (shift+tab to cycle)"},
+          "cursor": {"row": 39, "col": 37, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "Rows 8 and 10 as in authorization/plan-mode-questions-120x40.json outcomes.bash, with Claude in row 10."
+        },
+        {"label": "SHIFT_END", "input": {"text": "SHIFT_NEXT", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[0].steps[3]."}
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 215, "markers": ["SHIFT_QUESTION"]}, {"request": 3, "characters": 211, "markers": ["SHIFT_NEXT"]}],
+        "prose": {"system": [70, 57, 7382], "environment": 15323},
+        "toolResults": [
+          {
+            "request": 4,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "type": "tool_result",
+            "content": "{rejection}",
+            "is_error": true,
+            "tool_use_id": "toolu_stfq_plan_bash_1",
+            "characters": 225
+          }
+        ],
+        "followingBlocks": [
+          {"request": 4, "message": 3, "role": "user", "block": 1, "type": "text", "text": "{interruption}"},
+          {"request": 4, "message": 3, "role": "user", "block": 2, "type": "text", "text": "SHIFT_NEXT", "cache_control": {"type": "ephemeral"}}
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 5, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_stfq_plan_bash_1",
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true,
+            "toolUseResult": "User rejected tool use"
+          },
+          {"line": 32, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 36, "type": "user", "permissionMode": "plan"}
+        ],
+        "filesAfterExit": {"edit.txt": "SHIFT_OLD\n"},
+        "workspaceAfterExit": ["edit.txt"],
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "stfq-plan-edit",
+      "homeLength": 64,
+      "argv": ["--permission-mode", "plan", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Edit",
+            "id": "toolu_stfq_plan_edit_1",
+            "input": {"file_path": "{ws}\\edit.txt", "old_string": "SHIFT_OLD", "new_string": "SHIFT_NEW"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "SHIFT_DONE", "request": 3, "replayedIn": {"request": 5, "message": 5}},
+          {"text": "SHIFT_DONE_2", "request": 5}
+        ]
+      },
+      "steps": [
+        {
+          "label": "SHIFT_BEFORE",
+          "input": {"text": "SHIFT_QUESTION", "keys": ["Enter"]},
+          "note": "Same rows and cursors as cases[1].steps[0]."
+        },
+        {"label": "SHIFT_AFTER", "input": {"keys": ["Shift+Tab"]}, "note": "Same rows and cursors as cases[1].steps[1]."},
+        {"label": "esc-after", "input": {"keys": ["Escape"]}, "note": "Same rows and cursors as cases[1].steps[2]."},
+        {"label": "SHIFT_END", "input": {"text": "SHIFT_NEXT", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[1].steps[3]."}
+      ],
+      "expect": {
+        "requests": 5,
+        "titleRequests": [{"request": 1, "characters": 215, "markers": ["SHIFT_QUESTION"]}, {"request": 4, "characters": 211, "markers": ["SHIFT_NEXT"]}],
+        "prose": {"system": [70, 57, 7382], "environment": 15322},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_stfq_plan_edit_1",
+            "type": "tool_result",
+            "content": "{updatedWithoutRead}",
+            "characters": 116,
+            "fileStateNote": false
+          }
+        ],
+        "followingBlocks": [
+          {
+            "request": 3,
+            "message": 4,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 100,
+            "cache_control": {"type": "ephemeral"},
+            "planModeExit": "authorization/plan-mode-120x40.json cases[3].expect, 100 characters.",
+            "replayedAsString": [5]
+          },
+          {"request": 5, "message": 6, "role": "user", "block": 0, "type": "text", "text": "SHIFT_NEXT", "cache_control": {"type": "ephemeral"}}
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 6, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 28,
+            "type": "user",
+            "tool_use_id": "toolu_stfq_plan_edit_1",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "session", "reasonCode": "mode:plan"}
+          },
+          {"line": 30, "type": "attachment", "attachment": {"type": "plan_mode_exit"}},
+          {"line": 37, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {"line": 40, "type": "user", "permissionMode": "acceptEdits"}
+        ],
+        "filesAfterExit": {"edit.txt": "SHIFT_NEW\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "stfq-plan-write",
+      "homeLength": 65,
+      "argv": ["--permission-mode", "plan", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Write",
+            "id": "toolu_stfq_plan_write_1",
+            "input": {"file_path": "{ws}\\new.txt", "content": "SHIFT_WRITE\n"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "SHIFT_DONE", "request": 3, "replayedIn": {"request": 5, "message": 5}},
+          {"text": "SHIFT_DONE_2", "request": 5}
+        ]
+      },
+      "steps": [
+        {
+          "label": "SHIFT_BEFORE",
+          "input": {"text": "SHIFT_QUESTION", "keys": ["Enter"]},
+          "note": "Same rows and cursors as cases[2].steps[0]."
+        },
+        {"label": "SHIFT_AFTER", "input": {"keys": ["Shift+Tab"]}, "note": "Same rows and cursors as cases[2].steps[1]."},
+        {"label": "esc-after", "input": {"keys": ["Escape"]}, "note": "Same rows and cursors as cases[1].steps[2]."},
+        {"label": "SHIFT_END", "input": {"text": "SHIFT_NEXT", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[2].steps[3]."}
+      ],
+      "expect": {
+        "requests": 5,
+        "titleRequests": [{"request": 1, "characters": 215, "markers": ["SHIFT_QUESTION"]}, {"request": 4, "characters": 211, "markers": ["SHIFT_NEXT"]}],
+        "prose": {"system": [70, 57, 7384], "environment": 15320},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_stfq_plan_write_1",
+            "type": "tool_result",
+            "content": "{created}",
+            "characters": 172,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "followingBlocks": [
+          {
+            "request": 3,
+            "message": 4,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 100,
+            "cache_control": {"type": "ephemeral"},
+            "planModeExit": "authorization/plan-mode-120x40.json cases[3].expect, 100 characters.",
+            "replayedAsString": [5]
+          },
+          {"request": 5, "message": 6, "role": "user", "block": 0, "type": "text", "text": "SHIFT_NEXT", "cache_control": {"type": "ephemeral"}}
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 6, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 28,
+            "type": "user",
+            "tool_use_id": "toolu_stfq_plan_write_1",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "session", "reasonCode": "mode:plan"}
+          },
+          {"line": 30, "type": "attachment", "attachment": {"type": "plan_mode_exit"}},
+          {"line": 37, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {"line": 40, "type": "user", "permissionMode": "acceptEdits"}
+        ],
+        "filesAfterExit": {"edit.txt": "SHIFT_OLD\n", "new.txt": "SHIFT_WRITE\n"},
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Shift+Tab opens the focused Yes input for Bash. Escape rejects the call and its result first travels with SHIFT_NEXT. On Edit and Write, Shift+Tab applies choice 2 immediately. SHIFT_DONE and the acceptEdits footer are already visible before Escape. SHIFT_NEXT gets SHIFT_DONE_2.",
+    "toolsOffered": "authorization/plan-mode-questions-120x40.json provider.tools",
+    "echoedInput": "The assistant Edit replay adds replace_all false first, as in authorization/write-over-and-edit-failures-print.json expected.echoedInput.",
+    "title": "✳ Claude Code",
+    "shortcut": "The Shift+Tab input on Bash is the focused amendment of authorization/turn-keys-120x40.json cases[13].steps[1]. The file questions close instead.",
+    "texts": {
+      "rejection": "authorization/edit-write-remaining-120x40.json expected.denial.content",
+      "interruption": "authorization/bash-prompt-amend-120x40.json expected.fifthRequest.lastUserMessage[1].text",
+      "updatedWithoutRead": "authorization/edit-write-remaining-print.json cases[1].expect.toolResults[1].content with the queued file_path",
+      "created": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 with the queued file_path"
+    }
+  },
+  "identity": {
+    "substitutions": [],
+    "undecided": {
+      "title": "Claude Code in the window title.",
+      "feedbackPlaceholders": "Claude in the Yes amendment input. The interruption row also names Claude."
+    },
+    "prose": {
+      "main": "For each main request, prose.system counts characters of system[].text in order. messages[0].content[0].text is a 580-character attribution reminder. prose.environment counts messages[1].content[0].text on the first main request and messages[1].content as a string thereafter. No case markers in these texts or tool descriptions.",
+      "toolDescriptionCharacters": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+      "title": "titleRequests gives lengths and markers of messages[0].content[0].text. Title requests offer no tools. Their system blocks hold no case markers.",
+      "titleSystemCharacters": [70, 57, 3059]
+    }
+  },
+  "normalizations": [
+    "{home} is the absolute run directory (HOME and USERPROFILE). {ws} is {home}\\ws. Files without a directory are in {ws}. File strings give the exact UTF-8 contents.",
+    "Selected settled rows and cursors are zero-based. Nonbreaking spaces are spaces. The inverse cell is drawnCursor. Omit unchanged rows, the header and timed completion lines. {blink} is the blinking bullet and space or two spaces. Full-width rules and the agents suffix follow authorization/bash-prompt-amend-120x40.json normalizations. Rewrap folder labels for the actual path length.",
+    "Count requests from 1, including titles. Each script names the request it answers. The next main request replays that reply, if there is a next request. Message, block and transcript line indices start at 0. toolResults and followingBlocks give the first appearance. Omitted is_error and cache_control members are absent on that block.",
+    "Lengths count Unicode code points before path replacement. Braced result and text references use expected.texts. Fixture paths are relative to fixtures/. Tool description lengths follow the order of expected.toolsOffered.",
+    "Each case uses the shared settings and provider arguments unless it gives its own. A repeated step reference copies the row changes and cursors only."
+  ],
+  "coverage": "Two runs each of stfq-default-bash and stfq-plan-bash. Both pairs agreed on the question and amendment apart from the blinking bullet. They agreed on cancellation, request order, rejection and the absence of shift-dir. Use run-2 outside the command sandbox. One run each of the four Edit and Write variants. No Bash execution or submitted amendment here."
+}
