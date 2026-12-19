@@ -3370,7 +3370,12 @@ fn a_fallback_after_three_529s_writes_model_fallback() {
     let fixture = common::fixture("print/stream-json-model-change-records.json");
     let case = &fixture["expected"]["cases"][0];
     let expected = &case["expected"];
-    let run = Run::new(&case["argv"].strings(), "", &["--respond", "status:529"].repeat(3), &[]);
+    let run = Run::new(
+        &case["argv"].strings(),
+        "",
+        &["--respond", "status:529"].repeat(3),
+        &[],
+    );
     assert_eq!(run.code, Some(expected["exitCode"].integer() as i32));
     assert_eq!(run.stderr, expected["stderrUtf8"].str());
     let records = run.records();
