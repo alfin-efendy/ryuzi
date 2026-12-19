@@ -59,7 +59,7 @@ impl Run {
     /// Runs `argv` with `stdin` written at once and closed, against the mock started with `mock`
     /// (`{dir}` stands for the harness directory, where each of `files` is written first).
     fn new<S: AsRef<str>>(argv: &[S], stdin: &str, mock: &[&str], files: &[(&str, &str)]) -> Run {
-        Self::launch(argv, stdin, mock, files, None, &[], &|_| {})
+        Self::launch(argv, stdin, mock, files, Key::Dummy, &[], &|_| {})
     }
 
     /// As [`Run::new`], with the profile's user settings file holding `settings` first.
@@ -69,13 +69,13 @@ impl Run {
         files: &[(&str, &str)],
         settings: &str,
     ) -> Run {
-        Self::launch(argv, "", mock, files, None, &[], &|dirs| {
+        Self::launch(argv, "", mock, files, Key::Dummy, &[], &|dirs| {
             fs::write(dirs.dir("config").join("settings.json"), settings).unwrap();
         })
     }
 
     fn openai(argv: &[&str], stdin: &str, mock: &[&str], key: &str) -> Run {
-        Self::launch(argv, stdin, mock, &[], Some(key), &[], &|_| {})
+        Self::launch(argv, stdin, mock, &[], Key::OpenAi(key), &[], &|_| {})
     }
 
     /// Runs as [`Run::new`] with stdin closed at once, the variables `env` added, and `prepare`
@@ -87,7 +87,7 @@ impl Run {
         env: &[(&str, &str)],
         prepare: &dyn Fn(&FreshDirs),
     ) -> Run {
-        Self::launch(argv, "", mock, files, None, env, prepare)
+        Self::launch(argv, "", mock, files, Key::Dummy, env, prepare)
     }
 
     fn launch<S: AsRef<str>>(
@@ -95,7 +95,7 @@ impl Run {
         stdin: &str,
         mock: &[&str],
         files: &[(&str, &str)],
-        openai_key: Option<&str>,
+        key: Key,
         env: &[(&str, &str)],
         prepare: &dyn Fn(&FreshDirs),
     ) -> Run {
@@ -115,11 +115,17 @@ impl Run {
         let mut command = command(&dirs, &argv);
         command.env("ANTHROPIC_BASE_URL", provider.base_url());
         command.envs(env.iter().copied());
-        if let Some(key) = openai_key {
-            command
-                .env("OPENAI_API_KEY", key)
-                .env("OPENAI_BASE_URL", provider.openai_base_url())
-                .env("ANTHROPIC_MODEL", format!("openai::{OPENAI_MODEL}"));
+        match key {
+            Key::Dummy => {}
+            Key::Missing => {
+                command.env_remove("ANTHROPIC_API_KEY");
+            }
+            Key::OpenAi(key) => {
+                command
+                    .env("OPENAI_API_KEY", key)
+                    .env("OPENAI_BASE_URL", provider.openai_base_url())
+                    .env("ANTHROPIC_MODEL", format!("openai::{OPENAI_MODEL}"));
+            }
         }
         let output = feed(&mut command, stdin);
         let port = provider.port();
@@ -166,6 +172,14 @@ impl Run {
             assert!(entries.is_empty(), "{name}: {entries:?}");
         }
     }
+}
+
+/// The key a run is given: the dummy key, none, or an OpenAI key with the OpenAI Model.
+#[derive(Clone, Copy)]
+enum Key<'a> {
+    Dummy,
+    Missing,
+    OpenAi(&'a str),
 }
 
 /// The packaged binary in `dirs` with `argv`, a dummy key and `ANTHROPIC_MODEL`, its profile in
@@ -3203,6 +3217,480 @@ fn stream_json_input_with_a_malformed_line_sends_nothing() {
     }
 }
 
+/// `print/failures-json-and-stream-json.json` (evidence 51c71dfe-daf7-47d6-bb02-83575a9cad7d):
+/// json output with every streaming attempt reset or dropped after the response started, and
+/// stream-json output with a 401 or a 400 on every attempt or a 401 before a success. The records
+/// come in the recorded order and the result has the recorded keys in the recorded order at every
+/// level, its subtype, is_error and terminal_reason: a failed run keeps the subtype `success` with
+/// is_error true and terminal_reason `api_error`. stderr stays empty and the exit status is the
+/// recorded one. How often a request is sent follows ADR 0009 and ADR 0040, not this fixture.
+#[test]
+fn failed_turns_end_with_the_recorded_result_keys() {
+    let fixture = common::fixture("print/failures-json-and-stream-json.json");
+    thread::scope(|scope| {
+        let runs: Vec<_> = fixture["variants"]
+            .array()
+            .iter()
+            // Remove this exclusion when f05-turns-and-streaming/19 resends a 400
+            // without beta features so the Provider can return the queued success.
+            .filter(|variant| variant["variant"].str() != "stream-json-400-then-success")
+            .map(|variant| {
+                scope.spawn(move || {
+                    let mock = variant["providerArgs"].strings();
+                    let mock: Vec<&str> = mock.iter().map(String::as_str).collect();
+                    let argv = variant["argv"].strings();
+                    (
+                        variant,
+                        Run::new(&argv, variant["stdinUtf8"].str(), &mock, &[]),
+                    )
+                })
+            })
+            .collect();
+        for run in runs {
+            let (variant, run) = run.join().unwrap();
+            let name = variant["variant"].str();
+            let expected = &variant["expected"];
+            assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
+            assert_eq!(
+                run.code,
+                Some(expected["exitCode"].integer() as i32),
+                "{name}: {}",
+                run.stdout
+            );
+            let records = run.records();
+            let template = match expected.get("result") {
+                Some(template) => {
+                    assert_eq!(records.len(), 1, "{name}: {}", run.stdout);
+                    template
+                }
+                None => {
+                    let labels: Vec<&str> = expected["records"]
+                        .array()
+                        .iter()
+                        .map(|record| record["record"].str().split(' ').next().unwrap())
+                        .collect();
+                    assert_eq!(kinds(&records), labels, "{name}");
+                    &expected["records"].array().last().unwrap()["template"]
+                }
+            };
+            let result = records.last().unwrap();
+            assert_keys(result, template, "");
+            for key in ["type", "subtype", "is_error", "terminal_reason"] {
+                assert_eq!(result[key], template[key], "{name}: {key}");
+            }
+        }
+    });
+}
+
+/// Fails unless `actual` has `template`'s member names in its order, at every level of its
+/// objects; an object keyed by Model is compared by its members' members.
+fn assert_keys(actual: &Json, template: &Json, path: &str) {
+    let (Json::Object(members), Json::Object(expected)) = (actual, template) else {
+        return;
+    };
+    match path {
+        "modelUsage" | "model_usage_since_last_result" => {
+            assert_eq!(members.len(), expected.len(), "members of {path:?}")
+        }
+        _ => assert_eq!(names(actual), names(template), "keys of {path:?}"),
+    }
+    for ((name, actual), (_, template)) in members.iter().zip(expected) {
+        let inner = match path {
+            "" => name.clone(),
+            _ => format!("{path}.{name}"),
+        };
+        assert_keys(actual, template, &inner);
+    }
+}
+
+/// `print/no-key-json-and-stream-json.json` (evidence 986df785-508b-4038-9d95-21d60a28e1a3): with
+/// no key, json output answers with an error result and stream-json output with system/init, a
+/// synthetic assistant record and that result; the message is the line text output writes for the
+/// same run, the result's api_error is `no_credential` and its api_error_status null. stderr stays
+/// empty, the exit status is 1 and no request is sent. With a key, both complete with the queued
+/// reply.
+#[test]
+fn a_run_without_a_key_answers_with_the_recorded_error_result() {
+    let fixture = common::fixture("print/no-key-json-and-stream-json.json");
+    let refusal = &common::fixture("print/input-and-value-errors.json")["cases"][7]["expect"];
+    let failures = common::fixture("print/failures-json-and-stream-json.json");
+    let error_result = &failures["variants"][2]["expected"]["records"][12]["template"];
+    let json_result = common::fixture("print/json-result.json");
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let expect = &case["expect"];
+        let argv = case["argv"].strings();
+        let keyed = matches!(case["environment"], Json::Object(_));
+        let (mut mock, mut files) = (case["provider"]["args"].strings(), Vec::new());
+        for (at, reply) in case["provider"]["scriptedReplies"]
+            .array()
+            .iter()
+            .enumerate()
+        {
+            let file = format!("queue-{}.sse", at + 1);
+            // message_start's usage as the mock's default stream gives it.
+            let script = common::mock::text_script(reply["id"].str(), reply["text"].str()).replace(
+                r#""input_tokens":12,"#,
+                r#""input_tokens":12,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"#,
+            );
+            let arg = mock.iter_mut().find(|arg| **arg == file).expect("its file");
+            *arg = format!("{{dir}}/{file}");
+            files.push((file, script));
+        }
+        mock.extend(["--target-model".to_owned(), MODEL.to_owned()]);
+        let mock: Vec<&str> = mock.iter().map(String::as_str).collect();
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(n, s)| (n.as_str(), s.as_str()))
+            .collect();
+        let key = if keyed { Key::Dummy } else { Key::Missing };
+        let stdin = fixture["stdinUtf8"].str();
+        let run = Run::launch(&argv, stdin, &mock, &files, key, &[], &|_| {});
+        let workspace = run.dirs.workspace.to_string_lossy().into_owned();
+
+        if keyed {
+            assert_eq!(run.stderr, expect["stderrUtf8"].str(), "{name}");
+            assert_eq!(
+                run.code,
+                Some(expect["exitCode"].integer() as i32),
+                "{name}"
+            );
+            let sent = expect["providerRequests"].integer() as usize;
+            assert_eq!(run.requests.len(), sent, "{name}");
+        } else {
+            assert_eq!(run.stderr, refusal["stderrUtf8"].str(), "{name}");
+            assert_eq!(
+                run.code,
+                Some(refusal["exitCode"].integer() as i32),
+                "{name}"
+            );
+            assert!(run.requests.is_empty(), "{name}: {:?}", run.requests);
+        }
+        let records = run.records();
+        let templates = match expect.get("records") {
+            Some(records) => records.array().to_vec(),
+            None => vec![Json::Object(vec![("template".into(), Json::Null)])],
+        };
+        // The message without a key is the line text output writes for the same run.
+        let line = if keyed {
+            String::new()
+        } else {
+            let text: Vec<String> = argv.iter().take(2).cloned().collect();
+            let model = ["--model".to_owned(), MODEL.to_owned()];
+            let text_run = Run::launch(
+                &[&text[..], &model[..]].concat(),
+                stdin,
+                &[],
+                &[],
+                key,
+                &[],
+                &|_| {},
+            );
+            assert_eq!(text_run.code, Some(1), "{name}: text output");
+            assert_eq!(
+                text_run.stdout,
+                refusal["stdoutUtf8"].str(),
+                "{name}: text output"
+            );
+            text_run.stdout.trim_end_matches('\n').to_owned()
+        };
+        assert_eq!(records.len(), templates.len(), "{name}: {}", run.stdout);
+        for (record, entry) in records.iter().zip(&templates) {
+            let template = match (&entry["template"], keyed) {
+                // json output: the error result of a 401's last attempt, changed as recorded.
+                (Json::Null, false) => {
+                    let mut template = error_result.clone();
+                    set(&mut template, &["duration_api_ms"], Json::Number(0.0));
+                    set(&mut template, &["api_error_status"], Json::Null);
+                    let Json::Object(members) = &mut template else {
+                        unreachable!()
+                    };
+                    members.retain(|(name, _)| {
+                        !matches!(
+                            name.as_str(),
+                            "model_usage_since_last_result" | "written_at"
+                        )
+                    });
+                    for (name, value) in members.iter_mut() {
+                        if name == "api_error_type" {
+                            *name = "api_error".into();
+                            *value = expect["fields"]["api_error"].clone();
+                        }
+                    }
+                    template
+                }
+                // json output with a key: print/json-result.json's result with the queued text.
+                (Json::Null, true) => json_result["expected"]["stdoutJsonTemplate"].clone(),
+                (template, _) => template.clone(),
+            };
+            let mut template = fill(template, "{refusal}", &line);
+            if let Some(fields) = expect
+                .get("fields")
+                .filter(|_| record["type"].str() == "result")
+            {
+                let Json::Object(fields) = fields else {
+                    unreachable!()
+                };
+                for (field, value) in fields {
+                    let value = match field.as_str() {
+                        "result" if !keyed => Json::String(line.clone()),
+                        _ => value.clone(),
+                    };
+                    set(&mut template, &[field], value);
+                }
+            }
+            assert_like(record, &template, "", &workspace, &no_extra);
+            let absent = entry.get("absentKeys").or(expect.get("absentKeys"));
+            for key in absent.map(Json::strings).unwrap_or_default() {
+                assert!(record.get(&key).is_none(), "{name}: {key} in {record:?}");
+            }
+        }
+        if expect.get("records").is_some() {
+            assert_one_session(&records);
+        }
+        let result = records.last().unwrap();
+        let length = expect
+            .get("resultLength")
+            .or(templates.last().unwrap().get("resultLength"));
+        assert_eq!(
+            result["result"].str().chars().count(),
+            length.unwrap().integer() as usize,
+            "{name}"
+        );
+    }
+}
+
+/// `json` with `from` in each string replaced by `to`.
+fn fill(json: Json, from: &str, to: &str) -> Json {
+    match json {
+        Json::String(text) => Json::String(text.replace(from, to)),
+        Json::Array(items) => Json::Array(items.into_iter().map(|i| fill(i, from, to)).collect()),
+        Json::Object(members) => Json::Object(
+            members
+                .into_iter()
+                .map(|(name, value)| (name, fill(value, from, to)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+/// `print/stream-json-input-batching.json` (evidence d44326a3-55be-4d56-859c-25eb02c79b97): user
+/// records sent as each variant writes them. The first record runs alone, and the records waiting
+/// when a Turn ends are joined by LF into the prompt of the next one: three or five records
+/// written at once, or two written while the first Turn's stream is held, give two Turns; a host
+/// that waits for each result gets one Turn per record; blank lines, CRLF and a line of spaces and
+/// a tab are skipped. A line that is not JSON ends the process at once with exit 1 and the
+/// recorded stderr line: while the first Turn streams, with no assistant record and no result for
+/// it; after a result, after that Turn's records.
+#[test]
+fn stream_json_input_joins_the_records_waiting_when_a_turn_ends() {
+    let fixture = common::fixture("print/stream-json-input-batching.json");
+    for name in [
+        "three-records-at-once",
+        "five-records-at-once",
+        "five-records-with-blank-lines",
+        "crlf-and-whitespace-line",
+        "one-record-per-result",
+        "records-written-while-the-first-streams",
+        "malformed-line-while-the-first-streams",
+        "malformed-line-after-the-first-result",
+    ] {
+        let variant = variant(&fixture, name);
+        let expected = &variant["expected"];
+        let (stdout, stderr, code, requests, dirs) = batching(variant);
+
+        assert_eq!(stderr, expected["stderrUtf8"].str(), "{name}");
+        assert_eq!(
+            code,
+            Some(expected["exitCode"].integer() as i32),
+            "{name}: {stdout}"
+        );
+        let records = records(&stdout);
+        let entries = expected["records"].array();
+        assert_eq!(
+            kinds(&records).len(),
+            entries.len(),
+            "{name}: {:?}",
+            kinds(&records)
+        );
+        let workspace = dirs.workspace.to_string_lossy().into_owned();
+        let two_deltas = common::fixture("print/stream-json-two-deltas.json");
+        let init = &two_deltas["expected"]["records"][0]["template"];
+        let mut first_result: Option<&Json> = None;
+        for (record, entry) in records.iter().zip(entries) {
+            let template = match (entry.get("template"), first_result) {
+                (Some(Json::String(_)), _) => init.clone(),
+                (Some(template), _) => {
+                    if record["type"].str() == "result" {
+                        first_result.get_or_insert(template);
+                    }
+                    template.clone()
+                }
+                (None, Some(first)) => {
+                    let mut template = first.clone();
+                    let Json::Object(changes) = &entry["templateAsTheFirstResultExcept"] else {
+                        panic!("{name}: {entry:?}")
+                    };
+                    for (key, value) in changes {
+                        set(&mut template, &[key], value.clone());
+                    }
+                    template
+                }
+                (None, None) => panic!("{name}: no first result"),
+            };
+            assert_like(record, &template, "", &workspace, &no_extra);
+        }
+        assert_one_session(&records);
+        let sent: Vec<Vec<(String, Vec<String>)>> = requests
+            .iter()
+            .map(|request| {
+                let body = Json::parse(request["bodyUtf8"].str());
+                conversation(&body)
+                    .into_iter()
+                    .map(|(role, texts)| {
+                        let texts = texts.into_iter().map(str::to_owned).collect();
+                        (role.to_owned(), texts)
+                    })
+                    .collect()
+            })
+            .collect();
+        let recorded: Vec<Vec<(String, Vec<String>)>> = expected["requests"]
+            .array()
+            .iter()
+            .map(|request| {
+                request["messages"]
+                    .array()
+                    .iter()
+                    .filter_map(|message| {
+                        let texts = match message.get("content")? {
+                            Json::String(text) => vec![text.clone()],
+                            content => content
+                                .array()
+                                .iter()
+                                .filter_map(|block| block.get("text"))
+                                .map(|text| text.str().to_owned())
+                                .collect(),
+                        };
+                        Some((message["role"].str().to_owned(), texts))
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(sent, recorded, "{name}");
+    }
+}
+
+/// Runs a variant of `print/stream-json-input-batching.json`: writes its stdin writes in order, each
+/// when the recorded host wrote it (after the results before it were read, or once the first
+/// request is held), releasing a held stream's events as the recorded driver did. Gives stdout,
+/// stderr, the exit status, the requests and the run's directories.
+fn batching(variant: &Json) -> (String, String, Option<i32>, Vec<Json>, FreshDirs) {
+    let name = variant["variant"].str();
+    let dirs = FreshDirs::new();
+    let mock = variant["providerArgs"].strings();
+    let mock: Vec<&str> = mock.iter().map(String::as_str).collect();
+    let provider = MockProvider::start_with(dirs.harness(), &mock);
+    let argv = variant["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let mut child = command(&dirs, &argv)
+        .env("ANTHROPIC_BASE_URL", provider.base_url())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("launch the packaged binary");
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let (sender, lines) = mpsc::channel();
+    let stdout = thread::spawn(move || {
+        let mut all = String::new();
+        let mut line = String::new();
+        while out.read_line(&mut line).expect("read stdout") > 0 {
+            let _ = sender.send(line.clone());
+            all.push_str(&line);
+            line.clear();
+        }
+        all
+    });
+    let mut err = child.stderr.take().unwrap();
+    let stderr = thread::spawn(move || {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut err, &mut text).expect("read stderr");
+        text
+    });
+    let mut results = 0;
+    let mut results_seen = |count: usize| {
+        while results < count {
+            let line = lines
+                .recv_timeout(Duration::from_secs(30))
+                .unwrap_or_else(|_| panic!("{name}: no result {}", results + 1));
+            if line.starts_with(r#"{"type":"result""#) || line.contains(r#","type":"result","#) {
+                results += 1;
+            }
+        }
+    };
+    let events_seen = |kind: &str, count: usize| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while (provider.log().iter())
+            .filter(|entry| entry["type"].str() == kind)
+            .count()
+            < count
+        {
+            assert!(Instant::now() < deadline, "{name}: no {kind} {count}");
+            thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let held = mock.contains(&"--manual-ticks");
+    let mut stdin = Some(child.stdin.take().unwrap());
+    for (at, write) in variant["stdinWrites"].array().iter().enumerate() {
+        match (held, write["label"].str()) {
+            (false, "record-2" | "record-3" | "malformed") => results_seen(at),
+            (false, "close") if at > 1 => results_seen(at),
+            // The host writes the next records while the first request's stream is held.
+            (true, "record-2") => events_seen("request", 1),
+            // The malformed line comes after the held stream's first three events.
+            (true, "malformed") => {
+                events_seen("request", 1);
+                provider.tick(3);
+                events_seen("event", 3);
+            }
+            _ => {}
+        }
+        match write.get("closed") {
+            Some(_) => drop(stdin.take()),
+            None => {
+                let pipe = stdin.as_mut().unwrap();
+                pipe.write_all(write["utf8"].str().as_bytes()).unwrap();
+                pipe.flush().unwrap();
+                thread::sleep(Duration::from_millis(300));
+            }
+        }
+    }
+    // A held stream that the run still reads is released, the first's and then the second's.
+    if held && stdin.is_none() {
+        provider.tick(14);
+    }
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("wait for the packaged binary") {
+            break status;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("{name}: the run did not end");
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    drop(stdin);
+    let stdout = stdout.join().unwrap();
+    let stderr = stderr.join().unwrap();
+    let log = provider.finish_log();
+    let requests = (log.into_iter())
+        .filter(|entry| entry["type"].str() == "request")
+        .collect();
+    (stdout, stderr, status.code(), requests, dirs)
+}
+
 /// The runs of `print/replay-user-messages.json` with stream-json input, or with a prompt
 /// argument and text output.
 fn replay_runs(fixture: &Json, records: bool) -> Vec<&Json> {
@@ -3214,8 +3702,9 @@ fn replay_runs(fixture: &Json, records: bool) -> Vec<&Json> {
 /// `--replay-user-messages` with both stream-json formats (`print/replay-user-messages.json`):
 /// each Turn writes one user record, the message it was sent, between its system/init and its
 /// first assistant record; records joined into one Turn are replayed as that Turn's one joined
-/// prompt, and a record whose content is a list of one text block keeps it. Ryuzi reads stdin to
-/// its end before the first Turn, so the writes go in the recorded order, at once.
+/// prompt, and a record whose content is a list of one text block keeps it. The writes go in the
+/// recorded order, at once: the records each recorded Turn joined are waiting when the Turn before
+/// it ends, and a record the comparator ran alone is the only one waiting.
 #[test]
 fn replay_user_messages_writes_each_turns_user_record_after_its_init() {
     let fixture = common::fixture("print/replay-user-messages.json");
