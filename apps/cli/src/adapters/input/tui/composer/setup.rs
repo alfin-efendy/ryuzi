@@ -24,6 +24,13 @@ impl Composer {
         Composer { agents, ..self }
     }
 
+    /// Describes `/terminal-setup` in the menu with `description`, in this catalog and the ones
+    /// that replace it.
+    pub fn set_terminal_setup(&mut self, description: String) {
+        self.catalog.describe("terminal-setup", &description);
+        self.terminal_setup = Some(description);
+    }
+
     /// Whether this launch configured any MCP server; without one `/mcp` keeps its old answer.
     pub fn set_mcp_configured(&mut self, configured: bool) {
         self.mcp_configured = configured;
@@ -92,6 +99,9 @@ impl Composer {
     /// so recover the highlighted contribution before replacing either.
     pub fn set_catalog(&mut self, mut catalog: Catalog, now: Instant) {
         catalog.set_classic(self.classic);
+        if let Some(description) = &self.terminal_setup {
+            catalog.describe("terminal-setup", description);
+        }
         self.column = listed_column(&catalog);
         let selected = match self.list.take() {
             Some(List::Commands { found, selected }) => selected.map(|at| {
@@ -148,6 +158,16 @@ impl Composer {
             self.exit = Some((ExitKey::CtrlC, read));
         }
         false
+    }
+
+    /// The text of `--prefill` as the draft at launch, the cursor at its end, with its notice
+    /// under the draft (fixtures/terminal/prefill-at-launch-120x40.json). A second line shows the
+    /// editor hint as a typed one does.
+    pub fn prefill(&mut self, text: &str, now: Instant) {
+        let lines = self.draft.lines();
+        self.draft.set(text, true);
+        self.prefilled = Some(hints_paste::prefilled(text));
+        self.update_hints(lines, now);
     }
 
     pub fn draft(&self) -> &Draft {

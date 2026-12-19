@@ -144,6 +144,11 @@ impl Composer {
         }
     }
 
+    /// The notice under the draft from the launch until the draft is first empty.
+    pub fn prefill_notice(&self) -> Option<&str> {
+        self.prefilled.as_deref()
+    }
+
     /// The notice on the right: above the draft in the fullscreen renderer, at the end of the
     /// footer row in the classic one.
     pub fn notice(&self) -> Option<String> {
@@ -188,4 +193,23 @@ impl Composer {
     pub(in super::super) fn list_open(&self) -> bool {
         !matches!(self.list, None | Some(List::NoMatch))
     }
+}
+
+/// The notice of a prefilled `text`: past 1000 characters it gives their count, grouped by
+/// thousands, and asks to scroll (fixtures/terminal/prefill-at-launch-120x40.json, pf-long).
+/// Characters are counted as the comparator's string length counts them, in UTF-16 units.
+pub(super) fn prefilled(text: &str) -> String {
+    let count = text.encode_utf16().count();
+    if count <= 1000 {
+        return "⚠ Pre-filled prompt · review before pressing Enter".into();
+    }
+    let digits = count.to_string();
+    let mut grouped = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    format!("⚠ Pre-filled prompt ({grouped} chars) · scroll to review it all before pressing Enter")
 }

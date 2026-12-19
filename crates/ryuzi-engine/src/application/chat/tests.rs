@@ -3671,6 +3671,31 @@ fn rewind_instructions_end_like_compaction_with_or_without_context() {
 }
 
 #[test]
+fn automatic_compaction_counts_the_pending_file_at_the_window() {
+    let mut chat = fixture().chat;
+    chat.login("anthropic").unwrap();
+    chat.restore_history(
+        vec![user("a"), assistant("b"), user("c"), assistant("d")],
+        false,
+    );
+    let settings = AutoCompact {
+        window: Some(3),
+        ..Default::default()
+    };
+    // Four bytes of history and four of prompt fill two tokens. One more byte reaches three.
+    let prompt = user("next");
+    let file = context::Attachment {
+        path: "file".into(),
+        reading: context::Reading::Whole,
+        numbered: "x".into(),
+    };
+    assert!(chat.automatic_compaction(&settings, &prompt, &[]).is_none());
+    assert!(chat
+        .automatic_compaction(&settings, &prompt, &[file])
+        .is_some());
+}
+
+#[test]
 fn compaction_stays_with_the_responder_and_never_releases_a_transfer() {
     use crate::application::combo::parse_combos;
     let mut f = fixture();

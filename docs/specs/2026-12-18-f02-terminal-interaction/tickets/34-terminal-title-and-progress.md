@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/34
 type: story
 title: "The terminal title follows the Session and a progress bar is written"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R32, R33]
 areas: [terminal/title-and-progress]

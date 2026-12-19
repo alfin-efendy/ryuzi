@@ -30,7 +30,7 @@ pub(super) fn pick(
         settings: settings::model_settings(workspace),
     };
     console.enter_alternate()?;
-    terminal::write(&format!("\x1b]0;{} · resume\x07", view::COMMAND))?;
+    terminal::write(&terminal::title(&format!("{} · resume", view::COMMAND)))?;
     let mut terminal = Terminal::new(backend())?;
     let selected = choose_masked(
         console,

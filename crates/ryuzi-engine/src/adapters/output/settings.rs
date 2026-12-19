@@ -31,6 +31,24 @@ pub fn user_renderer() -> Renderer {
     renderer(tui.as_deref())
 }
 
+/// Check for an explicit choice in the very object being edited. Only a successful write
+/// completes the offer (chunk-y7wnvg18.js, wOl).
+pub fn save_renderer_trial(fullscreen: bool) -> io::Result<bool> {
+    let Some(file) = user_settings_file() else {
+        return Ok(false);
+    };
+    let mut saved = false;
+    change(&file, |settings| {
+        saved =
+            crate::domain::renderer::keeps_trial(true, fullscreen, settings.contains_key("tui"));
+        if saved {
+            set_tui(settings, Renderer::Fullscreen);
+        }
+        Ok(saved)
+    })?;
+    Ok(saved)
+}
+
 fn renderer(tui: Option<&str>) -> Renderer {
     match tui {
         Some("default") => Renderer::Classic,
@@ -711,6 +729,37 @@ pub fn auto_compact(workspace: Option<&Path>) -> crate::application::chat::AutoC
             .ok()
             .and_then(|value| value.parse::<f64>().ok())
             .filter(|value| *value > 0.0 && *value <= 100.0),
+    }
+}
+
+/// The terminal title and progress settings, with the precedence of Model selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TerminalSettings {
+    /// `terminalTitleFromRename`: whether `/rename` sets the terminal title; true unless false.
+    pub title_from_rename: bool,
+    /// `terminalProgressBarEnabled`: whether progress sequences are written; true unless false.
+    pub progress_bar: bool,
+}
+
+pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
+    let values: Vec<Value> = [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|file| serde_json::from_slice(&fs::read(file).ok()?).ok())
+    .collect();
+    let flag = |key: &str| {
+        values
+            .iter()
+            .find_map(|value| value[key].as_bool())
+            .unwrap_or(true)
+    };
+    TerminalSettings {
+        title_from_rename: flag("terminalTitleFromRename"),
+        progress_bar: flag("terminalProgressBarEnabled"),
     }
 }
 

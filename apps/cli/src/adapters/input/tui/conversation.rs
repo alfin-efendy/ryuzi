@@ -38,7 +38,7 @@ use super::question::Dialog;
 use super::rewind::{Decision, Picker, Point};
 use super::skills::Invocation;
 use super::status::{self, Tab};
-use super::theme::{Palette, Picker as ThemePicker, Theme};
+use super::theme::{Colours, Palette, Picker as ThemePicker, Theme};
 use super::tool_hooks::{self, ToolHooks};
 use super::view::{self, Entry};
 use super::wrap;
@@ -49,10 +49,10 @@ use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
 use crate::adapters::output::settings::ModelEdit;
 use crate::adapters::output::{enrollment, mcp, plan, process};
-use crate::application::assembly::{Grants, SessionActions};
+use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
-    replacement, BareLogout, Chat, Credential, Delta, LoginError, LogoutError, Outgoing, Source,
-    USER_INTERRUPT,
+    replacement, AutomaticSummary, BareLogout, Chat, Credential, Delta, LoginError, LogoutError,
+    Outgoing, Source, USER_INTERRUPT,
 };
 use crate::application::driver::{
     self, Handoff, Interrupted, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
@@ -96,6 +96,8 @@ pub(super) enum PromptFrame {
 
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
+pub(super) type Turns = driver::Handle<Box<dyn Effects + Send>>;
+pub(super) use submit::TURNS;
 
 fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
     journal
@@ -159,7 +161,11 @@ pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
 
 pub struct Conversation {
     pub(super) session_name: Option<String>,
+    /// The colour /color set for the composer's rules, none for the theme's own.
+    pub(super) session_color: Option<String>,
     pub(super) session_title: Option<String>,
+    /// `terminalTitleFromRename`: whether `/rename` names the terminal title too.
+    pub(super) title_from_rename: bool,
     chat: Chat,
     pub(super) memory: super::memory::Memory,
     effort: Effort,
@@ -176,7 +182,7 @@ pub struct Conversation {
     pub(super) queue_paused: bool,
     running: Option<Running>,
     /// The Turn driver of the Session: its owner thread runs every Turn.
-    turns: driver::Handle<Box<dyn Effects + Send>>,
+    turns: Turns,
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
@@ -189,6 +195,8 @@ pub struct Conversation {
     pub(super) restored_prompt: Option<String>,
     pub(super) blocked_draft: Option<Draft>,
     pub(super) summary_notice: Option<&'static str>,
+    /// The answer to the fullscreen offer, until the shell acts on it.
+    pub(super) offer_answer: Option<super::fullscreen_offer::Answer>,
     pub(super) previous: Option<String>,
     pub(super) resume: Option<String>,
     approved_command: Option<Invocation>,
@@ -261,6 +269,7 @@ struct AutomaticSubmission {
 
 enum OperationResult {
     Compacted(String),
+    Automatic(AutomaticSummary),
     Summarized(RewindSummary),
     Context {
         counts: crate::application::chat::Counts,
@@ -1072,6 +1081,8 @@ struct Submission {
 enum Panel {
     Background(super::background_panel::Panel),
     BackgroundExit(super::background_exit::Dialog),
+    /// The offer of a trial of the fullscreen renderer.
+    Offer(super::fullscreen_offer::Offer),
     Status {
         panel: Box<status::Panel>,
         plans: Vec<PlanUsage>,
@@ -1337,26 +1348,22 @@ impl Conversation {
         if op.automatic.is_some() {
             let op = self.operation.take().unwrap();
             let pending = op.automatic.unwrap();
-            if let Ok(OperationResult::Compacted(summary)) = response {
-                let saved = self.journal.as_ref().map_or(Ok(()), |journal| {
-                    let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());
-                    recorder.protect(self.credential_mask());
-                    recorder.message_with(
-                        &Message::Summary(summary.clone()),
-                        MessageDetail::Compaction(self.chat.compaction_metadata(
-                            &summary,
-                            true,
-                            op.started.elapsed(),
-                            crate::application::chat::pending_bytes(
-                                &pending.submission.request,
-                                &pending.mentioned.attached,
-                            ),
-                        )),
-                    )
-                });
+            if let Ok(OperationResult::Automatic(summary)) = response {
+                let mut recorder = self
+                    .journal
+                    .as_ref()
+                    .map(|journal| journal.lock().unwrap_or_else(|p| p.into_inner()));
+                if let Some(recorder) = &mut recorder {
+                    recorder.protect(self.chat.credential_mask());
+                }
+                let saved = summary.apply(
+                    &mut self.chat,
+                    recorder.as_deref_mut(),
+                    op.started.elapsed(),
+                );
+                drop(recorder);
                 match saved {
-                    Ok(()) => {
-                        self.chat.compact(summary.clone());
+                    Ok((summary, _)) => {
                         self.compact_reads();
                         for point in &mut self.points {
                             point.history = None;
@@ -1411,6 +1418,9 @@ impl Conversation {
                 let result = self.memory.usage(counts, all, self.chat.active(), skills);
                 self.record(|recorder| recorder.command(&op.line, &result));
                 result.join("\n")
+            }
+            Ok(OperationResult::Automatic(_)) => {
+                unreachable!("an automatic summary has a pending prompt")
             }
             Ok(OperationResult::Compacted(summary)) => {
                 let mut journal = self
@@ -1639,7 +1649,17 @@ impl Conversation {
         None
     }
 
+    #[cfg(test)]
     pub fn new(chat: Chat, pin: Option<Pin>, save: Save) -> Conversation {
+        Self::with_turns(chat, pin, save, Turns::new(TURNS))
+    }
+
+    pub(super) fn with_turns(
+        chat: Chat,
+        pin: Option<Pin>,
+        save: Save,
+        turns: Turns,
+    ) -> Conversation {
         Conversation {
             chat,
             memory: Default::default(),
@@ -1656,7 +1676,7 @@ impl Conversation {
             queue_paused: false,
             running: None,
             interrupted: Vec::new(),
-            turns: driver::Handle::new(submit::TURNS),
+            turns,
             panel: None,
             points: Vec::new(),
             omitted: Vec::new(),
@@ -1664,6 +1684,7 @@ impl Conversation {
             restored_prompt: None,
             blocked_draft: None,
             summary_notice: None,
+            offer_answer: None,
             previous: None,
             resume: None,
             approved_command: None,
@@ -1688,7 +1709,9 @@ impl Conversation {
             places: None,
             journal: None,
             session_name: None,
+            session_color: None,
             session_title: None,
+            title_from_rename: true,
             attach: None,
             judgement: Default::default(),
             policy: None,
@@ -1826,6 +1849,15 @@ impl Conversation {
             .rev()
             .find_map(journal::renamed)
             .map(str::to_owned);
+        // A relaunch with --continue draws the colour again (prompt-bar-colour-120x40.json,
+        // continue).
+        self.session_color = reopened
+            .records
+            .iter()
+            .rev()
+            .find_map(journal::colored)
+            .filter(|color| *color != "default")
+            .map(str::to_owned);
         self.session_title = journal::title(&reopened.records).map(str::to_owned);
         if let Some((actions, _)) = &self.actions {
             let mut actions = actions.lock().unwrap_or_else(|p| p.into_inner());
@@ -1869,22 +1901,21 @@ impl Conversation {
         }
     }
 
-    fn install_recorder(&mut self, mut recorder: Recorder) {
-        recorder.protect(self.credential_mask());
-        recorder.bind_recipient(self.recipient(false).as_deref());
+    fn install_recorder(&mut self, recorder: Recorder) {
         // A fork reads its parent's records but writes its own journal.
         let session = recorder
             .transcript_path()
             .map(|path| crate::adapters::output::journal::session_of(&path));
-        if let Some((actions, _)) = &self.actions {
-            let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
-            let results = recorder.tool_results();
-            if let (Some(id), Some(folder)) = (session, &results) {
-                actions.set_session(&id, folder.clone());
-            }
-            actions.keep_tool_results_in(results);
-        }
-        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        let journal = Arc::new(Mutex::new(recorder));
+        assembly::bind_recorder(
+            &journal,
+            &self.chat,
+            true,
+            self.recipient(false).as_deref(),
+            &mut self.turns,
+            CommandOutput::Journal(session.as_deref()),
+        );
+        self.journal = Some(journal);
         // A journal counts its prompts from when it is installed.
         self.points.clear();
         self.omitted.clear();
@@ -1933,6 +1964,7 @@ impl Conversation {
 
     pub fn reset_session(&mut self) {
         self.session_name = None;
+        self.session_color = None;
         self.session_title = None;
         self.agents.reset_finished();
         self.agents.managed = false;
@@ -1978,8 +2010,22 @@ impl Conversation {
             return vec![format!("Couldn't rename session: {error}")];
         }
         self.session_name = Some(name.clone());
-        self.session_title = Some(name);
+        if self.title_from_rename {
+            self.session_title = Some(name);
+        }
         result
+    }
+
+    /// Sets the composer's rules to `color`, a name of /color's list or `default` for the theme's
+    /// own, and records it with the command `line` (prompt-bar-colour-120x40.json).
+    pub(super) fn color(&mut self, line: String, color: &str, transcript: &mut Vec<Entry>) {
+        let result = vec![match color {
+            "default" => "Session color reset to default".to_owned(),
+            _ => format!("Session color set to: {color}"),
+        }];
+        self.command(&line, &result);
+        self.session_color = (color != "default").then(|| color.to_owned());
+        transcript.push(Entry::Submitted { line, result });
     }
 
     pub fn command(&self, line: &str, result: &[String]) {
@@ -2028,6 +2074,8 @@ impl Conversation {
             shared.set_shell_mode(launch);
             self.judgement = shared.judgement();
         }
+        #[cfg(test)]
+        self.turns.set_test_actions(actions.clone());
         self.actions = Some((actions, save_rule));
         self
     }
@@ -2079,14 +2127,26 @@ impl Conversation {
         self
     }
 
+    /// The colours the frame is drawn with: the previewed theme's while the theme picker is
+    /// open, else the saved theme's, at the launch's colour level.
+    pub fn colours(&self) -> Colours {
+        match &self.panel {
+            Some(Panel::Theme(picker)) => match picker.previewed() {
+                Some(value) => self.theme.colours(value),
+                None => self.theme.colours(self.theme.setting()),
+            },
+            _ => self.theme.colours(self.theme.setting()),
+        }
+    }
+
     /// Draws the frame in `theme`.
     pub fn with_theme(mut self, theme: Theme) -> Conversation {
         self.theme = theme;
         self
     }
 
-    /// The colours the frame is drawn in: the previewed theme's while the theme picker is open,
-    /// else the saved theme's; none without colours.
+    /// The colours the theme picker's rows are drawn in: the previewed theme's while the
+    /// highlight moved, else the saved theme's; none without colours.
     pub fn palette(&self) -> Option<&'static Palette> {
         match &self.panel {
             Some(Panel::Theme(picker)) => match picker.previewed() {
@@ -2163,6 +2223,18 @@ impl Conversation {
         }
     }
 
+    /// Opens the offer of a trial of the fullscreen renderer in the composer's place.
+    pub(super) fn offer_fullscreen(&mut self) {
+        self.panel = Some(Panel::Offer(Default::default()));
+    }
+
+    pub(super) fn fullscreen_offer(&mut self) -> Option<&mut super::fullscreen_offer::Offer> {
+        match &mut self.panel {
+            Some(Panel::Offer(offer)) => Some(offer),
+            _ => None,
+        }
+    }
+
     pub(super) fn background_exit_open(&self) -> bool {
         matches!(self.panel, Some(Panel::BackgroundExit(_)))
     }
@@ -2206,6 +2278,17 @@ impl Conversation {
             self.defer_prompt();
         }
         true
+    }
+
+    /// Whether a call's permission prompt is open, or its answer is not Yes and the Turn has not
+    /// taken it yet.
+    pub fn asking(&self) -> bool {
+        matches!(self.panel, Some(Panel::Permission(_)))
+            || self
+                .running
+                .as_ref()
+                .and_then(|running| running.call.as_ref())
+                .is_some_and(|call| call.phase == Phase::Asking)
     }
 
     pub fn rewind_open(&self) -> bool {
@@ -2376,6 +2459,11 @@ impl Conversation {
     /// When the shell next looks for a running Turn's events, or for the end of a background
     /// command that runs, or for a queued notification to start its Turn.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        if let Some(Panel::Offer(offer)) = &self.panel {
+            if let Some(until) = offer.cancel_until {
+                return Some(until.min(now + POLL));
+            }
+        }
         if let Some(Panel::Plan(dialog)) = &self.panel {
             if let Some(until) = dialog.editor_deadline().filter(|until| *until > now) {
                 return Some(until.min(now + POLL));

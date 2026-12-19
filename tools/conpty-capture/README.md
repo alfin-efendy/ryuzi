@@ -37,6 +37,7 @@ The output directory must not exist yet.
 | `replies` | `"none"` (default) answers no terminal queries. `"cursor"` answers DSR 5 and 6. |
 | `inputEncoding` | `"auto"` (default) sends win32-input-mode records once the console requests DECSET 9001, and xterm bytes otherwise. `"vt"` and `"win32"` force one encoding. |
 | `settle` `{quietMs, maxMs}` | After each step, wait until output has been quiet for `quietMs` (default 400), or until `maxMs` (default 4000). |
+| `fastAfterExit` | `true` hurries once the program has exited: the `gapMs` after each key is skipped, and every settle, the cleanup's included, ends after at most 50 ms without output. Absent or `false` (default): the steps after an exit wait as the ones before it. |
 | `observe` `{label: directory}` | Directories to scan before and after every step. |
 | `copyChangedFilesUpTo` | Changed files up to this size are copied into the capture. |
 
@@ -72,6 +73,7 @@ Each step also accepts these options:
 | `raw.vt`, `chunks.jsonl` | Byte-exact output from the pseudo console, with arrival times. |
 | `input.jsonl` | Every input write. |
 | `steps.jsonl` | One record per step. |
+| `timing.jsonl` | Where the run's time went: one line per step and a last one for the cleanup. See below. |
 | `events.jsonl` | Mode changes, queries, OSC and DCS strings, title changes, kitty keyboard and modifyOtherKeys requests, and unhandled sequences, with byte offsets. |
 | `files/NN/<label>/...` | Copies of changed files after step `NN`. |
 | `result.json` | Exit status, final screen, main-screen transcript (scrollback and grid), event counts, uninterpreted sequences, and the before/after listing of each observed directory. |
@@ -89,6 +91,21 @@ Each record in `steps.jsonl` contains:
 - filesystem changes.
 
 The last two steps of every run are snapshots taken after the process exits and after the console is closed.
+
+Each line of `timing.jsonl` but the last is `{"step": {...}, "snapshotMs": n}`, with times in milliseconds:
+
+- `label`, and `kind`: the step's action, such as `keys` or `waitFor`;
+- `beginMs`: when the step started, from the program's start;
+- `actionMs`: how long its action took, key gaps, waits and sleeps included;
+- `settleMs`: how long the settle after it took, and `settledBy`: `quiet`, `max` or `closed`, or `null` without a settle;
+- `matched`: the outcome of a wait, or `null`;
+- `nKeys`: the number of keys of a `keys` step, or `null`;
+- `outputSinceMs`: when the last output arrived before the snapshot, from the program's start;
+- `snapshotMs`: how long the snapshot took.
+
+The last line is `{"cleanup": {"beginMs": n, "ms": n, "stillRunning": bool}}`: when the cleanup after the last step started, how long it took until the console's output ended, and whether the program was still running then.
+
+Ryuzi's terminal tests (`apps/cli/tests/common/shell.rs`) run every launch with `settle` `{"quietMs": 150}` and `fastAfterExit`. With `HARNESS_TIMING_DIR` set to a directory, they append one line per launch to `<dir>/<pid>.jsonl`, `<pid>` being the test process's: the test's arguments, its thread, the pid, the launch's number in the process, the milliseconds spent finding or building this tool (`toolMs`) and running it (`wallMs`), the console size, the first record of `chunks.jsonl` (`firstOutput`) and the lines of `timing.jsonl` (`steps`).
 
 ## Limits
 

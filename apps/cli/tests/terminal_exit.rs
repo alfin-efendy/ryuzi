@@ -32,6 +32,8 @@ use common::shell::{
 const SIZE: (usize, usize) = (120, 40);
 const CTRL_C_HINT: &str = "  Press Ctrl-C again to exit";
 const CTRL_D_HINT: &str = "  Press Ctrl-D again to exit";
+/// The configured Model's effort indicator on the classic footer's right.
+const EFFORT: &str = "◐ medium · /effort";
 /// The modes the fullscreen renderer writes again before a key read more than 5 s after the
 /// previous one (fixtures/terminal/exit-paths.json timedEffects.modeRewrite).
 const REWRITE: &str =
@@ -1632,14 +1634,25 @@ fn assert_killed_mid_frame(capture: &Capture, expect: &Json, context: &str) {
     assert_eq!(expect["modesLeftSet"].array().len(), 8);
     assert_shell_modes(kill, true, context);
     assert!(kill["modes"]["win32InputMode"].bool(), "{context}: 9001");
-    // The reference shows {titleSpinner} {productName} during a Turn. Ticket 34 builds
-    // that animation and compares the fixture's title. A kill leaves our shell's title intact.
-    assert!(expect["title"]
-        .str()
-        .starts_with("{titleSpinner} {productName}"));
+    // title: the Turn's title frame drawn last, {titleSpinner} being ◐ or ◑, stays uncleared.
+    let (recorded, drawn_last) = expect["title"].str().split_once(", ").unwrap();
+    assert_eq!(drawn_last, "the title animation frame drawn last");
+    let frames = ['◐', '◑'].map(|frame| {
+        recorded
+            .replace("{titleSpinner}", &frame.to_string())
+            .replace("{productName}", PRODUCT)
+    });
     let title = kill["title"].str();
-    assert_eq!(title, format!("✳ {PRODUCT}"), "{context}: uncleared title");
-    assert_eq!(title, capture.screen("spinner")["title"].str(), "{context}");
+    assert!(
+        frames.iter().any(|frame| frame == title),
+        "{context}: title {title}"
+    );
+    let last = capture.titles().last().map(|(_, title)| title.clone());
+    assert_eq!(
+        last.as_deref(),
+        Some(title),
+        "{context}: the frame drawn last"
+    );
     // mainScreen: the 45 shell lines once each under the alternate screen, no prompt after them.
     assert_eq!(
         capture.transcript(),
@@ -1768,18 +1781,20 @@ fn a_kill_on_the_reply_frame_before_and_after_the_boot_check() {
     let tick =
         |label: &str, n: usize| post(label, &format!("{}/__mock/tick?n={n}", mock.base_url()));
     // The prompt, the spinner and the four ticks of the fixture's provider member, then the kill
-    // on the reply frame's content.
+    // on the reply frame's content. The steps do not wait for quiet output, which the spinner
+    // never gives: the early kill must come inside the 10 s boot check, as the recording's came
+    // about 3 s after the first frame (`observed`).
     let killed = |idle: Option<u64>| {
         let mut steps = vec![composer()];
         if let Some(ms) = idle {
             steps.push(sleep("idle", ms));
         }
         steps.extend([
-            text("prompt", KILL_PROMPT),
-            keys("send", &["Enter"]),
+            quick(text("prompt", KILL_PROMPT)),
+            quick(keys("send", &["Enter"])),
             wait_for("spinner", "esc to interrupt"),
-            tick("message-start", 1),
-            tick("block-start", 1),
+            quick(tick("message-start", 1)),
+            quick(tick("block-start", 1)),
             quick(tick("deltas", 480)),
             quick(tick("block-stop", 1)),
             terminate_when_raw("kill", trigger["whenRaw"].str(), 10_000),
@@ -1792,8 +1807,34 @@ fn a_kill_on_the_reply_frame_before_and_after_the_boot_check() {
     let context = "the kill before the boot check";
     assert_killed_mid_frame(&capture, early, context);
     assert_kill_files(&probe, &workspace, 1, context);
+    // leftoversObserved: the killed launch's pending entry stays in the global state file.
+    assert!(early["leftoversObserved"]
+        .str()
+        .contains("fullscreenBootPending[{pid}] = {startedAt, version, host, platform}"));
+    let after = capture.snapshot_time("kill") - capture.snapshot_time("composer");
+    assert!(
+        after < 10_000,
+        "{context}: the kill {after} ms after the composer"
+    );
+    let entries = pending(&probe);
+    assert_eq!(
+        entries.len(),
+        1,
+        "{context}: pending entries in {}",
+        probe.global_state().to_text()
+    );
+    let (pid, entry) = &entries[0];
+    assert!(pid.parse::<u32>().is_ok(), "{context}: {pid}");
+    assert!(
+        entry["startedAt"].integer() > now_ms() - 120_000,
+        "{context}"
+    );
+    assert_eq!(entry["version"].str(), VERSION, "{context}");
+    assert_eq!(entry["host"].str(), host_name(), "{context}");
+    assert_eq!(entry["platform"].str(), "windows", "{context}");
+    assert_eq!(strikes(&probe), None, "{context}");
 
-    // The relaunch takes the strike; it is ticket 16's to compare.
+    // The relaunch takes the strike: the notice, then the classic frame on the main screen.
     let relaunch = [
         composer(),
         keys("ctrl-c-1", &["Ctrl+C"]),
@@ -1801,19 +1842,211 @@ fn a_kill_on_the_reply_frame_before_and_after_the_boot_check() {
         wait_exit("exit"),
     ];
     let capture = probe.launch_under_cmd_with(&workspace, SIZE, &relaunch, &extra);
-    assert_eq!(capture.exit_code(), 0, "the relaunch");
+    let context = "the relaunch after the early kill";
+    let expect = &launches[1]["expect"];
+    assert_eq!(capture.exit_code(), 0, "{context}");
+    let first = capture.screen("composer");
+    assert_eq!(first["buffer"].str(), expect["buffer"].str(), "{context}");
+    assert_shell_modes(first, false, context);
+    assert_classic_relaunch(&capture, expect, &workspace, model, context);
+    assert!(expect["files"]["profile"][0]
+        .str()
+        .contains("fullscreenBootPending removed, fullscreenBootStrikes {count: 1, version}"));
+    assert!(pending(&probe).is_empty(), "{context}: pending");
+    let one = Json::parse(&format!(r#"{{"count": 1, "version": "{VERSION}"}}"#));
+    assert_eq!(strikes(&probe), Some(one), "{context}");
 
     // Fullscreen again, idle past the boot check (healthy 10 s after the first frame), killed.
     let capture = probe.launch_under_cmd_with(&workspace, SIZE, &killed(Some(12_000)), &extra);
     let context = "the kill after the boot check";
     assert_killed_mid_frame(&capture, early, context);
     assert_kill_files(&probe, &workspace, 2, context);
+    // leftoversObserved: no pending entry for the killed process, and the strikes cleared.
+    assert!(launches[2]["leftoversObserved"]
+        .str()
+        .contains("no fullscreenBootPending entry for the killed process"));
+    assert!(
+        boot_keys(&probe).is_empty(),
+        "{context}: {:?}",
+        boot_keys(&probe)
+    );
+
+    // The next launch is fullscreen with no notice, and leaves the main screen at its exit.
+    let capture = probe.launch_under_cmd_with(&workspace, SIZE, &relaunch, &extra);
+    let context = "the relaunch after the late kill";
+    let expect = &launches[3]["expect"];
+    let first = capture.screen("composer");
+    assert_eq!(first["buffer"].str(), expect["buffer"].str(), "{context}");
+    assert_eq!(expect["notice"].str(), "none");
+    let shown = workspace.to_string_lossy().into_owned();
+    let mut rows = composer_header(1, SIZE.0, &shown);
+    rows[1].1 = format!("{} {model} · API Usage Billing", common::shell::LOGO[1]);
+    rows.extend([
+        (37, "❯\u{a0}".to_owned()),
+        (39, common::shell::DEFAULT_FOOTER.to_owned()),
+    ]);
+    assert_rows(first, &rows, context);
+    assert_clean_fullscreen_exit(&capture, context);
+    assert!(boot_keys(&probe).is_empty(), "{context}");
     let main = mock
         .finish()
         .into_iter()
         .filter(|request| Json::parse(request["bodyUtf8"].str())["model"].str() == model)
         .count();
     assert_eq!(main, 2, "one main request for each kill");
+}
+
+/// forced-kill-mid-frame.json's relaunch after the early kill, `rowsAfterShellOutput`: the strike
+/// notice wrapped at 120 columns with Ryuzi's name (ADR 0003), the classic header with the
+/// configured Model `model` and the billing label in its second row, two blank rows, the composer between its rules and the footer, whose left text names Ryuzi's default
+/// permission mode in place of the comparator's auto mode (ADR 0018), and whose right part is the
+/// configured Model's effort indicator ending at cell 118; at the exit the footer's left text is
+/// the exit hint (`exit`).
+fn assert_classic_relaunch(
+    capture: &Capture,
+    expect: &Json,
+    workspace: &std::path::Path,
+    model: &str,
+    context: &str,
+) {
+    let recorded = expect["rowsAfterShellOutput"].strings();
+    assert_eq!(recorded.len(), 11, "{context}");
+    assert!(recorded[0].starts_with("{productName}'s fullscreen renderer didn't finish starting"));
+    assert!(recorded[2].starts_with("{logo} {productName} v{version}"));
+    assert_eq!(recorded[3], "{logo} {activeModelLabel} · {billingLabel}");
+    assert_eq!(
+        recorded[5..10],
+        ["", "", "{ruleFullWidth}", "❯\u{a0}", "{ruleFullWidth}"]
+    );
+    assert!(recorded[10].starts_with("  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"));
+    assert!(recorded[10].ends_with("{pad}◐ medium · /effort"));
+    assert!(expect["renderer"]
+        .str()
+        .contains("The notice is written to stderr before the first frame"));
+    let notice = notice_rows(&Json::Array(
+        recorded[..2].iter().cloned().map(Json::String).collect(),
+    ));
+    let mut expected = notice;
+    let mut top = classic_top(&workspace.to_string_lossy());
+    top[1] = format!("{} {model} · API Usage Billing", common::shell::LOGO[1]);
+    expected.extend(top);
+    let first = capture.screen("composer");
+    let prompt = (0..SIZE.1)
+        .rfind(|index| row(first, *index) == "❯\u{a0}")
+        .expect("the prompt");
+    assert_eq!(
+        row(first, prompt + 2),
+        classic_footer(common::shell::DEFAULT_FOOTER, EFFORT),
+        "{context}: the footer"
+    );
+    assert_drawn_cursor(first, prompt, 2, context);
+    assert!(expect["exit"].str().contains(
+        "the classic frame stays with the footer '  Press Ctrl-C again to exit{pad}◐ medium · /effort'"
+    ));
+    expected.push(classic_footer(CTRL_C_HINT, EFFORT));
+    assert_eq!(after_shell(capture), expected, "{context}");
+}
+
+/// A process of this test's that stays alive until it is killed: cmd.exe reading a pipe.
+fn live_process() -> std::process::Child {
+    let system_root = env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    Command::new(format!(r"{system_root}\System32\cmd.exe"))
+        .args(["/d", "/q", "/k"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+/// reused-pid-old-pending.json: a pending entry 11 minutes old whose process id a live process of
+/// this test's now holds is removed without a strike by the next launch, which is fullscreen with
+/// no notice and holds only its own entry by its first frame; after the process ends the next
+/// launch is fullscreen too, and neither leaves a fullscreen* key at its exit (seam S4).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_live_reused_process_id_with_an_old_pending_entry() {
+    let fixture = common::fixture("terminal/reused-pid-old-pending.json");
+    let expected = &fixture["expected"];
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let shown = workspace.to_string_lossy().into_owned();
+    let steps = || {
+        [
+            composer(),
+            sleep("idle", 1500),
+            keys("ctrl-c-1", &["Ctrl+C"]),
+            keys("ctrl-c-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ]
+    };
+    // Launch 1 of reused-session-pid.json: a fullscreen launch that exits cleanly.
+    let capture = probe.launch(&workspace, SIZE, &steps());
+    assert_eq!(capture.exit_code(), 0, "launch 1");
+    assert!(boot_keys(&probe).is_empty(), "launch 1");
+
+    let mut live = live_process();
+    let reused = live.id().to_string();
+    let entry = Json::parse(&format!(
+        r#"{{"startedAt": {}, "version": "{VERSION}", "host": "{}", "platform": "windows"}}"#,
+        now_ms() - 11 * 60_000,
+        host_name()
+    ));
+    let seeded = reused.clone();
+    probe.edit_global_state(|members| {
+        members.push((
+            "fullscreenBootPending".into(),
+            Json::Object(vec![(seeded, entry)]),
+        ))
+    });
+    let mut frame = composer_header(1, SIZE.0, &shown);
+    frame.extend([
+        (37, "❯\u{a0}".to_owned()),
+        (39, common::shell::DEFAULT_FOOTER.to_owned()),
+    ]);
+    let compare = |context: &str, launch: &Json| {
+        let mut at_first = None;
+        let mut idle = None;
+        let capture = probe.launch_observed(&[], &workspace, SIZE, &steps(), &[], |record| {
+            let snapshot = || (pending(&probe), strikes(&probe));
+            match record["label"].str() {
+                "composer" => at_first = Some(snapshot()),
+                "idle" => idle = Some(snapshot()),
+                _ => {}
+            }
+        });
+        assert!(
+            launch["renderer"].str().starts_with("fullscreen"),
+            "{context}"
+        );
+        let first = capture.screen("composer");
+        assert_eq!(first["buffer"].str(), "alternate", "{context}");
+        assert_rows(first, &frame, context);
+        // No notice: nothing is written to the main screen.
+        assert_eq!(capture.transcript(), Vec::<String>::new(), "{context}");
+        assert_eq!(capture.exit_code(), launch["exit"].integer(), "{context}");
+        // fullscreenBootPending: only this launch's own entry by the first frame, none after.
+        let (own, strike) = at_first.expect("the first frame's record");
+        assert_eq!(strike, None, "{context}: a strike at the first frame");
+        assert_eq!(idle, Some((own.clone(), None)), "{context}: after 1.5 s");
+        assert_eq!(own.len(), 1, "{context}: {own:?}");
+        assert_ne!(own[0].0, reused, "{context}: the seeded entry was kept");
+        assert!(launch["files"]["fullscreenBootStrikes"]
+            .str()
+            .starts_with("absent"));
+        assert!(
+            boot_keys(&probe).is_empty(),
+            "{context}: {:?}",
+            boot_keys(&probe)
+        );
+    };
+    compare("launch2", &expected["launch2"]);
+    let alive = live.try_wait().unwrap().is_none();
+    live.kill().unwrap();
+    live.wait().unwrap();
+    assert!(alive, "the reused process ended during launch 2");
+    compare("launch3", &expected["launch3"]);
 }
 
 #[test]

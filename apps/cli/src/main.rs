@@ -7,7 +7,7 @@ use std::{env, process::ExitCode};
 
 use adapters::input::cli::{self, Invocation, Reopen};
 use adapters::input::debug::{self, Level};
-use adapters::input::session::{self, Opener};
+use adapters::input::session;
 use adapters::input::{print, selection, tui};
 use adapters::output::anthropic::Anthropic;
 use adapters::output::antigravity::Antigravity;
@@ -73,7 +73,18 @@ fn main() -> ExitCode {
             plugin_dirs,
             mcp_config,
             strict_mcp_config,
+            prefill,
         }) => match open_workspace() {
+            // Reopening a Session requires an onboarded profile, as before first-run setup.
+            Some(opening)
+                if opening.needs_onboarding()
+                    && matches!(
+                        reopen.source(),
+                        Reopen::Continue | Reopen::Resume(_) | Reopen::Pick
+                    ) =>
+            {
+                cli::unsupported()
+            }
             Some(opening) => {
                 let system = match system_options(&system, Entrypoint::Shell) {
                     Ok(system) => system,
@@ -106,7 +117,7 @@ fn main() -> ExitCode {
                     match session::try_open_in(
                         profile::data_dir(),
                         &reopen,
-                        Opener::Shell,
+                        Entrypoint::Shell,
                         true,
                         workspace,
                         None,
@@ -175,6 +186,7 @@ fn main() -> ExitCode {
                     servers,
                     strict_mcp_config,
                     resume_flags: cli::resume_flags(&args),
+                    prefill,
                 };
                 tui::run(opening, launched)
             }
@@ -310,6 +322,7 @@ fn main() -> ExitCode {
             };
             // Both adapters receive the Session context and the permitted tools.
             let inputs = assembly::Inputs {
+                turns: print::TURNS,
                 entrypoint: Entrypoint::Print,
                 workspace: workspace.clone(),
                 added,
@@ -833,7 +846,8 @@ pub(crate) fn workspace_trusted() -> bool {
 }
 
 /// The current directory as a Workspace to open in the shell. `None` when stdin or stdout is not
-/// a terminal, or when the profile has not completed onboarding: this build does neither yet.
+/// a terminal, or when the global state file cannot be read as a JSON object. A profile without
+/// one onboards first.
 fn open_workspace() -> Option<Opening<GlobalState>> {
     if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
         return None;
@@ -842,7 +856,12 @@ fn open_workspace() -> Option<Opening<GlobalState>> {
     let settings = settings::project_settings(&workspace);
     let home = profile::home_dir();
     let root = TrustRoot::of(&workspace, repository::root(&workspace), home.as_deref());
-    Opening::new(GlobalState::load()?, workspace, root, &settings)
+    Some(Opening::new(
+        GlobalState::launch()?,
+        workspace,
+        root,
+        &settings,
+    ))
 }
 
 /// The global state file, as print mode's notices name it.

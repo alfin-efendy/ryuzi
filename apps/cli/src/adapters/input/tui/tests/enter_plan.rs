@@ -71,7 +71,7 @@ fn resumed(boot: &mut Boot, store: &Projects, id: &str) -> (Vec<Entry>, Mode) {
         Mode::Default,
         reopened.saved_mode,
         &permission::Launch::default(),
-        ModeOpening::Launch(Opener::Shell, &cli::Reopen::Resume(id.into())),
+        ModeOpening::Launch(Entrypoint::Shell, &cli::Reopen::Resume(id.into())),
     );
     let provider = anthropic().turns(vec![]).shared();
     let (mut shell, _) = tool_shell_with(

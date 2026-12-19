@@ -4,12 +4,12 @@
 use std::io::{self, Stdout};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::Terminal;
 
-use super::boot::Boot;
+use super::boot::{count_offer, Boot};
 use super::building::Housekeeping;
 use super::composer::{Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
@@ -23,18 +23,20 @@ use super::terminal::{self, Console, Event};
 use super::theme;
 use super::view::{self, DraftView, Entry, Frame};
 use super::{
-    draft, editor, export, help, hooks_panel, plugin_panel, quit, resume, skill_panel, wrap, Ending,
+    draft, editor, export, fullscreen_offer, help, hooks_panel, plugin_panel, quit, resume,
+    skill_panel, terminal_setup, wrap, Ending,
 };
 use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
-use crate::adapters::input::session::{self as sessions, Opened, Opener};
+use crate::adapters::input::session::{self as sessions, Opened};
+use crate::adapters::output::frame_timing::{self, Phases};
 use crate::adapters::output::{commands, history, process, profile, settings};
 use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
 use crate::application::tools::bash::AfterMove;
 use crate::domain::command::Catalog;
 use crate::domain::permission::{self, Mode, Source};
-use crate::domain::renderer::Renderer;
+use crate::domain::renderer::{self, Renderer};
 use crate::domain::session::Entrypoint;
 
 /// The rows a shell that ends with a kept Session prints below what it left on screen: how to
@@ -88,6 +90,8 @@ pub(super) struct Shell<'a> {
     pub(super) panel_scroll: usize,
     pub(super) list_start: Option<usize>,
     pub(super) boot: &'a mut Boot,
+    /// The terminal title and progress state, written once the composer runs.
+    pub(super) status: Option<terminal::Status>,
 }
 
 pub(super) type Queue = std::collections::VecDeque<Effect>;
@@ -170,7 +174,8 @@ pub(super) struct Shown {
     detailed: bool,
     scroll: usize,
     group: Option<Vec<String>>,
-    palette: Option<&'static theme::Palette>,
+    colours: theme::Colours,
+    bar: Option<String>,
     panel_styles: Vec<theme::Span>,
 }
 
@@ -213,6 +218,14 @@ impl Shell<'_> {
             return Vec::new();
         };
         let panel = self.export.is_some() || self.conversation.panel_open();
+        if input == Input::Key(Key::CtrlC) {
+            if let Some(offer) = self.conversation.fullscreen_offer() {
+                if !offer.interrupt(now) {
+                    return Vec::new();
+                }
+                input = Input::Key(Key::Esc);
+            }
+        }
         if input == Input::Key(Key::CtrlC) && !self.conversation.background_exit_open() {
             let modal = panel || self.conversation.detailed();
             let switching = self.conversation.switch_interrupt(now);
@@ -318,6 +331,14 @@ impl Shell<'_> {
                 if self.conversation.exit_confirmed() {
                     return vec![Effect::Exit];
                 }
+                match self.conversation.offer_answer.take() {
+                    Some(fullscreen_offer::Answer::Try) => return vec![Effect::TryFullscreen],
+                    // Esc and `Not now` count the offer as seen for good.
+                    Some(fullscreen_offer::Answer::NotNow) => {
+                        count_offer(|seen| seen.max(renderer::OFFER_SEEN_LIMIT));
+                    }
+                    None => {}
+                }
                 if let Some(id) = self.conversation.resume.take() {
                     if self.checking_skills()
                         || !self.conversation.can_resume()
@@ -405,6 +426,7 @@ impl Shell<'_> {
                     | Effect::Model { .. }
                     | Effect::Permissions { .. }
                     | Effect::AddDirectory { .. }
+                    | Effect::TerminalSetup(_)
                     | Effect::Switch(..)
                     | Effect::Transcript(_)
             ) {
@@ -461,6 +483,7 @@ impl Shell<'_> {
                 | Effect::SubmitCommand(_)
                 | Effect::ReloadSkills(_)
                 | Effect::Effort { .. }
+                | Effect::Color { .. }
                 | Effect::Compact { .. }
                 | Effect::Context { .. }
                 | Effect::Memory
@@ -480,6 +503,11 @@ impl Shell<'_> {
                 Effect::Permissions { line } => {
                     self.housekeep();
                     self.conversation.permissions(line)
+                }
+                Effect::TerminalSetup(line) => {
+                    let result = terminal_setup::run_here();
+                    self.transcript.push(Entry::Submitted { line, result });
+                    self.scroll = 0;
                 }
                 Effect::AddDirectory { path, line } => {
                     self.housekeep();
@@ -649,6 +677,9 @@ impl Shell<'_> {
                 Effect::Effort { level, line } => {
                     self.conversation.effort(&level, line, &mut self.transcript)
                 }
+                Effect::Color { line, color } => {
+                    self.conversation.color(line, &color, &mut self.transcript)
+                }
                 Effect::Compact { line, args } => {
                     self.conversation.compact(line, &args, &mut self.transcript)
                 }
@@ -798,7 +829,7 @@ impl Shell<'_> {
                 match sessions::try_open_in(
                     self.session_data.clone(),
                     &cli::Reopen::Resume(id.clone()),
-                    Opener::Shell,
+                    Entrypoint::Shell,
                     true,
                     &self.workspace,
                     None,
@@ -862,7 +893,7 @@ impl Shell<'_> {
         let opened = sessions::open_in(
             self.session_data.clone(),
             &cli::Reopen::New,
-            Opener::Shell,
+            Entrypoint::Shell,
             true,
             &self.workspace,
             None,
@@ -1364,9 +1395,20 @@ impl Shell<'_> {
                 }
             }
         }
+        // After the frame: the title follows the Session's name and the running Turn.
+        if let Some(status) = &mut self.status {
+            let name = self.conversation.session_title.as_deref();
+            status.update(
+                name.unwrap_or(view::PRODUCT),
+                self.conversation.busy(),
+                self.conversation.asking(),
+                Instant::now(),
+            )?;
+        }
         let deadline = [
             self.composer.deadline(),
             self.conversation.deadline(Instant::now()),
+            self.status.as_ref().and_then(terminal::Status::deadline),
         ]
         .into_iter()
         .flatten()
@@ -1442,19 +1484,23 @@ impl Shell<'_> {
         picked: bool,
         mut initial_prompt: Option<String>,
     ) -> io::Result<Ending> {
+        // The offer of a trial of the fullscreen renderer is forced by its variable only: Ryuzi has
+        // no hosted flag that offers it otherwise (fixtures/terminal/fullscreen-offer-120x40.json).
+        // Its impression is counted as it opens.
+        let forced = std::env::var("RYUZI_FORCE_FULLSCREEN_UPSELL").ok();
+        if renderer::offers_fullscreen(forced.as_deref()) {
+            count_offer(renderer::seen_after_impression);
+            self.conversation.offer_fullscreen();
+        }
         let mut drawing = self.open(console, renderer, None)?;
         // On launch the restored entries have never been printed on the classic
         // screen. Switching renderers later keeps the current transcript position.
         drawing.printed = 0;
         let mut first = picked;
-        let mut title = None;
+        let terminal_settings = settings::terminal_settings(&self.workspace);
+        self.conversation.title_from_rename = terminal_settings.title_from_rename;
+        self.status = Some(terminal::Status::start(terminal_settings.progress_bar)?);
         loop {
-            if title != self.conversation.session_title {
-                title.clone_from(&self.conversation.session_title);
-                let name = title.as_deref().unwrap_or(view::PRODUCT);
-                let safe = name.replace(char::is_control, "");
-                terminal::write(&format!("\x1b]0;✳ {safe}\x07"))?;
-            }
             let rewinding = self.conversation.rewind_open();
             let input = if let Some(prompt) = initial_prompt.take() {
                 let (width, height) = drawing.size()?;
@@ -1529,6 +1575,7 @@ impl Shell<'_> {
                         Effect::Switch(target, command) => {
                             drawing = self.switch(console, drawing, target, &command)?;
                         }
+                        Effect::TryFullscreen => drawing = self.try_fullscreen(console, drawing)?,
                         // The shell's own effects were taken in `input`.
                         Effect::Transcript(_)
                         | Effect::Submit(_)
@@ -1547,6 +1594,7 @@ impl Shell<'_> {
                         | Effect::SkillPanel(_)
                         | Effect::Rewind
                         | Effect::Rename(..)
+                        | Effect::Color { .. }
                         | Effect::Export { .. }
                         | Effect::SubmitCommand(_)
                         | Effect::ReloadSkills(_)
@@ -1554,6 +1602,7 @@ impl Shell<'_> {
                         | Effect::Logout { .. }
                         | Effect::Model { .. }
                         | Effect::Permissions { .. }
+                        | Effect::TerminalSetup(_)
                         | Effect::AddDirectory { .. } => {}
                     }
                 }
@@ -1664,6 +1713,81 @@ impl Shell<'_> {
                 Ok(Drawing { screen, ..drawing })
             }
         }
+    }
+
+    /// `Yes, try it` on the fullscreen offer. The comparator relaunches itself with the trial
+    /// (`RYUZI_TUI_TRIAL` under Ryuzi's name): the offer stays on the main screen, the input modes
+    /// are reset and set again below it, and the renderer chosen after the new boot check
+    /// draws from the row below the offer: the classic header and
+    /// composer, or the fullscreen renderer with the switch message, as a trial
+    /// (fixtures/terminal/fullscreen-offer-120x40.json, launches b and b-trial).
+    fn try_fullscreen(&mut self, console: &mut Console, drawing: Drawing) -> io::Result<Drawing> {
+        // The forced offer can also appear in fullscreen. Retire our own pending entry
+        // before checking again with the same process id.
+        if matches!(drawing.screen, Screen::Fullscreen(_)) {
+            self.boot.cancel_trial();
+        }
+        let target = self.boot.start_trial();
+        if let Screen::Fullscreen(terminal) = drawing.screen {
+            if target == Renderer::Fullscreen {
+                self.boot.arm();
+                return Ok(Drawing {
+                    screen: Screen::Fullscreen(terminal),
+                    shown: None,
+                    message: Some(view::FULLSCREEN_ON),
+                    ..drawing
+                });
+            }
+            drop(terminal);
+            console.leave_alternate()?;
+            self.composer.set_renderer(target);
+            self.conversation.renderer_changed();
+            return self.open(console, target, None);
+        }
+        let opened = console
+            .reset_modes()
+            .and_then(|()| console.set_modes())
+            .and_then(|()| {
+                let message = (target == Renderer::Fullscreen).then_some(view::FULLSCREEN_ON);
+                self.open(console, target, message)
+            });
+        if let Err(error) = &opened {
+            // On a failed restart the reference saves the choice for next time (dco).
+            let notice = if target == Renderer::Fullscreen
+                && settings::set_user_renderer(target).is_ok()
+            {
+                count_offer(|seen| seen.max(renderer::OFFER_SEEN_LIMIT));
+                format!("Couldn't switch renderers — {error}. The setting was saved; restart {} to apply it.", view::PRODUCT)
+            } else {
+                format!("Couldn't switch renderers — {error}.")
+            };
+            self.transcript.push(Entry::Notice(notice));
+        }
+        self.finish_trial(console, drawing, opened)
+    }
+
+    fn finish_trial(
+        &mut self,
+        console: &mut Console,
+        mut previous: Drawing,
+        opened: io::Result<Drawing>,
+    ) -> io::Result<Drawing> {
+        if let Ok(drawing) = opened {
+            if matches!(drawing.screen, Screen::Fullscreen(_)) {
+                self.composer.set_renderer(Renderer::Fullscreen);
+                self.conversation.renderer_changed();
+            }
+            return Ok(drawing);
+        }
+        self.boot.cancel_trial();
+        if console.alternate {
+            console.leave_alternate()?;
+        }
+        console.reset_modes()?;
+        console.set_modes()?;
+        console.start_inline()?;
+        previous.shown = None;
+        Ok(previous)
     }
 
     /// What the composer shows on a screen `width` columns wide and `height` rows high, and its
@@ -1778,12 +1902,13 @@ impl Shell<'_> {
                 .map(str::to_owned)
                 .or_else(|| self.composer.notice())
                 .or_else(|| self.conversation.dismissal()),
-            footer: self
-                .composer
-                .footer()
-                .map(str::to_owned)
-                .or_else(|| self.mode_footer(width, false))
-                .or_else(|| self.interrupt_hint().map(str::to_owned)),
+            footer: self.prefilled(
+                self.composer
+                    .footer()
+                    .map(str::to_owned)
+                    .or_else(|| self.mode_footer(width, false))
+                    .or_else(|| self.interrupt_hint().map(str::to_owned)),
+            ),
             shortcuts: self.composer.shortcuts,
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
@@ -1798,7 +1923,8 @@ impl Shell<'_> {
             panel_inverse,
             detailed: self.conversation.detailed(),
             group,
-            palette: self.conversation.palette(),
+            colours: self.conversation.colours(),
+            bar: self.conversation.session_color.clone(),
             panel_styles: match &self.export {
                 Some(_) => Vec::new(),
                 None => self.conversation.panel_styles(width),
@@ -1831,10 +1957,23 @@ impl Shell<'_> {
             detailed: shown.detailed,
             scroll: shown.scroll,
             group: shown.group.clone(),
-            palette: shown.palette,
+            colours: shown.colours,
+            bar: shown.bar.clone(),
             panel_styles: shown.panel_styles.clone(),
         };
         (shown, frame)
+    }
+
+    /// `footer` under the notice of a prefilled draft, on the row below the draft's lower rule
+    /// (fixtures/terminal/prefill-at-launch-120x40.json). The classic renderer's notice was not
+    /// recorded, and it shows none.
+    fn prefilled(&self, footer: Option<String>) -> Option<String> {
+        match (self.composer.prefill_notice(), footer) {
+            (Some(notice), Some(footer)) if !self.composer.classic => {
+                Some(format!("  {notice}\n{footer}"))
+            }
+            (_, footer) => footer,
+        }
     }
 
     /// The footer's hint while a Turn runs with an empty draft: Esc interrupts it; with a draft
@@ -1886,6 +2025,7 @@ impl Shell<'_> {
         mut size: impl FnMut() -> io::Result<(usize, usize)>,
         rewrite_inline: impl FnOnce(&mut usize, &[String], &[String]) -> io::Result<()>,
     ) -> io::Result<bool> {
+        let started = Instant::now();
         self.sync_effort_levels();
         let (width, height) = match drawing.screen {
             Screen::Fullscreen(_) => drawing.size()?,
@@ -1902,14 +2042,19 @@ impl Shell<'_> {
         if drawing.shown.as_ref() == Some(&shown) {
             return Ok(false);
         }
+        let built = started.elapsed();
+        let mut rendered = Duration::ZERO;
         let mut offered = false;
         let mut painted = (width, height);
+        let writing = Instant::now();
         match &mut drawing.screen {
             Screen::Fullscreen(terminal) => {
                 let drawn = terminal.draw(|area| {
+                    let rendering = Instant::now();
                     let rect = area.area();
                     painted = (usize::from(rect.width), usize::from(rect.height));
                     area.render_widget(&frame, rect);
+                    rendered = rendering.elapsed();
                 })?;
                 // A menu, small screen or scroll position can hide the group's last row.
                 let hint = conversation::MOVE_HINT;
@@ -1940,7 +2085,9 @@ impl Shell<'_> {
                         rows
                     })
                     .collect();
+                let rendering = Instant::now();
                 let rows = view::classic_frame(width, height, &frame);
+                rendered = rendering.elapsed();
                 rewrite_inline(drawn, &printed, &rows)?;
                 // Classic has no second layout pass, but the console may
                 // have resized while the inline rows were being written.
@@ -1957,6 +2104,11 @@ impl Shell<'_> {
             shown.size = painted;
         }
         drawing.shown = (painted == shown.size).then_some(shown);
+        frame_timing::record(&Phases {
+            total: started.elapsed(),
+            renderer: built + rendered,
+            write: writing.elapsed().saturating_sub(rendered),
+        });
         Ok(offered)
     }
 }
@@ -1996,4 +2148,30 @@ pub(super) fn size() -> io::Result<(usize, usize)> {
 /// The console's backend, which clears what the console draws of a joined emoji past its cells.
 pub(super) fn backend() -> Joined<CrosstermBackend<Stdout>> {
     Joined::new(CrosstermBackend::new(io::stdout()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_trial_returns_to_the_classic_composer() {
+        let mut boot = Boot::default();
+        let (mut shell, _) = super::super::tests::history_shell(&mut boot, false);
+        shell.composer.set_renderer(Renderer::Classic);
+        let mut console = terminal::scripted("");
+        console.alternate = true;
+        let previous = Drawing {
+            screen: Screen::Classic(12),
+            message: None,
+            shown: None,
+            printed: 0,
+        };
+        let failed = Err(io::Error::other("alternate screen unavailable"));
+        let drawing = shell.finish_trial(&mut console, previous, failed).unwrap();
+        assert!(!console.alternate);
+        assert!(matches!(drawing.screen, Screen::Classic(12)));
+        assert!(drawing.shown.is_none());
+        assert!(shell.composer.classic);
+    }
 }

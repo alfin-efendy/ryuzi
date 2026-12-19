@@ -27,6 +27,20 @@ impl GlobalState {
         GlobalState::read(state_file()?)
     }
 
+    /// The global state of an interactive launch: the file as `load` reads it, or an empty state
+    /// when the file is missing, which a first launch onboards and then writes. `None` when there
+    /// is no profile location or the file is not a JSON object.
+    pub fn launch() -> Option<GlobalState> {
+        let path = state_file()?;
+        match fs::metadata(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Some(GlobalState {
+                path,
+                state: Map::new(),
+            }),
+            _ => GlobalState::read(path),
+        }
+    }
+
     fn read(path: PathBuf) -> Option<GlobalState> {
         let bytes = fs::read(&path).ok()?;
         match serde_json::from_slice(&bytes).ok()? {
@@ -55,6 +69,39 @@ impl GlobalState {
 impl Profile for GlobalState {
     fn onboarded(&self) -> bool {
         self.state.get("hasCompletedOnboarding") == Some(&Value::Bool(true))
+    }
+
+    /// Writes the file as an empty object when it is missing, and then keeps a copy of it in the
+    /// profile's `backups` folder, as the comparator backs up `.claude.json` at its first write
+    /// (fixtures/terminal/first-run-120x40.json, the first step's files).
+    fn start_onboarding(&mut self) -> io::Result<()> {
+        if let Some(parent) = self.path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        // Serialize the existence check and replacement with other launches' updates.
+        let _lock = Lock::take(&self.path, |lock| File::create_new(lock))?;
+        if self.path.try_exists()? {
+            return Ok(());
+        }
+        replace(&self.path, |file| file.write_all(b"{}\n"))?;
+        self.state = Map::new();
+        back_up(&self.path).map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("Could not back up {}: {error}", self.path.display()),
+            )
+        })
+    }
+
+    fn complete_onboarding(&mut self, version: &str) -> io::Result<()> {
+        self.state = update_file(&self.path, |state| {
+            state.insert("hasCompletedOnboarding".into(), Value::Bool(true));
+            state.insert(
+                "lastOnboardingVersion".into(),
+                Value::String(version.into()),
+            );
+        })?;
+        Ok(())
     }
 
     fn accepted(&self, folder: &Path) -> bool {
@@ -275,11 +322,40 @@ pub fn change_boot_record<T>(change: impl FnOnce(&mut BootRecord) -> T) -> io::R
     Ok(result.expect("the change ran"))
 }
 
+/// The count of the fullscreen offer's impressions in the global state file.
+const OFFER_SEEN: &str = "fullscreenUpsellSeenCount";
+
+/// Changes `fullscreenUpsellSeenCount` to what `change` makes of it (0 when it is missing); a
+/// count that `change` leaves as it is is not written.
+pub fn change_offer_seen(change: impl FnOnce(u64) -> u64) -> io::Result<()> {
+    if let Some(path) = state_file() {
+        update_file(&path, |state| {
+            let seen = state.get(OFFER_SEEN).and_then(Value::as_u64);
+            let next = change(seen.unwrap_or(0));
+            if Some(next) != seen {
+                state.insert(OFFER_SEEN.into(), json!(next));
+            }
+        })?;
+    }
+    Ok(())
+}
+
 /// Records that a trailing backslash and Enter inserted a newline, as `hasUsedBackslashReturn`.
 pub fn record_backslash_return() -> io::Result<()> {
     if let Some(path) = state_file() {
         update_file(&path, |state| {
             state.insert("hasUsedBackslashReturn".into(), Value::Bool(true));
+        })?;
+    }
+    Ok(())
+}
+
+/// Records that `/terminal-setup` installed or found the terminal's Shift+Enter key binding, as
+/// `shiftEnterKeyBindingInstalled` (fixtures/terminal/terminal-setup-120x40.json).
+pub fn record_shift_enter_binding() -> io::Result<()> {
+    if let Some(path) = state_file() {
+        update_file(&path, |state| {
+            state.insert("shiftEnterKeyBindingInstalled".into(), Value::Bool(true));
         })?;
     }
     Ok(())
@@ -440,6 +516,16 @@ pub(super) fn replace(
         let _ = fs::remove_file(&new);
     }
     replaced
+}
+
+/// Copies the global state file at `path` to `backups/<its name>.backup.<milliseconds since the
+/// epoch>` beside it.
+fn back_up(path: &Path) -> io::Result<()> {
+    let folder = path.with_file_name("backups");
+    fs::create_dir_all(&folder)?;
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".backup.{}", super::process::now_ms()));
+    fs::copy(path, folder.join(name)).map(drop)
 }
 
 /// The global state file's path, whether or not it exists.
@@ -784,6 +870,41 @@ pub mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn first_run_creates_a_missing_profile_directory() {
+        let scratch = Scratch::new("first-profile");
+        let path = scratch.0.join("profile").join(".ryuzi.json");
+        let mut profile = GlobalState {
+            path: path.clone(),
+            state: Map::new(),
+        };
+        profile.start_onboarding().unwrap();
+        assert!(GlobalState::read(path).unwrap().state.is_empty());
+        assert_eq!(
+            fs::read_dir(scratch.0.join("profile/backups"))
+                .unwrap()
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn first_run_takes_the_state_lock_before_creation() {
+        let scratch = Scratch::new("first-lock");
+        let path = scratch.0.join(".ryuzi.json");
+        let lock = scratch.0.join(".ryuzi.json.lock");
+        File::create(&lock)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
+        let mut profile = GlobalState {
+            path,
+            state: Map::new(),
+        };
+        profile.start_onboarding().unwrap();
+        assert!(!lock.exists(), "creation bypassed the stale lock");
     }
 
     #[test]
