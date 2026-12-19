@@ -231,7 +231,7 @@ impl Console {
                             self.parser = Parser::default();
                         }
                         if !self.parser.pasting()
-                            && (Parser::starts_escape(&text) || text.contains('\x03'))
+                            && (Parser::starts_escape(&text) || Parser::interrupts(&text))
                         {
                             self.input_frame = frame;
                             let inputs = self.parser.push_waiting(&text, at);
