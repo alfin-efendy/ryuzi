@@ -229,7 +229,11 @@ fn an_invalid_first_candidate_name_falls_back_to_appdata() {
     let mut places = places(&dir);
     // A name Windows refuses (ERROR_INVALID_NAME, ENOENT to the reference).
     places.config_home = Some(dir.0.join("bad<name"));
-    let roaming = dir.0.join("roaming").join("alacritty").join("alacritty.toml");
+    let roaming = dir
+        .0
+        .join("roaming")
+        .join("alacritty")
+        .join("alacritty.toml");
     seed(&roaming, "# user");
     let message = alacritty(&places).unwrap();
     assert!(
