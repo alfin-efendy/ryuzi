@@ -314,7 +314,9 @@ fn enter_plan_immediate_key() {
         finish_turn(&mut shell);
         let requests = record.provider.requests();
         let mut modes = vec![Mode::Plan];
-        let continued = queued || matches!(key, Key::BackTab | Key::CtrlC);
+        // Ctrl+C stops the running Turn as Esc does
+        // (fixtures/terminal/ctrlc-during-turn-120x40.json).
+        let continued = queued || matches!(key, Key::BackTab);
         assert_eq!(requests.len(), 1 + usize::from(continued), "{key:?}");
         if key == Key::BackTab {
             modes.push(Mode::Default);
@@ -369,11 +371,13 @@ fn enter_plan_ctrl_c_then_escape_during_reply() {
         assert!(Instant::now() < until);
         thread::yield_now();
     }
-    let (cancel, interrupt) = shell.conversation.turn_control();
+    let (_, interrupt) = shell.conversation.turn_control();
+    // Ctrl+C stops the running Turn as Esc does, and the Esc after it finds nothing to stop
+    // (fixtures/terminal/ctrlc-during-turn-120x40.json).
     shell.key(Key::CtrlC);
-    assert!(!cancel.stopped());
-    shell.key(Key::Esc);
     assert!(interrupt.is_set());
+    assert!(!shell.conversation.busy());
+    shell.key(Key::Esc);
     assert!(!shell.conversation.busy());
     drop(gate);
     shell.prompt("Continue.");

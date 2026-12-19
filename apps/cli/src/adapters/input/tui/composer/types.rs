@@ -27,6 +27,9 @@ pub(super) const ESC_WINDOW: Duration = Duration::from_millis(800);
 pub(super) const EDITOR_HINT: Duration = Duration::from_secs(5);
 /// The effort notice shows this long after its first frame or a picker posts it.
 pub(super) const EFFORT_NOTICE: Duration = Duration::from_secs(10);
+/// A chord's timeout notice shows this long (chunk-b91r404j.js, `timeoutMs:3000`;
+/// fixtures/terminal/key-chords-120x40.json).
+pub(super) const CHORD_NOTICE: Duration = Duration::from_secs(3);
 /// The paste hint shows this long after a paste becomes a placeholder.
 pub(super) const PASTE_HINT: Duration = Duration::from_secs(8);
 /// A paste longer than this many characters becomes a placeholder.

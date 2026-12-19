@@ -50,6 +50,10 @@ pub(super) struct Running {
     pub(super) thought: Option<(Instant, Duration)>,
     /// The words the user added to a Yes, drawn as a prompt row once the call's row collapses.
     pub(super) said: Option<String>,
+    /// Stopped by Ctrl+C with a draft waiting: the Turn ends with its interruption row and keeps
+    /// its prompt even before any reply content (fixtures/terminal/ctrlc-during-turn-120x40.json,
+    /// ctrlc-turn-draft).
+    pub(super) keep_prompt: bool,
 }
 
 /// A wait before the running Turn's request is sent again, as its retry row shows it: the retry's

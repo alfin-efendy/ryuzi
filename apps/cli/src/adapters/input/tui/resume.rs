@@ -203,6 +203,8 @@ pub(super) fn choose_masked(
             continue;
         };
         let key = match input {
+            // Only the shell's action table reads a key that has no key of its own.
+            Input::Key(Key::Other(_)) => continue,
             Input::Key(key) => key,
             Input::Paste(text) => {
                 let line = text.split(['\r', '\n']).next().unwrap_or_default();

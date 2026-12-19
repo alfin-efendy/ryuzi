@@ -131,6 +131,12 @@ impl Composer {
         })
     }
 
+    /// Whether a Ctrl+C read at `read` is the second press of the double press, within the
+    /// window of a first press that armed it.
+    pub(in super::super) fn exit_armed(&self, read: Instant) -> bool {
+        self.last_ctrl_c.is_some_and(|at| read < at + EXIT_WINDOW)
+    }
+
     pub(in super::super) fn interrupt(&mut self, read: Instant, modal: bool) -> bool {
         if self.last_ctrl_c.is_some_and(|at| read < at + EXIT_WINDOW) {
             self.last_ctrl_c = None;

@@ -10,13 +10,10 @@
 
 use std::time::{Duration, Instant};
 
-// chunk-b91r404j.js, Qe: "Chord timeout - cancelling", Ue = 3000.
-const CHORD_TIMEOUT: Duration = Duration::from_secs(3);
-
 /// How long a lone ESC waits for a following character before it is the Escape key.
 pub const ESCAPE_HOLD: Duration = Duration::from_millis(50);
 
-/// A key the shell can act on. Keys it ignores are not reported.
+/// A key the shell can act on. A decoded key with no key of its own here is [`Key::Other`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     Char(char),
@@ -39,7 +36,7 @@ pub enum Key {
     CtrlR,
     CtrlU,
     CtrlN,
-    /// Ctrl+X followed by Ctrl+S.
+    /// `chat:sendNow`: Ctrl+X followed by Ctrl+S, as the action table reads the chord.
     SendNow,
     Backspace,
     Delete,
@@ -61,9 +58,67 @@ pub enum Key {
     MetaEnter,
     /// ESC DEL within the hold.
     MetaBackspace,
+    /// A decoded key that none of the others is, such as Ctrl+X, Ctrl+K, Ctrl+T or Cmd+K. Only the
+    /// action table reads it; a handler never sees it.
+    Other(Decoded),
 }
 
 impl Key {
+    /// The key as the action table reads it: the decoded key the parser read for it, with its
+    /// name and modifiers. Every encoding of a key (its byte, the kitty and the modifyOtherKeys
+    /// forms) is one [`Key`], so the table and every handler read the same key. `None` for
+    /// [`Key::SendNow`], which the table makes and does not read.
+    pub fn decoded(self) -> Option<Decoded> {
+        let plain = |name| Decoded::new(name, 1);
+        let ctrl = |letter| Decoded::new(Name::Char(letter), 5);
+        let meta = |name| Decoded::new(name, 3);
+        Some(match self {
+            Self::Other(decoded) => decoded,
+            Self::Char(' ') => plain(Name::Space),
+            Self::Char(c) => Decoded::new(
+                Name::Char(c.to_lowercase().next().unwrap_or(c)),
+                if c.is_uppercase() { 2 } else { 1 },
+            ),
+            Self::Enter => plain(Name::Return),
+            Self::Newline => ctrl('j'),
+            Self::Tab => plain(Name::Tab),
+            Self::BackTab => Decoded::new(Name::Tab, 2),
+            Self::Esc => plain(Name::Escape),
+            Self::CtrlA => ctrl('a'),
+            Self::CtrlB => ctrl('b'),
+            Self::CtrlC => ctrl('c'),
+            Self::CtrlD => ctrl('d'),
+            Self::CtrlG => ctrl('g'),
+            Self::CtrlO => ctrl('o'),
+            Self::CtrlP => ctrl('p'),
+            Self::CtrlR => ctrl('r'),
+            Self::CtrlU => ctrl('u'),
+            Self::CtrlN => ctrl('n'),
+            Self::SendNow => return None,
+            Self::Backspace => plain(Name::Backspace),
+            Self::Delete => plain(Name::Delete),
+            Self::Up => plain(Name::Up),
+            Self::Down => plain(Name::Down),
+            Self::Left => plain(Name::Left),
+            Self::Right => plain(Name::Right),
+            Self::Home => plain(Name::Home),
+            Self::End => plain(Name::End),
+            Self::CtrlHome => Decoded::new(Name::Home, 5),
+            Self::CtrlEnd => Decoded::new(Name::End, 5),
+            Self::PageUp => plain(Name::PageUp),
+            Self::PageDown => plain(Name::PageDown),
+            Self::WheelUp => plain(Name::WheelUp),
+            Self::WheelDown => plain(Name::WheelDown),
+            Self::Meta('\t') => meta(Name::Tab),
+            Self::Meta(c) => Decoded::new(
+                Name::Char(c.to_ascii_lowercase()),
+                if c.is_ascii_uppercase() { 4 } else { 3 },
+            ),
+            Self::MetaEnter => meta(Name::Return),
+            Self::MetaBackspace => meta(Name::Backspace),
+        })
+    }
+
     /// Move a viewport measured from the top of its content.
     pub fn scroll(self, start: usize, rows: usize, limit: usize) -> Option<usize> {
         let step = match self {
@@ -108,7 +163,6 @@ const PASTE_END: &str = "\x1b[201~";
 #[derive(Debug, Default)]
 pub struct Parser {
     pending: String,
-    ctrl_x: Option<Instant>,
     paste: Option<String>,
     discarding: bool,
     expired_sequence: bool,
@@ -126,7 +180,6 @@ impl Parser {
     /// Finish parsing the old screen's last sequence, including a possible
     /// bracketed paste, without reporting it or retaining the paste body.
     pub fn discard(&mut self) {
-        self.ctrl_x = None;
         if let Some(paste) = &mut self.paste {
             paste.clear();
         }
@@ -210,7 +263,7 @@ impl Parser {
     pub fn push_decoded(
         &mut self,
         text: &str,
-        at: Instant,
+        _at: Instant,
         mut report: impl FnMut(Decoded),
     ) -> Vec<Input> {
         self.pending.push_str(text);
@@ -244,24 +297,12 @@ impl Parser {
             match next(&self.pending) {
                 Parsed::Incomplete | Parsed::Empty => return inputs,
                 Parsed::Done(length, parsed) => {
-                    // Mse in chunk-xp3vtj82.js cancels a pending chord on
-                    // an unmatched second key, even another Ctrl+X.
-                    let pending = self
-                        .ctrl_x
-                        .take()
-                        .is_some_and(|start| at.saturating_duration_since(start) < CHORD_TIMEOUT);
                     self.pending.drain(..length);
                     match parsed {
                         Some(Token::Key(decoded, action)) if !self.discarding => {
                             report(decoded);
-                            if pending && decoded == Decoded::new(Name::Char('s'), 5) {
-                                inputs.push(Input::Key(Key::SendNow));
-                            } else if !pending && decoded == Decoded::new(Name::Char('x'), 5) {
-                                self.ctrl_x = Some(at);
-                            }
-                            if let Some(key) = action {
-                                inputs.push(Input::Key(key));
-                            }
+                            // Chords, such as Ctrl+X Ctrl+S, are the action table's.
+                            inputs.push(Input::Key(action.unwrap_or(Key::Other(decoded))));
                         }
                         Some(Token::PasteStart) => self.paste = Some(String::new()),
                         _ => {}
@@ -350,7 +391,6 @@ impl Parser {
         if !self.holding() {
             return Vec::new();
         }
-        self.ctrl_x = None;
         self.discarding = false;
         let rest = self.pending.split_off(1);
         self.pending.clear();
@@ -856,20 +896,105 @@ fn partial_suffix(text: &str, marker: &str) -> usize {
 mod tests {
     use super::*;
 
+    fn other(name: Name, modifiers: u32) -> Input {
+        Input::Key(Key::Other(Decoded::new(name, modifiers)))
+    }
+
     #[test]
-    fn waiting_chord_clears_on_escape_or_timeout() {
+    fn a_key_with_no_key_of_its_own_reaches_the_action_table() {
+        // Chords are the action table's: the parser reports each of their keys.
+        assert_eq!(
+            keys("\x18\x13x\x18\x1b[115;5u\x0b\x14\x1f"),
+            [
+                other(Name::Char('x'), 5),
+                other(Name::Char('s'), 5),
+                Input::Key(Key::Char('x')),
+                other(Name::Char('x'), 5),
+                other(Name::Char('s'), 5),
+                other(Name::Char('k'), 5),
+                other(Name::Char('t'), 5),
+                other(Name::Char('_'), 5),
+            ]
+        );
+        // Cmd+K and F1: the table reads them with their modifiers.
+        assert_eq!(keys("\x1b[107;9u"), [other(Name::Char('k'), 9)]);
+        assert_eq!(keys("\x1bOP"), [other(Name::F(1), 1)]);
+        // A held Esc after Ctrl+X is still the Escape key.
         let mut parser = Parser::default();
-        assert_eq!(parser.push("\x18\x13"), [Input::Key(Key::SendNow)]);
-        assert!(parser.push("\x18\x18\x13").is_empty());
-        assert_eq!(parser.push("\x18x\x13"), [Input::Key(Key::Char('x'))]);
-        parser.push("\x18\x1b");
+        assert_eq!(parser.push("\x18\x1b"), [other(Name::Char('x'), 5)]);
         assert_eq!(parser.flush(), [Input::Key(Key::Esc)]);
-        assert!(parser.push("\x13").is_empty());
-        let start = Instant::now();
-        parser.push_at("\x18", start);
-        assert!(parser
-            .push_at("\x13", start + Duration::from_secs(3))
-            .is_empty());
+    }
+
+    #[test]
+    fn a_key_reads_as_the_decoded_key_the_parser_read_for_it() {
+        // Each encoding of a key gives one Key, and that Key gives the parser's decoded key back.
+        for text in [
+            "a",
+            "A",
+            " ",
+            "\r",
+            "\n",
+            "\t",
+            "\x1b[Z",
+            "\x1b[9;2u",
+            "\x03",
+            "\x1b[99;5u",
+            "\x1b[27;5;99~",
+            "\x04",
+            "\x07",
+            "\x0f",
+            "\x01",
+            "\x02",
+            "\x0e",
+            "\x10",
+            "\x12",
+            "\x15",
+            "\x7f",
+            "\x1b[3~",
+            "\x1b[A",
+            "\x1b[B",
+            "\x1b[C",
+            "\x1b[D",
+            "\x1b[H",
+            "\x1b[F",
+            "\x1b[1;5H",
+            "\x1b[1;5F",
+            "\x1b[5~",
+            "\x1b[6~",
+            "\x1b[<64;1;1M",
+            "\x1b[<65;1;1M",
+            "\x1bp",
+            "\x1bP",
+            "\x1b[112;3u",
+            "\x1b\r",
+            "\x1b\x7f",
+            "\x1b\t",
+            "\x1b[27u",
+            "\x18",
+            "\x1b[107;9u",
+        ] {
+            let mut seen = Vec::new();
+            let inputs = Parser::default().push_decoded(text, Instant::now(), |key| seen.push(key));
+            let [Input::Key(key)] = inputs.as_slice() else {
+                panic!("{text:?}: {inputs:?}")
+            };
+            let mut expected = seen[0];
+            // The parser names ESC b and ESC f by the word moves they are; the table reads the
+            // letters.
+            if let (Name::Left | Name::Right, true) = (expected.name, expected.meta) {
+                expected.name = Name::Char(if expected.name == Name::Left {
+                    'b'
+                } else {
+                    'f'
+                });
+            }
+            // A newline is Ctrl+J.
+            if expected.name == Name::Enter {
+                expected = Decoded::new(Name::Char('j'), 5);
+            }
+            assert_eq!(key.decoded(), Some(expected), "{text:?}");
+        }
+        assert_eq!(Key::SendNow.decoded(), None);
     }
 
     fn keys(text: &str) -> Vec<Input> {
@@ -1144,7 +1269,6 @@ mod tests {
             assert_eq!(keys(sequence), [Input::Key(expected)], "{sequence:?}");
         }
         for sequence in [
-            "\x1b[107;9u",
             "\x1b[13;1:1u",
             "\x1b[27;1:1u",
             "\x1b[99;5:3u",
@@ -1152,8 +1276,13 @@ mod tests {
         ] {
             assert!(keys(sequence).is_empty(), "{sequence:?}");
         }
-        // Ctrl+X Ctrl+S in the kitty encoding is the send-now chord.
-        assert_eq!(keys("\x1b[120;5u\x1b[115;5u"), [Input::Key(Key::SendNow)]);
+        // Cmd+K has no key of its own: the action table reads it.
+        assert_eq!(keys("\x1b[107;9u"), [other(Name::Char('k'), 9)]);
+        // Ctrl+X Ctrl+S in the kitty encoding: the keys of the send-now chord.
+        assert_eq!(
+            keys("\x1b[120;5u\x1b[115;5u"),
+            [other(Name::Char('x'), 5), other(Name::Char('s'), 5)]
+        );
     }
 
     #[test]

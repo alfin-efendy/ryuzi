@@ -34,6 +34,12 @@ impl Conversation {
         true
     }
 
+    /// Whether a background shell or agent runs: what `chat:killAgents` would stop.
+    pub(in super::super) fn background_work(&mut self) -> bool {
+        self.snapshot_shells();
+        !self.footer_shells.is_empty() || !self.agents.active.is_empty()
+    }
+
     pub(in super::super) fn exit_confirmed(&self) -> bool {
         matches!(&self.panel, Some(Panel::BackgroundExit(dialog)) if dialog.confirmed)
     }

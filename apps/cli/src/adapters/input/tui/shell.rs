@@ -15,6 +15,7 @@ use super::composer::{Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
 use super::joined::Joined;
+use super::keybindings::{Context, Resolved};
 use super::keys::{Input, Key};
 use super::menu::Menu;
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
@@ -90,6 +91,16 @@ pub(super) struct Shell<'a> {
 }
 
 pub(super) type Queue = std::collections::VecDeque<Effect>;
+
+/// What running a key's action did.
+enum Ran {
+    /// Its effect ran; the key goes no further.
+    Done,
+    /// The handler of this key is the action's effect.
+    Key(Key),
+    /// The action has no effect here.
+    Nothing,
+}
 
 /// A queued command separates batches. Never send through it.
 pub(super) fn waiting_prompts(queue: &Queue) -> Vec<draft::Draft> {
@@ -198,7 +209,9 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
-        let mut input = input;
+        let Some(mut input) = self.bind(input, now) else {
+            return Vec::new();
+        };
         let panel = self.export.is_some() || self.conversation.panel_open();
         if input == Input::Key(Key::CtrlC) && !self.conversation.background_exit_open() {
             let modal = panel || self.conversation.detailed();
@@ -481,6 +494,110 @@ impl Shell<'_> {
         }
         self.drain_queue(now);
         effects
+    }
+
+    /// The contexts whose bindings a key is read against: Global always; Chat, with
+    /// Autocomplete while a list is open and Task while a Turn runs, when the composer has the
+    /// keys (no panel, export dialog or detailed transcript stands in its place).
+    fn focused_contexts(&self) -> Vec<Context> {
+        let mut focused = vec![Context::Global];
+        if self.export.is_none() && !self.conversation.modal() {
+            focused.push(Context::Chat);
+            if self.composer.list_open() {
+                focused.push(Context::Autocomplete);
+            }
+            if self.conversation.turn_running() {
+                focused.push(Context::Task);
+            }
+        }
+        focused
+    }
+
+    /// Reads `input` through the key action table (keybindings.rs) before any handler: runs the
+    /// effect of the action the focused contexts bind the key to, and returns the input the
+    /// handlers get, if any. A key whose action has no effect here goes on to its own handler, as
+    /// in the reference (chunk-b91r404j.js); a key that starts, ends or completes a chord goes no
+    /// further (fixtures/terminal/key-chords-120x40.json). A paste ends a waiting chord.
+    fn bind(&mut self, input: Input, now: Instant) -> Option<Input> {
+        // A chord's window is measured between the console's reads of its keys.
+        let read = self.composer.key_read.take().unwrap_or(now);
+        let Input::Key(key) = input else {
+            self.composer.cancel_chord();
+            return Some(input);
+        };
+        let Some(decoded) = key.decoded() else {
+            return Some(input);
+        };
+        // A key with no key of its own reaches no handler.
+        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key));
+        let focused = self.focused_contexts();
+        match self.composer.bind(&focused, decoded, read) {
+            Resolved::Started | Resolved::Cancelled => None,
+            Resolved::Unbound => pass(key),
+            Resolved::Action { action, chord } => match self.run_action(action, now) {
+                Ran::Done => None,
+                Ran::Key(bound) => pass(bound),
+                Ran::Nothing if chord => None,
+                Ran::Nothing => pass(key),
+            },
+        }
+    }
+
+    /// The effect of `action`: the handler of the key it is run as, or its own.
+    fn run_action(&mut self, action: &str, now: Instant) -> Ran {
+        Ran::Key(match action {
+            // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
+            // with a draft waiting, the Turn keeps its prompt and shows its interruption row
+            // (fixtures/terminal/ctrlc-during-turn-120x40.json). Otherwise, and as the second
+            // press after one that armed the exit (a dialog's), the double press.
+            "app:interrupt"
+                if self.conversation.turn_running()
+                    && self.export.is_none()
+                    && !self.conversation.modal()
+                    && !self.composer.exit_armed(now) =>
+            {
+                if !self.composer.draft().is_empty() {
+                    self.conversation.keep_prompt_on_stop();
+                }
+                Key::Esc
+            }
+            "app:interrupt" => Key::CtrlC,
+            "app:exit" => Key::CtrlD,
+            "app:toggleTranscript" => Key::CtrlO,
+            "chat:cancel" | "autocomplete:dismiss" => Key::Esc,
+            "chat:cycleMode" => Key::BackTab,
+            "chat:submit" => Key::Enter,
+            "chat:sendNow" => Key::SendNow,
+            "chat:newline" => Key::Newline,
+            "chat:externalEditor" => Key::CtrlG,
+            "history:previous" | "autocomplete:previous" => Key::Up,
+            "history:next" | "autocomplete:next" => Key::Down,
+            "autocomplete:accept" => Key::Tab,
+            "task:background" => Key::CtrlB,
+            // The picker /model opens (fixtures/terminal/composer-model-key-120x40.json).
+            "chat:modelPicker" => {
+                if self.queue.is_empty()
+                    && !self.checking_skills()
+                    && !self.conversation.operation_pending()
+                {
+                    self.conversation.open_model_picker_by_key();
+                }
+                return Ran::Done;
+            }
+            // With nothing in the background, a notice for 2 s (chunk-7efwbsvy.js,
+            // fixtures/terminal/key-chords-120x40.json). Stopping background work is not built.
+            "chat:killAgents" => {
+                if !self.conversation.background_work() {
+                    self.composer.post_key_notice(
+                        "No background agents running",
+                        now,
+                        std::time::Duration::from_secs(2),
+                    );
+                }
+                return Ran::Done;
+            }
+            _ => return Ran::Nothing,
+        })
     }
 
     pub(super) fn sync_effort_levels(&mut self) {
@@ -1112,6 +1229,7 @@ impl Shell<'_> {
             }
         }
         let earlier = console.before_prompt().then_some(console.input_frame);
+        self.composer.key_read = Some(console.last_read);
         let at = if input == Input::Key(Key::CtrlC) {
             console.last_read
         } else {
