@@ -1547,24 +1547,43 @@ fn text_content(content: &Value) -> Option<&str> {
 /// The prompts of the Turns that user records written at once run: the first record's as soon
 /// as it is read, then, as every later record is queued while that Turn runs, theirs joined with
 /// LF, as written, into one more Turn, as the comparator joins a batch of queued prompts
-/// (chunk-7pst6nva.js). The joined Turn's content is its joined text.
-pub fn turns(prompts: Vec<Prompt>) -> Vec<Prompt> {
-    let mut prompts = prompts.into_iter();
-    let first = prompts.next();
-    let queued: Vec<Prompt> = prompts.collect();
-    let joined = |queued: Vec<Prompt>| {
-        let records = queued.iter().all(|prompt| prompt.content.is_some());
-        let texts: Vec<String> = queued.into_iter().map(|prompt| prompt.text).collect();
-        let text = texts.join("\n");
-        Prompt {
-            content: records.then(|| Value::String(text.clone())),
-            text,
-        }
+/// (chunk-7pst6nva.js).
+pub fn turns(mut prompts: Vec<Prompt>) -> Vec<Prompt> {
+    if prompts.len() <= 2 {
+        return prompts;
+    }
+    let queued = prompts.split_off(1);
+    let texts: Vec<&str> = queued.iter().map(|prompt| prompt.text.as_str()).collect();
+    let text = texts.join("\n");
+    let content = if queued.iter().any(|p| p.content.is_none()) {
+        None
+    } else if queued
+        .iter()
+        .any(|p| matches!(p.content, Some(Value::Array(_))))
+    {
+        Some(replay_blocks(&queued))
+    } else {
+        Some(Value::String(text.clone()))
     };
-    first
-        .into_iter()
-        .chain((!queued.is_empty()).then(|| joined(queued)))
-        .collect()
+    prompts.push(Prompt { text, content });
+    prompts
+}
+
+/// When any queued message uses blocks, each prompt contributes one text block.
+/// The separator belongs to the preceding block (chunk-apeq4vjx.js, KRa).
+fn replay_blocks(queued: &[Prompt]) -> Value {
+    let mut blocks = Vec::with_capacity(queued.len());
+    for (index, prompt) in queued.iter().enumerate() {
+        let mut block = match &prompt.content {
+            Some(Value::Array(blocks)) => blocks[0].clone(),
+            _ => json!({"type":"text","text":prompt.text}),
+        };
+        if index + 1 < queued.len() {
+            block["text"] = Value::String(format!("{}\n", prompt.text));
+        }
+        blocks.push(block);
+    }
+    Value::Array(blocks)
 }
 
 /// The comparator's message for a line that is not JSON: the type the line names, or `unknown`,

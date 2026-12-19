@@ -2695,6 +2695,37 @@ fn replay_user_messages_writes_each_turns_user_record_after_its_init() {
     }
 }
 
+/// A queued block stays a block. Mixed batches put LF at the end of each preceding
+/// text block (2.1.337, chunk-7pst6nva.js OC and chunk-apeq4vjx.js KRa).
+#[test]
+fn replay_user_messages_keeps_queued_text_blocks() {
+    let fixture = common::fixture("print/replay-user-messages.json");
+    let argv = fixture["expected"]["runs"][0]["argv"].strings();
+    let first = r#"{"type":"user","message":{"role":"user","content":"First"}}"#;
+    let block =
+        r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Next"}]}}"#;
+    let mut replays = Vec::new();
+    for tail in [block.to_owned(), format!("{block}\n{first}")] {
+        let run = Run::new(
+            &argv,
+            &format!("{first}\n{tail}\n"),
+            &["--reply", "ok", "--target-model", MODEL],
+            &[],
+        );
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
+        let records = run.records();
+        let second = records.iter().filter(|r| r["type"].str() == "user").nth(1);
+        replays.push(second.unwrap()["message"]["content"].clone());
+    }
+    assert_eq!(
+        replays,
+        [
+            Json::parse(r#"[{"type":"text","text":"Next"}]"#),
+            Json::parse(r#"[{"type":"text","text":"Next\n"},{"type":"text","text":"First"}]"#),
+        ]
+    );
+}
+
 /// The text of the last user message of a request body.
 fn last_user_text(body: &Json) -> String {
     let message = (body["messages"].array().iter())
