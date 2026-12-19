@@ -1319,6 +1319,88 @@ fn timeout_trap() {
     timeout(true)
 }
 
+/// The bounds case `name` with the hook body `body` and the timeout key `timeout`: the
+/// records between the PreToolUse hook_started and hook_response, which closes them as
+/// recorded (exit_code 1, outcome cancelled).
+fn heartbeats(name: &str, body: &str, timeout: Option<u64>) -> Vec<Value> {
+    let fixture: Value = serde_json::from_str(BOUNDS).unwrap();
+    let case = fixture["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == name)
+        .unwrap();
+    assert_eq!(case["timeoutKey"].as_u64(), timeout);
+    let dirs = FreshDirs::new();
+    let mut settings = config(&dirs, body);
+    if let Some(timeout) = timeout {
+        settings["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] = json!(timeout);
+    }
+    let replay = run(&dirs, &settings, ALLOWED);
+    replay.check(&mkdir(), ID, false);
+    let records = &replay.records;
+    assert_eq!(records[2]["subtype"], "hook_started");
+    let end = records
+        .iter()
+        .position(|record| record["subtype"] == "hook_response")
+        .unwrap();
+    pair(
+        &[records[2].clone(), records[end].clone()],
+        "PreToolUse",
+        "",
+        "",
+        1,
+        "cancelled",
+    );
+    assert_eq!(records[end + 1]["tag"], "hook_no_verdict");
+    records[3..end].to_vec()
+}
+
+#[test]
+#[ignore = "real-time replay of the ten-minute default hook timeout"]
+fn default_timeout_heartbeats() {
+    // cases[0].expect.records: 20 tool_progress records, 30 s apart, then the cancellation.
+    let between = heartbeats(
+        "default timeout: no timeout key, the hook sleeps 660 s",
+        "sleep 660",
+        None,
+    );
+    assert_eq!(between.len(), 20);
+    for (i, record) in between.iter().enumerate() {
+        assert_eq!(
+            keys(record),
+            [
+                "type",
+                "tool_use_id",
+                "tool_name",
+                "parent_tool_use_id",
+                "elapsed_time_seconds",
+                "heartbeat",
+                "uuid",
+                "session_id",
+                "written_at"
+            ]
+        );
+        let mut expected = json!({"type":"tool_progress",
+            "tool_use_id":format!("hook-PreToolUse-{ID}-heartbeat-0"),
+            "tool_name":"PreToolUse","parent_tool_use_id":ID,
+            "elapsed_time_seconds":30 * (i + 1),"heartbeat":true});
+        assert_eq!(record["uuid"].as_str().unwrap().len(), 36);
+        assert!(record["written_at"].as_str().unwrap().ends_with('Z'));
+        for key in ["uuid", "session_id", "written_at"] {
+            expected[key] = record[key].clone();
+        }
+        assert_eq!(record.to_string(), expected.to_string());
+    }
+}
+
+#[test]
+fn short_timeout_writes_no_heartbeat() {
+    // cases[1].expect.records: as the default-timeout case without tool_progress records.
+    let between = heartbeats("timeout 2, the hook sleeps 8 s", "sleep 8", Some(2));
+    assert_eq!(between, Vec::<Value>::new());
+}
+
 fn large(n: usize, err: bool) {
     let dirs = FreshDirs::new();
     let redirect = if err { " >&2\nexit 2" } else { "" };

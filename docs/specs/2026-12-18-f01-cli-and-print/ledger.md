@@ -31,7 +31,7 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R23 | partial | `apps/cli/tests/stream_json.rs::stream_json_input_runs_two_user_records_one_after_the_other; apps/cli/tests/stream_json.rs::stream_json_input_joins_the_records_queued_behind_the_first; apps/cli/tests/stream_json.rs::stream_json_input_with_a_malformed_line_sends_nothing; apps/cli/tests/stream_json.rs::a_malformed_line_names_the_type_the_comparators_pattern_finds` gap: `tests/fixtures/print/stream-json-input-batching.json` is compared by no test | f01-cli-and-print/08 |
 | R24 | measured | `tests/fixtures/print/stream-json-partial-messages.json; tests/fixtures/print/stream-json-partial-interrupt.json; tests/fixtures/print/stream-json-partial-thinking-and-tool.json` gap: Ryuzi refuses `--include-partial-messages` and writes no `stream_event` record | f01-cli-and-print/10 |
 | R25 | unmeasured | gap: the stream-json fixtures list `--replay-user-messages` as not covered; Ryuzi shows the option in help only | f01-cli-and-print/11 |
-| R26 | partial | `apps/cli/tests/print/hooks.rs::print_hook_marker_with_and_without_option` gap: Ryuzi writes no `system/stop_hook_summary` record | f01-cli-and-print/13 |
+| R26 | delivered | `apps/cli/tests/print/hooks.rs::print_hook_marker_with_and_without_option; apps/cli/tests/print/stop.rs::stop_hook_stream_records_match_the_recording` | f01-cli-and-print/13 |
 | R27 | unmeasured | gap: no fixture records `--forward-subagent-text`; Ryuzi shows the option in help only | f01-cli-and-print/12 |
 | R28 | delivered | `apps/cli/tests/stream_json.rs::system_init_keeps_every_key_with_ryuzis_values` | — |
 | R29 | partial | `apps/cli/tests/stream_json.rs::openai_stream_json_output_reports_a_retry_and_the_assistant_request_id` gap: Ryuzi writes no `system/api_error` record | f01-cli-and-print/14 |
@@ -44,7 +44,7 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R36 | unmeasured | gap: no stream-json fixture records these records; Ryuzi writes `turn_duration` to the Session journal only, not to stream-json | f01-cli-and-print/20 |
 | R37 | unmeasured | gap: no stream-json fixture records these records; Ryuzi writes `local_command` to the Session journal only, not to stream-json | f01-cli-and-print/21 |
 | R38 | unmeasured | gap: no fixture records these records, and Ryuzi writes none of them | f01-cli-and-print/22 |
-| R40 | measured | `tests/fixtures/extensions/pretooluse-hook-bounds-and-json-print.json` gap: Ryuzi writes a `tool_progress` record for a hook's heartbeat only, and no test compares it with the fixture | f01-cli-and-print/13 |
+| R40 | delivered | `apps/cli/tests/print/pre_tool.rs::default_timeout_heartbeats; apps/cli/tests/print/pre_tool.rs::short_timeout_writes_no_heartbeat` | f01-cli-and-print/13 |
 | R41 | unmeasured | gap: no fixture records a `rate_limit_event` record, and Ryuzi writes none | f01-cli-and-print/14 |
 | R43 | unmeasured | gap: no fixture records these records, and Ryuzi writes none | f01-cli-and-print/23 |
 | R44 | unmeasured | gap: no fixture records these records, and Ryuzi writes none | f01-cli-and-print/23 |
