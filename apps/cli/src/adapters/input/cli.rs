@@ -141,6 +141,11 @@ pub struct PrintOptions {
     /// Whether the prompts are user records on stdin (`--input-format stream-json`).
     pub records: bool,
     pub include_hook_events: bool,
+    /// `--include-partial-messages`: a stream_event record for each event of a reply's stream.
+    pub include_partial_messages: bool,
+    /// `--forward-subagent-text`: stream-json writes a foreground sub-agent's text and thinking
+    /// blocks as records with parent_tool_use_id.
+    pub forward_subagent_text: bool,
     pub verbose: bool,
     /// `--dangerously-skip-permissions` (`--yolo`), `--permission-mode`, `--allowedTools` and
     /// `--disallowedTools`, and the `--add-dir` directories, as given.
@@ -464,6 +469,10 @@ fn unknown_option(option: &str) -> UsageError {
 /// `--input-format stream-json` without `--output-format stream-json`, refused at start-up.
 const STREAM_JSON_INPUT: &str =
     "Error: --input-format=stream-json requires output-format=stream-json.";
+/// `--include-partial-messages` with another output format, refused at start-up after the
+/// input-format check (fixtures/print/partial-messages-outside-stream-json.json).
+const PARTIAL_MESSAGES_NEED_STREAM_JSON: &str =
+    "Error: --include-partial-messages requires --print and --output-format=stream-json.";
 
 /// A fresh or reopened Session, with an optional Model before or after the Session option.
 fn interactive_session(args: &[&str]) -> Option<(Reopen, Option<String>)> {
@@ -693,7 +702,9 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut models = vec![];
     let mut account = None;
     let mut verbose = false;
+    let mut forward_subagent_text = false;
     let mut include_hook_events = false;
+    let mut include_partial_messages = false;
     let mut permissions = Launch::default();
     let mut system = SystemPrompt::default();
     let mut reopens = vec![];
@@ -861,6 +872,14 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 include_hook_events = true;
                 continue;
             }
+            "--include-partial-messages" => {
+                include_partial_messages = true;
+                continue;
+            }
+            "--forward-subagent-text" => {
+                forward_subagent_text = true;
+                continue;
+            }
             "--disable-slash-commands" => {
                 slash_commands = false;
                 continue;
@@ -982,6 +1001,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let output = match output {
         "stream-json" => OutputFormat::StreamJson,
         _ if records => return refused(STREAM_JSON_INPUT),
+        _ if include_partial_messages => return refused(PARTIAL_MESSAGES_NEED_STREAM_JSON),
         "text" if !verbose => OutputFormat::Text,
         "json" if !verbose => OutputFormat::Json,
         _ => return Ok(Invocation::Unsupported),
@@ -995,6 +1015,8 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         output,
         records,
         include_hook_events,
+        include_partial_messages,
+        forward_subagent_text,
         verbose,
         permissions,
         system,

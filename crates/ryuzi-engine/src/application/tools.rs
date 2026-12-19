@@ -4328,6 +4328,9 @@ mod tests {
                     Step::Running(_) => "run".to_owned(),
                     Step::Answered(..) => "answered".to_owned(),
                     Step::Loaded(..) => "loaded".to_owned(),
+                    Step::AgentStarted(_) | Step::AgentAnswered(..) => {
+                        unreachable!("no sub-agent")
+                    }
                     Step::Stopped(_) => "stopped".to_owned(),
                     Step::Began(_) => "began".to_owned(),
                     Step::Ended(_) => "ended".to_owned(),

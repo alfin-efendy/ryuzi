@@ -9,7 +9,9 @@ use serde_json::{json, Map, Value};
 use crate::application::chat::Delta;
 use crate::application::tools::{kept, ToolSpec};
 use crate::domain::action::{Content, ToolUse};
-use crate::domain::turn::{Block, Connection, Event, Part, Reply, Timeline, TurnError, Usage};
+use crate::domain::turn::{
+    Block, Connection, Event, Part, Reply, Streamed, Timeline, TurnError, Usage,
+};
 
 /// The reply of a request sent without streaming: one JSON message, whose text blocks are reported
 /// to `delta` and `event` as completed blocks. A body cut before its end is a cut connection.
@@ -245,8 +247,9 @@ impl Stream {
     }
 
     /// Applies one event's data, reports a text part or a text block's end to `delta` and a block's
-    /// start, a thinking or signature delta or a completed text or thinking block to `report`;
-    /// `Ok(true)` once the message has stopped.
+    /// start, a thinking or signature delta or a completed text or thinking block to `report`,
+    /// and then the event itself, if it is one of the six a reply's stream is made of (pings and
+    /// errors are not); `Ok(true)` once the message has stopped.
     pub(super) fn apply(
         &mut self,
         data: &str,
@@ -257,6 +260,29 @@ impl Stream {
         self.first_event.get_or_insert(now);
         let event: Value = serde_json::from_str(data)
             .map_err(|error| failed(format!("unreadable reply event: {error}")))?;
+        let applied = self.apply_event(&event, now, delta, report)?;
+        if let Some(
+            "message_start"
+            | "content_block_start"
+            | "content_block_delta"
+            | "content_block_stop"
+            | "message_delta"
+            | "message_stop",
+        ) = event["type"].as_str()
+        {
+            let after = now.saturating_duration_since(self.sent);
+            report(Event::Streamed(Box::new(Streamed { event, after })));
+        }
+        Ok(applied)
+    }
+
+    fn apply_event(
+        &mut self,
+        event: &Value,
+        now: Instant,
+        delta: &mut dyn FnMut(Delta),
+        report: &mut dyn FnMut(Event),
+    ) -> Result<bool, TurnError> {
         let kind = event["type"].as_str();
         if let Some("content_block_start" | "content_block_delta" | "content_block_stop") = kind {
             self.stop_reason_last = false;
@@ -949,6 +975,8 @@ mod tests {
             })
         })
         .unwrap();
+        // The events themselves are reported as well (`each_stream_event_is_reported_as_sent`).
+        events.retain(|event| !matches!(event, Event::Streamed(_)));
         let thinking = |text: &str, estimated_tokens| Event::Thinking {
             text: text.to_owned(),
             estimated_tokens,
@@ -1002,6 +1030,52 @@ mod tests {
         .unwrap();
         let reply = stream.finish("m").unwrap();
         assert!(matches!(&reply.content[1], Content::ToolUse(used) if *used == call));
+    }
+
+    /// Each event of the six kinds a reply's stream is made of is reported as the Provider sent
+    /// it, its members in their order, after what its own handling reports: a completed block
+    /// before its content_block_stop. A ping is not.
+    #[test]
+    fn each_stream_event_is_reported_as_sent() {
+        let sent = [
+            r#"{"type":"message_start","message":{"id":"msg","usage":{"output_tokens":1,"input_tokens":2}}}"#,
+            r#"{"type":"ping"}"#,
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"a"}}"#,
+            r#"{"type":"content_block_stop","index":0}"#,
+            r#"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":3}}"#,
+            r#"{"type":"message_stop"}"#,
+        ];
+        let wire: String = sent
+            .iter()
+            .map(|data| format!("data: {data}\n\n"))
+            .collect();
+        let mut reported = Vec::new();
+        let mut stream = Stream::new(Instant::now(), "m", None);
+        read_events(Box::new(std::io::Cursor::new(wire)), |data| {
+            stream.apply(data, &mut |_| {}, &mut |event| {
+                reported.push(match event {
+                    Event::Streamed(streamed) => streamed.event.to_string(),
+                    Event::BlockStart => "block start".to_owned(),
+                    Event::Block(_) => "block".to_owned(),
+                    other => panic!("{other:?}"),
+                })
+            })
+        })
+        .unwrap();
+        assert_eq!(
+            reported,
+            [
+                sent[0],
+                "block start",
+                sent[2],
+                sent[3],
+                "block",
+                sent[4],
+                sent[5],
+                sent[6]
+            ]
+        );
     }
 
     /// A thinking block, then a text block: each is reported as it stops, with the message's ID

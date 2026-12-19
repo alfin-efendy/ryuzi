@@ -1338,6 +1338,44 @@ fn temporary_root_case(fixture: &Json, case: &Json) {
     }
 }
 
+/// Test infrastructure: the profile of one print run can still hold the Session's lock file
+/// `{sessionId}.lock` beside its journal (crates/ryuzi-engine/src/adapters/output/journal.rs).
+/// Setting the journal aside sets its lock file aside with it, in `config` and in home's
+/// `.ryuzi/`, and leaves no entry over.
+#[test]
+fn without_journal_sets_the_lock_file_aside_with_the_journal() {
+    let session = "0b5e2a1c-7d4f-4e8a-9c3b-1f2e3d4c5b6a";
+    for prefix in ["", ".ryuzi/"] {
+        let mut entries = vec![
+            format!("{prefix}projects/"),
+            format!("{prefix}projects/D--work-app/"),
+            format!("{prefix}projects/D--work-app/{session}.jsonl"),
+            format!("{prefix}projects/D--work-app/{session}.lock"),
+        ];
+        if !prefix.is_empty() {
+            entries.insert(0, prefix.to_string());
+        }
+        assert!(
+            common::without_journal(&entries, prefix).is_empty(),
+            "{prefix:?}"
+        );
+    }
+}
+
+/// Test infrastructure: only the lock file of the journal's own Session is set aside with it.
+#[test]
+#[should_panic(expected = "not the journal of one Session")]
+fn without_journal_keeps_rejecting_another_sessions_lock_file() {
+    let entries = [
+        "projects/",
+        "projects/D--work-app/",
+        "projects/D--work-app/0b5e2a1c-7d4f-4e8a-9c3b-1f2e3d4c5b6a.jsonl",
+        "projects/D--work-app/9f8e7d6c-5b4a-4321-8fed-cba987654321.lock",
+    ]
+    .map(String::from);
+    common::without_journal(&entries, "");
+}
+
 /// Test infrastructure (`test-root-drive-root.json`): the root every test's fresh directories
 /// are made in is never a drive root, as `Scratch` in the profile adapter's unit tests requires.
 /// Creating a drive root that exists writes nothing.
@@ -2107,6 +2145,37 @@ fn print_invalid_formats_are_rejected_while_parsing() {
     }
 }
 
+/// `--include-partial-messages` with text output, json output, or text output and `--verbose`
+/// (`print/partial-messages-outside-stream-json.json`, evidence
+/// bf089c80-2397-401c-a5b3-9c9e77a5787d): the comparator's refusal on stderr, exit 1, no request
+/// and no entry; with `--input-format stream-json` the input-format refusal comes first.
+#[test]
+fn partial_messages_outside_stream_json_are_refused_as_recorded() {
+    let fixture = common::fixture("print/partial-messages-outside-stream-json.json");
+    let runs = [(&fixture, "text")].into_iter().chain(
+        fixture["variants"]
+            .array()
+            .iter()
+            .map(|variant| (variant, variant["variant"].str())),
+    );
+    for (case, name) in runs {
+        let expected = &case["expected"];
+        let run = Run::print(case, Some("claude-opus-5-5"));
+
+        assert_eq!(run.stderr(), expected["stderrUtf8"].str(), "{name}");
+        assert_ne!(run.stderr(), "ryuzi: unsupported invocation\n", "{name}");
+        assert_eq!(
+            run.output.status.code().map(i64::from),
+            Some(expected["exitCode"].integer()),
+            "{name}"
+        );
+        assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{name}");
+        assert_eq!(expected["providerRequests"].integer(), 0, "{name}");
+        run.assert_no_request();
+        run.assert_entries(&fixture["expected"]);
+    }
+}
+
 /// Print invocations beside the cleared entries that stay uncleared (uncleared-boundaries.json):
 /// verbose text and JSON, unimplemented options, two different output formats, a repeated input
 /// format, `--option=value`, the `--` separator, two prompt arguments, a prompt spelled like a
@@ -2146,15 +2215,13 @@ fn print_boundaries_stay_non_successful_without_a_request() {
     // tests/stream_json.rs covers the aliases and orders from print-long-name-and-repeat.json,
     // option-orders-and-repeats.json, stream-json-two-deltas.json and input-and-value-errors.json.
     let stream = &["-p", output, "stream-json", "--verbose"][..];
-    let partial = [stream, &["--include-partial-messages"]].concat();
     let safe = [stream, &["--safe-mode"]].concat();
     let mixed = [stream, &[output, "json"]].concat();
     let repeated = [stream, &[input, "text", input, "text"]].concat();
-    let lists: [(&[&str], &str); 16] = [
+    let lists: [(&[&str], &str); 15] = [
         (&["-p", "--verbose"], line),
         (&["-p", output, "text", "--verbose"], line),
         (&["-p", output, "json", "--verbose"], line),
-        (&partial, line),
         (&safe, line),
         (&mixed, line),
         (&repeated, line),

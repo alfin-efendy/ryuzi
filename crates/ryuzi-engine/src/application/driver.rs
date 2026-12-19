@@ -65,6 +65,15 @@ pub enum Event {
     AccountRefused(String, Sender<()>),
     /// A sub-agent's reply of the Turn: its text and its blocks.
     AgentReply(String, Vec<Content>),
+    /// A foreground sub-agent's conversation starts with its prompt; what its stream reports
+    /// and its answered calls follow, until the Agent call's own Answered, for print mode's
+    /// records (fixtures/print/forward-subagent-text.json).
+    AgentStarted(tools::agent::Subagent),
+    /// What the running foreground sub-agent's stream reported as it arrived.
+    AgentPart(Part),
+    /// A call of the running foreground sub-agent was answered, as [`Event::Answered`]'s
+    /// `called` holds it.
+    AgentAnswered(Box<Called>, Report),
     /// A call needs approval; the answer goes back on the sender.
     Ask(ToolUse, Question, Sender<Answer>),
     /// AskUserQuestion's questions; the answer goes back on the sender.
@@ -1338,6 +1347,8 @@ fn run<E: Effects>(
                                     if metered && matches!(part, Part::FollowUp(_)) {
                                         helper_error = Some(pricing::UNMETERED_FOLLOW_UP.into());
                                         ended.set();
+                                    } else if agent.is_some() && !apart {
+                                        let _ = send.send(Event::AgentPart(part));
                                     }
                                 },
                                 &ended,
@@ -1456,6 +1467,15 @@ fn run<E: Effects>(
                             }),
                         },
                         Step::Loaded(id, files) => Event::Loaded(id.to_owned(), files.to_vec()),
+                        Step::AgentStarted(started) => Event::AgentStarted(started.clone()),
+                        Step::AgentAnswered(call, result, report) => Event::AgentAnswered(
+                            Box::new(Called {
+                                call: call.clone(),
+                                result: result.clone(),
+                                meta,
+                            }),
+                            report.clone(),
+                        ),
                         Step::Stopped(stopped) => Event::Stopped(stopped.clone()),
                         // Only under print mode's entrypoint: the shell takes up no end within a
                         // Turn and tells no start.
