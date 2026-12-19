@@ -1761,9 +1761,13 @@ fn system(mut record: Value, session: &str) {
 /// Writes the user record of a `text` the run itself adds inside a Turn, as the comparator marks
 /// it: synthetic (ADR 0039). Only stream-json output has records.
 fn synthetic(output: cli::OutputFormat, session: &str, text: &str) {
-    if output != cli::OutputFormat::StreamJson {
-        return;
+    if output == cli::OutputFormat::StreamJson {
+        write_synthetic(session, text, &uuid_v4(), &now());
     }
+}
+
+/// Writes a synthetic user record of `text` (ADR 0039).
+fn write_synthetic(session: &str, text: &str, uuid: &str, timestamp: &str) {
     let content = object(&[("type", string("text")), ("text", string(text))]);
     let message = object(&[
         ("role", string("user")),
@@ -1774,8 +1778,8 @@ fn synthetic(output: cli::OutputFormat, session: &str, text: &str) {
         ("message", message),
         ("parent_tool_use_id", "null".to_owned()),
         ("session_id", string(session)),
-        ("uuid", string(&uuid_v4())),
-        ("timestamp", string(&now())),
+        ("uuid", string(uuid)),
+        ("timestamp", string(timestamp)),
         ("isSynthetic", "true".to_owned()),
     ]));
 }
@@ -1996,7 +2000,11 @@ pub(super) fn compaction_started(session: &str) {
     ]));
 }
 
+/// After a successful compaction, the boundary is followed by the summary as a synthetic user
+/// record, with the UUID of the journal entry that holds it, stamped before the boundary
+/// (fixtures/print/stream-json-compact-summary.json).
 pub(super) fn compaction_finished(session: &str, result: Result<CompactionBoundary, String>) {
+    let saved = now();
     let mut status = vec![
         ("type", string("system")),
         ("subtype", string("status")),
@@ -2048,10 +2056,11 @@ pub(super) fn compaction_finished(session: &str, result: Result<CompactionBounda
                 ]),
             ));
         }
+        let uuid = boundary.uuid.unwrap_or_else(uuid_v4);
         let mut members = vec![
             ("type", string("system")),
             ("subtype", string("compact_boundary")),
-            ("uuid", string(&boundary.uuid.unwrap_or_else(uuid_v4))),
+            ("uuid", string(&uuid)),
             ("compact_metadata", object(&compact_metadata)),
         ];
         if let Some(parent) = boundary.logical_parent_uuid {
@@ -2062,6 +2071,9 @@ pub(super) fn compaction_finished(session: &str, result: Result<CompactionBounda
             ("written_at", string(&now())),
         ]);
         write(&object(&members));
+        if let Some(summary) = boundary.summary {
+            write_synthetic(session, &summary, &uuid, &saved);
+        }
     }
 }
 

@@ -86,6 +86,9 @@ pub struct CompactionBoundary {
     pub uuid: Option<String>,
     pub logical_parent_uuid: Option<String>,
     pub preserved_uuids: Vec<String>,
+    /// The summary that replaced the conversation, as the next request sends it; print mode
+    /// writes it as the user record after the boundary.
+    pub summary: Option<String>,
 }
 
 impl CompactionBoundary {
@@ -100,6 +103,7 @@ impl CompactionBoundary {
             uuid,
             logical_parent_uuid,
             preserved_uuids: Vec::new(),
+            summary: None,
         }
     }
 }

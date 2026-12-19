@@ -325,8 +325,10 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                                 MessageDetail::Compaction(metadata),
                             )
                             .map_err(record_failure)?;
+                        let mut boundary = recorder.compaction_boundary(metadata);
+                        boundary.summary = Some(text.clone());
                         self.session.chat.compact(text);
-                        result = Ok(recorder.compaction_boundary(metadata));
+                        result = Ok(boundary);
                     }
                 }
                 Err(error) => result = Err(failure::reason(&error).into_owned()),

@@ -1340,10 +1340,11 @@ fn run<E: Effects>(
                                             0,
                                         );
                                         save_compaction(summary.clone(), metadata)?;
-                                        let record = journal.as_ref().map_or_else(
+                                        let mut record = journal.as_ref().map_or_else(
                                             || CompactionBoundary::new(metadata, None),
                                             |journal| lock(journal).compaction_boundary(metadata),
                                         );
+                                        record.summary = Some(summary.clone());
                                         let _ = send.send(Event::CompactionFinished(Ok(record)));
                                         outgoing.reset_after_compaction();
                                         let mut next = wire.to_vec();

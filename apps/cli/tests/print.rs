@@ -4657,6 +4657,298 @@ fn auto_compact_print_after_tool_result() {
     }
 }
 
+/// fixtures/print/stream-json-compact-summary.json, case success: a compaction after a tool
+/// result writes one summary `user` record right after its boundary, before the next reply.
+#[test]
+fn auto_compact_print_writes_the_summary_after_the_boundary() {
+    compact_summary("success");
+}
+
+/// The same fixture, case failure: every summary request refused, no boundary and no summary.
+#[test]
+fn auto_compact_print_writes_no_summary_when_the_summary_fails() {
+    compact_summary("failure");
+}
+
+/// The same fixture, case below: the same Turn below the threshold, no summary.
+#[test]
+fn auto_compact_print_writes_no_summary_below_the_threshold() {
+    compact_summary("below");
+}
+
+/// The same fixture, case start: a compaction before the Turn's first request writes its
+/// summary after the boundary too.
+#[test]
+fn auto_compact_print_writes_the_summary_before_the_turn() {
+    compact_summary("start");
+}
+
+/// Runs one case of fixtures/print/stream-json-compact-summary.json and compares every launch's
+/// exit status, stderr and stdout records, user records included, with the recording. The
+/// summary text is Ryuzi's own Provider prose (ADR 0025, ADR 0079): it is compared by its marker
+/// and by the text the next request carries, not by the reference's wording.
+fn compact_summary(name: &str) {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/print/stream-json-compact-summary.json"
+    ))
+    .unwrap();
+    let case = &fixture["cases"][name];
+    let dirs = FreshDirs::new();
+    std::fs::write(
+        dirs.workspace.join("large.txt"),
+        format!("{}\n", "alpha beta gamma ".repeat(700)),
+    )
+    .unwrap();
+    std::fs::write(dirs.workspace.join("small.txt"), "Second result.").unwrap();
+    let workspace = dirs.workspace.to_str().unwrap().to_owned();
+    let mut args: Vec<String> = Vec::new();
+    for (i, reply) in case["providerQueue"].as_array().unwrap().iter().enumerate() {
+        let reply = reply.as_str().unwrap();
+        let script = if let Some(text) = reply.strip_prefix("text ") {
+            common::mock::text_script(&format!("msg_{i}"), text)
+        } else if let Some(call) = reply.strip_prefix("tool_use ") {
+            let mut parts = call.splitn(3, ' ');
+            let (id, tool, input) = (
+                parts.next().unwrap(),
+                parts.next().unwrap(),
+                parts.next().unwrap(),
+            );
+            let mut input: serde_json::Value = serde_json::from_str(input).unwrap();
+            let path = input["file_path"].as_str().unwrap().replace("{ws}", &workspace);
+            input["file_path"] = path.into();
+            common::mock::tool_use_script(&format!("msg_{id}"), id, tool, &input.to_string())
+        } else {
+            let status = reply.strip_prefix("status ").unwrap();
+            args.extend(["--respond".into(), format!("status:{status}")]);
+            continue;
+        };
+        let path = dirs.harness().join(format!("queue-{i}.sse"));
+        std::fs::write(&path, script).unwrap();
+        args.extend([
+            "--queue-events".into(),
+            path.to_str().unwrap().into(),
+            "--respond".into(),
+            "reply".into(),
+        ]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(dirs.harness(), &args);
+    let launches = case["launches"].as_array().unwrap();
+    let mut last = Vec::new();
+    for (i, launch) in launches.iter().enumerate() {
+        let argv: Vec<&str> = launch["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|arg| arg.as_str().unwrap())
+            .collect();
+        let stdin = match &launch["stdinRepeat"] {
+            serde_json::Value::Null => launch["stdinUtf8"].as_str().unwrap().to_owned(),
+            repeat => repeat["text"]
+                .as_str()
+                .unwrap()
+                .repeat(repeat["times"].as_u64().unwrap() as usize),
+        };
+        let mut command = dirs.command(&argv);
+        command
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", fixture["model"].as_str().unwrap())
+            .env("ANTHROPIC_BASE_URL", mock.base_url());
+        for (key, value) in case["env"].as_object().unwrap() {
+            let key = match key.as_str() {
+                "CLAUDE_CODE_AUTO_COMPACT_WINDOW" => "RYUZI_AUTO_COMPACT_WINDOW",
+                "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE" => "RYUZI_AUTOCOMPACT_PCT_OVERRIDE",
+                key => panic!("unmapped variable {key}"),
+            };
+            command.env(key, value.as_str().unwrap());
+        }
+        let output = feed(&mut command, stdin);
+        let launch_name = format!("{name} launch {}", i + 1);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            launch["stderrUtf8"].as_str().unwrap(),
+            "{launch_name}"
+        );
+        assert_eq!(
+            output.status.code(),
+            launch["exitCode"].as_i64().map(|code| code as i32),
+            "{launch_name}"
+        );
+        let records: Vec<serde_json::Value> = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let kinds: Vec<String> = records.iter().map(compact_summary_kind).collect();
+        let expected: Vec<&str> = launch["stdoutKinds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|kind| kind.as_str().unwrap())
+            .collect();
+        if i + 1 == launches.len() {
+            assert_eq!(kinds, expected, "{launch_name}");
+        } else {
+            // Ticket 15 owns the statuses of the first launch's refused compaction.
+            let shown = |kinds: Vec<&str>| -> Vec<String> {
+                kinds
+                    .into_iter()
+                    .filter(|kind| !kind.starts_with("system/status"))
+                    .map(str::to_owned)
+                    .collect()
+            };
+            assert_eq!(
+                shown(kinds.iter().map(String::as_str).collect()),
+                shown(expected),
+                "{launch_name}"
+            );
+        }
+        // The rewind snapshot and the plan reference stay off stdout
+        // (the fixture's snapshot.stdoutRecordsNamed is empty in every case).
+        assert!(case["snapshot"]["stdoutRecordsNamed"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert!(
+            !kinds.iter().any(|kind| kind.contains("snapshot")
+                || kind.contains("plan")
+                || kind.starts_with("attachment")),
+            "{launch_name}: {kinds:?}"
+        );
+        last = records;
+    }
+    let launch = launches.last().unwrap();
+    let recorded = launch["stdout"].as_array().unwrap();
+    // Every user record: its keys in order, and a tool result stays a tool result.
+    for (record, expected) in last.iter().zip(recorded) {
+        if expected["type"] != "user" {
+            continue;
+        }
+        let keys: Vec<&String> = record.as_object().unwrap().keys().collect();
+        let recorded_keys: Vec<&String> = expected.as_object().unwrap().keys().collect();
+        assert_eq!(keys, recorded_keys, "{name}: {record}");
+        let block = &record["message"]["content"][0];
+        let recorded_block = &expected["message"]["content"][0];
+        assert_eq!(block["type"], recorded_block["type"], "{name}");
+        assert_eq!(block["tool_use_id"], recorded_block["tool_use_id"], "{name}");
+        assert_eq!(record["isSynthetic"], expected["isSynthetic"], "{name}");
+        assert_eq!(record["parent_tool_use_id"], serde_json::Value::Null);
+        assert_eq!(record["session_id"], last[0]["session_id"], "{name}");
+    }
+    let requests = mock.finish();
+    let saved = auto_compact_records(&dirs);
+    // The saved Session after exit holds no rewind snapshot or plan reference in these cases
+    // (the fixture's snapshot.journalEntriesNamed is empty).
+    assert!(case["snapshot"]["journalEntriesNamed"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert!(!saved.iter().any(|entry| {
+        let kind = entry["attachment"]["type"]
+            .as_str()
+            .or(entry["type"].as_str())
+            .unwrap_or_default();
+        (kind.contains("snapshot") && kind != "prompt_snapshot") || kind == "plan_file_reference"
+    }));
+    let Some(boundary_at) = last
+        .iter()
+        .position(|record| record["subtype"] == "compact_boundary")
+    else {
+        assert!(launch["identifiers"].is_null(), "{name}");
+        return;
+    };
+    let boundary = &last[boundary_at];
+    let summary = &last[boundary_at + 1];
+    let recorded_summary = &recorded[boundary_at + 1];
+    assert_eq!(recorded_summary["isSynthetic"], true);
+    // The summary record, member by member, as recorded.
+    assert_eq!(summary["type"], "user");
+    let message_keys: Vec<&String> = summary["message"].as_object().unwrap().keys().collect();
+    assert_eq!(message_keys, ["role", "content"]);
+    assert_eq!(summary["message"]["role"], "user");
+    let content = summary["message"]["content"].as_array().unwrap();
+    assert_eq!(content.len(), 1);
+    let block_keys: Vec<&String> = content[0].as_object().unwrap().keys().collect();
+    assert_eq!(block_keys, ["type", "text"]);
+    assert_eq!(content[0]["type"], "text");
+    let text = content[0]["text"].as_str().unwrap();
+    let marker = launch["summary"]["marker"].as_str().unwrap();
+    assert_eq!(
+        text.matches(marker).count(),
+        launch["summary"]["markerOccurrences"].as_u64().unwrap() as usize
+    );
+    assert_eq!(summary["parent_tool_use_id"], serde_json::Value::Null);
+    assert_eq!(summary["isSynthetic"], true);
+    assert!(summary.get("isReplay").is_none());
+    assert!(summary.get("tool_use_result").is_none());
+    let timestamp = summary["timestamp"].as_str().unwrap();
+    assert_eq!(timestamp.len(), "2026-12-19T15:53:55.979Z".len());
+    assert!(timestamp.ends_with('Z'));
+    // Identifiers across the sequence (the fixture's identifiers).
+    let identifiers = &launch["identifiers"];
+    assert_eq!(identifiers["summaryFollowsBoundary"], true);
+    assert_eq!(identifiers["sessionIdSame"], true);
+    for record in &last {
+        assert_eq!(record["session_id"], last[0]["session_id"], "{name}");
+    }
+    assert_eq!(identifiers["summaryTimestampBeforeBoundaryWrittenAt"], true);
+    assert!(timestamp <= boundary["written_at"].as_str().unwrap());
+    assert_eq!(identifiers["summaryUuidIsAnchor"], true);
+    let metadata = &boundary["compact_metadata"];
+    if !metadata["preserved_segment"].is_null() {
+        assert_eq!(summary["uuid"], metadata["preserved_segment"]["anchor_uuid"]);
+        assert_eq!(
+            summary["uuid"],
+            metadata["preserved_messages"]["anchor_uuid"]
+        );
+    }
+    // The reference saves the summary as its own journal entry with the record's UUID; Ryuzi's
+    // journal keeps it on the boundary entry, so the record carries that entry's UUID.
+    assert_eq!(identifiers["summaryUuidInJournal"], true);
+    let entry = saved
+        .iter()
+        .find(|entry| entry["uuid"] == summary["uuid"])
+        .unwrap();
+    assert_eq!(entry["summary"], text);
+    // The text is what every following request of the Session sends first.
+    let carried: Vec<bool> = requests
+        .iter()
+        .map(|request| {
+            let body: serde_json::Value = serde_json::from_str(request["bodyUtf8"].str()).unwrap();
+            let first = &body["messages"][0]["content"];
+            first == text || first[0]["text"] == text
+        })
+        .collect();
+    let after: Vec<usize> = carried
+        .iter()
+        .enumerate()
+        .filter(|(_, carried)| **carried)
+        .map(|(i, _)| i)
+        .collect();
+    let recorded_after = launch["summary"]["carriedAsFirstBlockOfRequests"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(after.len(), recorded_after, "{name}: {carried:?}");
+    assert_eq!(after.last(), Some(&(requests.len() - 1)), "{name}");
+}
+
+/// A stream-json record as the fixture's stdoutKinds names it.
+fn compact_summary_kind(record: &serde_json::Value) -> String {
+    let mut kind = record["type"].as_str().unwrap().to_owned();
+    if let Some(subtype) = record["subtype"].as_str() {
+        kind = format!("{kind}/{subtype}");
+    }
+    if record["subtype"] == "status" {
+        let status = record["status"]
+            .as_str()
+            .or(record["compact_result"].as_str())
+            .unwrap_or("null");
+        kind = format!("{kind}:{status}");
+    }
+    kind
+}
+
 #[test]
 fn auto_compact_print_exhausts_bad_request_without_charging_failed_usage() {
     auto_compact_print_exhaustion(false);
