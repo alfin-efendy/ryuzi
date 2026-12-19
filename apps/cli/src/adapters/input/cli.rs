@@ -44,6 +44,7 @@ pub enum Invocation {
     Interactive {
         slash_commands: bool,
         model: Option<String>,
+        fallback: Option<String>,
         /// Permission mode, rules and bypass options.
         permissions: Launch,
         system: SystemPrompt,
@@ -319,6 +320,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Ok(Invocation::Interactive {
             slash_commands: true,
             model,
+            fallback: None,
             permissions: Launch::default(),
             system: SystemPrompt::default(),
             reopen,
@@ -335,6 +337,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some(["--disable-slash-commands"]) => Ok(Invocation::Interactive {
             slash_commands: false,
             model: None,
+            fallback: None,
             permissions: Launch::default(),
             system: SystemPrompt::default(),
             reopen: Reopen::New,
@@ -346,6 +349,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             Ok(Invocation::Interactive {
                 slash_commands: true,
                 model: None,
+                fallback: None,
                 permissions: Launch::default(),
                 system: SystemPrompt::default(),
                 reopen: Reopen::New,
@@ -767,14 +771,8 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                     .next()
                     .ok_or(UsageError::MissingValue("--fallback-model <model>"))?;
                 // ADR 0034 covers a single selector. Never send a list as a literal Model ID.
-                if value.trim().is_empty()
-                    || value.starts_with('-')
-                    || value.contains(',')
-                    || value.chars().any(char::is_control)
-                {
-                    return Ok(refuse_option(
-                        "Error: --fallback-model requires one model.".into(),
-                    ));
+                if !single_fallback(value) {
+                    return Ok(refuse_option(FALLBACK_ONE_MODEL.into()));
                 }
                 limits.fallback = Some(value.into());
                 continue;
@@ -794,12 +792,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                             _ => report(format!("Warning: Unknown --effort value '{value}' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max.")),
                         }
                     }
-                    "--betas"
-                        if limits.betas.is_none()
-                            && value
-                                .bytes()
-                                .all(|b| b.is_ascii_alphanumeric() || b"-_,.".contains(&b)) =>
-                    {
+                    "--betas" if limits.betas.is_none() && valid_betas(value) => {
                         limits.betas = Some(value.into())
                     }
                     _ => return Ok(Invocation::Unsupported),
@@ -995,6 +988,23 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     }))
 }
 
+const FALLBACK_ONE_MODEL: &str = "Error: --fallback-model requires one model.";
+
+fn single_fallback(value: &str) -> bool {
+    !value.trim().is_empty()
+        && !value.starts_with('-')
+        && !value.contains(',')
+        && !value.chars().any(char::is_control)
+}
+
+fn valid_betas(value: &str) -> bool {
+    !value.is_empty()
+        && !value.starts_with('-')
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_,.".contains(&b))
+}
+
 /// The values of a variadic `--add-dir`: every following word that is not an option, at least
 /// one.
 fn directories<'a>(
@@ -1097,6 +1107,7 @@ fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, Usage
     Some(Ok(Invocation::Interactive {
         slash_commands: true,
         model: None,
+        fallback: None,
         permissions,
         system: SystemPrompt::default(),
         reopen: Reopen::New,
@@ -1118,13 +1129,21 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     });
     let has_settings = args.contains(&"--settings") || args.contains(&"--managed-settings");
     let has_system = args.iter().any(|arg| SYSTEM_PROMPT_OPTIONS.contains(arg));
-    if (has_mcp || has_settings || has_system)
+    let has_turn_options = args
+        .iter()
+        .any(|arg| matches!(*arg, "--betas" | "--fallback-model"));
+    if (has_mcp || has_settings || has_system || has_turn_options)
         && args.iter().any(|arg| matches!(*arg, "-p" | "--print"))
     {
         return None;
     }
     let bypass = args.iter().any(|arg| BYPASS_OPTIONS.contains(arg));
-    if !has_mcp && !has_system && !bypass && !args.iter().any(|arg| LAUNCH_OPTIONS.contains(arg)) {
+    if !has_mcp
+        && !has_system
+        && !has_turn_options
+        && !bypass
+        && !args.iter().any(|arg| LAUNCH_OPTIONS.contains(arg))
+    {
         return None;
     }
     let mut mcp_config = None;
@@ -1132,7 +1151,10 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let mut permissions = Launch::default();
     let mut system = SystemPrompt::default();
     let mut model = None;
-    let extended = has_mcp || has_system || bypass || args.contains(&"--permission-mode");
+    let mut fallback = None;
+    let mut saw_betas = false;
+    let extended =
+        has_mcp || has_system || has_turn_options || bypass || args.contains(&"--permission-mode");
     let mut slash_commands = true;
     let mut plugin_dirs = Vec::new();
     let mut session_args = Vec::new();
@@ -1184,6 +1206,18 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
                 }
                 Some(_) => refuse(Ok(Invocation::Unsupported)),
             },
+            "--fallback-model" if fallback.is_none() => match words.next() {
+                Some(value) if single_fallback(value) => fallback = Some(value.to_owned()),
+                Some(_) => return Some(shell_refused(FALLBACK_ONE_MODEL)),
+                None => refuse(Err(UsageError::MissingValue("--fallback-model <model>"))),
+            },
+            // The shell accepts the option but never applies its value (R18, D51).
+            "--betas" if !saw_betas => {
+                if !words.next().is_some_and(valid_betas) {
+                    return Some(Ok(Invocation::Unsupported));
+                }
+                saw_betas = true;
+            }
             "--disable-slash-commands" if extended && slash_commands => slash_commands = false,
             "--plugin-dir" if extended => {
                 let dir = words.next_if(|value| !value.is_empty() && !value.starts_with('-'))?;
@@ -1202,6 +1236,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         Ok(reopen) => Ok(Invocation::Interactive {
             slash_commands,
             model,
+            fallback,
             permissions,
             system,
             reopen,
@@ -1584,6 +1619,35 @@ mod tests {
     fn parsed(args: &[&str]) -> Result<Invocation, UsageError> {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         parse(&args)
+    }
+
+    #[test]
+    fn interactive_fallback_and_betas_options_parse_like_print() {
+        for beta in ["context-1m-2025-08-07", "one,two_three.4", "unknown-beta"] {
+            let args = ["--betas", beta, "--fallback-model", "anthropic::backup"];
+            let Ok(Invocation::Interactive { fallback, .. }) = parsed(&args) else {
+                panic!("launch with {beta} did not parse");
+            };
+            assert_eq!(fallback.as_deref(), Some("anthropic::backup"));
+        }
+        for selector in ["", "  ", "one,two", "--model", "one\ntwo"] {
+            assert!(
+                matches!(
+                    parsed(&["--fallback-model", selector]),
+                    Ok(Invocation::ShellRefused { message })
+                        if message == "Error: --fallback-model requires one model."
+                ),
+                "{selector:?}"
+            );
+        }
+        assert!(matches!(
+            parsed(&["--fallback-model"]),
+            Err(UsageError::MissingValue("--fallback-model <model>"))
+        ));
+        assert!(matches!(
+            parsed(&["--betas", "invalid beta"]),
+            Ok(Invocation::Unsupported)
+        ));
     }
 
     #[test]

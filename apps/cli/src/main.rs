@@ -61,6 +61,7 @@ fn main() -> ExitCode {
         Ok(Invocation::Interactive {
             slash_commands,
             model,
+            fallback,
             permissions,
             system,
             reopen,
@@ -162,6 +163,7 @@ fn main() -> ExitCode {
                     key,
                     permissions,
                     system,
+                    fallback,
                     reopen,
                     opened,
                     plugin_dirs,
@@ -377,10 +379,7 @@ fn main() -> ExitCode {
             if matches!(requested, Some("combo" | "opencode-free"))
                 && (options.limits.fallback.is_some() || options.limits.effort.is_some())
             {
-                return cli::refuse(
-                    "Cannot apply --fallback-model or --effort to this route.",
-                    1,
-                );
+                return cli::refuse(selection::FALLBACK_ROUTE, 1);
             }
             (assembled.chat).offer(&assembled.actions.lock().unwrap_or_else(PoisonError::into_inner));
             // The Session goes to the run with its configuration; without one, it ends with the
@@ -462,7 +461,7 @@ fn main() -> ExitCode {
                                     chat,
                                     options.limits.fallback.as_deref(),
                                 ) {
-                                    Ok(model) => model,
+                                    Ok(model) => model.map(|model| model.id),
                                     Err(message) => return cli::refuse(&message, 1),
                                 };
                                 Ok(print::Configured {

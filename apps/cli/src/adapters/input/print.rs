@@ -99,8 +99,8 @@ pub enum Unconfigured {
 }
 
 /// Resolve the explicit fallback against the Active Model (ADR 0036). A different Provider
-/// would need consent, which a headless run cannot give (ADR 0010).
-pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<String>, String> {
+/// would need consent, which a launch option cannot give (ADR 0010).
+pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<ModelRef>, String> {
     let Some(selector) = selector else {
         return Ok(None);
     };
@@ -109,7 +109,7 @@ pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<String>, S
         .map_err(|why| selection::unresolved(&why))?;
     match chat.active() {
         Some(active) if active == &model => Ok(None),
-        Some(active) if active.provider == model.provider => Ok(Some(model.id)),
+        Some(active) if active.provider == model.provider => Ok(Some(model)),
         _ => {
             let name = chat.name(&model.provider).unwrap_or_default().to_owned();
             Err(selection::refused(&Refused::Consent { model, name }))

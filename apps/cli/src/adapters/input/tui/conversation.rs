@@ -185,6 +185,8 @@ pub struct Conversation {
     /// Why the launch's configured Model named no Model, which a prompt is refused with until a
     /// Model is selected (ADR 0036).
     launch_error: Option<String>,
+    /// The launch's resolved fallback stays on its original Provider.
+    fallback: Option<ModelRef>,
     pin: Option<Pin>,
     save: Save,
     detailed: bool,
@@ -1607,6 +1609,7 @@ impl Conversation {
             debug_log: None,
             origin: None,
             launch_error: None,
+            fallback: None,
             pin,
             save,
             detailed: false,
@@ -1673,6 +1676,11 @@ impl Conversation {
 
     pub fn with_effort(mut self, effort: Effort) -> Self {
         self.effort = effort;
+        self
+    }
+
+    pub(super) fn with_fallback(mut self, fallback: Option<ModelRef>) -> Self {
+        self.fallback = fallback;
         self
     }
 

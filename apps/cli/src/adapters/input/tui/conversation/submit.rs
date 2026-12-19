@@ -150,6 +150,7 @@ impl Conversation {
                 let mut running = start(
                     &mut self.turns,
                     outgoing,
+                    self.fallback.as_ref(),
                     Some(submission.draft),
                     (submission.recorded, mode),
                     attached,
@@ -285,6 +286,7 @@ impl Conversation {
         self.running = Some(start(
             &mut self.turns,
             outgoing,
+            self.fallback.as_ref(),
             None,
             (recorded, mode),
             Vec::new(),
@@ -795,6 +797,7 @@ impl Conversation {
 fn start(
     turns: &mut driver::Handle<Box<dyn Effects + Send>>,
     outgoing: Outgoing,
+    fallback: Option<&ModelRef>,
     prompt: Option<Draft>,
     (recorded, mode): (Message, Mode),
     attached: Vec<Attachment>,
@@ -803,8 +806,18 @@ fn start(
     now: Instant,
 ) -> Running {
     let log = Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor)));
+    let fallback = fallback
+        .filter(|model| {
+            !outgoing.is_combo()
+                && outgoing.recipient() == model.provider
+                && outgoing.request.model != model.id
+        })
+        .map(|model| model.id.clone());
     let submitted = turns.submit(driver::Turn {
-        options: driver::Options::default(),
+        options: driver::Options {
+            fallback,
+            ..driver::Options::default()
+        },
         outgoing,
         prompt: prompt.as_ref().map(Draft::request),
         prompt_hooks_ran: false,

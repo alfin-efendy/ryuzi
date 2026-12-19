@@ -15,7 +15,7 @@ use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
 use super::{memory, permissions, quit, resume, terminal, Boot, Ending, EnvironmentKey, Launched};
 use crate::adapters::input::session::{self as sessions, Opener};
-use crate::adapters::input::{cli, combos, selection};
+use crate::adapters::input::{cli, combos, print, selection};
 use crate::adapters::output::assembly::{self as assembly_files, Disk};
 use crate::adapters::output::opencode::OpenCode;
 use crate::adapters::output::{
@@ -606,6 +606,23 @@ pub(super) fn session<P: Profile>(
     chat.set_session_id(&opened.id);
     chat.set_context(assembled.context);
     let selected = assembled.selection.expect("the shell's access selects");
+    let fallback = if launch.fallback.is_some()
+        && (chat.is_combo()
+            || chat
+                .active()
+                .is_some_and(|model| model.provider == OpenCode::ID))
+    {
+        Err(selection::FALLBACK_ROUTE.to_owned())
+    } else {
+        print::fallback(&chat, launch.fallback.as_deref())
+    };
+    let fallback = match fallback {
+        Ok(fallback) => fallback,
+        Err(message) => {
+            terminal::write(&format!("\x1b[H\x1b[J{message}\r\n"))?;
+            return Ok(quit(1));
+        }
+    };
     let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
     let inputs = driver::Inputs {
@@ -613,6 +630,7 @@ pub(super) fn session<P: Profile>(
     };
     let mut conversation = conversation(chat, selected, pin, save)
         .with_session_inputs(inputs)
+        .with_fallback(fallback)
         .with_effort(launch.models.effort)
         .with_actions(assembled.actions, rule_saver(&workspace))
         .with_attach(Box::new(move |prompt| {

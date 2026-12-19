@@ -159,6 +159,7 @@ pub struct Launched {
     pub key: Vec<EnvironmentKey>,
     pub permissions: permission::Launch,
     pub system: SystemOptions,
+    pub fallback: Option<String>,
     pub reopen: cli::Reopen,
     /// Bare `--resume` defers opening until the picker returns a selection.
     /// An unknown ID is reported after workspace trust (tty-resume-unknown-id).

@@ -139,8 +139,8 @@ pub struct Called {
 /// The limits a client gives a Turn at submit, all optional: a budget in US dollars, which the
 /// Session's running total counts against, a turn limit, the most requests of the conversation
 /// the Turn sends, and a fallback Model, which the Turn's first request goes to once when the
-/// Model is overloaded before any content (ADR 0034). A Turn without them runs without limits,
-/// as the shell's do. `destination` is what the debug request hook names as each request's
+/// Model is overloaded before any content (ADR 0034). A Turn without them runs without limits.
+/// `destination` is what the debug request hook names as each request's
 /// destination ([`Environment::request`]); without it, the Model the Turn's request names as
 /// the Turn starts.
 #[derive(Clone, Debug, Default)]
@@ -1581,7 +1581,7 @@ pub fn dispatch_for_test(
 /// request can change Models, and only before any response content (ADR 0034): with `fallback`, a
 /// request that fails as an overloaded Model fails before any content, and that `interrupt` did
 /// not stop, goes once more, to the same Provider with the same account and the `fallback`
-/// Model, which `fell_back` is told; its parts are not reported.
+/// Model, which `fell_back` is told. Its deltas and parts reach the client as usual.
 fn dispatch(
     outgoing: &mut Outgoing,
     messages: &[Message],
@@ -1618,7 +1618,7 @@ fn dispatch(
     if !started.get() && !interrupt.is_set() && matches!(result, Err(TurnError::Overloaded(_))) {
         fell_back(&model);
         outgoing.request.model = model;
-        return outgoing.continue_with(messages, &mut |_| {}, event, interrupt);
+        return outgoing.continue_with(messages, delta, event, interrupt);
     }
     result
 }

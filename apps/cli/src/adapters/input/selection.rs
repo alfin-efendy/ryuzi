@@ -14,6 +14,8 @@ use crate::domain::session::Denied;
 /// (fixtures/print/input-and-value-errors.json).
 pub const NOT_LOGGED_IN: &str = "Not logged in · Please run /login";
 
+pub const FALLBACK_ROUTE: &str = "Cannot apply --fallback-model or --effort to this route.";
+
 /// Why a selection names no Model.
 pub fn unresolved(unresolved: &Unresolved) -> String {
     match unresolved {
