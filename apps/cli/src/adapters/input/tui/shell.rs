@@ -26,7 +26,7 @@ use super::{
 };
 use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
-use crate::adapters::input::session::{self as sessions, Opened, Opener};
+use crate::adapters::input::session::{self as sessions, Opened};
 use crate::adapters::output::{commands, history, process, profile, settings};
 use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
@@ -672,7 +672,7 @@ impl Shell<'_> {
                 match sessions::try_open_in(
                     self.session_data.clone(),
                     &cli::Reopen::Resume(id.clone()),
-                    Opener::Shell,
+                    Entrypoint::Shell,
                     true,
                     &self.workspace,
                     None,
@@ -736,7 +736,7 @@ impl Shell<'_> {
         let opened = sessions::open_in(
             self.session_data.clone(),
             &cli::Reopen::New,
-            Opener::Shell,
+            Entrypoint::Shell,
             true,
             &self.workspace,
             None,
