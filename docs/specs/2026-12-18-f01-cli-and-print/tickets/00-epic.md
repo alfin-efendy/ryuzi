@@ -43,7 +43,7 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 |---|---|---|---|---|---|---|
 | 1 | 01 Delivered before this plan | task | none | XS | low | review |
 | 1 | 02 Parser shapes match their recorded fixtures | story | none | M | low | review |
-| 1 | 03 The help command prints the help of a command | story | none | S | low | review |
+| 1 | 03 The root treats help as a prompt | story | none | S | low | review |
 | 1 | 04 The version line keeps the commit of the build | story | none | M | low | review |
 | 1 | 05 Print input checks and the stdin limit match their fixtures | story | none | S | low | review |
 | 1 | 07 The temporary-root tests pass beside a Session lock file | task | none | XS | low | review |
@@ -56,11 +56,10 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | 1 | 14 Print writes api_error and rate_limit_event records | story | none | M | low | review |
 | 1 | 16 Print writes the model change records | story | none | S | low | review |
 | 1 | 17 Print writes the remaining task records | story | none | M | medium | review |
-| 1 | 18 Print writes the permission decision records | story | none | S | low | review |
-| 1 | 19 Print writes the context change records | story | none | M | low | review |
-| 1 | 20 Print writes the Turn lifecycle records | story | none | M | low | review |
+| 1 | 18 Print reports a denial without an interactive retry notice | story | none | S | low | review |
+| 1 | 19 Print writes the user summary after a successful compaction | story | none | M | medium | review |
 | 1 | 21 Print writes the Session state records | story | none | M | medium | review |
-| 1 | 22 Print writes the extension and peer records | story | none | M | medium | review |
+| 1 | 22 Print reports local plugin startup in stream-json | story | none | M | medium | review |
 | 1 | 23 Print writes the prompt suggestion, summary and host records | story | none | M | low | review |
 | 1 | 24 Print writes debug logs and debug lines on stderr | story | none | M | low | review |
 | 1 | 26 Write the hosted and remote records | story | none | M | low | review |
@@ -68,7 +67,7 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | 2 | 15 Print writes the status and notification records | story | 10 | S | low | review |
 | 2 | 25 The debug command turns on debug logging for the Session | story | 24 | S | low | review |
 
-2 waves; at most 23 tickets to build at the same time.
+2 waves; at most 22 tickets to build at the same time.
 
 ## Coverage
 
@@ -109,7 +108,7 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | R33 | 18 |
 | R34 | 16 |
 | R35 | 19 |
-| R36 | 20 |
+| R36 | nothing |
 | R37 | 21 |
 | R38 | 22 |
 | R39 | 26 |

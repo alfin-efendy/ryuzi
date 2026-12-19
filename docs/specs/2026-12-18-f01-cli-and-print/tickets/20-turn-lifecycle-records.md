@@ -2,7 +2,7 @@
 id: f01-cli-and-print/20
 type: story
 title: "Local print keeps Turn duration and away recaps off stdout"
-status: draft
+status: cancelled
 blocked_by: []
 covers: [R36]
 areas: [stream/turn-records]
@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-There is no new local print record to implement. R36 keeps the existing local output rule. Retain number 20 for review of the scope change.
+Cancelled on 2026-12-19: there is no new local print record to implement. The reading of the comparator below finds no writer of these records that a local print run reaches, so R36 keeps the existing local output rule, which the complete-stream comparison named under Why already proves. The other records follow the decisions D22 to D29 and D38 of `../spec.md`. The number 20 stays with this file.
 
 ## Why
 
