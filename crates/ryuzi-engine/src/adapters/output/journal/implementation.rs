@@ -314,7 +314,7 @@ mod tests {
     fn rewind_recovers_context(index: usize, expected: u64) {
         use crate::domain::turn::ContextUsage;
         {
-            let scratch = Scratch::new("rewind-context");
+            let scratch = Scratch::new(&format!("rewind-context-{index}"));
             let ws = &scratch.0;
             let mut writer = Writer::create(path(ws, ws, "s1"), ws, Entrypoint::Shell);
             for (n, tokens) in [100, 200, 300, 400].into_iter().enumerate() {
