@@ -389,7 +389,7 @@ impl Judgement {
     fn sign_in_names(&self) -> Vec<&'static str> {
         self.mcp_tools
             .iter()
-            .filter(|definition| definition.sign_in)
+            .filter(|definition| definition.is_auth_tool)
             .map(|definition| definition.spec.name)
             .collect()
     }
@@ -408,7 +408,7 @@ impl Judgement {
                     || self
                         .mcp_tools
                         .iter()
-                        .any(|definition| definition.sign_in && definition.spec.name == *name)
+                        .any(|tool| tool.is_auth_tool && tool.spec.name == *name)
             })
             .collect::<Vec<_>>();
         if found.is_empty() {
