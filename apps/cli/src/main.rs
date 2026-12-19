@@ -318,7 +318,6 @@ fn main() -> ExitCode {
                 },
                 provider_access: Box::new(provider_access),
                 journal,
-                count_saved_results: true,
                 record_prompt_mode: false,
                 fail_sub_agent_calls: true,
             };

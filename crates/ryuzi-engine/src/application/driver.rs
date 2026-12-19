@@ -154,15 +154,13 @@ pub struct Options {
     pub defer_background_ends: bool,
 }
 
-/// What the driver follows of the Session's launch inputs: whether the tokens of saved
-/// tool-server results are counted, and whether a prompt's record carries the permission mode
-/// (D9). Print mode counts and records no mode; the shell records the mode and counts nothing.
+/// What the driver follows of the Session's launch inputs: whether a prompt's record carries
+/// the permission mode (D9). The shell records the mode; print mode leaves it out.
 /// `fail_sub_agent_calls` says how a failed sub-agent request other than an interrupt ends: as
 /// the failure of the sub-agent's call, and the Turn goes on, as in print mode, or as the
 /// Turn's error, as in the shell (D55).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Inputs {
-    pub count_saved_results: bool,
     pub record_prompt_mode: bool,
     pub fail_sub_agent_calls: bool,
 }
@@ -874,8 +872,8 @@ impl<E: Effects> Turn<E> {
 /// (ADR 0010, part 4). Every priced reply adds to the Session's running total in `session`; with
 /// a budget or a turn limit among the Turn's options, the Turn ends when one is reached, and its
 /// fallback Model takes its first request once, as print mode ends and falls back. The Turn
-/// follows the Session's launch inputs in `session`: whether saved tool-server results are
-/// counted, and whether the prompt's record carries the mode.
+/// follows the Session's launch inputs in `session`: whether the prompt's record carries the
+/// mode, and how a failed sub-agent request ends.
 #[allow(clippy::too_many_arguments)]
 fn run<E: Effects>(
     turn: Turn<E>,
@@ -1175,7 +1173,7 @@ fn run<E: Effects>(
                             added,
                             save_compaction,
                         ) => {
-                            count_saved(inputs, &outgoing, counts, &ended);
+                            count_saved(&outgoing, counts, &ended);
                             if let Some(error) = helper_error.take() {
                                 reached = partial.take().map(|mut reply| {
                                     reply.content.clear();
@@ -1553,13 +1551,10 @@ fn spend(spending: &Mutex<Spending>) -> MutexGuard<'_, Spending> {
     spending.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Counts the tokens of the saved tool-server results `counts` on the Turn's responder, as print
-/// mode counts them, when the Session's `inputs` count them (D9).
-fn count_saved(inputs: Inputs, outgoing: &Outgoing, counts: Vec<String>, interrupt: &Interrupt) {
-    if inputs.count_saved_results {
-        for text in counts {
-            outgoing.count_mcp_result(text, interrupt);
-        }
+/// Counts the tokens of the saved tool-server results `counts` on the Turn's responder.
+fn count_saved(outgoing: &Outgoing, counts: Vec<String>, interrupt: &Interrupt) {
+    for text in counts {
+        outgoing.count_mcp_result(text, interrupt);
     }
 }
 
