@@ -278,12 +278,7 @@ fn check(option: &str, signature: &'static str, value: &str) -> Result<Invocatio
                 choices: FORWARD_HOME_SETTINGS_CHOICES,
             })
         }
-        "--sdk-url" => match sdk_url_rejection(value) {
-            Some(reason) => refused(format!(
-                "Error: --sdk-url rejected: {reason}. This flag is reserved for Remote Control worker processes connecting to the hosted backend."
-            )),
-            None => Invocation::Unsupported,
-        },
+        "--sdk-url" => sdk_urls(&[value]),
         "--client-data-url" if !starts_with_ignoring_case(value, "https:") => Invocation::Refused {
             message: CLIENT_DATA_URL.to_owned(),
             status: 1,
@@ -291,6 +286,29 @@ fn check(option: &str, signature: &'static str, value: &str) -> Result<Invocatio
         },
         _ => Invocation::Unsupported,
     })
+}
+
+/// The check of every `--sdk-url` value of a launch, in the order given: two different values are
+/// refused as conflicting before any value is checked; otherwise the value is checked
+/// (fixtures/cli/sdk-url-refusals.json, fixtures/cli/sdk-url-duplicates.json). Only plain values
+/// are cleared, and a value the check passes is not implemented yet.
+pub(super) fn sdk_urls(values: &[&str]) -> Invocation {
+    let [first, rest @ ..] = values else {
+        return Invocation::Unsupported;
+    };
+    if !values.iter().all(|value| plain(value)) {
+        return Invocation::Unsupported;
+    }
+    let reason = match rest.iter().any(|value| value != first) {
+        true => Some("conflicting --sdk-url occurrences".to_owned()),
+        false => sdk_url_rejection(first),
+    };
+    match reason {
+        Some(reason) => refused(format!(
+            "Error: --sdk-url rejected: {reason}. This flag is reserved for Remote Control worker processes connecting to the hosted backend."
+        )),
+        None => Invocation::Unsupported,
+    }
 }
 
 /// A check's message on stderr and status 1, before start-up sets anything up.

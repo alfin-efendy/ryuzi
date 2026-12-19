@@ -211,17 +211,26 @@ fn wrap(text: &str, limit: usize) -> Vec<String> {
 
 /// Whether help lists `spelling` as a name of one of its options, such as `-v` or `--version`.
 pub(super) fn lists_option(spelling: &str) -> bool {
+    term(spelling).is_some()
+}
+
+/// The term help lists for the option `spelling` names, such as `-d, --debug [filter]` for `-d`.
+pub(super) fn term(spelling: &str) -> Option<&'static str> {
     OPTIONS
         .iter()
-        .any(|(term, _)| names(term).any(|name| name == spelling))
+        .map(|(term, _)| *term)
+        .find(|term| names(term).any(|name| name == spelling))
 }
 
 /// The long name of each option that an unknown spelling is compared with. Where an option has
-/// two long names, such as `--bg, --background`, the second one stands for it.
+/// two long names, such as `--bg, --background`, the second one stands for it. Ryuzi's own
+/// `--yolo` (ADR 0061) is not one: the reference suggests none for `--foo`
+/// (fixtures/cli/combined-short-and-verbose-forms.json).
 pub(super) fn suggestion_candidates() -> impl Iterator<Item = &'static str> {
     OPTIONS
         .iter()
         .filter_map(|(term, _)| names(term).filter(|name| name.starts_with("--")).last())
+        .filter(|name| *name != "--yolo")
 }
 
 /// The names in an option's term, without its argument: `-d` and `--debug` in

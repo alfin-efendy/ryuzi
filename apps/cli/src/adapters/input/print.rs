@@ -51,8 +51,11 @@ use crate::domain::turn::{self, Event, Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
 use records::Records;
 
-const NO_INPUT: &str =
+pub(super) const NO_INPUT: &str =
     "Error: Input must be provided either through stdin or as a prompt argument when using --print";
+/// No input with `-c` or a `--resume` value, which asks for a deferred tool to resume
+/// (fixtures/cli/combined-short-and-verbose-forms.json).
+const NO_DEFERRED_MARKER: &str = "Error: No deferred tool marker found in the resumed session. Either the session was not deferred, the marker is stale (tool already ran), it exceeds the tail-scan window, or the conversation was copied in from elsewhere. Provide a prompt to continue the conversation.";
 const WHITESPACE_ONLY: &str = "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print";
 /// Piped text input past `STDIN_LIMIT` (fixtures/print/large-stdin.json).
 pub(super) const STDIN_TOO_LARGE: &str =
@@ -1625,7 +1628,13 @@ pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) 
 
 /// Input and output format errors that precede opening the Session for writing.
 fn input_error(options: &PrintOptions, prompts: &[String]) -> Option<&'static str> {
+    let reopening = match options.reopen.source() {
+        Reopen::Continue => true,
+        Reopen::Resume(id) => !id.is_empty(),
+        _ => false,
+    };
     match (options.records, prompts) {
+        (false, [text]) if text.is_empty() && reopening => Some(NO_DEFERRED_MARKER),
         (false, [text]) if text.is_empty() => Some(NO_INPUT),
         (false, [text]) if is_blank(text) => Some(WHITESPACE_ONLY),
         _ if options.output == OutputFormat::StreamJson && !options.verbose => {
