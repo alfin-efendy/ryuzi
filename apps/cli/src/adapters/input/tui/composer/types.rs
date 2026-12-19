@@ -97,6 +97,11 @@ pub enum Effect {
     Rewind,
     Resume(Resume),
     Rename(String, String),
+    /// /color: its line and the colour it sets.
+    Color {
+        line: String,
+        color: String,
+    },
     Redraw,
     Context {
         line: String,

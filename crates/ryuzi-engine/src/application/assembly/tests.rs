@@ -151,6 +151,14 @@ impl Files {
     }
 }
 
+const TURNS: driver::Environment = driver::Environment {
+    auto_compact: |_| Default::default(),
+    stop_block_cap: || hooks::STOP_BLOCK_CAP,
+    turn_start: || 1,
+    turn_end: |_| {},
+    request: |_| {},
+};
+
 fn no_environment(_: &str) -> Option<String> {
     None
 }
@@ -158,6 +166,7 @@ fn no_environment(_: &str) -> Option<String> {
 /// Print mode's launch inputs in `WORKSPACE`, trusted or not, with `plugins`.
 fn print_inputs(trusted: bool, plugins: &Inventory) -> Inputs<'_> {
     Inputs {
+        turns: TURNS,
         entrypoint: Entrypoint::Print,
         workspace: PathBuf::from(WORKSPACE),
         added: Vec::new(),
@@ -758,6 +767,7 @@ fn replacing_the_chat_starts_no_tool_server_again() {
 /// option.
 fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
     Inputs {
+        turns: TURNS,
         entrypoint: Entrypoint::Shell,
         workspace: PathBuf::from(WORKSPACE),
         added: Vec::new(),

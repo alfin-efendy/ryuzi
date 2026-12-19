@@ -17,9 +17,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::chat::{Chat, Credential, CredentialStore, Provider};
 use super::client::ClientCapabilities;
-use super::driver::SharedRecorder;
+use super::driver::{self, SharedRecorder};
 use super::hooks::PromptHooks;
-use super::session::{Opened, Opener, Reopen};
+use super::session::{Opened, Reopen};
 use super::tools::bash::Timeouts;
 use super::tools::mcp::Mcp;
 use super::tools::{web_search, Actions, Attachments, Effects, ExpandSkill, FindSkills};
@@ -217,6 +217,8 @@ pub struct Skills {
 pub struct Inputs<'a, A = Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 'a>> {
     /// Who opens the Session. The context label and the hook reading follow from it.
     pub entrypoint: Entrypoint,
+    /// The client's settings and logging functions for the Turn driver.
+    pub turns: driver::Environment,
     /// The working folder.
     pub workspace: PathBuf,
     /// The folders `--add-dir` added, whose instruction files may be read too. The shell
@@ -289,6 +291,8 @@ pub struct Failure {
 /// assembly made it, and its journal, whose Recorder is behind a lock of its own, once one is
 /// given or bound.
 pub struct Session<E: Effects> {
+    /// Submits prompts to the owner thread started when this Session opened.
+    pub turns: driver::Handle<E>,
     pub actions: Arc<Mutex<Actions<E>>>,
     pub context: Context,
     /// The instruction files the context holds.
@@ -301,6 +305,47 @@ pub struct Session<E: Effects> {
     /// How its tool servers start, for a background start ([`ServerStart::begin`]).
     pub tool_servers: ServerStart,
     pub journal: Option<Arc<Journal>>,
+}
+
+/// Where to save long command output. Print can run without a persistent journal. A shell
+/// switch or fork follows the writing journal even if it opened history from another project.
+pub enum CommandOutput<'a> {
+    Workspace(&'a str, &'a dyn Folders),
+    Journal(Option<&'a str>),
+}
+
+/// Bind after any Transfer dialog. Binary tool results always follow the recorder. Long command
+/// output can also be saved for a transient Session, using the Workspace and its Session ID.
+pub fn bind_recorder<E: Effects>(
+    journal: &SharedRecorder,
+    chat: &Chat,
+    persist: bool,
+    recipient: Option<&str>,
+    turns: &mut driver::Handle<E>,
+    output: CommandOutput<'_>,
+) {
+    let mut recorder = journal.lock().unwrap_or_else(PoisonError::into_inner);
+    recorder.protect(chat.credential_mask());
+    if persist {
+        recorder.bind_recipient(recipient);
+    }
+    turns.journal = Some(journal.clone());
+    if let Some(actions) = &turns.actions {
+        let mut actions = actions.lock().unwrap_or_else(PoisonError::into_inner);
+        let results = recorder.tool_results();
+        let command = match output {
+            CommandOutput::Workspace(id, folders) => actions
+                .places()
+                .root()
+                .and_then(|root| folders.tool_results(root, id))
+                .map(|folder| (id, folder)),
+            CommandOutput::Journal(id) => id.zip(results.clone()),
+        };
+        if let Some((id, folder)) = command {
+            actions.set_session(id, folder);
+        }
+        actions.keep_tool_results_in(results);
+    }
 }
 
 impl<E: Effects> Session<E> {
@@ -319,19 +364,14 @@ impl<E: Effects> Session<E> {
             self.journal = Some(Arc::new(Journal::from(journal)));
         }
         let journal = self.journal.clone()?;
-        let mut recorder = (journal.recorder.lock()).unwrap_or_else(PoisonError::into_inner);
-        recorder.protect(self.chat.credential_mask());
-        if persist {
-            recorder.bind_recipient(recipient);
-        }
-        let mut actions = self.actions.lock().unwrap_or_else(PoisonError::into_inner);
-        actions.keep_tool_results_in(recorder.tool_results());
-        let root = actions.places().root().map(Path::to_path_buf);
-        if let Some(results) = root.and_then(|root| folders.tool_results(&root, &journal.id)) {
-            actions.set_session(&journal.id, results);
-        }
-        drop(actions);
-        drop(recorder);
+        bind_recorder(
+            &journal.recorder,
+            &self.chat,
+            persist,
+            recipient,
+            &mut self.turns,
+            CommandOutput::Workspace(&journal.id, folders),
+        );
         Some(journal)
     }
 
@@ -366,7 +406,7 @@ pub type Assembled<E> = (Session<E>, Vec<Notice>);
 
 /// Opens a Session for a client that declared `capabilities`, with `effects`, from `inputs`,
 /// and gives the notices it produced in the order a client shows them.
-pub fn open<E: Effects, A: Access>(
+pub fn open<E: Effects + Send + 'static, A: Access>(
     inputs: Inputs<'_, A>,
     capabilities: ClientCapabilities,
     effects: E,
@@ -374,6 +414,7 @@ pub fn open<E: Effects, A: Access>(
 ) -> Result<Assembled<E>, Failure> {
     let Inputs {
         entrypoint,
+        turns,
         workspace,
         added,
         approved,
@@ -431,15 +472,11 @@ pub fn open<E: Effects, A: Access>(
         approved: &approved,
         trusted,
     };
-    let opener = match entrypoint {
-        Entrypoint::Print => Opener::Print,
-        Entrypoint::Shell => Opener::Shell,
-    };
     let mut actions = actions(
         &grants,
         &sources,
         saved_mode,
-        Opening::Launch(opener, reopen),
+        Opening::Launch(entrypoint, reopen),
         discard_outputs,
         effects,
         ports.folders,
@@ -510,8 +547,12 @@ pub fn open<E: Effects, A: Access>(
         start: tool_servers.start,
         workspace,
     };
+    let actions = Arc::new(Mutex::new(actions));
+    let mut turns = driver::Handle::new(turns);
+    turns.actions = Some(actions.clone());
     let session = Session {
-        actions: Arc::new(Mutex::new(actions)),
+        turns,
+        actions,
         context,
         instructions,
         hooks,
