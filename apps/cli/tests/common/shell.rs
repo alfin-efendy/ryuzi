@@ -50,6 +50,9 @@ pub const TEMPORARY: [&str; 1] = ["ryuzi"];
 pub const KEY_FINGERPRINT: &str =
     "04a1aaf040f29e9491dca6efa62e378e5cbfc80dcdd0ced0bffc32758ec8a632";
 
+/// The dummy key every launch finds in `ANTHROPIC_API_KEY`.
+pub const DUMMY_KEY: &str = "sk-ant-api03-p02-dummy-key-0000-NOT-REAL-abcdefghijklmnop0123456789";
+
 /// The milliseconds without output after which the harness takes a step's snapshot.
 const QUIET_MS: u64 = 150;
 
@@ -698,10 +701,7 @@ impl Probe {
             ("LOCALAPPDATA", path(&self.home.join(r"AppData\Local"))),
             ("TEMP", path(&self.temp)),
             ("TMP", path(&self.temp)),
-            (
-                "ANTHROPIC_API_KEY",
-                "sk-ant-api03-p02-dummy-key-0000-NOT-REAL-abcdefghijklmnop0123456789".into(),
-            ),
+            ("ANTHROPIC_API_KEY", DUMMY_KEY.into()),
             ("ANTHROPIC_BASE_URL", stand_in),
             ("HTTPS_PROXY", proxy.clone()),
             ("HTTP_PROXY", proxy),

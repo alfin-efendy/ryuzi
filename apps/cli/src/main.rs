@@ -75,6 +75,16 @@ fn main() -> ExitCode {
             strict_mcp_config,
             prefill,
         }) => match open_workspace() {
+            // Reopening a Session requires an onboarded profile, as before first-run setup.
+            Some(opening)
+                if opening.needs_onboarding()
+                    && matches!(
+                        reopen.source(),
+                        Reopen::Continue | Reopen::Resume(_) | Reopen::Pick
+                    ) =>
+            {
+                cli::unsupported()
+            }
             Some(opening) => {
                 let system = match system_options(&system, Entrypoint::Shell) {
                     Ok(system) => system,
@@ -836,7 +846,8 @@ pub(crate) fn workspace_trusted() -> bool {
 }
 
 /// The current directory as a Workspace to open in the shell. `None` when stdin or stdout is not
-/// a terminal, or when the profile has not completed onboarding: this build does neither yet.
+/// a terminal, or when the global state file cannot be read as a JSON object. A profile without
+/// one onboards first.
 fn open_workspace() -> Option<Opening<GlobalState>> {
     if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
         return None;
@@ -845,7 +856,12 @@ fn open_workspace() -> Option<Opening<GlobalState>> {
     let settings = settings::project_settings(&workspace);
     let home = profile::home_dir();
     let root = TrustRoot::of(&workspace, repository::root(&workspace), home.as_deref());
-    Opening::new(GlobalState::load()?, workspace, root, &settings)
+    Some(Opening::new(
+        GlobalState::launch()?,
+        workspace,
+        root,
+        &settings,
+    ))
 }
 
 /// The global state file, as print mode's notices name it.

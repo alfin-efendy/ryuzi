@@ -16,8 +16,8 @@ use super::theme::{self, Theme};
 use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
 use super::{
-    memory, permissions, quit, resume, terminal, terminal_setup, Boot, Ending, EnvironmentKey,
-    Launched,
+    memory, onboarding, permissions, quit, resume, terminal, terminal_setup, Boot, Ending,
+    EnvironmentKey, Launched,
 };
 use crate::adapters::input::session as sessions;
 use crate::adapters::input::{cli, combos, print, selection};
@@ -206,6 +206,13 @@ pub(super) fn session<P: Profile>(
     let mut mcp_notices = Vec::new();
     let mut project_servers: Vec<(String, mcp::StdioConfig)> = Vec::new();
     let mut mcp_checked = false;
+    // A profile that has not completed onboarding goes through the first-run screens first, which
+    // also ask about the environment's keys (fixtures/terminal/first-run-120x40.json).
+    if opening.needs_onboarding() {
+        if let Some(ending) = onboarding::run(console, &mut opening, &key)? {
+            return Ok(ending);
+        }
+    }
     loop {
         let decision = opening.next_decision();
         // The environment's key is asked about once the Workspace is trusted and before the
@@ -773,6 +780,16 @@ fn use_key(
 /// (fixtures/access/api-key-approval-relaunch-120x40.json, ADR 0010). Where no fingerprint can
 /// be made, the dialog asks at every launch. `Err` ends the shell.
 fn approved(console: &mut Console, key: &EnvironmentKey) -> io::Result<Result<bool, Ending>> {
+    approved_with(console, key, ask)
+}
+
+/// As `approved`, with the dialog drawn by `ask`, as the first-run screens draw it below their
+/// welcome rows.
+pub(super) fn approved_with(
+    console: &mut Console,
+    key: &EnvironmentKey,
+    ask: impl FnOnce(&mut Console, &Dialog) -> io::Result<Answer>,
+) -> io::Result<Result<bool, Ending>> {
     let print = if key.provider == "openai" {
         credentials::fingerprint(&format!("openai\0{}", key.credential.secret().trim()))
     } else {
