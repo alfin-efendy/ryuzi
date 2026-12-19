@@ -3,6 +3,7 @@
 
 use std::env;
 use std::io;
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -10,7 +11,7 @@ use super::building::session;
 use super::terminal::{Console, Event};
 use super::{cli, view};
 use crate::adapters::input::session::Opened;
-use crate::adapters::output::{mcp, process, profile, settings, temporary};
+use crate::adapters::output::{frame_timing, mcp, process, profile, settings, temporary};
 use crate::application::chat::{Chat, Credential};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::context::SystemOptions;
@@ -38,6 +39,7 @@ pub struct EnvironmentKey {
 /// `launch`es it.
 pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
     temporary::create_directory();
+    start_frame_timing();
     let (renderer, mut boot) = start_renderer();
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
@@ -53,6 +55,15 @@ pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
             cli::report(format_args!("{}: {error}", view::COMMAND));
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Logs each frame's timing to the file `RYUZI_FRAME_TIMING_LOG` names, when it names one
+/// (fixtures/terminal/screen-diagnostics-120x40.json).
+fn start_frame_timing() {
+    if let Some(path) = env::var_os("RYUZI_FRAME_TIMING_LOG").filter(|path| !path.is_empty()) {
+        let every = env::var("RYUZI_FRAME_TIMING_SAMPLE_EVERY").ok();
+        frame_timing::start(Path::new(&path), every.as_deref());
     }
 }
 
@@ -197,4 +208,6 @@ pub struct Launched {
     pub servers: Vec<(String, mcp::ShellConfig)>,
     pub strict_mcp_config: bool,
     pub resume_flags: String,
+    /// The text of `--prefill`, the draft at launch.
+    pub prefill: Option<String>,
 }

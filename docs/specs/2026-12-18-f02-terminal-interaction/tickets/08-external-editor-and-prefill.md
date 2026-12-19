@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/08
 type: story
 title: "The draft is edited in the external editor and prefilled at launch"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R49, R51]
 areas: [composer/editor-and-prefill]

@@ -200,6 +200,8 @@ pub struct Palette {
     suggestion: Color,
     /// The composer's rules.
     border: Color,
+    /// The composer's rules under a Session colour, one for each name of [`SESSION_COLOURS`].
+    session: [Color; 8],
     /// The line numbers of a written file's rows.
     gutter: Style,
     /// The lines of a written file's rows.
@@ -259,6 +261,34 @@ struct Preview {
     added_function: Style,
     string: Style,
     added_word: Style,
+}
+
+/// The names /color sets the composer's rules to, in its list's order; `default` draws them in
+/// the theme's own colour (fixtures/terminal/prompt-bar-colour-120x40.json, barByTheme).
+const SESSION_COLOURS: [&str; 8] = [
+    "red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan",
+];
+
+/// The session colours of the dark and light themes.
+const SESSION_TRUE: [Color; 8] = [
+    rgb(0xdc2626),
+    rgb(0x6a9bcc),
+    rgb(0x16a34a),
+    rgb(0xca8a04),
+    rgb(0x827dbd),
+    rgb(0xd97757),
+    rgb(0xc46686),
+    rgb(0x0891b2),
+];
+
+const fn indexed(colours: [u8; 8]) -> [Color; 8] {
+    let mut out = [Color::Reset; 8];
+    let mut at = 0;
+    while at < 8 {
+        out[at] = Color::Indexed(colours[at]);
+        at += 1;
+    }
+    out
 }
 
 const fn rgb(hex: u32) -> Color {
@@ -347,6 +377,7 @@ const DARK: Palette = Palette {
     success: rgb(0x4eba65),
     suggestion: rgb(0xb1b9f9),
     border: rgb(0x888888),
+    session: SESSION_TRUE,
     gutter: DIM,
     content: NONE,
     code: Some(rgb(0xb1b9f9)),
@@ -363,6 +394,7 @@ const LIGHT: Palette = Palette {
     success: rgb(0x2c7a39),
     suggestion: rgb(0x5769f7),
     border: rgb(0x8a8a8a),
+    session: SESSION_TRUE,
     gutter: DIM,
     content: NONE,
     code: None,
@@ -373,6 +405,16 @@ const LIGHT: Palette = Palette {
 const DARK_DALTONIZED: Palette = Palette {
     success: rgb(0x3399ff),
     suggestion: rgb(0x99ccff),
+    session: [
+        rgb(0xff6666),
+        rgb(0x66b2ff),
+        rgb(0x66ff66),
+        rgb(0xffff66),
+        rgb(0xb266ff),
+        rgb(0xffb266),
+        rgb(0xff99cc),
+        rgb(0x66cccc),
+    ],
     preview: Preview {
         added_marker: on(rgb(0x51a0c8), rgb(0x001b29)),
         added: on(rgb(0xf8f8f2), rgb(0x001b29)),
@@ -391,6 +433,16 @@ const LIGHT_DALTONIZED: Palette = Palette {
     submitted: rgb(0xdcdcdc),
     success: rgb(0x006699),
     suggestion: rgb(0x3366ff),
+    session: [
+        rgb(0xcc0000),
+        rgb(0x0066cc),
+        rgb(0x00cc00),
+        rgb(0xffcc00),
+        rgb(0x800080),
+        rgb(0xff8000),
+        rgb(0xff66b2),
+        rgb(0x00b2b2),
+    ],
     preview: Preview {
         added_marker: on(rgb(0x24578a), rgb(0xdbedff)),
         added: on(rgb(0x333333), rgb(0xdbedff)),
@@ -412,6 +464,7 @@ const DARK_ANSI: Palette = Palette {
     success: Color::Indexed(10),
     suggestion: Color::Indexed(12),
     border: Color::Indexed(7),
+    session: indexed([9, 12, 10, 11, 13, 9, 13, 14]),
     gutter: dim(Color::Indexed(7)),
     content: fg(Color::Indexed(7)),
     code: None,
@@ -428,6 +481,7 @@ const LIGHT_ANSI: Palette = Palette {
     success: Color::Indexed(2),
     suggestion: Color::Indexed(4),
     border: Color::Indexed(7),
+    session: indexed([1, 4, 2, 3, 5, 9, 13, 6]),
     gutter: dim(Color::Indexed(0)),
     content: fg(Color::Indexed(0)),
     code: None,
@@ -695,21 +749,31 @@ pub(super) enum Role {
 /// The cells of the header's mark, with the space after it.
 const MARK: usize = 11;
 
+impl Palette {
+    /// The colour of the composer's rules under the Session colour `name`, the theme's own for
+    /// none or `default`.
+    fn rule(&self, name: Option<&str>) -> Color {
+        name.and_then(|name| SESSION_COLOURS.iter().position(|known| *known == name))
+            .map_or(self.border, |at| self.session[at])
+    }
+}
+
 /// Paints the rows of `area` by their `roles` and the reply cells' `marks` in `colours`: the
 /// palette's colours with colours, in the 256-colour palette at that level, and the transcript's
-/// diff rows at every level.
+/// diff rows at every level. The composer's rules take the Session colour `bar`.
 pub(super) fn paint(
     buf: &mut Buffer,
     area: Rect,
     roles: &[Role],
     marks: &[Vec<Marked>],
     colours: Colours,
+    bar: Option<&str>,
 ) {
     let Some(palette) = colours.palette else {
         return;
     };
     if colours.level != Level::None {
-        paint_roles(buf, area, roles, marks, palette);
+        paint_roles(buf, area, roles, marks, palette, bar);
     }
     if colours.level == Level::Palette256 {
         for cell in &mut buf.content {
@@ -817,6 +881,7 @@ fn paint_roles(
     roles: &[Role],
     marks: &[Vec<Marked>],
     palette: &Palette,
+    bar: Option<&str>,
 ) {
     let mut written = false;
     for (y, role) in roles.iter().enumerate() {
@@ -923,7 +988,7 @@ fn paint_roles(
             Role::Rule => {
                 for (x, cell) in cells.iter().enumerate() {
                     if cell == "─" {
-                        set(x, x + 1, fg(palette.border));
+                        set(x, x + 1, fg(palette.rule(bar)));
                     }
                 }
             }
@@ -1001,6 +1066,40 @@ mod tests {
             assert_eq!(palette("auto", value), expected, "{value:?}");
         }
         assert_eq!(palette("custom:mine", Some("0;15")), &DARK);
+    }
+
+    /// fixtures/terminal/prompt-bar-colour-120x40.json, barByTheme: the rules' colour at the
+    /// start and after each /color, under each built-in theme.
+    #[test]
+    fn session_colours_are_the_recorded_ones_in_every_theme() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/terminal/prompt-bar-colour-120x40.json"
+        ))
+        .unwrap();
+        let attribute = |colour: Color| match colour {
+            Color::Rgb(r, g, b) => format!("fg=#{r:02x}{g:02x}{b:02x}"),
+            Color::Indexed(index) => format!("fg={index}"),
+            other => panic!("{other:?}"),
+        };
+        let serde_json::Value::Object(themes) = &fixture["barByTheme"] else {
+            panic!("barByTheme")
+        };
+        assert_eq!(themes.len(), 6);
+        for (theme, recorded) in themes {
+            let palette = palette(theme, None);
+            assert_eq!(
+                attribute(palette.rule(None)),
+                recorded["start"],
+                "{theme}: start"
+            );
+            for name in SESSION_COLOURS.iter().chain(&["default"]) {
+                assert_eq!(
+                    attribute(palette.rule(Some(name))),
+                    recorded[*name],
+                    "{theme}: {name}"
+                );
+            }
+        }
     }
 
     #[test]

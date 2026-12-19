@@ -25,18 +25,18 @@ use super::cli::{self, OutputFormat, PrintOptions, Reopen};
 use super::debug::{self, Level};
 use super::failure;
 use super::selection;
-use super::session::{self, Opened, Opener};
+use super::session::{self, Opened};
 use crate::adapters::output::assembly::Disk;
 use crate::adapters::output::hooks::Commands;
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{journal, profile, temporary};
 use crate::application::assembly::{self, Journal, Notice};
-use crate::application::chat::{self, Chat, Outgoing, Refused};
+use crate::application::chat::{Chat, Outgoing, Refused};
 use crate::application::driver::{self, Ending, Handle, PromptFailure, SessionHooks, TurnLog};
 use crate::application::hooks::{Blocked, Hook, PromptHooks};
 use crate::application::pricing::{self, Usd};
 use crate::application::retry::{Interrupt, Retrying};
-use crate::application::session::{MessageDetail, Recorder};
+use crate::application::session::Recorder;
 use crate::application::tools::structured_output::{self, Outcome};
 use crate::application::tools::Notification;
 use crate::application::tools::{agent, monitor, Actions, Answer, Background, Effects, Told};
@@ -46,7 +46,7 @@ use crate::domain::journal::Reopened;
 use crate::domain::model::ModelRef;
 use crate::domain::permission::SourceSettings;
 use crate::domain::plugin::{Inventory, Plugin, Scope};
-use crate::domain::session::{Denied, Message};
+use crate::domain::session::{Denied, Entrypoint, Message};
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{self, Event, Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
@@ -76,7 +76,7 @@ const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model
 /// the Workspace, the cap on consecutive Stop hook blocks, and the debug log, which numbers each
 /// Turn as it starts, writes its end, and names the destination of each request of the
 /// conversation before it goes.
-const TURNS: driver::Environment = driver::Environment {
+pub(crate) const TURNS: driver::Environment = driver::Environment {
     auto_compact: crate::adapters::output::settings::auto_compact,
     stop_block_cap: super::stop_block_cap,
     turn_start: debug::turn_start,
@@ -178,7 +178,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
     /// comes back once its prompt is recorded.
     fn user_prompt(
         &mut self,
-        session: &mut Held<'_, E>,
+        session: &mut Held<'_>,
         (prompt, attached): (&str, &[Attachment]),
         options: &PrintOptions,
         started: Instant,
@@ -256,7 +256,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         let mut initialized = false;
         let settings = crate::adapters::output::settings::auto_compact(root.as_deref());
         let pending = Message::User(prompt.to_owned());
-        if let Some(summary) = self
+        if let Some(compaction) = self
             .session
             .chat
             .automatic_compaction(&settings, &pending, attached)
@@ -276,58 +276,39 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                 records::compaction_started(&session.id);
             }
             let mut result = Err("No usable summary returned.".to_owned());
-            let interrupt = &self.interrupt;
-            let run = || summary.run(&mut |_| {}, interrupt);
-            let reply = if stream {
-                let id = session.id.clone();
-                chat::heartbeat(
-                    chat::COMPACTING_STATUS_EVERY,
-                    || records::compaction_started(&id),
-                    run,
-                )
-            } else {
-                run()
-            };
+            let beat = || records::compaction_started(&session.id);
+            let reply = compaction.run(path.as_deref(), &self.interrupt, stream.then_some(&beat));
             match reply {
-                Ok(reply) => {
+                Ok((summary, reply)) => {
                     // The Session's running total counts the compaction, as a Turn's request.
-                    let exhausted = session
+                    let exhausted = self
+                        .session
                         .turns
                         .charge(
-                            summary.recipient(),
+                            compaction.recipient(),
                             &reply.model,
                             &reply.usage,
                             session.budget,
                         )
                         .map_err(|error| cli::refuse(&failure::reason(&error), 1))?;
-                    self.preparation_usage = reply.usage.clone();
+                    self.preparation_usage = reply.usage;
                     if let Some(limit) = exhausted {
                         return Err(cli::refuse(
                             &format!("Error: Exceeded USD budget ({limit})"),
                             1,
                         ));
                     }
-                    if let Some(text) = crate::domain::context::summary_message(
-                        &reply.text,
-                        path.as_deref(),
-                        &summary.request.messages,
-                    ) {
-                        let metadata = self.session.chat.compaction_metadata(
-                            &text,
-                            true,
-                            started.elapsed(),
-                            chat::pending_bytes(&pending, attached),
-                        );
+                    if let Some(summary) = summary {
                         let mut recorder = session.recorder();
-                        recorder
-                            .message_with(
-                                &Message::Summary(text.clone()),
-                                MessageDetail::Compaction(metadata),
+                        let (text, metadata) = summary
+                            .apply(
+                                &mut self.session.chat,
+                                Some(&mut recorder),
+                                started.elapsed(),
                             )
                             .map_err(record_failure)?;
                         let mut boundary = recorder.compaction_boundary(metadata);
-                        boundary.summary = Some(text.clone());
-                        self.session.chat.compact(text);
+                        boundary.summary = Some(text);
                         result = Ok(boundary);
                     }
                 }
@@ -397,7 +378,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
     /// sent.
     fn start_turn(
         &mut self,
-        session: &mut Held<'_, E>,
+        session: &mut Held<'_>,
         outgoing: Outgoing,
         (prompt, user): (&str, bool),
         attached: Vec<Attachment>,
@@ -415,7 +396,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
             )
         });
         let mode = actions.mode();
-        let submitted = session.turns.submit(driver::Turn {
+        let submitted = self.session.turns.submit_prompt(driver::Submission {
             options: driver::Options {
                 budget: session.budget,
                 max_turns: self.max_turns,
@@ -432,12 +413,11 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
             recorded: Message::User(prompt.to_owned()),
             mode,
             attached,
-            actions: Some((self.session.actions.clone(), hooks)),
-            journal: Some(session.journal.recorder.clone()),
+            hooks,
             log: log.clone(),
         });
         if let Err(PromptFailure::Journal(why) | PromptFailure::Blocked(why)) =
-            session.turns.recorded()
+            self.session.turns.recorded()
         {
             return Err(record_failure(why));
         }
@@ -675,7 +655,7 @@ impl Launch {
             }
             Some(session::open(
                 &options.reopen,
-                Opener::Print,
+                Entrypoint::Print,
                 options.persist,
                 workspace,
                 None,
@@ -862,9 +842,8 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         }
     }));
     // The Session's Turns run in the engine's Turn driver, which prices their requests with the user's table.
-    let turns = Handle::new(TURNS);
-    turns.price_with(prices);
-    let mut session = Held::of(&journal, turns, &options);
+    run.session.turns.price_with(prices);
+    let mut session = Held::of(&journal, &options);
     if let Some(name) = &options.name {
         session.recorder().name(name);
     }
@@ -928,7 +907,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         Err(code) => return code,
     };
     if let Some(mut records) = written {
-        let outcome = records.turn(&mut run, pending, &session, started, None);
+        let outcome = records.turn(&mut run, pending, started, None);
         // The same wait as text and json output's, below; each notification Turn writes its
         // records as the first Turn does, after the end's own records
         // (fixtures/background/bg-start-1-print.json, stdoutSequence and resultRecords[1]).
@@ -947,7 +926,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
                     records.init(actions, key_source);
                 };
                 let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
-                Ok(records.turn(run, pending, session, Instant::now(), Some(notification)))
+                Ok(records.turn(run, pending, Instant::now(), Some(notification)))
             },
         );
         for task in &stopped {
@@ -955,7 +934,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         }
         // A result still held when the wait ends, whatever ended it, is written now; then the
         // Session is idle.
-        records.release(&session.turns, &run.actions().agents.stats);
+        records.release(&run.session.turns, &run.actions().agents.stats);
         states.write(&id, "idle");
         return match outcome {
             Ok(Ok(_)) => ExitCode::SUCCESS,
@@ -1005,12 +984,15 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     match outcome {
         Ok(turn) => {
             let spent = turn.spent();
-            let cost = (session.turns).cost(&run.model.provider, &turn.reply.model, &spent);
+            let cost = run
+                .session
+                .turns
+                .cost(&run.model.provider, &turn.reply.model, &spent);
             let text = match (options.output, turn.end) {
                 (OutputFormat::Json, _) if index > 0 => json_line(&notification_result(
                     &turn,
                     &run.model.provider,
-                    &session.turns,
+                    &run.session.turns,
                     started,
                     &session.id,
                     (index, &earlier, told),
@@ -1061,7 +1043,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
             }),
         ) if options.output == OutputFormat::Json => {
             let (provider, model) = (&run.model.provider, &run.model.id);
-            let cost = (session.turns).cost(provider, model, usage);
+            let cost = run.session.turns.cost(provider, model, usage);
             let result = Turn {
                 stats: run.actions().agents.stats.clone(),
                 session: &session.id,
@@ -1121,7 +1103,7 @@ fn print_turn<P: FnOnce(), E: Effects + Send + 'static>(
 }
 
 /// What a notification Turn runs with: the configured Model and the Session.
-type Running<'a, 'b, P, E> = (&'a mut Configured<P, E>, &'a mut Held<'b, E>);
+type Running<'a, 'b, P, E> = (&'a mut Configured<P, E>, &'a mut Held<'b>);
 
 /// Runs a notification Turn with what it runs with, its checked request, the end that started it
 /// and the last Turn's outcome, and gives its own, or the exit code of a prompt not recorded.
@@ -1422,7 +1404,7 @@ fn failure_usage() -> String {
 #[allow(clippy::too_many_arguments)]
 fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
     (prompts, mut input): Prompts,
-    session: &mut Held<'_, E>,
+    session: &mut Held<'_>,
     mut run: Configured<P, E>,
     context: &Context,
     plugins: &Inventory,
@@ -1467,7 +1449,7 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             Ok(pending) => pending,
             Err(code) => return code,
         };
-        let outcome = records.turn(&mut run, pending, session, started, None);
+        let outcome = records.turn(&mut run, pending, started, None);
         let mut stopped = Vec::new();
         let outcome = notification_turns(
             (&mut run, &mut *session),
@@ -1483,14 +1465,14 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
                     records.init(actions, key_source);
                 };
                 let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
-                Ok(records.turn(run, pending, session, Instant::now(), Some(notification)))
+                Ok(records.turn(run, pending, Instant::now(), Some(notification)))
             },
         );
         for task in &stopped {
             records.stopped(task);
         }
         // A result still held when the wait ends, whatever ended it, is written now.
-        records.release(&session.turns, &run.actions().agents.stats);
+        records.release(&run.session.turns, &run.actions().agents.stats);
         if let Ok(Err(code)) | Err(code) = outcome {
             return code;
         }
@@ -1529,7 +1511,7 @@ fn open<P, E: Effects>(
 ) -> Result<Opened, String> {
     let cwd = env::current_dir().unwrap_or_default();
     let recipient = configured.and_then(|run| run.recipient.clone());
-    session::open(reopen, Opener::Print, persist, &cwd, recipient)
+    session::open(reopen, Entrypoint::Print, persist, &cwd, recipient)
 }
 
 /// Create the profile binding only after a persistent launch has opened its Session.
@@ -1546,23 +1528,21 @@ fn writable_recipient<P, E: Effects>(run: &Configured<P, E>) -> Option<String> {
 
 /// The Session as print mode holds it while it runs: its ID, what it reopened, its journal, whose
 /// Recorder print mode and the Turn driver share, each taking it for one record at a time, the
-/// handle its Turns go through, and the budget they run under.
-struct Held<'a, E: Effects + Send + 'static> {
+/// budget its Turns run under and the output format.
+struct Held<'a> {
     id: String,
     reopened: &'a Reopened,
     journal: &'a Journal,
-    turns: Handle<E>,
     budget: Option<Usd>,
     output: OutputFormat,
 }
 
-impl<'a, E: Effects + Send + 'static> Held<'a, E> {
-    fn of(journal: &'a Journal, turns: Handle<E>, options: &PrintOptions) -> Self {
+impl<'a> Held<'a> {
+    fn of(journal: &'a Journal, options: &PrintOptions) -> Self {
         Held {
             id: journal.id.clone(),
             reopened: &journal.reopened,
             journal,
-            turns,
             budget: options.limits.max_budget,
             output: options.output,
         }

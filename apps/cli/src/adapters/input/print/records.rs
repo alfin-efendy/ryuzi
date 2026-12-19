@@ -23,8 +23,8 @@ use serde_json::{json, Value};
 
 use super::{
     cli, debug, error_result, fail, failure, failure_usage, is_unanswered, json_line, model_counts,
-    ms, object, run_id, string, subagent_stats, uuid_v4, Configured, End, Failure, Held, Pending,
-    Priced, Turn, INTERRUPTED,
+    ms, object, run_id, string, subagent_stats, uuid_v4, Configured, End, Failure, Pending, Priced,
+    Turn, INTERRUPTED,
 };
 use crate::adapters::output::anthropic::tool_result_json;
 use crate::adapters::output::{mcp, process};
@@ -257,7 +257,6 @@ impl Records {
         &mut self,
         run: &mut Configured<P, E>,
         pending: Pending,
-        session: &Held<'_, E>,
         started: Instant,
         notified: Option<&Notification>,
     ) -> Result<End, ExitCode> {
@@ -332,7 +331,7 @@ impl Records {
             }
             _ => {}
         });
-        let prices = &session.turns;
+        let prices = &run.session.turns;
         // The origin names the run of the task whose end started the Turn, a background
         // command's or a background sub-agent's
         // (fixtures/background/bg-start-1-print.json, resultRecords[1].origin). A sub-agent's

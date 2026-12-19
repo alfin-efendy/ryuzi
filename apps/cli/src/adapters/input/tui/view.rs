@@ -449,23 +449,33 @@ pub fn shown_workspace(workspace: &Path, home: Option<&Path>) -> String {
 /// The composer's header rows: beside the logo and its gap (11 cells), a text column of the
 /// remaining cells holds the product and version wrapped at spaces, the label row with the Active
 /// Model's label, if any, cut to width - 15 cells (blank without one, ADR 0018), and the
-/// Workspace cut to max(width - 15, 20) cells, broken by cells to the column when narrower. The
-/// logo's three rows stand beside the middle text rows, the first at row (n - 2) / 2 of n
+/// Workspace cut to max(width - 15, 20) cells, broken by cells to the column when narrower; an
+/// empty Workspace, the hidden path, has no row. The logo and the text stand beside each other's
+/// middle rows, the shorter one half a row lower when that does not come out even: the logo's
+/// first row at row (n - 2) / 2 of n text rows, and two text rows beside the logo's last two
 /// (fixtures/terminal/header-path-overflow.json, composer-narrow-widths.json,
-/// widths-below-40.json); at 40 columns and wider that is three rows.
+/// widths-below-40.json, header-hidden-path-120x40.json); at 40 columns and wider that is three
+/// rows.
 fn header(width: usize, workspace: &str, model: Option<&str>) -> Vec<String> {
     let gap = LOGO[0].chars().count() + 1;
     let column = width.saturating_sub(gap).max(1);
     let mut rows = wrap::words(&format!("{PRODUCT} v{VERSION}"), column);
     rows.push(model.map_or_else(String::new, |model| cut(model, width.saturating_sub(15))));
-    rows.extend(wrap::graphemes(
-        &cut(workspace, width.saturating_sub(15).max(20)),
-        column,
-    ));
-    let first_logo = (rows.len() - 2) / 2;
-    rows.iter()
-        .enumerate()
-        .map(|(index, text)| {
+    if !workspace.is_empty() {
+        rows.extend(wrap::graphemes(
+            &cut(workspace, width.saturating_sub(15).max(20)),
+            column,
+        ));
+    }
+    let height = rows.len().max(LOGO.len());
+    let first_text = (height - rows.len()).div_ceil(2);
+    let first_logo = (height - LOGO.len()).div_ceil(2);
+    (0..height)
+        .map(|index| {
+            let text = index
+                .checked_sub(first_text)
+                .and_then(|text| rows.get(text))
+                .map_or("", String::as_str);
             let logo = match index.checked_sub(first_logo) {
                 Some(logo) if logo < LOGO.len() => LOGO[logo].to_owned(),
                 _ => " ".repeat(gap - 1),
@@ -1015,6 +1025,8 @@ pub struct Frame<'a> {
     pub group: Option<Vec<String>>,
     /// The theme's colours, their level and whether struck text is drawn struck through.
     pub colours: Colours,
+    /// The Session colour /color set for the composer's rules, none for the theme's own.
+    pub bar: Option<String>,
     /// The cells the panel draws in a style of the theme.
     pub panel_styles: Vec<Span>,
 }
@@ -1055,7 +1067,7 @@ pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 impl Widget for &Frame<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let (roles, marks) = self.draw(area, buf);
-        theme::paint(buf, area, &roles, &marks, self.colours);
+        theme::paint(buf, area, &roles, &marks, self.colours, self.bar.as_deref());
     }
 }
 
@@ -1830,6 +1842,21 @@ pub(super) mod tests {
                 "    ▝▜▖    workspace".to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn a_hidden_path_moves_the_text_beside_the_lower_logo_rows() {
+        // fixtures/terminal/header-hidden-path-120x40.json: without the path the header keeps
+        // the logo's three rows, the logo's first row alone and the text beside the other two.
+        assert_eq!(
+            header(120, "", Some("model")),
+            [
+                LOGO[0].trim_end().to_owned(),
+                format!("{} Ryuzi v{VERSION}", LOGO[1]),
+                format!("{} model", LOGO[2]),
+            ]
+        );
+        assert_eq!(header(120, "", None)[2], LOGO[2].trim_end());
     }
 
     #[test]

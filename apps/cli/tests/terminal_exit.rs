@@ -1632,14 +1632,25 @@ fn assert_killed_mid_frame(capture: &Capture, expect: &Json, context: &str) {
     assert_eq!(expect["modesLeftSet"].array().len(), 8);
     assert_shell_modes(kill, true, context);
     assert!(kill["modes"]["win32InputMode"].bool(), "{context}: 9001");
-    // The reference shows {titleSpinner} {productName} during a Turn. Ticket 34 builds
-    // that animation and compares the fixture's title. A kill leaves our shell's title intact.
-    assert!(expect["title"]
-        .str()
-        .starts_with("{titleSpinner} {productName}"));
+    // title: the Turn's title frame drawn last, {titleSpinner} being ◐ or ◑, stays uncleared.
+    let (recorded, drawn_last) = expect["title"].str().split_once(", ").unwrap();
+    assert_eq!(drawn_last, "the title animation frame drawn last");
+    let frames = ['◐', '◑'].map(|frame| {
+        recorded
+            .replace("{titleSpinner}", &frame.to_string())
+            .replace("{productName}", PRODUCT)
+    });
     let title = kill["title"].str();
-    assert_eq!(title, format!("✳ {PRODUCT}"), "{context}: uncleared title");
-    assert_eq!(title, capture.screen("spinner")["title"].str(), "{context}");
+    assert!(
+        frames.iter().any(|frame| frame == title),
+        "{context}: title {title}"
+    );
+    let last = capture.titles().last().map(|(_, title)| title.clone());
+    assert_eq!(
+        last.as_deref(),
+        Some(title),
+        "{context}: the frame drawn last"
+    );
     // mainScreen: the 45 shell lines once each under the alternate screen, no prompt after them.
     assert_eq!(
         capture.transcript(),

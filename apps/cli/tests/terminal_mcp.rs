@@ -9,7 +9,7 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     exit_by_ctrl_c_twice, fixture_rows, forward, keys, keys_apart, row, sleep, text, wait_exit,
-    wait_for, wait_for_within, Capture, Probe, Step, PRODUCT, VERSION,
+    wait_for, wait_for_within, Capture, Probe, Step, CONSENT_QUIET_MS, PRODUCT, VERSION,
 };
 use serde_json::{json, Value};
 use std::fs;
@@ -215,6 +215,7 @@ fn mcp_declined_transfer_never_starts_peer() {
         (120, 40),
         &[
             wait_for("transfer", "Send conversation history to anthropic?"),
+            sleep("consent ready", CONSENT_QUIET_MS),
             keys("decline", &["Enter"]),
             wait_exit("exit"),
         ],
