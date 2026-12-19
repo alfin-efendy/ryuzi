@@ -1419,6 +1419,7 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "winapi-util",
+ "windows-sys 0.61.2",
  "wreq",
 ]
 
