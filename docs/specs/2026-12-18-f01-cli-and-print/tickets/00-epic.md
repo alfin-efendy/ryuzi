@@ -66,6 +66,7 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | 2 | 06 Print reads odd and held stdin as recorded | story | 05 | M | low | review |
 | 2 | 15 Print writes the status and notification records | story | 10 | S | low | review |
 | 2 | 25 The debug command turns on debug logging for the Session | story | 24 | S | low | review |
+| 2 | 27 Print writes ui_invalidate first in simple mode | story | 22 | S | medium | review |
 
 2 waves; at most 22 tickets to build at the same time.
 
@@ -110,7 +111,7 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | R35 | 19 |
 | R36 | 01 |
 | R37 | 21 |
-| R38 | 22 |
+| R38 | 22, 27 |
 | R39 | 26 |
 | R40 | 13 |
 | R41 | 14 |
