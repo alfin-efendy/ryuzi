@@ -876,13 +876,15 @@ impl Call {
     }
 
     /// The rows of the call's group while the Turn runs, its first two cells blinking at `now`
-    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json, bash-prompt-deny-120x40.json).
+    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json, bash-prompt-deny-120x40.json),
+    /// or held at '● ' when `still` (reduced-motion-120x40.json).
     pub(super) fn rows(
         &self,
         now: Instant,
         cancel: &Cancel,
         width: usize,
         batch: bool,
+        still: bool,
     ) -> Vec<String> {
         let shown = now.saturating_duration_since(self.started);
         if self.tool == "Agent" && self.phase == Phase::Running {
@@ -890,10 +892,7 @@ impl Call {
             rows.extend(self.agent_calls.iter().map(|line| format!("  ⎿  {line}")));
             return rows;
         }
-        let blink = match (shown.as_millis() / BLINK.as_millis()) % 2 {
-            0 => "● ",
-            _ => "  ",
-        };
+        let blink = super::bullet(shown, still);
         if let Some(server) = &self.server {
             if let Some(result) = &self.result {
                 return Entry::Answered {
@@ -977,6 +976,9 @@ impl Call {
                 return rows;
             }
         }
+        // A row wider than the screen is broken by cell, its title two cells in and its target
+        // five (fixtures/terminal/tool-call-rows-wide-120x40.json).
+        let mut rows = wrapped(&rows[0], 2, width);
         // The calls refused with the user's words come before the target
         // (fixtures/authorization/bash-prompt-amend-120x40.json, the second prompt).
         if let Some((_, count)) = self
@@ -987,7 +989,11 @@ impl Call {
             rows.push(format!("  ⎿ \u{a0}{}", not_run_count(*count)));
         }
         if self.phase != Phase::Streaming {
-            rows.extend(self.target().map(|target| format!("  ⎿  {target}")));
+            rows.extend(
+                self.target()
+                    .into_iter()
+                    .flat_map(|target| wrapped(&format!("  ⎿  {target}"), 5, width)),
+            );
         }
         rows
     }
@@ -1214,6 +1220,22 @@ impl Call {
             false => row,
         }
     }
+}
+
+/// `row` as the comparator draws a call row wider than the screen: what follows its first `lead`
+/// cells broken by cell (a wide character that does not fit the last cell starting the next row),
+/// each row after the first `lead` cells in (fixtures/terminal/tool-call-rows-wide-120x40.json).
+fn wrapped(row: &str, lead: usize, width: usize) -> Vec<String> {
+    let at = row.char_indices().nth(lead).map_or(row.len(), |(at, _)| at);
+    let (head, text) = row.split_at(at);
+    wrap::hard(text, width.saturating_sub(lead))
+        .into_iter()
+        .enumerate()
+        .map(|(index, part)| match index {
+            0 => format!("{head}{part}"),
+            _ => format!("{}{part}", " ".repeat(lead)),
+        })
+        .collect()
 }
 
 pub(in super::super) const MOVE_HINT: &str = "     (ctrl+b to run in background)";

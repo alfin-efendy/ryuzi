@@ -147,6 +147,17 @@ pub fn terminate(label: &str) -> Step {
     ))
 }
 
+/// Waits up to `timeout_ms` for output that arrives after the step starts and contains `raw`,
+/// then terminates the program's job with exit code 1 at once, as a forced kill timed on a frame
+/// does.
+pub fn terminate_when_raw(label: &str, raw: &str, timeout_ms: u64) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "terminate": 1, "whenRaw": {}, "timeoutMs": {timeout_ms}, "required": true}}"#,
+        quote(label),
+        quote(raw)
+    ))
+}
+
 /// `step` without the wait for quiet output after it: its snapshot is taken at once, so that the
 /// next step follows within the fixtures' windows.
 pub fn quick(step: Step) -> Step {
@@ -554,13 +565,24 @@ impl Probe {
     /// Runs the packaged binary under `cmd.exe` after 45 shell lines, as
     /// fixtures/terminal/trust-decline.json measured: cmd returns the program's status.
     pub fn launch_under_cmd(&self, cwd: &Path, size: (usize, usize), steps: &[Step]) -> Capture {
+        self.launch_under_cmd_with(cwd, size, steps, &[])
+    }
+
+    /// As [`Probe::launch_under_cmd`], with `extra` variables in the environment.
+    pub fn launch_under_cmd_with(
+        &self,
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+        extra: &[(&'static str, String)],
+    ) -> Capture {
         let system_root = env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
         let cmd = format!(r"{system_root}\System32\cmd.exe");
         let line = format!(
             "(for /L %i in (1,1,45) do @echo shell-line-%i) & {}",
             env!("CARGO_BIN_EXE_ryuzi").replace('/', "\\")
         );
-        self.run(&cmd, &["/d", "/s", "/c", &line], cwd, size, steps)
+        self.launch_program(&cmd, &["/d", "/s", "/c", &line], cwd, size, steps, extra)
     }
 
     /// Runs `executable` with `args` in `cwd` on a pseudo console of `size`, with this probe's
@@ -909,6 +931,18 @@ impl Capture {
         let range = self.record(label)["rawRange"].array();
         let (start, end) = (range[0].integer(), range[1].integer());
         &self.raw[start as usize..end as usize]
+    }
+
+    /// The raw output from the first output chunk at or after the last input write of step
+    /// `label` to the end of the capture.
+    pub fn output_after(&self, label: &str) -> &[u8] {
+        let written = *self.input_times(label).last().expect("an input write");
+        let first = self
+            .chunks
+            .iter()
+            .find(|chunk| chunk["atMs"].integer() >= written)
+            .unwrap_or_else(|| panic!("no output after step {label}"));
+        &self.raw[first["offset"].integer() as usize..]
     }
 
     /// The harness time, in milliseconds from start, of the snapshot of step `label`.

@@ -2,7 +2,7 @@
 
 The final review of the docs-restructure-parity-audit plan (2026-12-18) compared every name that the searches of the spec's section "The reference extraction method" print, and every item that a family's boundary notes name, with the fifteen surface lists. Every product item is listed once, in the surface list of the family that owns it. The names below are no product item. Each is listed once, here, with its reason, and in no surface list (D47).
 
-The table holds 145 names: 1 slash command, 2 setting-key lines and 142 env-var names. By reason: 49 operating-system and shell variables, 50 variables of other programs, 31 variables of bundled libraries, 6 variables of the reference's tests, and 9 false hits.
+The table holds 129 names: 1 slash command, 2 setting-key lines and 126 env-var names. By reason: 40 operating-system and shell variables, 43 variables of other programs, 31 variables of bundled libraries, 6 variables of the reference's tests, and 9 false hits. Ticket 41 of f02-terminal-interaction (2026-12-20) moved 16 names that change a behaviour of the reference out of this table, each to one row of its owning requirement: the seven GitHub CLI names to f02/R30, `APPDATA` to f02/R63, `WSL_DISTRO_NAME` to f02/R64, `HISTFILE` and `XDG_DATA_HOME` to f08/R32, the three `SUDO_*` names to f10/R65, and `TERMUX_VERSION` and `PREFIX` to f12/R40.
 
 | Name | Kind | Reason |
 |---|---|---|
@@ -14,7 +14,6 @@ The table holds 145 names: 1 slash command, 2 setting-key lines and 142 env-var 
 | `ANDROID_HOME` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
 | `ANDROID_SDK_ROOT` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
 | `ANSI` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
-| `APPDATA` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `AWS_LAMBDA_BENCHMARK_MODE` | env-var | a variable of the reference's own tests or benchmarks |
 | `AZURE_FUNCTIONS_ENVIRONMENT` | env-var | a variable that a library bundled in the reference reads (the Bun runtime, the TypeScript watcher, the cloud and CI detection of a telemetry or colour library, a browser driver) |
 | `BROWSER` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
@@ -49,11 +48,6 @@ The table holds 145 names: 1 slash command, 2 setting-key lines and 142 env-var 
 | `GCE_METADATA_HOST` | env-var | a variable that a library bundled in the reference reads (the Bun runtime, the TypeScript watcher, the cloud and CI detection of a telemetry or colour library, a browser driver) |
 | `GCE_METADATA_IP` | env-var | a variable that a library bundled in the reference reads (the Bun runtime, the TypeScript watcher, the cloud and CI detection of a telemetry or colour library, a browser driver) |
 | `GCM_INTERACTIVE` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
-| `GH_CONFIG_DIR` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
-| `GH_ENTERPRISE_TOKEN` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
-| `GH_HOST` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
-| `GH_REPO` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
-| `GH_TOKEN` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
 | `GIT_ASKPASS` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
 | `GIT_CEILING_DIRECTORIES` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
 | `GIT_CONFIG_COUNT` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
@@ -67,13 +61,10 @@ The table holds 145 names: 1 slash command, 2 setting-key lines and 142 env-var 
 | `GIT_SSL_CAINFO` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
 | `GIT_SSL_CAPATH` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
 | `GIT_TERMINAL_PROMPT` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
-| `GITHUB_ENTERPRISE_TOKEN` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
-| `GITHUB_TOKEN` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
 | `GITLAB_CI` | env-var | a variable that a library bundled in the reference reads (the Bun runtime, the TypeScript watcher, the cloud and CI detection of a telemetry or colour library, a browser driver) |
 | `GOMAXPROCS` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
 | `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
 | `HEX_CACERTS_PATH` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
-| `HISTFILE` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `HOME` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `HOMEDRIVE` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `HOMEPATH` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
@@ -107,7 +98,6 @@ The table holds 145 names: 1 slash command, 2 setting-key lines and 142 env-var 
 | `PID` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `PIP_CERT` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
 | `PLAYWRIGHT_BROWSERS_PATH` | env-var | a variable that a library bundled in the reference reads (the Bun runtime, the TypeScript watcher, the cloud and CI detection of a telemetry or colour library, a browser driver) |
-| `PREFIX` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `PROCESSOR_IDENTIFIER` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `PROGRAMDATA` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `PROGRAMFILES` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
@@ -121,14 +111,10 @@ The table holds 145 names: 1 slash command, 2 setting-key lines and 142 env-var 
 | `SSH_CLIENT` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `SSH_CONNECTION` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `SSH_TTY` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
-| `SUDO_GID` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
-| `SUDO_UID` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
-| `SUDO_USER` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `SWE_BENCH_INSTANCE_ID` | env-var | a variable of the reference's own tests or benchmarks |
 | `SWE_BENCH_RUN_ID` | env-var | a variable of the reference's own tests or benchmarks |
 | `SWE_BENCH_TASK_ID` | env-var | a variable of the reference's own tests or benchmarks |
 | `SYSTEMROOT` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
-| `TERMUX_VERSION` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `TRACEPARENT` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
 | `TRACESTATE` | env-var | a variable of another program (git, the GitHub CLI, SSH, Node.js, a package tool or a certificate bundle), which the reference reads or passes on to that program |
 | `TSC_NONPOLLING_WATCHER` | env-var | a variable that a library bundled in the reference reads (the Bun runtime, the TypeScript watcher, the cloud and CI detection of a telemetry or colour library, a browser driver) |
@@ -143,11 +129,9 @@ The table holds 145 names: 1 slash command, 2 setting-key lines and 142 env-var 
 | `VSCODE_INSPECTOR_OPTIONS` | env-var | a variable that a library bundled in the reference reads (the Bun runtime, the TypeScript watcher, the cloud and CI detection of a telemetry or colour library, a browser driver) |
 | `WEBSITE_SITE_NAME` | env-var | a variable that a library bundled in the reference reads (the Bun runtime, the TypeScript watcher, the cloud and CI detection of a telemetry or colour library, a browser driver) |
 | `WEBSITE_SKU` | env-var | a variable that a library bundled in the reference reads (the Bun runtime, the TypeScript watcher, the cloud and CI detection of a telemetry or colour library, a browser driver) |
-| `WSL_DISTRO_NAME` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `WSL_INTEROP` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `XDG_CACHE_HOME` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `XDG_CONFIG_HOME` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
-| `XDG_DATA_HOME` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `XDG_RUNTIME_DIR` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `XDG_STATE_HOME` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
 | `ZDOTDIR` | env-var | a variable of the operating system or the shell, which the reference reads as any program does |
