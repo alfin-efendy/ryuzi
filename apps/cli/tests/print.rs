@@ -2012,7 +2012,9 @@ fn print_refuses_stdin_beyond_the_limit_as_recorded() {
     assert_eq!(line.len(), 65, "the 64-byte line and LF");
     let ascii = |bytes: usize| -> Vec<u8> { line.bytes().cycle().take(bytes).collect() };
     let refused = &fixture["cases"][2];
-    assert!(refused["stdin"].str().starts_with("10,485,761 ASCII bytes; 100,000,000"));
+    assert!(refused["stdin"]
+        .str()
+        .starts_with("10,485,761 ASCII bytes; 100,000,000"));
     let expect = &refused["expect"];
     for bytes in [LIMIT + 1, 100_000_000] {
         let (run, written) = run_large_stdin(ascii(bytes));
@@ -2032,7 +2034,10 @@ fn print_refuses_stdin_beyond_the_limit_as_recorded() {
     let refusal = expect["stderrUtf8"].str();
     let euro: String = "\u{20AC}".repeat(3_500_000);
     assert_eq!(euro.len(), 10_500_000);
-    for (name, stdin) in [("10,485,760 ASCII", ascii(LIMIT)), ("U+20AC", euro.into_bytes())] {
+    for (name, stdin) in [
+        ("10,485,760 ASCII", ascii(LIMIT)),
+        ("U+20AC", euro.into_bytes()),
+    ] {
         let (run, _) = run_large_stdin(stdin);
         assert_ne!(run.stderr(), refusal, "{name}");
         assert_eq!(run.requests.len(), 1, "{name}: requests");
