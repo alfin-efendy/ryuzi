@@ -4,7 +4,6 @@
 //! Model are left blank until M2 and M4 (ADR 0018).
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -805,10 +804,7 @@ impl Entry {
             Entry::Answered { row, result } => std::iter::once(row.clone())
                 .chain(result_rows(result, width))
                 .collect(),
-            Entry::Reply(text) => {
-                let max_prose = MAX_PROSE_WIDTH.load(Ordering::Relaxed);
-                reply_rows(text, width, (max_prose > 0).then_some(max_prose))
-            }
+            Entry::Reply(text) => reply_rows(text, width, MAX_PROSE_WIDTH.get()),
         }
     }
 }
@@ -947,12 +943,13 @@ const RESULT_INDENT: usize = 5;
 /// How much narrower than the screen a submitted line's text column is.
 const ECHO_MARGIN: usize = 3;
 
-/// The `maxProseWidth` setting this launch read, or 0 when it read none.
-static MAX_PROSE_WIDTH: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    // Each shell renders on its own thread and refreshes this when it opens a Session.
+    static MAX_PROSE_WIDTH: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
 
-/// Sets the cells a reply's prose wraps in at most, from the settings (`maxProseWidth`).
-pub fn set_max_prose_width(width: Option<usize>) {
-    MAX_PROSE_WIDTH.store(width.unwrap_or(0), Ordering::Relaxed);
+pub(super) fn set_max_prose_width(width: Option<usize>) {
+    MAX_PROSE_WIDTH.set(width);
 }
 
 /// A reply's rows on a screen `width` columns wide: its markdown in a column two cells in, its
@@ -2255,6 +2252,15 @@ pub(super) mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn another_rendering_thread_keeps_its_own_prose_width() {
+        let reply = Entry::Reply("word ".repeat(11));
+        super::set_max_prose_width(Some(40));
+        let other = std::thread::spawn(move || reply.rows(120)).join().unwrap();
+        super::set_max_prose_width(None);
+        assert_eq!(other.len(), 1);
     }
 
     #[test]

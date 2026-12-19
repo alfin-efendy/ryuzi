@@ -2456,9 +2456,9 @@ fn the_reply_frame_after_a_plain_draft_writes_its_blank_row_whole() {
 
 /// One launch at 120x40 with `settings`, when given, as the user settings file, whose Model
 /// answers each turn's prompt with its reply: the prompt typed and submitted, a wait for the
-/// turn's last text and the snapshot labelled by the turn a second later. Returns the capture
+/// completion row or the follow-up reply, and a snapshot at that step. Returns the capture
 /// and the requests the mock logged.
-fn replied(settings: Option<&str>, turns: &[(&str, &str, &str, &str)]) -> (Capture, Vec<Json>) {
+fn replied(settings: Option<&str>, turns: &[(&str, &str, &str)]) -> (Capture, Vec<Json>) {
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
@@ -2469,7 +2469,7 @@ fn replied(settings: Option<&str>, turns: &[(&str, &str, &str, &str)]) -> (Captu
     let queue: Vec<String> = turns
         .iter()
         .enumerate()
-        .map(|(index, (_, _, reply, _))| {
+        .map(|(index, (_, _, reply))| {
             let path = dir.join(format!("queue-{index}.sse"));
             fs::write(&path, text_script(&format!("msg_{index}"), reply)).unwrap();
             path.to_string_lossy().into_owned()
@@ -2481,12 +2481,12 @@ fn replied(settings: Option<&str>, turns: &[(&str, &str, &str, &str)]) -> (Captu
     }
     let mock = MockProvider::start_with(&dir, &args);
     let mut steps = vec![composer(), sleep("idle", 2500)];
-    for (label, prompt, _, last) in turns {
+    for (index, (label, prompt, reply)) in turns.iter().enumerate() {
         steps.extend([
             text(&format!("{label}-type"), prompt),
             keys(&format!("{label}-submit"), &["Enter"]),
-            wait_for(&format!("{label}-wait"), last),
-            sleep(label, 1000),
+            // The second reply shares the screen with the first completion row.
+            wait_for(label, if index == 0 { "✻ Worked for " } else { reply }),
         ]);
     }
     steps.extend(exit_steps());
@@ -2549,19 +2549,16 @@ fn replies_wrap_their_prose_at_max_prose_width() {
         let setting = variant["userSettings"]["maxProseWidth"].to_text();
         let settings = format!("{{\"maxProseWidth\": {setting}}}");
         let reply = variant["replyUtf8"].str();
-        let last = reply.rsplit('\n').next().unwrap();
         let mut turns = vec![(
             variant["snapshot"].str(),
             variant["promptUtf8"].str(),
             reply,
-            last,
         )];
         let second = variant.get("secondPrompt");
         if let Some(second) = second {
             turns.push((
                 second["snapshot"].str(),
                 second["promptUtf8"].str(),
-                second["replyUtf8"].str(),
                 second["replyUtf8"].str(),
             ));
         }
@@ -2634,9 +2631,8 @@ fn replies_draw_the_recorded_markdown_rows_and_cells() {
     for variant in more["variants"].array() {
         let name = variant["variant"].str();
         let reply = variant["replyUtf8"].str();
-        let last = reply.rsplit(['\n', ' ', '\r']).next().unwrap();
         let label = variant["snapshot"].str();
-        let turn = (label, variant["promptUtf8"].str(), reply, last);
+        let turn = (label, variant["promptUtf8"].str(), reply);
         let (capture, _) = replied(None, &[turn]);
         let screen = capture.screen(label);
         let mut rows = fixture_rows(&variant["rows"], SIZE.0, "");
@@ -2663,7 +2659,6 @@ fn replies_draw_the_recorded_markdown_rows_and_cells() {
             label,
             variant["promptUtf8"].str(),
             variant["replyUtf8"].str(),
-            "QUOTE_DEPTH",
         );
         let (capture, _) = replied(None, &[turn]);
         let mut rows = fixture_rows(&step["rows"], SIZE.0, "");
@@ -2704,13 +2699,12 @@ fn the_editor_hint_takes_the_recorded_cells_of_its_graphemes() {
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
             composer(),
-            sleep("start", 1500),
             text("draft", "EDITOR_DRAFT"),
-            sleep("draft-w", 300),
+            wait_for("draft-w", "EDITOR_DRAFT"),
             keys("ctrl-j", &["Ctrl+J"]),
-            sleep("editor-hint", 400),
+            wait_for("editor-hint", "ctrl+g to edit in"),
             keys("clear", &["Ctrl+C"]),
-            sleep("editor-clear", 500),
+            wait_for("editor-clear", "Press Ctrl-C again to exit"),
         ];
         steps.extend(exit_steps());
         let extra = [("VISUAL", case["env"]["VISUAL"].str().to_owned())];
@@ -2743,4 +2737,24 @@ fn the_editor_hint_takes_the_recorded_cells_of_its_graphemes() {
         );
         assert_eq!(capture.exit_code(), 0, "{name}");
     }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn draft_cursor_after_a_spacing_mark_and_a_toned_emoji() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mut steps = vec![
+        composer(),
+        paste("spacing", "MARK \u{903}"),
+        wait_for("after-spacing", "MARK"),
+        paste("tone", " TONE \u{1f44d}\u{1f3fd}"),
+        wait_for("after-tone", "TONE"),
+    ];
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, SIZE, &steps);
+    assert_drawn_cursor(capture.screen("after-spacing"), 37, 8, "spacing mark");
+    assert_drawn_cursor(capture.screen("after-tone"), 37, 16, "toned emoji");
+    assert_eq!(capture.exit_code(), 0);
 }

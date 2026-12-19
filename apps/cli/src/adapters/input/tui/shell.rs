@@ -713,6 +713,7 @@ impl Shell<'_> {
             }
         }
         self.clear_discovered_skills();
+        view::set_max_prose_width(settings::max_prose_width(&self.workspace));
         self.session = opened.id;
         self.conversation.set_session_id(&self.session);
         self.transcript = self
@@ -750,6 +751,7 @@ impl Shell<'_> {
                     .conversation
                     .session_kept()
                     .then(|| self.session.clone());
+                view::set_max_prose_width(settings::max_prose_width(&self.workspace));
                 self.session = opened.id;
                 self.conversation.set_session_id(&self.session);
                 self.conversation.clear(opened.recorder);

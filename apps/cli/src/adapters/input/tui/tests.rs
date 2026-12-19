@@ -12366,6 +12366,31 @@ fn saved_account(name: &str, secret: &str) -> Credential {
     key
 }
 
+#[test]
+fn clear_and_resume_read_the_new_sessions_prose_width() {
+    let scratch = Scratch::new("session-prose-width");
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, vec![text("Done.")], allow_bash(), None);
+    shell.workspace = scratch.0.clone();
+    shell.session_data = Some(scratch.0.join("data"));
+    let dir = scratch.0.join(".ryuzi");
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("settings.json");
+    let reply = Entry::Reply("word ".repeat(11));
+    std::fs::write(&file, r#"{"maxProseWidth":40}"#).unwrap();
+    assert!(shell.clear("/clear".into()));
+    assert_eq!(reply.rows(120).len(), 2);
+    shell.prompt("Original.");
+    std::fs::write(&file, r#"{"maxProseWidth":60}"#).unwrap();
+    assert!(shell.clear("/clear".into()));
+    assert_eq!(reply.rows(120).len(), 1);
+    std::fs::write(&file, r#"{"maxProseWidth":40}"#).unwrap();
+    shell.enter("/rewind");
+    shell.key(Key::Home);
+    approve_previous(&mut shell);
+    assert_eq!(reply.rows(120).len(), 2);
+}
+
 // Saved-account bindings use credentials::fingerprint, whose non-Windows HMAC returns None.
 #[cfg(windows)]
 #[test]
