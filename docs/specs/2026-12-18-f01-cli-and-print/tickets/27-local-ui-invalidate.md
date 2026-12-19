@@ -2,7 +2,7 @@
 id: f01-cli-and-print/27
 type: story
 title: "Print writes ui_invalidate first in simple mode"
-status: ready-for-agent
+status: done
 blocked_by: [22]
 covers: [R38]
 areas: [stream/extension-records]
