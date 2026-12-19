@@ -1,7 +1,8 @@
 //! The built-in themes that /theme and the `theme` setting choose, their colours, the theme
 //! picker, and the colours of the fullscreen frame's rows under a theme. Every colour is the
 //! comparator's, as fixtures/terminal/theme-picker-120x40.json records it with `NO_COLOR` unset;
-//! a row it records no colour for is drawn without one.
+//! a row it records no colour for is drawn without one. The colour level and strikethrough follow
+//! the colour variables as fixtures/terminal/colour-levels-120x40.json records them.
 use std::env;
 
 use ratatui::buffer::Buffer;
@@ -10,6 +11,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
 
 use super::keys::Key;
+use super::markdown::{Mark, Marked};
 use crate::identity::{PRODUCT, VERSION};
 
 /// The built-in themes as the `theme` setting names them and the picker labels them, in the
@@ -28,22 +30,82 @@ pub(super) const THEMES: [(&str, &str); 7] = [
 /// colours show, on a light terminal too (otherSettings, light-term-unset).
 const DEFAULT: &str = "dark";
 
-/// The theme setting of a launch, the terminal's `COLORFGBG`, and whether colours are drawn at
-/// all: not under `NO_COLOR`, as every earlier recording ran, which drew none.
+/// The theme setting of a launch, the terminal's `COLORFGBG`, the colour level and whether
+/// `~~text~~` is struck through.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Theme {
     setting: Option<String>,
     colorfgbg: Option<String>,
-    coloured: bool,
+    level: Level,
+    struck: bool,
+}
+
+/// The colours a frame is drawn with: the theme's palette at every level, the level and whether
+/// `~~text~~` is struck through. The default draws no colour.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Colours {
+    pub palette: Option<&'static Palette>,
+    pub level: Level,
+    pub struck: bool,
+}
+
+/// The colour levels the comparator draws on the Windows pseudo console
+/// (colour-levels-120x40.json): none, the 256-colour palette and true colours. No launch there
+/// reaches its 16-colour level, which is not built.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Level {
+    #[default]
+    None,
+    Palette256,
+    TrueColour,
+}
+
+impl Level {
+    /// The level of an environment whose variables `var` gives (colour-levels-120x40.json):
+    /// none under a non-empty `NO_COLOR` unless `FORCE_COLOR` is set to any value, the empty one
+    /// included, and none when `FORCE_COLOR` is `0` or `false`; else true colours, which every
+    /// other `FORCE_COLOR`, `COLORTERM` and `TERM` value of the recording left alone, but the
+    /// 256-colour palette under `TERM_PROGRAM=vscode`, and under tmux (`TMUX`) or screen (`STY`)
+    /// unless `RYUZI_TMUX_TRUECOLOR` is set.
+    pub fn of(var: impl Fn(&str) -> Option<String>) -> Level {
+        let set = |name: &str| var(name).is_some_and(|value| !value.is_empty());
+        match var("FORCE_COLOR").as_deref() {
+            Some("0" | "false") => return Level::None,
+            None if set("NO_COLOR") => return Level::None,
+            _ => {}
+        }
+        let multiplexed = (set("TMUX") || set("STY"))
+            && !crate::adapters::input::debug::truthy(var("RYUZI_TMUX_TRUECOLOR"));
+        if multiplexed || var("TERM_PROGRAM").as_deref() == Some("vscode") {
+            Level::Palette256
+        } else {
+            Level::TrueColour
+        }
+    }
+}
+
+/// Whether `~~text~~` is struck through at `level` (colour-levels-120x40.json): with colours, in
+/// Windows Terminal (`WT_SESSION`) or under `RYUZI_FORCE_STRIKETHROUGH`; otherwise the text keeps
+/// its tildes, as under `TERM=linux` and `TERM_PROGRAM=Apple_Terminal`.
+fn struck(level: Level, var: impl Fn(&str) -> Option<String>) -> bool {
+    level != Level::None
+        && (var("WT_SESSION").is_some_and(|value| !value.is_empty())
+            || crate::adapters::input::debug::truthy(var("RYUZI_FORCE_STRIKETHROUGH")))
 }
 
 impl Theme {
     /// The theme `setting` names, in the launch's environment.
     pub fn from_environment(setting: Option<String>) -> Theme {
+        let var = |name: &str| env::var(name).ok();
+        let level = Level::of(var);
+        // The level decides which colours are drawn: the terminal writer must not drop them all
+        // under NO_COLOR, which FORCE_COLOR overrides and the diff rows ignore.
+        crossterm::style::force_color_output(true);
         Theme {
             setting,
-            colorfgbg: env::var("COLORFGBG").ok(),
-            coloured: env::var_os("NO_COLOR").is_none_or(|value| value.is_empty()),
+            colorfgbg: var("COLORFGBG"),
+            level,
+            struck: struck(level, var),
         }
     }
 
@@ -63,8 +125,16 @@ impl Theme {
 
     /// The colours of the theme `value`, as the picker previews it.
     pub fn preview(&self, value: &str) -> Option<&'static Palette> {
-        self.coloured
-            .then(|| palette(value, self.colorfgbg.as_deref()))
+        (self.level != Level::None).then(|| palette(value, self.colorfgbg.as_deref()))
+    }
+
+    /// The colours a frame is drawn with under the theme `value`.
+    pub fn colours(&self, value: &str) -> Colours {
+        Colours {
+            palette: Some(palette(value, self.colorfgbg.as_deref())),
+            level: self.level,
+            struck: self.struck,
+        }
     }
 }
 
@@ -131,12 +201,48 @@ pub struct Palette {
     suggestion: Color,
     /// The composer's rules.
     border: Color,
+    /// The composer's rules under a Session colour, one for each name of [`SESSION_COLOURS`].
+    session: [Color; 8],
     /// The line numbers of a written file's rows.
     gutter: Style,
     /// The lines of a written file's rows.
     content: Style,
+    /// Inline code and a fenced code block without a language in a reply, where recorded.
+    code: Option<Color>,
+    /// A file change's removed and added rows in the transcript, where recorded.
+    diff: Option<&'static Diff>,
     preview: Preview,
 }
+
+/// The styles of a file change's rows in the transcript: the gutter and sign of a removed and an
+/// added row and their lines, whose background fills the row to [`DIFF_MARGIN`] cells before its
+/// end, at true colours and, below them, in the 256-colour palette, which the comparator's diff
+/// keeps without colours too (colour-levels-120x40.json: rows 28 and 29 of every launch).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Diff {
+    true_colour: [Style; 4],
+    palette_256: [Style; 4],
+}
+
+/// The cells at the end of a row that a diff line's background leaves out
+/// (colour-levels-120x40.json: it ends at column 113 of 120).
+const DIFF_MARGIN: usize = 7;
+
+/// The dark theme's diff rows: the colours of its preview's removed and added lines.
+const DARK_DIFF: Diff = Diff {
+    true_colour: [
+        MONOKAI.removed_marker,
+        MONOKAI.removed,
+        MONOKAI.added_marker,
+        MONOKAI.added,
+    ],
+    palette_256: [
+        on(Color::Indexed(167), Color::Indexed(52)),
+        on(Color::Indexed(231), Color::Indexed(52)),
+        on(Color::Indexed(77), Color::Indexed(22)),
+        on(Color::Indexed(231), Color::Indexed(22)),
+    ],
+};
 
 /// The picker's diff preview: its syntax theme's name and the styles of its rows.
 #[derive(Debug, PartialEq, Eq)]
@@ -156,6 +262,34 @@ struct Preview {
     added_function: Style,
     string: Style,
     added_word: Style,
+}
+
+/// The names /color sets the composer's rules to, in its list's order; `default` draws them in
+/// the theme's own colour (fixtures/terminal/prompt-bar-colour-120x40.json, barByTheme).
+const SESSION_COLOURS: [&str; 8] = [
+    "red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan",
+];
+
+/// The session colours of the dark and light themes.
+const SESSION_TRUE: [Color; 8] = [
+    rgb(0xdc2626),
+    rgb(0x6a9bcc),
+    rgb(0x16a34a),
+    rgb(0xca8a04),
+    rgb(0x827dbd),
+    rgb(0xd97757),
+    rgb(0xc46686),
+    rgb(0x0891b2),
+];
+
+const fn indexed(colours: [u8; 8]) -> [Color; 8] {
+    let mut out = [Color::Reset; 8];
+    let mut at = 0;
+    while at < 8 {
+        out[at] = Color::Indexed(colours[at]);
+        at += 1;
+    }
+    out
 }
 
 const fn rgb(hex: u32) -> Color {
@@ -261,8 +395,11 @@ const DARK: Palette = Palette {
     success: rgb(0x4eba65),
     suggestion: rgb(0xb1b9f9),
     border: rgb(0x888888),
+    session: SESSION_TRUE,
     gutter: DIM,
     content: NONE,
+    code: Some(rgb(0xb1b9f9)),
+    diff: Some(&DARK_DIFF),
     preview: MONOKAI,
 };
 
@@ -275,14 +412,27 @@ const LIGHT: Palette = Palette {
     success: rgb(0x2c7a39),
     suggestion: rgb(0x5769f7),
     border: rgb(0x8a8a8a),
+    session: SESSION_TRUE,
     gutter: DIM,
     content: NONE,
+    code: None,
+    diff: None,
     preview: GITHUB,
 };
 
 const DARK_DALTONIZED: Palette = Palette {
     success: rgb(0x3399ff),
     suggestion: rgb(0x99ccff),
+    session: [
+        rgb(0xff6666),
+        rgb(0x66b2ff),
+        rgb(0x66ff66),
+        rgb(0xffff66),
+        rgb(0xb266ff),
+        rgb(0xffb266),
+        rgb(0xff99cc),
+        rgb(0x66cccc),
+    ],
     preview: Preview {
         added_marker: on(rgb(0x51a0c8), rgb(0x001b29)),
         added: on(rgb(0xf8f8f2), rgb(0x001b29)),
@@ -292,6 +442,8 @@ const DARK_DALTONIZED: Palette = Palette {
         added_word: on(rgb(0xe6db74), rgb(0x003047)),
         ..MONOKAI
     },
+    code: None,
+    diff: None,
     ..DARK
 };
 
@@ -299,6 +451,16 @@ const LIGHT_DALTONIZED: Palette = Palette {
     submitted: rgb(0xdcdcdc),
     success: rgb(0x006699),
     suggestion: rgb(0x3366ff),
+    session: [
+        rgb(0xcc0000),
+        rgb(0x0066cc),
+        rgb(0x00cc00),
+        rgb(0xffcc00),
+        rgb(0x800080),
+        rgb(0xff8000),
+        rgb(0xff66b2),
+        rgb(0x00b2b2),
+    ],
     preview: Preview {
         added_marker: on(rgb(0x24578a), rgb(0xdbedff)),
         added: on(rgb(0x333333), rgb(0xdbedff)),
@@ -320,8 +482,11 @@ const DARK_ANSI: Palette = Palette {
     success: Color::Indexed(10),
     suggestion: Color::Indexed(12),
     border: Color::Indexed(7),
+    session: indexed([9, 12, 10, 11, 13, 9, 13, 14]),
     gutter: dim(Color::Indexed(7)),
     content: fg(Color::Indexed(7)),
+    code: None,
+    diff: None,
     preview: ansi(7, fg(Color::Indexed(7))),
 };
 
@@ -334,8 +499,11 @@ const LIGHT_ANSI: Palette = Palette {
     success: Color::Indexed(2),
     suggestion: Color::Indexed(4),
     border: Color::Indexed(7),
+    session: indexed([1, 4, 2, 3, 5, 9, 13, 6]),
     gutter: dim(Color::Indexed(0)),
     content: fg(Color::Indexed(0)),
+    code: None,
+    diff: None,
     preview: ansi(0, fg(Color::Indexed(8))),
 };
 
@@ -624,8 +792,10 @@ pub(super) enum Role {
     Submitted,
     /// The rows of a submitted line's result.
     Result,
-    /// A reply's first row.
-    Reply,
+    /// A reply's first row, with the index of its cells' marks.
+    Reply(usize),
+    /// A reply's other rows, with the index of their cells' marks.
+    Prose(usize),
     /// The first row of a successful call.
     SuccessfulCall,
     /// Other tool call rows and their results, and the completion row.
@@ -641,8 +811,140 @@ pub(super) enum Role {
 /// The cells of the header's mark, with the space after it.
 const MARK: usize = 11;
 
-/// Paints the rows of `area` by their `roles` in `palette`'s colours.
-pub(super) fn paint(buf: &mut Buffer, area: Rect, roles: &[Role], palette: &Palette) {
+impl Palette {
+    /// The colour of the composer's rules under the Session colour `name`, the theme's own for
+    /// none or `default`.
+    fn rule(&self, name: Option<&str>) -> Color {
+        name.and_then(|name| SESSION_COLOURS.iter().position(|known| *known == name))
+            .map_or(self.border, |at| self.session[at])
+    }
+}
+
+/// Paints the rows of `area` by their `roles` and the reply cells' `marks` in `colours`: the
+/// palette's colours with colours, in the 256-colour palette at that level, and the transcript's
+/// diff rows at every level. The composer's rules take the Session colour `bar`.
+pub(super) fn paint(
+    buf: &mut Buffer,
+    area: Rect,
+    roles: &[Role],
+    marks: &[Vec<Marked>],
+    colours: Colours,
+    bar: Option<&str>,
+) {
+    let Some(palette) = colours.palette else {
+        return;
+    };
+    if colours.level != Level::None {
+        paint_roles(buf, area, roles, marks, palette, bar);
+    }
+    if colours.level == Level::Palette256 {
+        for cell in &mut buf.content {
+            cell.fg = palette_256(cell.fg);
+            cell.bg = palette_256(cell.bg);
+        }
+    }
+    if let Some(diff) = palette.diff {
+        let styles = match colours.level {
+            Level::TrueColour => &diff.true_colour,
+            _ => &diff.palette_256,
+        };
+        paint_diff(buf, area, roles, styles);
+    }
+}
+
+/// `color` in the 256-colour palette, as the comparator's colour library converts a true colour
+/// (chunk-gsedmfsp.js, `y`): a grey to black, white or one of the 24 greys, any other colour to
+/// the 6x6x6 cube. Other colours stay.
+fn palette_256(color: Color) -> Color {
+    let Color::Rgb(r, g, b) = color else {
+        return color;
+    };
+    let index = if r == g && g == b {
+        match r {
+            0..8 => 16,
+            249.. => 231,
+            _ => 232 + ((f64::from(r) - 8.0) / 247.0 * 24.0).round() as u8,
+        }
+    } else {
+        let step = |c: u8| (f64::from(c) / 255.0 * 5.0).round() as u8;
+        16 + 36 * step(r) + 6 * step(g) + step(b)
+    };
+    Color::Indexed(index)
+}
+
+/// The cells a diff row's gutter starts at in the transcript.
+const DIFF_INDENT: usize = 5;
+
+/// Paints the removed and added rows of the file changes among the transcript's tool call rows:
+/// the rows after an 'Added …' or 'Removed …' result whose gutter holds a number and a sign.
+/// `styles` are a removed row's gutter and sign, its line, and an added row's.
+fn paint_diff(buf: &mut Buffer, area: Rect, roles: &[Role], styles: &[Style; 4]) {
+    let width = usize::from(area.width);
+    let mut diffing = false;
+    for (y, role) in roles.iter().enumerate() {
+        let Ok(row) = u16::try_from(y) else { break };
+        if row >= area.height {
+            break;
+        }
+        if !matches!(role, Role::SuccessfulCall | Role::Calls) {
+            diffing = false;
+            continue;
+        }
+        let cells: Vec<String> = (0..area.width)
+            .map(|x| buf[(area.x + x, area.y + row)].symbol().to_owned())
+            .collect();
+        let text: String = cells.concat();
+        if let Some(rest) = text.strip_prefix("  ⎿ \u{a0}") {
+            diffing = rest.starts_with("Added ") || rest.starts_with("Removed ");
+            continue;
+        }
+        let Some(sign) = diffing.then(|| diff_sign(&text)).flatten() else {
+            diffing = false;
+            continue;
+        };
+        let (marker, line) = match cells.get(sign).map(String::as_str) {
+            Some("-") => (styles[0], styles[1]),
+            Some("+") => (styles[2], styles[3]),
+            _ => continue,
+        };
+        let end = cells
+            .iter()
+            .rposition(|cell| cell != " ")
+            .map_or(0, |at| at + 1)
+            .max(width.saturating_sub(DIFF_MARGIN))
+            .min(width);
+        for x in DIFF_INDENT..end {
+            let style = if x <= sign { marker } else { line };
+            if let Ok(x) = u16::try_from(x) {
+                buf[(area.x + x, area.y + row)].set_style(style);
+            }
+        }
+    }
+}
+
+/// The cell of a diff row's sign: after [`DIFF_INDENT`] spaces, more spaces, the line number
+/// and a space.
+fn diff_sign(text: &str) -> Option<usize> {
+    let rest = text.strip_prefix(&" ".repeat(DIFF_INDENT))?;
+    let digits = rest.trim_start_matches(' ');
+    let number = digits.len()
+        - digits
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .len();
+    (number > 0 && digits[number..].starts_with(' '))
+        .then(|| DIFF_INDENT + rest.len() - digits.len() + number + 1)
+}
+
+/// Paints the rows of `area` by their `roles` and the reply cells' `marks` in `palette`'s
+/// colours.
+fn paint_roles(
+    buf: &mut Buffer,
+    area: Rect,
+    roles: &[Role],
+    marks: &[Vec<Marked>],
+    palette: &Palette,
+    bar: Option<&str>,
+) {
     let mut written = false;
     for (y, role) in roles.iter().enumerate() {
         let Ok(row) = u16::try_from(y) else { break };
@@ -704,7 +1006,20 @@ pub(super) fn paint(buf: &mut Buffer, area: Rect, roles: &[Role], palette: &Pale
                     set(0, 5, palette.secondary);
                 }
             }
-            Role::Reply => set(0, 1, fg(palette.text)),
+            Role::Reply(index) | Role::Prose(index) => {
+                if let Role::Reply(_) = role {
+                    set(0, 1, fg(palette.text));
+                }
+                for &(from, to, mark) in marks.get(*index).into_iter().flatten() {
+                    match (mark, palette.code) {
+                        (Mark::Code, Some(code)) => set(from, to, fg(code)),
+                        (Mark::Code, None) => {}
+                        (Mark::Struck, _) => {
+                            set(from, to, Style::new().add_modifier(Modifier::CROSSED_OUT));
+                        }
+                    }
+                }
+            }
             Role::SuccessfulCall | Role::Calls => {
                 if let Some(name) = call_name(&text) {
                     set(2, 2 + name, Style::new().add_modifier(Modifier::BOLD));
@@ -735,7 +1050,7 @@ pub(super) fn paint(buf: &mut Buffer, area: Rect, roles: &[Role], palette: &Pale
             Role::Rule => {
                 for (x, cell) in cells.iter().enumerate() {
                     if cell == "─" {
-                        set(x, x + 1, fg(palette.border));
+                        set(x, x + 1, fg(palette.rule(bar)));
                     }
                 }
             }
@@ -815,6 +1130,40 @@ mod tests {
         assert_eq!(palette("custom:mine", Some("0;15")), &DARK);
     }
 
+    /// fixtures/terminal/prompt-bar-colour-120x40.json, barByTheme: the rules' colour at the
+    /// start and after each /color, under each built-in theme.
+    #[test]
+    fn session_colours_are_the_recorded_ones_in_every_theme() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/terminal/prompt-bar-colour-120x40.json"
+        ))
+        .unwrap();
+        let attribute = |colour: Color| match colour {
+            Color::Rgb(r, g, b) => format!("fg=#{r:02x}{g:02x}{b:02x}"),
+            Color::Indexed(index) => format!("fg={index}"),
+            other => panic!("{other:?}"),
+        };
+        let serde_json::Value::Object(themes) = &fixture["barByTheme"] else {
+            panic!("barByTheme")
+        };
+        assert_eq!(themes.len(), 6);
+        for (theme, recorded) in themes {
+            let palette = palette(theme, None);
+            assert_eq!(
+                attribute(palette.rule(None)),
+                recorded["start"],
+                "{theme}: start"
+            );
+            for name in SESSION_COLOURS.iter().chain(&["default"]) {
+                assert_eq!(
+                    attribute(palette.rule(Some(name))),
+                    recorded[*name],
+                    "{theme}: {name}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn up_on_the_first_row_keeps_the_custom_theme_until_the_highlight_moves() {
         let mut picker = Picker::new("custom:mine");
@@ -845,5 +1194,139 @@ mod tests {
         let (rows, _) = custom.rows(120, None);
         assert_eq!(rows[4], "  ❯   Auto (match terminal)");
         assert!(rows.iter().all(|row| !row.contains('✔')));
+    }
+
+    /// The level of each launch of fixtures/terminal/colour-levels-120x40.json, from its
+    /// variables, the harness's `NO_COLOR=1` and `WT_SESSION` included unless removed.
+    #[test]
+    fn the_colour_level_follows_the_recorded_variables() {
+        let base = [("NO_COLOR", "1"), ("WT_SESSION", "x")];
+        for (set, unset, level, struck_through) in [
+            (vec![], vec![], Level::None, false),
+            (vec![], vec!["NO_COLOR"], Level::TrueColour, true),
+            (vec![("FORCE_COLOR", "0")], vec![], Level::None, false),
+            (vec![("FORCE_COLOR", "false")], vec![], Level::None, false),
+            (vec![("FORCE_COLOR", "1")], vec![], Level::TrueColour, true),
+            (vec![("FORCE_COLOR", "2")], vec![], Level::TrueColour, true),
+            (vec![("FORCE_COLOR", "3")], vec![], Level::TrueColour, true),
+            (
+                vec![("FORCE_COLOR", "true")],
+                vec![],
+                Level::TrueColour,
+                true,
+            ),
+            (vec![("FORCE_COLOR", "")], vec![], Level::TrueColour, true),
+            (
+                vec![("COLORTERM", "truecolor")],
+                vec!["NO_COLOR"],
+                Level::TrueColour,
+                true,
+            ),
+            (
+                vec![("TERM", "xterm-kitty")],
+                vec!["NO_COLOR"],
+                Level::TrueColour,
+                true,
+            ),
+            (
+                vec![("TERM_PROGRAM", "vscode")],
+                vec!["NO_COLOR"],
+                Level::Palette256,
+                true,
+            ),
+            (
+                vec![("FORCE_COLOR", "2"), ("TERM_PROGRAM", "vscode")],
+                vec!["NO_COLOR"],
+                Level::Palette256,
+                true,
+            ),
+            (
+                vec![("TMUX", "/tmp/t,1,0")],
+                vec!["NO_COLOR"],
+                Level::Palette256,
+                true,
+            ),
+            (
+                vec![("FORCE_COLOR", "3"), ("STY", "1.pts")],
+                vec!["NO_COLOR"],
+                Level::Palette256,
+                true,
+            ),
+            (
+                vec![("TMUX", "/tmp/t,1,0"), ("RYUZI_TMUX_TRUECOLOR", "1")],
+                vec!["NO_COLOR"],
+                Level::TrueColour,
+                true,
+            ),
+            (
+                vec![("TMUX", "/tmp/t,1,0"), ("CLAUDE_CODE_TMUX_TRUECOLOR", "1")],
+                vec!["NO_COLOR"],
+                Level::Palette256,
+                true,
+            ),
+            (
+                vec![],
+                vec!["NO_COLOR", "WT_SESSION"],
+                Level::TrueColour,
+                false,
+            ),
+            (
+                vec![("TERM", "linux")],
+                vec!["NO_COLOR", "WT_SESSION"],
+                Level::TrueColour,
+                false,
+            ),
+            (
+                vec![("RYUZI_FORCE_STRIKETHROUGH", "1")],
+                vec!["NO_COLOR", "WT_SESSION"],
+                Level::TrueColour,
+                true,
+            ),
+            (
+                vec![("CLAUDE_CODE_FORCE_STRIKETHROUGH", "1")],
+                vec!["NO_COLOR", "WT_SESSION"],
+                Level::TrueColour,
+                false,
+            ),
+        ] {
+            let var = |name: &str| {
+                set.iter()
+                    .chain(base.iter().filter(|(base, _)| !unset.contains(base)))
+                    .find(|(set, _)| *set == name)
+                    .map(|(_, value)| (*value).to_owned())
+            };
+            let context = format!("{set:?} without {unset:?}");
+            assert_eq!(Level::of(var), level, "{context}");
+            assert_eq!(struck(level, var), struck_through, "{context}");
+        }
+    }
+
+    /// The 256-colour indices the recording shows for the dark theme's true colours.
+    #[test]
+    fn true_colours_take_the_recorded_palette_indices() {
+        for (hex, index) in [
+            (0xd77757, 174),
+            (0x000000, 16),
+            (0x999999, 246),
+            (0x373737, 237),
+            (0xffffff, 231),
+            (0x4eba65, 114),
+            (0xb1b9f9, 153),
+            (0x888888, 244),
+        ] {
+            assert_eq!(palette_256(rgb(hex)), Color::Indexed(index), "{hex:06x}");
+        }
+        assert_eq!(palette_256(Color::Indexed(9)), Color::Indexed(9));
+        assert_eq!(palette_256(Color::Reset), Color::Reset);
+    }
+
+    #[test]
+    fn a_diff_row_has_its_sign_after_the_number() {
+        assert_eq!(diff_sign("      1 -alpha"), Some(8));
+        assert_eq!(diff_sign("      1 +gamma"), Some(8));
+        assert_eq!(diff_sign("      2  beta"), Some(8));
+        assert_eq!(diff_sign("     12 -x"), Some(8));
+        assert_eq!(diff_sign("     ..."), None);
+        assert_eq!(diff_sign("  ⎿  Added 1 line"), None);
     }
 }

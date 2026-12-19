@@ -1148,7 +1148,7 @@ fn composer_opens_after_trust_and_ctrl_c_twice_exits_at_120x40() {
     );
     assert_eq!(frame["styles"], Json::parse(&cell), "drawn cursor");
     assert_shell_modes(frame, true, "composer");
-    assert_eq!(frame["title"].str(), format!("✳ {PRODUCT}"));
+    assert_eq!(frame["title"].str(), format!("▜ {PRODUCT}"));
 
     let hint = first_press["expect"]["rows"]["39"].str();
     assert_eq!(row(capture.screen("ctrl-c-1"), 39), hint);

@@ -109,7 +109,8 @@ fn spec(server: &Server, tool: &Tool) -> ToolSpec {
 pub(super) struct Definition {
     pub spec: ToolSpec,
     pub server: McpServer<'static>,
-    pub sign_in: bool,
+    /// One of the two sign-in tools supplied for a challenged server.
+    pub is_auth_tool: bool,
 }
 
 fn sign_in_tools() -> [Tool; 2] {
@@ -145,14 +146,13 @@ fn definitions(
     for server in servers {
         let normalized = server.normalized_name();
         let unique = counts[&normalized] == 1;
-        let sign_in = needs_auth.contains(&server.name);
-        let auth = sign_in.then(sign_in_tools);
+        let auth = needs_auth.contains(&server.name).then(sign_in_tools);
         let tools = server
             .tools
             .iter()
             .map(|tool| (tool, false))
             .chain(auth.iter().flatten().map(|tool| (tool, true)));
-        for (tool, sign_in) in tools {
+        for (tool, is_auth_tool) in tools {
             if added.is_some_and(|names| !names.contains(&server.full_name(tool))) {
                 continue;
             }
@@ -168,7 +168,7 @@ fn definitions(
             definitions.push(Definition {
                 spec,
                 server,
-                sign_in,
+                is_auth_tool,
             });
         }
     }
@@ -296,7 +296,7 @@ impl<E: Effects> Actions<E> {
             if !judged.mcp_connecting.is_empty() {
                 let sign_in = specs
                     .iter()
-                    .filter(|definition| definition.sign_in)
+                    .filter(|definition| definition.is_auth_tool)
                     .map(|definition| definition.spec.name);
                 judged.mcp_added.extend(sign_in.clone());
                 judged.mcp_unannounced.extend(sign_in);
@@ -333,7 +333,7 @@ impl<E: Effects> Actions<E> {
             .judged()
             .mcp_tools
             .iter()
-            .any(|definition| definition.sign_in && definition.spec.name == call.name)
+            .any(|definition| definition.is_auth_tool && definition.spec.name == call.name)
         {
             return Err("MCP server sign-in is not yet available in Ryuzi".into());
         }

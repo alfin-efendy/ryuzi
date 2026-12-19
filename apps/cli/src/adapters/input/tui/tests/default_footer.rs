@@ -445,7 +445,7 @@ fn explicit_disables_and_resume() {
         let id = "11111111-1111-4111-8111-111111111111";
         let saved = Some(SavedMode::PromptOrKey(Mode::BypassPermissions));
         for reopen in [cli::Reopen::Resume(id.into()), cli::Reopen::Continue] {
-            let opening = ModeOpening::Launch(Opener::Shell, &reopen);
+            let opening = ModeOpening::Launch(Entrypoint::Shell, &reopen);
             let start = shell_policy(&Launch::default(), &[], saved, opening);
             assert_eq!(start.mode, Mode::Default);
             let mut options = launch(&[flag]);
@@ -791,7 +791,7 @@ fn tools_cycle_and_journal() {
         for (opening, saved) in [
             (ModeOpening::Picker, store.list().pop().unwrap()),
             (
-                ModeOpening::Launch(Opener::Shell, &reopen),
+                ModeOpening::Launch(Entrypoint::Shell, &reopen),
                 store.latest(true).unwrap(),
             ),
         ] {

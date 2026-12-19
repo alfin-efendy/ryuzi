@@ -3,14 +3,16 @@
 
 use std::env;
 use std::io;
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
 
 use super::building::session;
 use super::terminal::{Console, Event};
 use super::{cli, view};
+use crate::adapters::input::debug::{self, Level};
 use crate::adapters::input::session::Opened;
-use crate::adapters::output::{mcp, process, profile, settings, temporary};
+use crate::adapters::output::{frame_timing, mcp, process, profile, settings, temporary};
 use crate::application::chat::{Chat, Credential};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::context::SystemOptions;
@@ -38,6 +40,7 @@ pub struct EnvironmentKey {
 /// `launch`es it.
 pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
     temporary::create_directory();
+    start_frame_timing();
     let (renderer, mut boot) = start_renderer();
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
@@ -56,6 +59,15 @@ pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
     }
 }
 
+/// Logs each frame's timing to the file `RYUZI_FRAME_TIMING_LOG` names, when it names one
+/// (fixtures/terminal/screen-diagnostics-120x40.json).
+fn start_frame_timing() {
+    if let Some(path) = env::var_os("RYUZI_FRAME_TIMING_LOG").filter(|path| !path.is_empty()) {
+        let every = env::var("RYUZI_FRAME_TIMING_SAMPLE_EVERY").ok();
+        frame_timing::start(Path::new(&path), every.as_deref());
+    }
+}
+
 /// The renderer this launch starts in, and its boot entry. The renderer variables choose first
 /// (fixtures/terminal/renderer-variables-120x40.json): flicker-free rendering asked for by the
 /// environment starts the fullscreen renderer without reading or writing the boot record. Otherwise
@@ -69,12 +81,24 @@ fn start_renderer() -> (Renderer, Boot) {
     let _ = env::var_os("RYUZI_ALT_SCREEN_FULL_REPAINT");
     let disable_alternate_screen = env::var("RYUZI_DISABLE_ALTERNATE_SCREEN").ok();
     let no_flicker = env::var("RYUZI_NO_FLICKER").ok();
+    // The trial the offer's `Yes, try it` hands on is read once and not passed to the processes
+    // this launch starts (chunk-2h7h8xbz.js, latchFromEnv).
+    let trial = renderer::is_trial(env::var("RYUZI_TUI_TRIAL").ok().as_deref());
+    env::remove_var("RYUZI_TUI_TRIAL");
+    // /tui's answer also belongs only to the launch that received it.
+    env::remove_var("RYUZI_TUI_ASKED");
     let chosen = renderer::by_environment(&Variables {
         disable_alternate_screen: disable_alternate_screen.as_deref(),
         no_flicker: no_flicker.as_deref(),
     });
+    checked_renderer(chosen, trial)
+}
+
+fn checked_renderer(chosen: Option<Renderer>, trial: bool) -> (Renderer, Boot) {
     if chosen == Some(Renderer::Fullscreen) {
-        return (Renderer::Fullscreen, Boot::unrecorded());
+        let boot = Boot::unrecorded();
+        boot.trial.set(trial);
+        return (Renderer::Fullscreen, boot);
     }
     let host = process::host_name();
     let launch = Launch {
@@ -105,7 +129,9 @@ fn start_renderer() -> (Renderer, Boot) {
         true => Renderer::Classic,
         false => Renderer::Fullscreen,
     };
-    (renderer, Boot::default())
+    let boot = Boot::default();
+    boot.trial.set(trial && renderer == Renderer::Fullscreen);
+    (renderer, boot)
 }
 
 /// This launch's entry in the boot record: written before the first fullscreen frame and
@@ -116,6 +142,10 @@ pub(super) struct Boot {
     healthy_at: Option<Instant>,
     /// The launch writes no entry: the environment chose the fullscreen renderer.
     unrecorded: bool,
+    /// A trial of the fullscreen renderer, kept in the `tui` setting once it is healthy or ends
+    /// cleanly (fixtures/terminal/fullscreen-offer-120x40.json, launches b-trial and
+    /// b-trial-early); a trial killed before that keeps nothing (b-trial-killed).
+    trial: std::cell::Cell<bool>,
 }
 
 impl Boot {
@@ -169,10 +199,55 @@ impl Boot {
     }
 
     pub(super) fn end(&self) {
-        if self.armed.replace(false) {
+        let armed = self.armed.replace(false);
+        if armed {
             let pid = std::process::id();
             let _ = profile::change_boot_record(|record| record.disarm(pid));
         }
+        if self.trial.replace(false) {
+            match settings::save_renderer_trial(armed || self.unrecorded) {
+                Ok(true) => count_offer(|seen| seen.max(renderer::OFFER_SEEN_LIMIT)),
+                Ok(false) => {}
+                Err(error) => {
+                    debug::try_log(Level::Error, &format!("Saving fullscreen trial: {error}"))
+                }
+            }
+        }
+    }
+
+    /// The relaunch drops the overrides before checking for failed starts (kCr and OWl).
+    pub(super) fn start_trial(&mut self) -> Renderer {
+        env::remove_var("RYUZI_NO_FLICKER");
+        env::remove_var("RYUZI_DISABLE_ALTERNATE_SCREEN");
+        env::remove_var("RYUZI_FORCE_FULLSCREEN_UPSELL");
+        let (renderer, boot) = checked_renderer(None, true);
+        *self = boot;
+        renderer
+    }
+
+    /// A failed handoff is neither a healthy start nor a dead process.
+    pub(super) fn cancel_trial(&self) {
+        self.trial.set(false);
+        if self.armed.replace(false) {
+            let pid = std::process::id();
+            if let Err(error) = profile::change_boot_record(|record| {
+                record.pending.retain(|entry| entry.pid != pid);
+            }) {
+                debug::try_log(
+                    Level::Error,
+                    &format!("Removing failed fullscreen trial: {error}"),
+                );
+            }
+        }
+    }
+}
+
+pub(super) fn count_offer(change: impl FnOnce(u64) -> u64) {
+    if let Err(error) = profile::change_offer_seen(change) {
+        debug::try_log(
+            Level::Error,
+            &format!("Saving fullscreen offer count: {error}"),
+        );
     }
 }
 
@@ -197,4 +272,6 @@ pub struct Launched {
     pub servers: Vec<(String, mcp::ShellConfig)>,
     pub strict_mcp_config: bool,
     pub resume_flags: String,
+    /// The text of `--prefill`, the draft at launch.
+    pub prefill: Option<String>,
 }

@@ -12,9 +12,9 @@ use ratatui::widgets::Widget;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::draft::{self, Draft};
-use super::markdown;
+use super::markdown::{self, Marked};
 use super::menu::Menu;
-use super::theme::{self, Palette, Role, Span};
+use super::theme::{self, Colours, Role, Span};
 use super::wrap;
 use crate::application::chat::{Billing, CredentialMask};
 use crate::domain::workspace::{SettingsError, TrustRoot};
@@ -449,23 +449,33 @@ pub fn shown_workspace(workspace: &Path, home: Option<&Path>) -> String {
 /// The composer's header rows: beside the logo and its gap (11 cells), a text column of the
 /// remaining cells holds the product and version wrapped at spaces, the label row with the Active
 /// Model's label, if any, cut to width - 15 cells (blank without one, ADR 0018), and the
-/// Workspace cut to max(width - 15, 20) cells, broken by cells to the column when narrower. The
-/// logo's three rows stand beside the middle text rows, the first at row (n - 2) / 2 of n
+/// Workspace cut to max(width - 15, 20) cells, broken by cells to the column when narrower; an
+/// empty Workspace, the hidden path, has no row. The logo and the text stand beside each other's
+/// middle rows, the shorter one half a row lower when that does not come out even: the logo's
+/// first row at row (n - 2) / 2 of n text rows, and two text rows beside the logo's last two
 /// (fixtures/terminal/header-path-overflow.json, composer-narrow-widths.json,
-/// widths-below-40.json); at 40 columns and wider that is three rows.
+/// widths-below-40.json, header-hidden-path-120x40.json); at 40 columns and wider that is three
+/// rows.
 fn header(width: usize, workspace: &str, model: Option<&str>) -> Vec<String> {
     let gap = LOGO[0].chars().count() + 1;
     let column = width.saturating_sub(gap).max(1);
     let mut rows = wrap::words(&format!("{PRODUCT} v{VERSION}"), column);
     rows.push(model.map_or_else(String::new, |model| cut(model, width.saturating_sub(15))));
-    rows.extend(wrap::graphemes(
-        &cut(workspace, width.saturating_sub(15).max(20)),
-        column,
-    ));
-    let first_logo = (rows.len() - 2) / 2;
-    rows.iter()
-        .enumerate()
-        .map(|(index, text)| {
+    if !workspace.is_empty() {
+        rows.extend(wrap::graphemes(
+            &cut(workspace, width.saturating_sub(15).max(20)),
+            column,
+        ));
+    }
+    let height = rows.len().max(LOGO.len());
+    let first_text = (height - rows.len()).div_ceil(2);
+    let first_logo = (height - LOGO.len()).div_ceil(2);
+    (0..height)
+        .map(|index| {
+            let text = index
+                .checked_sub(first_text)
+                .and_then(|text| rows.get(text))
+                .map_or("", String::as_str);
             let logo = match index.checked_sub(first_logo) {
                 Some(logo) if logo < LOGO.len() => LOGO[logo].to_owned(),
                 _ => " ".repeat(gap - 1),
@@ -869,11 +879,6 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
             roles[..echo].fill(Role::Submitted);
             roles[echo..].fill(Role::Result);
         }
-        Entry::Reply(_) => {
-            if let Some(first) = roles.first_mut() {
-                *first = Role::Reply;
-            }
-        }
         Entry::SuccessfulCall(_) => {
             if let Some((first, results)) = roles.split_first_mut() {
                 *first = Role::SuccessfulCall;
@@ -1018,8 +1023,10 @@ pub struct Frame<'a> {
     pub scroll: usize,
     /// The running Turn's thinking group, drawn after the transcript.
     pub group: Option<Vec<String>>,
-    /// The theme's colours, none without colours.
-    pub palette: Option<&'static Palette>,
+    /// The theme's colours, their level and whether struck text is drawn struck through.
+    pub colours: Colours,
+    /// The Session colour /color set for the composer's rules, none for the theme's own.
+    pub bar: Option<String>,
     /// The cells the panel draws in a style of the theme.
     pub panel_styles: Vec<Span>,
 }
@@ -1059,17 +1066,15 @@ pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 /// not move it, and hides the rows it covers and the row above it.
 impl Widget for &Frame<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let roles = self.draw(area, buf);
-        if let Some(palette) = self.palette {
-            theme::paint(buf, area, &roles, palette);
-        }
+        let (roles, marks) = self.draw(area, buf);
+        theme::paint(buf, area, &roles, &marks, self.colours, self.bar.as_deref());
     }
 }
 
 impl Frame<'_> {
     /// Draws the frame's text and inverse cells, and the panel's styled cells, and returns what
     /// each of its rows shows, for the theme's colours.
-    fn draw(&self, area: Rect, buf: &mut Buffer) -> Vec<Role> {
+    fn draw(&self, area: Rect, buf: &mut Buffer) -> (Vec<Role>, Vec<Vec<Marked>>) {
         let width = usize::from(area.width);
         let mut roles = vec![Role::Plain; usize::from(area.height)];
         let mut put = |row: usize, text: &str, role: Role| {
@@ -1080,7 +1085,7 @@ impl Frame<'_> {
                 }
             }
         };
-        let (above, prompts, entry_ends, above_roles) = self.above(width);
+        let (above, prompts, entry_ends, above_roles, marks) = self.above(width);
         let height = usize::from(area.height);
         // The consent panel takes the place of the composer and its footer, showing its end when
         // it is taller than the screen ([`fitted`]); the detailed transcript leaves only the
@@ -1154,7 +1159,7 @@ impl Frame<'_> {
                     }
                 }
             }
-            return roles;
+            return (roles, marks);
         }
         let rows = &self.draft.rows;
         let (cursor_row, cursor_column) = self.draft.cursor;
@@ -1164,7 +1169,7 @@ impl Frame<'_> {
             for (row, text) in above.iter().enumerate() {
                 put(row, text, above_roles[row]);
             }
-            return roles;
+            return (roles, marks);
         };
         for (index, text) in rows[skipped_rows..skipped_rows + shown].iter().enumerate() {
             put(top + index, text, Role::Plain);
@@ -1261,7 +1266,7 @@ impl Frame<'_> {
                     cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
                 }
             }
-            return roles;
+            return (roles, marks);
         }
         let row = top + cursor_row - skipped_rows;
         let at = (u16::try_from(cursor_column), u16::try_from(row));
@@ -1270,7 +1275,7 @@ impl Frame<'_> {
                 cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
             }
         }
-        roles
+        (roles, marks)
     }
 }
 
@@ -1306,7 +1311,17 @@ impl Frame<'_> {
     /// The rows above the composer: a blank row, the header, a blank row, the message, the notice
     /// under the header, each transcript entry after a blank row and the running Turn's thinking
     /// group after one; the rows of submitted lines and each entry's exclusive end.
-    fn above(&self, width: usize) -> (Vec<String>, Vec<usize>, Vec<usize>, Vec<Role>) {
+    #[allow(clippy::type_complexity)]
+    fn above(
+        &self,
+        width: usize,
+    ) -> (
+        Vec<String>,
+        Vec<usize>,
+        Vec<usize>,
+        Vec<Role>,
+        Vec<Vec<Marked>>,
+    ) {
         let mut above = vec![String::new()];
         let header = header(width, self.workspace, self.model.as_deref());
         let mut roles: Vec<Role> = std::iter::once(Role::Plain)
@@ -1321,6 +1336,7 @@ impl Frame<'_> {
         above.extend(startup_rows(self.startup.as_deref(), width));
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
+        let mut marks: Vec<Vec<Marked>> = Vec::new();
         let mut agent_label = None;
         for entry in self.transcript {
             roles.resize(above.len(), Role::Plain);
@@ -1353,6 +1369,27 @@ impl Frame<'_> {
                     let padding = width.saturating_sub(1 + wrap::cells(label));
                     agent_label = Some(format!("{}{label}", " ".repeat(padding)));
                 }
+                Entry::Reply(text) => {
+                    // A reply's rows with the marks of their cells, two cells in.
+                    let width = width.saturating_sub(2);
+                    let (rows, row_marks) = markdown::marked(text, width, self.colours.struck);
+                    roles.resize(above.len(), Role::Plain);
+                    marks.resize(above.len(), Vec::new());
+                    for (index, (row, runs)) in rows.into_iter().zip(row_marks).enumerate() {
+                        let at = above.len();
+                        roles.push(if index == 0 {
+                            Role::Reply(at)
+                        } else {
+                            Role::Prose(at)
+                        });
+                        above.push(format!("{} {row}", if index == 0 { '●' } else { ' ' }));
+                        marks.push(
+                            runs.into_iter()
+                                .map(|(from, to, mark)| (from + 2, to + 2, mark))
+                                .collect(),
+                        );
+                    }
+                }
                 _ => {
                     let rows = entry.rows(width);
                     roles.resize(above.len(), Role::Plain);
@@ -1370,7 +1407,8 @@ impl Frame<'_> {
             above.extend(group.iter().cloned());
         }
         roles.resize(above.len(), Role::Plain);
-        (above, prompts, entry_ends, roles)
+        marks.resize(above.len(), Vec::new());
+        (above, prompts, entry_ends, roles, marks)
     }
 
     /// On a screen `width` x `height`: how many of the draft's rows its area shows, how many rows
@@ -1804,6 +1842,21 @@ pub(super) mod tests {
                 "    ▝▜▖    workspace".to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn a_hidden_path_moves_the_text_beside_the_lower_logo_rows() {
+        // fixtures/terminal/header-hidden-path-120x40.json: without the path the header keeps
+        // the logo's three rows, the logo's first row alone and the text beside the other two.
+        assert_eq!(
+            header(120, "", Some("model")),
+            [
+                LOGO[0].trim_end().to_owned(),
+                format!("{} Ryuzi v{VERSION}", LOGO[1]),
+                format!("{} model", LOGO[2]),
+            ]
+        );
+        assert_eq!(header(120, "", None)[2], LOGO[2].trim_end());
     }
 
     #[test]

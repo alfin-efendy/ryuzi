@@ -105,7 +105,10 @@ impl Composer {
         }
     }
 
-    fn update_hints(&mut self, lines: usize, now: Instant) {
+    pub(super) fn update_hints(&mut self, lines: usize, now: Instant) {
+        if self.draft.is_empty() {
+            self.prefilled = None;
+        }
         let editor = self.editor_hint;
         match self.draft.lines() {
             1 => self.editor_hint = None,

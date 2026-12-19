@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/16
 type: story
 title: "The classic renderer offers fullscreen and a failed start turns it off"
-status: ready-for-agent
+status: done
 blocked_by: [15]
 covers: [R8, R9]
 areas: [terminal/fullscreen-offer]

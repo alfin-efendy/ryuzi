@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/33
 type: story
 title: "/color sets the prompt bar colour"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R31]
 areas: [screen/prompt-bar-colour]

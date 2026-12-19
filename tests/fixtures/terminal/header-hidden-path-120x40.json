@@ -1,0 +1,257 @@
+{
+  "case": "header-hidden-path-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "3fa83e09-7194-41de-95d4-4b8dc88077c9",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "renderer": "fullscreen: the seeded settings.json is {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}; classic: {\"theme\":\"auto\",\"tui\":\"default\",\"disableAutoMode\":\"disable\"}",
+  "conditions": [
+    "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5. One interactive launch per run with a fresh home, profile, temporary directory and trusted workspace {ws}, the folder ws in the run directory, which is also the home directory. No arguments. The scripted loopback Provider received no request.",
+    "The harness seeds {profile}\\.claude.json with hasCompletedOnboarding true, the dummy key approved in customApiKeyResponses and hasTrustDialogAccepted true for the workspace, and {profile}\\settings.json as the renderer member says. disableAutoMode keeps the comparator in manual mode, without the auto-mode paragraph under the header.",
+    "Each launch sets CLAUDE_CODE_HIDE_CWD in the program's environment to the value its entry in launches names, or leaves it unset (null). The empty value is written into the environment block as 'CLAUDE_CODE_HIDE_CWD='.",
+    "Steps of every launch: wait for the composer (its footer or effort notice) and take that screen as the composer's first frame ('composer'), wait 2.5 s and take a snapshot ('idle'), then Ctrl+C twice and wait for the exit. Two runs of each of the ten launches of AC1 (renderer by value), one run of each entry of moreValues."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "launches": [
+    {
+      "renderer": "fullscreen",
+      "CLAUDE_CODE_HIDE_CWD": "1",
+      "runs": 2,
+      "path": "hidden",
+      "exitCode": [
+        0
+      ]
+    },
+    {
+      "renderer": "fullscreen",
+      "CLAUDE_CODE_HIDE_CWD": "0",
+      "runs": 2,
+      "path": "shown",
+      "exitCode": [
+        0
+      ]
+    },
+    {
+      "renderer": "fullscreen",
+      "CLAUDE_CODE_HIDE_CWD": "false",
+      "runs": 2,
+      "path": "shown",
+      "exitCode": [
+        0
+      ]
+    },
+    {
+      "renderer": "fullscreen",
+      "CLAUDE_CODE_HIDE_CWD": "",
+      "runs": 2,
+      "path": "shown",
+      "exitCode": [
+        0
+      ]
+    },
+    {
+      "renderer": "fullscreen",
+      "CLAUDE_CODE_HIDE_CWD": null,
+      "runs": 2,
+      "path": "shown",
+      "exitCode": [
+        0
+      ]
+    },
+    {
+      "renderer": "classic",
+      "CLAUDE_CODE_HIDE_CWD": "1",
+      "runs": 2,
+      "path": "hidden",
+      "exitCode": [
+        0
+      ]
+    },
+    {
+      "renderer": "classic",
+      "CLAUDE_CODE_HIDE_CWD": "0",
+      "runs": 2,
+      "path": "shown",
+      "exitCode": [
+        0
+      ]
+    },
+    {
+      "renderer": "classic",
+      "CLAUDE_CODE_HIDE_CWD": "false",
+      "runs": 2,
+      "path": "shown",
+      "exitCode": [
+        0
+      ]
+    },
+    {
+      "renderer": "classic",
+      "CLAUDE_CODE_HIDE_CWD": "",
+      "runs": 2,
+      "path": "shown",
+      "exitCode": [
+        0
+      ]
+    },
+    {
+      "renderer": "classic",
+      "CLAUDE_CODE_HIDE_CWD": null,
+      "runs": 2,
+      "path": "shown",
+      "exitCode": [
+        0
+      ]
+    }
+  ],
+  "expected": {
+    "rule": "the path row is hidden when CLAUDE_CODE_HIDE_CWD is 1, true in any case, yes or on, surrounding spaces ignored; with 0, false, the empty text, any other text or the variable unset the header shows the path. Hidden, the header keeps its three rows: the mark's first row stands alone and the name and version and the Model's label move down beside its second and third rows. The rows below the header do not move.",
+    "fullscreen": {
+      "hidden": {
+        "buffer": "alternate",
+        "rows": {
+          "0": "",
+          "1": "{logo}",
+          "2": "{logo} {productName} v{version}",
+          "3": "{logo} {activeModelLabel} · {billingLabel}",
+          "4": "",
+          "5": "",
+          "6": "",
+          "7": "",
+          "8": "",
+          "35": "{padTo118}◐ medium · /effort",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        }
+      },
+      "shown": {
+        "buffer": "alternate",
+        "rows": {
+          "0": "",
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} {activeModelLabel} · {billingLabel}",
+          "3": "{logo} {workspace}",
+          "4": "",
+          "5": "",
+          "6": "",
+          "7": "",
+          "8": "",
+          "35": "{padTo118}◐ medium · /effort",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        }
+      }
+    },
+    "classic": {
+      "hidden": {
+        "buffer": "main",
+        "rows": {
+          "0": "{logo}",
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} {activeModelLabel} · {billingLabel}",
+          "3": "",
+          "4": "",
+          "5": "{ruleFullWidth}",
+          "6": "❯ ",
+          "7": "{ruleFullWidth}",
+          "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents{padTo118}◐ medium · /effort",
+          "9": "",
+          "10": "",
+          "11": "",
+          "12": ""
+        },
+        "drawnCursor": {
+          "row": 6,
+          "column": 2
+        }
+      },
+      "shown": {
+        "buffer": "main",
+        "rows": {
+          "0": "{logo} {productName} v{version}",
+          "1": "{logo} {activeModelLabel} · {billingLabel}",
+          "2": "{logo} {workspace}",
+          "3": "",
+          "4": "",
+          "5": "{ruleFullWidth}",
+          "6": "❯ ",
+          "7": "{ruleFullWidth}",
+          "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents{padTo118}◐ medium · /effort",
+          "9": "",
+          "10": "",
+          "11": "",
+          "12": ""
+        },
+        "drawnCursor": {
+          "row": 6,
+          "column": 2
+        }
+      }
+    },
+    "unchanged": "in every run the listed rows, the buffer and the drawn cursor of 'idle' equal those of 'composer'",
+    "exit": "Ctrl+C twice exits 0 in every run"
+  },
+  "moreValues": [
+    {
+      "CLAUDE_CODE_HIDE_CWD": "true",
+      "runs": 1,
+      "path": "hidden"
+    },
+    {
+      "CLAUDE_CODE_HIDE_CWD": "TRUE",
+      "runs": 1,
+      "path": "hidden"
+    },
+    {
+      "CLAUDE_CODE_HIDE_CWD": "yes",
+      "runs": 1,
+      "path": "hidden"
+    },
+    {
+      "CLAUDE_CODE_HIDE_CWD": "on",
+      "runs": 1,
+      "path": "hidden"
+    },
+    {
+      "CLAUDE_CODE_HIDE_CWD": "2",
+      "runs": 1,
+      "path": "shown"
+    },
+    {
+      "CLAUDE_CODE_HIDE_CWD": " ",
+      "runs": 1,
+      "path": "shown"
+    },
+    {
+      "CLAUDE_CODE_HIDE_CWD": " 1 ",
+      "runs": 1,
+      "path": "hidden"
+    }
+  ],
+  "normalizations": [
+    "Rows count from zero and only the listed rows are compared; the rows not listed were blank. Trailing spaces are ignored and ❯ is followed by a no-break space on screen. Byte sequences and timing are not compared.",
+    "{logo} is the mark's row with its gap, 10 cells, then one space before any text. {productName}, {version}, {activeModelLabel} and {billingLabel} are the comparator's identity and Model labels, as in fixtures/terminal/model-origin-display.json. {ruleFullWidth} is 120 copies of ─. {padTo118} pads with spaces so that the row is 118 cells wide, as in fixtures/terminal/classic-header-path.json.",
+    "{workspace} is the workspace as the header shows it. The workspace lies in the home directory, so the screen showed it home-relative with a backslash, '~\\ws'.",
+    "drawnCursor is the row and column of the only inverse cell. The terminal's own cursor was hidden; its position varied between runs (rows 1 to 3) and is not compared.",
+    "The footer's ' · ← for agents' suffix is the timed agents suffix of fixtures/terminal/composer-editing-classic-120x40.json; it was drawn in every 'composer' snapshot of these runs."
+  ],
+  "coverage": "The two runs of each of the ten launches agreed on every listed row, the buffer and the drawn cursor of both snapshots; moreValues ran once each and drew the rows of the hidden or shown header above. A first pass without disableAutoMode (auto mode, with the auto-mode paragraph under the header) hid and showed the path for the same values in both renderers, and for true, TRUE, yes and on hid it, for 2 and a space showed it. Not covered: Windows Terminal itself, other sizes (the harness gives 120x40 only), a path outside the home directory, and other spellings such as 'True ' with a tab."
+}

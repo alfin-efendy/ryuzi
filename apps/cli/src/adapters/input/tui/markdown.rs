@@ -23,6 +23,7 @@
 //! inside it add their bars to their lines and no rows. The text is wrapped as a whole, so a
 //! row a list item or a table row wraps to starts under the first bar.
 
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::wrap;
@@ -37,6 +38,28 @@ const BARS: usize = 16;
 /// as LF, as the comparator's lexer reads them (fixtures/terminal/reply-line-before-block.json,
 /// cr-lf-at-full-width).
 pub fn rows(text: &str, width: usize) -> Vec<String> {
+    marked(text, width, false).0
+}
+
+/// What a reply's cell is drawn as besides its text: code, or struck through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Code,
+    Struck,
+}
+
+/// A run of a row's cells drawn with a mark: its first column, its end column (exclusive) and
+/// its mark.
+pub type Marked = (usize, usize, Mark);
+
+/// Text with each character's mark.
+type Chars = Vec<(char, Option<Mark>)>;
+
+/// The rows of `text` as [`rows`] draws them, and each row's marked cells
+/// (fixtures/terminal/colour-levels-120x40.json): inline code and a fenced code block without a
+/// language as code in paragraphs and headings, and `~~text~~` without its tildes and struck
+/// through when `struck`; else the tildes stay. Lists, tables and block quotes keep no marks.
+pub fn marked(text: &str, width: usize, struck: bool) -> (Vec<String>, Vec<Vec<Marked>>) {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = text.split('\n').collect();
     let mut reply = Reply {
@@ -47,7 +70,7 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
     while at < lines.len() {
         let line = lines[at];
         at = if blank(line) {
-            reply.prose.push('\n');
+            reply.text("", 1);
             skip(&lines, at, blank)
         } else if indented(line) {
             let (code, next) = indented_code(&lines, at);
@@ -55,10 +78,15 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
             next
         } else if let Some(fence) = fence(line) {
             let (code, next) = code(&lines, at, fence);
-            reply.text(&code, 1);
+            if line.trim_start()[fence.len()..].trim().is_empty() {
+                let mark = |c: char| (c != '\n').then_some(Mark::Code);
+                reply.marked(&code.chars().map(|c| (c, mark(c))).collect::<Chars>(), 1);
+            } else {
+                reply.text(&code, 1);
+            }
             next
         } else if let Some(title) = heading(line) {
-            reply.text(&inline(title), 2);
+            reply.marked(&inline_marked(title, struck), 2);
             skip(&lines, at + 1, str::is_empty)
         } else if is_table(&lines, at) {
             let (rows, next) = table(&lines, at);
@@ -73,13 +101,17 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
             reply.block(rows, Drawn::List);
             next
         } else {
-            let (text, next) = paragraph(&lines, at);
-            reply.text(&text, 1);
+            let (text, next) = paragraph_marked(&lines, at, struck);
+            reply.marked(&text, 1);
             next
         };
     }
     reply.flush();
-    reply.rows
+    let mut marks = vec![Vec::new(); reply.rows.len()];
+    for (row, run) in reply.marks {
+        marks[row].push(run);
+    }
+    (reply.rows, marks)
 }
 
 /// What a reply drew last, which decides the blank row before what follows.
@@ -100,6 +132,10 @@ struct Reply {
     /// quote, as the comparator gathers them: a paragraph's text and a line end, a heading's and
     /// two, code's and one, and one line end for a run of blank lines.
     prose: String,
+    /// The mark of each character of the prose.
+    prose_marks: Vec<Option<Mark>>,
+    /// The marked cells of the rows drawn, by row.
+    marks: Vec<(usize, Marked)>,
     drawn: Drawn,
     /// Whether the prose drawn last ended with a blank line, or only blank lines came after it.
     blank_line: bool,
@@ -108,8 +144,17 @@ struct Reply {
 impl Reply {
     /// Adds `text` and `ends` line ends to the prose.
     fn text(&mut self, text: &str, ends: usize) {
-        self.prose.push_str(text);
+        self.marked(&text.chars().map(|c| (c, None)).collect::<Chars>(), ends);
+    }
+
+    /// Adds `text` with its marks and `ends` line ends to the prose.
+    fn marked(&mut self, text: &[(char, Option<Mark>)], ends: usize) {
+        for &(c, mark) in text {
+            self.prose.push(c);
+            self.prose_marks.push(mark);
+        }
         self.prose.push_str(&"\n".repeat(ends));
+        self.prose_marks.extend(vec![None; ends]);
     }
 
     /// Draws the prose gathered, without the line ends it starts with or the whitespace it ends
@@ -117,10 +162,13 @@ impl Reply {
     /// line between.
     fn flush(&mut self) {
         let prose = std::mem::take(&mut self.prose);
+        let prose_marks = std::mem::take(&mut self.prose_marks);
         if prose.is_empty() {
             return;
         }
         let text = prose.trim_start_matches('\n').trim_end();
+        let skipped = prose.chars().count() - prose.trim_start_matches('\n').chars().count();
+        let mut marks = prose_marks.into_iter().skip(skipped);
         if text.is_empty() {
             self.blank_line = true;
             return;
@@ -134,7 +182,13 @@ impl Reply {
             self.rows.push(String::new());
         }
         for line in text.split('\n') {
-            self.rows.extend(wrapped(line, self.width));
+            let line: Chars = line.chars().zip(marks.by_ref()).collect();
+            marks.next();
+            for (row, runs) in wrapped_marked(&line, self.width) {
+                let at = self.rows.len();
+                self.marks.extend(runs.into_iter().map(|run| (at, run)));
+                self.rows.push(row);
+            }
         }
         self.drawn = Drawn::Prose;
         self.blank_line = ends_with_blank_line(&prose);
@@ -189,16 +243,60 @@ fn indent(line: &str) -> usize {
 /// (reply-wrap-and-markdown.json, leading). The space a row ends with is not drawn. An empty line
 /// keeps one row.
 fn wrapped(line: &str, width: usize) -> Vec<String> {
-    let mut expanded = String::new();
-    for (index, piece) in line.split('\t').enumerate() {
-        if index > 0 {
-            expanded.push_str(&" ".repeat(8 - wrap::cells(&expanded) % 8));
-        }
-        expanded.push_str(piece);
-    }
-    wrap::hard(&expanded, width)
+    let line: Chars = line.chars().map(|c| (c, None)).collect();
+    wrapped_marked(&line, width)
         .into_iter()
-        .map(|row| row.trim_end_matches(' ').to_owned())
+        .map(|(row, _)| row)
+        .collect()
+}
+
+/// As [`wrapped`], with the marked cells of each row. A row holds the line's characters in
+/// order, less the spaces wrapping leaves out, so each of its characters takes the mark of the
+/// line's next character that is the same.
+fn wrapped_marked(line: &[(char, Option<Mark>)], width: usize) -> Vec<(String, Vec<Marked>)> {
+    let mut expanded: Chars = Vec::new();
+    let mut text = String::new();
+    for &(c, mark) in line {
+        if c == '\t' {
+            let spaces = 8 - wrap::cells(&text) % 8;
+            expanded.extend(vec![(' ', mark); spaces]);
+            text.push_str(&" ".repeat(spaces));
+        } else {
+            expanded.push((c, mark));
+            text.push(c);
+        }
+    }
+    let mut source = expanded.iter();
+    wrap::hard(&text, width)
+        .into_iter()
+        .map(|row| {
+            let row = row.trim_end_matches(' ').to_owned();
+            let mut runs: Vec<Marked> = Vec::new();
+            let mut column = 0;
+            for grapheme in row.graphemes(true) {
+                let marks: Vec<Option<Mark>> = grapheme
+                    .chars()
+                    .map(|c| loop {
+                        match source.next() {
+                            Some(&(next, mark)) if next == c => break mark,
+                            Some(_) => {}
+                            None => break None,
+                        }
+                    })
+                    .collect();
+                let mark = marks.first().copied().flatten();
+                let cells = wrap::cells(grapheme);
+                match (mark, runs.last_mut()) {
+                    (Some(mark), Some(run)) if run.2 == mark && run.1 == column => {
+                        run.1 += cells;
+                    }
+                    (Some(mark), _) => runs.push((column, column + cells, mark)),
+                    (None, _) => {}
+                }
+                column += cells;
+            }
+            (row, runs)
+        })
         .collect()
 }
 
@@ -575,6 +673,12 @@ fn unnested(lines: &[&str]) -> String {
 /// fence, a heading, a block quote, a bullet or an item numbered 1 ends the paragraph
 /// (chunk-3ng23a62.js, Fe).
 fn paragraph(lines: &[&str], at: usize) -> (String, usize) {
+    let (text, next) = paragraph_marked(lines, at, false);
+    (text.into_iter().map(|(c, _)| c).collect(), next)
+}
+
+/// As [`paragraph`], with each character's mark ([`inline_marked`]).
+fn paragraph_marked(lines: &[&str], at: usize, struck: bool) -> (Chars, usize) {
     let interrupts = |next: usize| {
         let line = lines[next];
         blank(line)
@@ -588,13 +692,18 @@ fn paragraph(lines: &[&str], at: usize) -> (String, usize) {
     let next = (at + 1..lines.len())
         .find(|&next| interrupts(next))
         .unwrap_or(lines.len());
-    let text: Vec<String> = (at..next)
-        .map(|line| match lines[line] {
-            text if line + 1 < next && text.ends_with("  ") => inline(text.trim_end_matches(' ')),
-            text => inline(text),
-        })
-        .collect();
-    (text.join("\n"), next)
+    let mut text = Chars::new();
+    for (line, line_text) in lines.iter().enumerate().take(next).skip(at) {
+        if line > at {
+            text.push(('\n', None));
+        }
+        text.extend(if line + 1 < next && line_text.ends_with("  ") {
+            inline_marked(line_text.trim_end_matches(' '), struck)
+        } else {
+            inline_marked(line_text, struck)
+        });
+    }
+    (text, next)
 }
 
 /// Whether a table starts at `at`: a row of cells, then a delimiter row.
@@ -666,8 +775,18 @@ fn table(lines: &[&str], at: usize) -> (Vec<String>, usize) {
 /// emphasis delimiters (`***`, `**`, `*` and the same of `_`) that close later on the line; a
 /// backslash escapes the character after it.
 fn inline(text: &str) -> String {
+    inline_marked(text, false)
+        .into_iter()
+        .map(|(c, _)| c)
+        .collect()
+}
+
+/// As [`inline`], with each character's mark: a code span's characters are code, and with
+/// `struck` a `~~text~~` whose tildes close later on the line is drawn without them and struck
+/// through (fixtures/terminal/colour-levels-120x40.json).
+fn inline_marked(text: &str, struck: bool) -> Chars {
     let chars: Vec<char> = text.chars().collect();
-    let mut out = String::new();
+    let mut out = Chars::new();
     let mut at = 0;
     while at < chars.len() {
         let c = chars[at];
@@ -676,29 +795,50 @@ fn inline(text: &str) -> String {
                 .get(at + 1)
                 .is_some_and(|next| next.is_ascii_punctuation()) =>
             {
-                out.push(chars[at + 1]);
+                out.push((chars[at + 1], None));
                 at += 2;
             }
             '`' => match closing(&chars, at + 1, &['`']) {
                 Some(end) => {
-                    out.extend(&chars[at + 1..end]);
+                    out.extend(chars[at + 1..end].iter().map(|&c| (c, Some(Mark::Code))));
                     at = end + 1;
                 }
                 None => {
-                    out.push(c);
+                    out.push((c, None));
                     at += 1;
                 }
             },
             '[' => match link(&chars, at) {
                 Some((label, end)) => {
-                    out.push_str(&inline(&label));
+                    out.extend(inline_marked(&label, struck));
                     at = end;
                 }
                 None => {
-                    out.push(c);
+                    out.push((c, None));
                     at += 1;
                 }
             },
+            '~' if struck && chars[at..].starts_with(&['~', '~']) => {
+                let start = at + 2;
+                let opens = chars.get(start).is_some_and(|next| !next.is_whitespace());
+                match closing(&chars, start, &['~', '~'])
+                    .filter(|&end| opens && end > start && !chars[end - 1].is_whitespace())
+                {
+                    Some(end) => {
+                        let inner: String = chars[start..end].iter().collect();
+                        out.extend(
+                            inline_marked(&inner, struck)
+                                .into_iter()
+                                .map(|(c, mark)| (c, mark.or(Some(Mark::Struck)))),
+                        );
+                        at = end + 2;
+                    }
+                    None => {
+                        out.extend([('~', None), ('~', None)]);
+                        at = start;
+                    }
+                }
+            }
             '*' | '_' => {
                 let run = chars[at..].iter().take_while(|&&next| next == c).count();
                 let marker = vec![c; run.min(3)];
@@ -715,17 +855,18 @@ fn inline(text: &str) -> String {
                                 .is_none_or(|after| !after.is_alphanumeric()))
                 }) {
                     Some(end) => {
-                        out.push_str(&inline(&chars[start..end].iter().collect::<String>()));
+                        let inner: String = chars[start..end].iter().collect();
+                        out.extend(inline_marked(&inner, struck));
                         at = end + marker.len();
                     }
                     None => {
-                        out.extend(&marker);
+                        out.extend(marker.iter().map(|&c| (c, None)));
                         at = start;
                     }
                 }
             }
             _ => {
-                out.push(c);
+                out.push((c, None));
                 at += 1;
             }
         }
@@ -1049,5 +1190,66 @@ mod tests {
     #[test]
     fn paragraph_lines_keep_their_rows_and_wrap_at_words() {
         assert_eq!(rows("one two three\nfour", 8), ["one two", "three", "four"]);
+    }
+
+    /// The reply of fixtures/terminal/colour-levels-120x40.json at 118 columns: its rows, with
+    /// the struck text's tildes only where strikethrough is not drawn, and the cells of its inline
+    /// code, its unlabelled code block and its struck text.
+    #[test]
+    fn code_and_struck_text_are_marked() {
+        const REPLY: &str = "# Style heading\n\nSome **bold words**, `inline code` and \
+                             ~~struck text~~ here.\n\n```\ndef greet():\n    return \"hi\"\n```\n\n\
+                             STYLE_REPLY_END";
+        let (rows, marks) = marked(REPLY, 118, true);
+        assert_eq!(
+            rows,
+            [
+                "Style heading",
+                "",
+                "Some bold words, inline code and struck text here.",
+                "",
+                "def greet():",
+                "    return \"hi\"",
+                "",
+                "STYLE_REPLY_END",
+            ]
+        );
+        let none: Vec<Marked> = Vec::new();
+        assert_eq!(
+            marks,
+            [
+                none.clone(),
+                none.clone(),
+                vec![(17, 28, Mark::Code), (33, 44, Mark::Struck)],
+                none.clone(),
+                vec![(0, 12, Mark::Code)],
+                vec![(0, 15, Mark::Code)],
+                none.clone(),
+                none,
+            ]
+        );
+        let (rows, marks) = marked(REPLY, 118, false);
+        assert_eq!(
+            rows[2],
+            "Some bold words, inline code and ~~struck text~~ here."
+        );
+        assert_eq!(marks[2], [(17, 28, Mark::Code)]);
+        assert_eq!(rows, super::rows(REPLY, 118));
+    }
+
+    #[test]
+    fn a_labelled_fence_and_unclosed_tildes_are_not_marked() {
+        let (rows, marks) = marked("```python\nx = 1\n```\n\na ~~b and ~~ c", 40, true);
+        assert_eq!(rows, ["x = 1", "", "a ~~b and ~~ c"]);
+        assert!(marks.iter().all(Vec::is_empty));
+    }
+
+    #[test]
+    fn marks_follow_their_text_onto_wrapped_rows() {
+        let (rows, marks) = marked("one `two three` four", 9, true);
+        assert_eq!(rows, ["one two", "three", "four"]);
+        assert_eq!(marks[0], [(4, 7, Mark::Code)]);
+        assert_eq!(marks[1], [(0, 5, Mark::Code)]);
+        assert!(marks[2].is_empty());
     }
 }
