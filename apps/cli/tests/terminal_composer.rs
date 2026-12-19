@@ -638,7 +638,8 @@ fn composer_editing_in_the_classic_renderer() {
         let mut steps = vec![composer()];
         steps.extend(edits.iter().map(|edit| edit.step.clone()));
         steps.extend([
-            sleep("paste-hint-over", 8000),
+            // As in the fullscreen test: 300 ms past PASTE_HINT for the frame that ends the hint.
+            sleep("paste-hint-over", 8300),
             keys("clear-1", &["Ctrl+C"]),
             sleep("window-1", 1000),
             text("kitty", "kitty"),
