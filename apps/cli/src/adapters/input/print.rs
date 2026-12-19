@@ -462,10 +462,13 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         let preparation = std::mem::take(&mut self.preparation_usage);
         let mut requested = std::mem::take(&mut self.requested);
         let (result, spent, model) = loop {
-            let next = pending
-                .events
-                .recv()
-                .expect("the Turn ended without its end");
+            let Ok(next) = pending.events.recv() else {
+                self.session.chat.fail();
+                return Err(TurnError::StreamStopped {
+                    idle: None,
+                    partial: None,
+                });
+            };
             match next {
                 driver::Event::End {
                     result,
@@ -847,6 +850,17 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         .session
         .bind_recorder(fresh, options.persist, recipient.as_deref(), &Disk)
         .expect("print mode's Session has a journal");
+    // A worker panic closes the channel. Let print mode report that failure in the
+    // selected format without Rust writing a second diagnostic to stderr; the panic
+    // itself goes to the debug log, so that its cause is not lost.
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if driver::on_turn_worker() {
+            debug::try_log(Level::Error, &format!("Turn worker panicked: {info}"));
+        } else {
+            report(info);
+        }
+    }));
     // The Session's Turns run in the engine's Turn driver, which prices their requests with the user's table.
     let turns = Handle::new(TURNS);
     turns.price_with(prices);

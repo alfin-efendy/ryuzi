@@ -81,6 +81,88 @@ fn print_json_result_against_the_mock_provider() {
     run.assert_entries(expected);
 }
 
+fn dead_turn_worker(format: &str, failure: &str) -> String {
+    let dirs = FreshDirs::new();
+    let mock = MockProvider::start_with(dirs.harness(), &[]);
+    let mut command = dirs.command(&["-p", "hello", "--output-format", format]);
+    if format == "stream-json" {
+        command.arg("--verbose");
+    }
+    let output = command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("RYUZI_TEST_TURN_WORKER", failure)
+        .output()
+        .unwrap();
+    assert!(mock.finish().is_empty());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+const STOPPED: &str = "API Error: The stream stopped before the reply was complete.";
+
+#[test]
+fn print_dead_turn_worker_text() {
+    assert_eq!(dead_turn_worker("text", "drop"), format!("{STOPPED}\n"));
+}
+
+#[test]
+fn print_dead_turn_worker_panic() {
+    assert_eq!(dead_turn_worker("text", "panic"), format!("{STOPPED}\n"));
+}
+
+/// The panic stays off stderr but keeps its cause in the debug log.
+#[test]
+fn print_dead_turn_worker_panic_is_in_the_debug_log() {
+    let dirs = FreshDirs::new();
+    let mock = MockProvider::start_with(dirs.harness(), &[]);
+    let log = dirs.dir("config").join("debug.txt");
+    let output = dirs
+        .command(&["-p", "hello", "--debug-file", log.to_str().unwrap()])
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("RYUZI_TEST_TURN_WORKER", "panic")
+        .output()
+        .unwrap();
+    assert!(mock.finish().is_empty());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        text.contains("[ERROR] Turn worker panicked: ") && text.contains("test Turn worker panic"),
+        "{text}"
+    );
+}
+
+fn assert_failed_result(result: &Json) {
+    assert_eq!(result["type"].str(), "result");
+    assert_eq!(result["subtype"].str(), "success");
+    assert!(result["is_error"].bool());
+    assert_eq!(result["terminal_reason"].str(), "api_error");
+    assert_eq!(result["result"].str(), STOPPED);
+}
+
+#[test]
+fn print_dead_turn_worker_json() {
+    assert_failed_result(&Json::parse(&dead_turn_worker("json", "drop")));
+}
+
+#[test]
+fn print_dead_turn_worker_stream_json() {
+    let stdout = dead_turn_worker("stream-json", "drop");
+    let records: Vec<_> = stdout.lines().map(Json::parse).collect();
+    assert_eq!(records.len(), 3, "{stdout}");
+    assert_eq!(records[0]["subtype"].str(), "init");
+    assert_eq!(records[1]["type"].str(), "assistant");
+    assert_eq!(records[1]["message"]["content"][0]["text"].str(), STOPPED);
+    assert_failed_result(&records[2]);
+}
+
 /// The retry engine's scripted cases run with the same isolated profile and loopback provider as Run::with.
 fn scripted_print(argv: &[String], stdin: &str, plans: &[&str], glob_replies: usize) -> Run {
     scripted_with_settings(argv, stdin, plans, glob_replies, None)
