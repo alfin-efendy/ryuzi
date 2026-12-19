@@ -2000,9 +2000,8 @@ pub(super) fn compaction_started(session: &str) {
     ]));
 }
 
-/// After a successful compaction, the boundary is followed by the summary as a synthetic user
-/// record, with the UUID of the journal entry that holds it, stamped before the boundary
-/// (fixtures/print/stream-json-compact-summary.json).
+/// The boundary keeps its journal UUID. Both anchors point to the synthetic user record
+/// that follows it (fixtures/print/stream-json-compact-summary.json).
 pub(super) fn compaction_finished(session: &str, result: Result<CompactionBoundary, String>) {
     let saved = now();
     let mut status = vec![
@@ -2024,6 +2023,7 @@ pub(super) fn compaction_finished(session: &str, result: Result<CompactionBounda
     ]);
     write(&object(&status));
     if let Ok(boundary) = result {
+        let summary_uuid = boundary.summary.as_ref().map(|_| uuid_v4());
         let metadata = boundary.metadata;
         let mut compact_metadata = vec![
             ("trigger", string(metadata.trigger())),
@@ -2033,7 +2033,7 @@ pub(super) fn compaction_finished(session: &str, result: Result<CompactionBounda
             ("duration_ms", metadata.duration_ms.to_string()),
         ];
         if let (Some(anchor), Some(head), Some(tail)) = (
-            boundary.uuid.as_deref(),
+            summary_uuid.as_deref().or(boundary.uuid.as_deref()),
             boundary.preserved_uuids.first(),
             boundary.preserved_uuids.last(),
         ) {
@@ -2056,11 +2056,10 @@ pub(super) fn compaction_finished(session: &str, result: Result<CompactionBounda
                 ]),
             ));
         }
-        let uuid = boundary.uuid.unwrap_or_else(uuid_v4);
         let mut members = vec![
             ("type", string("system")),
             ("subtype", string("compact_boundary")),
-            ("uuid", string(&uuid)),
+            ("uuid", string(&boundary.uuid.unwrap_or_else(uuid_v4))),
             ("compact_metadata", object(&compact_metadata)),
         ];
         if let Some(parent) = boundary.logical_parent_uuid {
@@ -2071,7 +2070,7 @@ pub(super) fn compaction_finished(session: &str, result: Result<CompactionBounda
             ("written_at", string(&now())),
         ]);
         write(&object(&members));
-        if let Some(summary) = boundary.summary {
+        if let (Some(summary), Some(uuid)) = (boundary.summary, summary_uuid) {
             write_synthetic(session, &summary, &uuid, &saved);
         }
     }

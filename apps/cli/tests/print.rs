@@ -4734,6 +4734,9 @@ fn compact_summary(name: &str) {
             "reply".into(),
         ]);
     }
+    if name == "success" {
+        args.extend(["--respond".into(), "reply:Resumed.".into()]);
+    }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mock = MockProvider::start_with(dirs.harness(), &args);
     let launches = case["launches"].as_array().unwrap();
@@ -4841,7 +4844,6 @@ fn compact_summary(name: &str) {
         assert_eq!(record["parent_tool_use_id"], serde_json::Value::Null);
         assert_eq!(record["session_id"], last[0]["session_id"], "{name}");
     }
-    let requests = mock.finish();
     let saved = auto_compact_records(&dirs);
     // The saved Session after exit holds no rewind snapshot or plan reference in these cases
     // (the fixture's snapshot.journalEntriesNamed is empty).
@@ -4861,6 +4863,7 @@ fn compact_summary(name: &str) {
         .position(|record| record["subtype"] == "compact_boundary")
     else {
         assert!(launch["identifiers"].is_null(), "{name}");
+        mock.finish();
         return;
     };
     let boundary = &last[boundary_at];
@@ -4899,47 +4902,133 @@ fn compact_summary(name: &str) {
     }
     assert_eq!(identifiers["summaryTimestampBeforeBoundaryWrittenAt"], true);
     assert!(timestamp <= boundary["written_at"].as_str().unwrap());
+    assert_eq!(identifiers["summaryUuidDiffersFromBoundary"], true);
+    assert_ne!(recorded_summary["uuid"], recorded[boundary_at]["uuid"]);
+    assert_ne!(summary["uuid"], boundary["uuid"], "{name}");
+    assert_eq!(identifiers["allStreamUuidsDistinct"], true);
+    let mut ids = std::collections::HashSet::new();
+    for record in &last {
+        let id = record["uuid"].as_str().unwrap();
+        assert!(is_uuid_v4(id) && ids.insert(id), "{name}: {id}");
+    }
     assert_eq!(identifiers["summaryUuidIsAnchor"], true);
     let metadata = &boundary["compact_metadata"];
-    if !metadata["preserved_segment"].is_null() {
+    for key in ["preserved_segment", "preserved_messages"] {
         assert_eq!(
-            summary["uuid"],
-            metadata["preserved_segment"]["anchor_uuid"]
+            recorded_summary["uuid"],
+            recorded[boundary_at]["compact_metadata"][key]["anchor_uuid"]
         );
-        assert_eq!(
-            summary["uuid"],
-            metadata["preserved_messages"]["anchor_uuid"]
-        );
+        assert_eq!(summary["uuid"], metadata[key]["anchor_uuid"], "{name}");
     }
-    // The reference saves the summary as its own journal entry with the record's UUID; Ryuzi's
-    // journal keeps it on the boundary entry, so the record carries that entry's UUID.
+    // F07 stores the text on the boundary. Only the reference has a separate
+    // journal entry with the summary's stream UUID.
     assert_eq!(identifiers["summaryUuidInJournal"], true);
     let entry = saved
         .iter()
-        .find(|entry| entry["uuid"] == summary["uuid"])
+        .find(|entry| entry["uuid"] == boundary["uuid"])
         .unwrap();
+    assert_eq!(entry["subtype"], "compact_boundary");
     assert_eq!(entry["summary"], text);
-    // The text is what every following request of the Session sends first.
-    let carried: Vec<bool> = requests
-        .iter()
-        .map(|request| {
-            let body: serde_json::Value = serde_json::from_str(request["bodyUtf8"].str()).unwrap();
-            let first = &body["messages"][0]["content"];
-            first == text || first[0]["text"] == text
-        })
-        .collect();
-    let after: Vec<usize> = carried
-        .iter()
-        .enumerate()
-        .filter(|(_, carried)| **carried)
-        .map(|(i, _)| i)
-        .collect();
-    let recorded_after = launch["summary"]["carriedAsFirstBlockOfRequests"]
+    assert!(!saved.iter().any(|entry| entry["uuid"] == summary["uuid"]));
+    if identifiers["logicalParentIsLastToolResult"] == true {
+        // Tool records get fresh UUIDs on stdout. The boundary still names the
+        // journal result for the same tool call as the last streamed result.
+        let result = last[..boundary_at]
+            .iter()
+            .rfind(|record| record["type"] == "user")
+            .unwrap();
+        let parent = saved
+            .iter()
+            .find(|entry| entry["uuid"] == boundary["logical_parent_uuid"])
+            .unwrap();
+        assert_eq!(
+            parent["message"]["content"][0]["tool_use_id"],
+            result["message"]["content"][0]["tool_use_id"]
+        );
+    }
+    let tools = launch["summary"]["toolsUsedBeforeSummary"]
         .as_array()
         .unwrap()
-        .len();
-    assert_eq!(after.len(), recorded_after, "{name}: {carried:?}");
-    assert_eq!(after.last(), Some(&(requests.len() - 1)), "{name}");
+        .iter()
+        .map(|tool| tool.as_str().unwrap())
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert!(text.contains(&format!(
+        "<tools-used-before-summary>{tools}</tools-used-before-summary>"
+    )));
+    assert!(text.contains(&format!(
+        "{}.jsonl",
+        summary["session_id"].as_str().unwrap()
+    )));
+    if name == "success" {
+        check_compact_summary_resume(&dirs, &mock, fixture["model"].as_str().unwrap(), summary);
+    }
+    let mut requests = mock.finish();
+    if name == "success" {
+        let resumed = requests.pop().unwrap();
+        let body: serde_json::Value = serde_json::from_str(resumed["bodyUtf8"].str()).unwrap();
+        let first = &body["messages"][0]["content"];
+        assert!(first == text || first[0]["text"] == text);
+        assert_eq!(body["messages"].to_string().matches(marker).count(), 1);
+    }
+    // The text is what every following request of the Session sends first.
+    let after: Vec<usize> = requests
+        .iter()
+        .enumerate()
+        .filter_map(|(i, request)| {
+            let body: serde_json::Value = serde_json::from_str(request["bodyUtf8"].str()).unwrap();
+            let first = &body["messages"][0]["content"];
+            (first == text || first[0]["text"] == text).then_some(i + 1)
+        })
+        .collect();
+    assert_eq!(
+        serde_json::json!(after),
+        launch["summary"]["carriedAsFirstBlockOfRequests"],
+        "{name}"
+    );
+    assert_eq!(after.last(), Some(&requests.len()), "{name}");
+}
+
+/// A fourth launch checks Ryuzi's resume behaviour beyond the recorded three.
+/// Only the new stdin message is replayed. The summary stays in the Model's history.
+fn check_compact_summary_resume(
+    dirs: &FreshDirs,
+    mock: &MockProvider,
+    model: &str,
+    summary: &serde_json::Value,
+) {
+    let mut command = dirs.command(&[
+        "-p",
+        "--continue",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--replay-user-messages",
+    ]);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", model)
+        .env("ANTHROPIC_BASE_URL", mock.base_url());
+    let output = feed(
+        &mut command,
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Continue.\"}}\n",
+    );
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let records: Vec<serde_json::Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(records[0]["session_id"], summary["session_id"]);
+    assert!(records.iter().all(|r| r["uuid"] != summary["uuid"]));
+    let users: Vec<_> = records.iter().filter(|r| r["type"] == "user").collect();
+    assert_eq!(users.len(), 1);
+    assert_eq!(users[0]["message"]["content"], "Continue.");
+    assert_eq!(users[0]["isReplay"], true);
+    assert!(users[0].get("isSynthetic").is_none());
 }
 
 /// A stream-json record as the fixture's stdoutKinds names it.
@@ -5464,9 +5553,15 @@ fn assert_compaction_stream(stdout: &[u8], dirs: &FreshDirs) {
         .filter(|record| record["type"] == "assistant" || record["type"] == "user")
         .map(|record| record["uuid"].clone())
         .collect();
+    let summary = records
+        .iter()
+        .find(|record| record["type"] == "user" && record["isSynthetic"] == true)
+        .unwrap();
+    assert_ne!(summary["uuid"], journal["uuid"]);
+    assert_eq!(summary["message"]["content"][0]["text"], journal["summary"]);
     assert_eq!(
         metadata["preserved_messages"]["anchor_uuid"],
-        journal["uuid"]
+        summary["uuid"]
     );
     assert_eq!(
         metadata["preserved_messages"]["uuids"],
@@ -5479,7 +5574,7 @@ fn assert_compaction_stream(stdout: &[u8], dirs: &FreshDirs) {
     assert_eq!(metadata["preserved_segment"]["head_uuid"], ids[0]);
     assert_eq!(
         metadata["preserved_segment"]["anchor_uuid"],
-        journal["uuid"]
+        summary["uuid"]
     );
     assert_eq!(
         metadata["preserved_segment"]["tail_uuid"],
