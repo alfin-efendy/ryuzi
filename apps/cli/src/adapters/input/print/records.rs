@@ -195,6 +195,22 @@ impl Records {
         write(&object(&members));
     }
 
+    /// Writes the user record of a Turn begun from user records, with `content`, the content
+    /// they were written with, after the Turn's system/init (`--replay-user-messages`;
+    /// fixtures/print/replay-user-messages.json).
+    pub fn replay(&self, content: &Value) {
+        let message = object(&[("role", string("user")), ("content", content.to_string())]);
+        write(&object(&[
+            ("type", string("user")),
+            ("message", message),
+            ("session_id", string(&self.session)),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+            ("isReplay", "true".to_owned()),
+        ]));
+    }
+
     /// Writes records as the Turn runs, then exactly one result, with the origin of a Turn the
     /// end `notified` started. A dropped connection writes the comparator's synthetic assistant
     /// record before the error result. The ends of background commands are told as they are
@@ -1472,10 +1488,29 @@ pub enum Unread {
     Unsupported,
 }
 
+/// A prompt print mode answers, and the content its user records were written with: the
+/// record's own content, as written, for one record; the joined text for records joined into one
+/// Turn; none for a prompt that no user record gave (fixtures/print/replay-user-messages.json).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prompt {
+    pub text: String,
+    pub content: Option<Value>,
+}
+
+impl Prompt {
+    /// A prompt that no user record gave.
+    pub fn of(text: String) -> Prompt {
+        Prompt {
+            text,
+            content: None,
+        }
+    }
+}
+
 /// The prompts of the user records in `input`, one per line, in order. Blank lines are skipped.
 /// Any line that is not JSON refuses the whole input, before any Turn
 /// (fixtures/print/stream-json-input.json).
-pub fn read_prompts(input: &str) -> Result<Vec<String>, Unread> {
+pub fn read_prompts(input: &str) -> Result<Vec<Prompt>, Unread> {
     let mut prompts = Vec::new();
     for line in input.split('\n').filter(|line| !line.trim().is_empty()) {
         let record: Value =
@@ -1483,7 +1518,10 @@ pub fn read_prompts(input: &str) -> Result<Vec<String>, Unread> {
         let message = &record["message"];
         match (record["type"].as_str(), message["role"].as_str()) {
             (Some("user"), Some("user")) => match text_content(&message["content"]) {
-                Some(text) => prompts.push(text.to_owned()),
+                Some(text) => prompts.push(Prompt {
+                    text: text.to_owned(),
+                    content: Some(message["content"].clone()),
+                }),
                 None => return Err(Unread::Unsupported),
             },
             _ => return Err(Unread::Unsupported),
@@ -1509,14 +1547,23 @@ fn text_content(content: &Value) -> Option<&str> {
 /// The prompts of the Turns that user records written at once run: the first record's as soon
 /// as it is read, then, as every later record is queued while that Turn runs, theirs joined with
 /// LF, as written, into one more Turn, as the comparator joins a batch of queued prompts
-/// (chunk-7pst6nva.js).
-pub fn turns(prompts: Vec<String>) -> Vec<String> {
+/// (chunk-7pst6nva.js). The joined Turn's content is its joined text.
+pub fn turns(prompts: Vec<Prompt>) -> Vec<Prompt> {
     let mut prompts = prompts.into_iter();
     let first = prompts.next();
-    let queued: Vec<String> = prompts.collect();
+    let queued: Vec<Prompt> = prompts.collect();
+    let joined = |queued: Vec<Prompt>| {
+        let records = queued.iter().all(|prompt| prompt.content.is_some());
+        let texts: Vec<String> = queued.into_iter().map(|prompt| prompt.text).collect();
+        let text = texts.join("\n");
+        Prompt {
+            content: records.then(|| Value::String(text.clone())),
+            text,
+        }
+    };
     first
         .into_iter()
-        .chain((!queued.is_empty()).then(|| queued.join("\n")))
+        .chain((!queued.is_empty()).then(|| joined(queued)))
         .collect()
 }
 
@@ -1648,11 +1695,15 @@ mod tests {
     fn user_records_give_their_prompts_and_a_malformed_line_refuses_all() {
         let user = r#"{"type":"user","message":{"role":"user","content":"Say hello."}}"#;
         let input = format!("{user}\n\n{user}\n");
+        let texts = |input: &str| {
+            let prompts = read_prompts(input).ok()?;
+            Some(prompts.into_iter().map(|p| p.text).collect::<Vec<_>>())
+        };
         assert_eq!(
-            read_prompts(&input).ok(),
+            texts(&input),
             Some(vec!["Say hello.".to_owned(), "Say hello.".to_owned()])
         );
-        assert_eq!(read_prompts("").ok(), Some(vec![]));
+        assert_eq!(texts(""), Some(vec![]));
         let Err(Unread::Malformed(message)) = read_prompts(&format!("{user}\nthis is not json\n"))
         else {
             panic!("a malformed line was read");
@@ -1677,7 +1728,10 @@ mod tests {
     /// 86ddc7f9-361b-4d5f-9466-1a56d1fa8512, b-three and b-four; static: chunk-7pst6nva.js).
     #[test]
     fn the_records_queued_behind_the_first_join_into_one_turn() {
-        let turns_of = |prompts: &[&str]| turns(prompts.iter().map(|p| p.to_string()).collect());
+        let turns_of = |prompts: &[&str]| -> Vec<String> {
+            let prompts = prompts.iter().map(|p| Prompt::of(p.to_string())).collect();
+            turns(prompts).into_iter().map(|p| p.text).collect()
+        };
         assert!(turns_of(&[]).is_empty());
         assert_eq!(turns_of(&["a"]), ["a"]);
         assert_eq!(turns_of(&["a", "b"]), ["a", "b"]);

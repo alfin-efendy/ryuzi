@@ -49,7 +49,7 @@ use crate::domain::session::{Denied, Message};
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{self, Event, Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
-use records::Records;
+use records::{Prompt, Records};
 
 const NO_INPUT: &str =
     "Error: Input must be provided either through stdin or as a prompt argument when using --print";
@@ -571,7 +571,7 @@ pub struct Launch {
     pub options: PrintOptions,
     /// A missing resume ID stops input reading, but is reported after server startup.
     missing_resume: Option<String>,
-    prompts: Option<Result<Vec<String>, Unread>>,
+    prompts: Option<Result<Vec<Prompt>, Unread>>,
     session: Option<Result<Opened, String>>,
     /// Whether the journal `-c` or `--resume` opened went to the Session's assembly.
     given: bool,
@@ -600,7 +600,7 @@ impl Launch {
         let prompts = reopening.then(|| read_prompts(&options));
         let session = prompts.as_ref().and_then(|input| {
             let prompts = input.as_ref().ok()?;
-            if input_error(&options, prompts).is_some() || is_add_dir(&options, prompts.first()?) {
+            if input_error(&options, prompts).is_some() || is_add_dir(&options, &prompts.first()?.text) {
                 return None;
             }
             Some(session::open(
@@ -703,7 +703,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         return cli::refuse(message, 1);
     }
     debug::proceed();
-    let Some(prompt) = prompts.first() else {
+    let Some(prompt) = prompts.first().map(|prompt| &prompt.text) else {
         temporary::create_directory();
         return ExitCode::SUCCESS;
     };
@@ -1260,7 +1260,7 @@ fn failure_usage() -> String {
 /// stream-json input not measured). Background commands are not waited for here, as before.
 #[allow(clippy::too_many_arguments)]
 fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
-    prompts: Vec<String>,
+    prompts: Vec<Prompt>,
     session: &mut Held<'_, E>,
     mut run: Configured<P, E>,
     context: &Context,
@@ -1273,15 +1273,21 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
     let mut records = Records::new(run.model.clone(), mode, session.id.clone(), plugins).holding();
     for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if index == 0 { started } else { Instant::now() };
-        let mentioned = attach(&prompt);
+        let mentioned = attach(&prompt.text);
         if index == 0 {
             run.session
                 .chat
                 .set_context(context.clone().with_notices(&mentioned.notices));
         }
         let key_source = run.key_source;
-        let mut init = |actions: &Actions<E>| records.init(actions, key_source);
-        let prompted = (prompt.as_str(), mentioned.attached.as_slice());
+        let replay = prompt.content.as_ref().filter(|_| options.replay);
+        let mut init = |actions: &Actions<E>| {
+            records.init(actions, key_source);
+            if let Some(content) = replay {
+                records.replay(content);
+            }
+        };
+        let prompted = (prompt.text.as_str(), mentioned.attached.as_slice());
         let pending = match run.user_prompt(session, prompted, options, started, &mut init) {
             Ok(pending) => pending,
             Err(code) => return code,
@@ -1624,10 +1630,10 @@ pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) 
 }
 
 /// Input and output format errors that precede opening the Session for writing.
-fn input_error(options: &PrintOptions, prompts: &[String]) -> Option<&'static str> {
+fn input_error(options: &PrintOptions, prompts: &[Prompt]) -> Option<&'static str> {
     match (options.records, prompts) {
-        (false, [text]) if text.is_empty() => Some(NO_INPUT),
-        (false, [text]) if is_blank(text) => Some(WHITESPACE_ONLY),
+        (false, [prompt]) if prompt.text.is_empty() => Some(NO_INPUT),
+        (false, [prompt]) if is_blank(&prompt.text) => Some(WHITESPACE_ONLY),
         _ if options.output == OutputFormat::StreamJson && !options.verbose => {
             Some(STREAM_JSON_NEEDS_VERBOSE)
         }
@@ -1644,16 +1650,16 @@ enum Unread {
 /// Piped stdin held more than `STDIN_LIMIT` UTF-16 units of text; the rest is left unread.
 pub struct Oversized;
 
-fn read_prompts(options: &PrintOptions) -> Result<Vec<String>, Unread> {
+fn read_prompts(options: &PrintOptions) -> Result<Vec<Prompt>, Unread> {
     match (options.records, options.verbose) {
         (false, _) => read_input(options.prompt.as_deref())
-            .map(|input| vec![input])
+            .map(|input| vec![Prompt::of(input)])
             .map_err(Unread::Oversized),
         (true, true) if io::stdin().is_terminal() => Ok(options
             .prompt
             .iter()
             .filter(|p| !p.is_empty())
-            .cloned()
+            .map(|p| Prompt::of(p.clone()))
             .collect()),
         (true, true) => records::read_prompts(&read_stdin()).map_err(Unread::Records),
         // The verbose check precedes consumption of the user-record stream (TNt).

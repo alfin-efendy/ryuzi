@@ -139,6 +139,8 @@ pub struct PrintOptions {
     /// Whether the prompts are user records on stdin (`--input-format stream-json`).
     pub records: bool,
     pub include_hook_events: bool,
+    /// `--replay-user-messages`: each Turn begun from user records writes its user record.
+    pub replay: bool,
     pub verbose: bool,
     /// `--dangerously-skip-permissions` (`--yolo`), `--permission-mode`, `--allowedTools` and
     /// `--disallowedTools`, and the `--add-dir` directories, as given.
@@ -462,6 +464,10 @@ fn unknown_option(option: &str) -> UsageError {
 /// `--input-format stream-json` without `--output-format stream-json`, refused at start-up.
 const STREAM_JSON_INPUT: &str =
     "Error: --input-format=stream-json requires output-format=stream-json.";
+/// `--replay-user-messages` without both stream-json formats, refused at start-up
+/// (fixtures/print/replay-user-messages.json, prompt-text).
+const REPLAY_NEEDS_STREAM_JSON: &str = "Error: --replay-user-messages requires both \
+                                        --input-format=stream-json and --output-format=stream-json.";
 
 /// A fresh or reopened Session, with an optional Model before or after the Session option.
 fn interactive_session(args: &[&str]) -> Option<(Reopen, Option<String>)> {
@@ -692,6 +698,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut account = None;
     let mut verbose = false;
     let mut include_hook_events = false;
+    let mut replay = false;
     let mut permissions = Launch::default();
     let mut system = SystemPrompt::default();
     let mut reopens = vec![];
@@ -843,6 +850,10 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 include_hook_events = true;
                 continue;
             }
+            "--replay-user-messages" => {
+                replay = true;
+                continue;
+            }
             "--disable-slash-commands" => {
                 slash_commands = false;
                 continue;
@@ -968,6 +979,9 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         "json" if !verbose => OutputFormat::Json,
         _ => return Ok(Invocation::Unsupported),
     };
+    if replay && !(records && output == OutputFormat::StreamJson) {
+        return refused(REPLAY_NEEDS_STREAM_JSON);
+    }
     Ok(Invocation::Print(PrintOptions {
         slash_commands,
         limits: Box::new(limits),
@@ -977,6 +991,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         output,
         records,
         include_hook_events,
+        replay,
         verbose,
         permissions,
         system,

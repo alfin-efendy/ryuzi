@@ -2640,6 +2640,100 @@ fn stream_json_input_with_a_malformed_line_sends_nothing() {
     }
 }
 
+/// The runs of `print/replay-user-messages.json` with stream-json input, or with a prompt
+/// argument and text output.
+fn replay_runs(fixture: &Json, records: bool) -> Vec<&Json> {
+    let runs = fixture["expected"]["runs"].array().iter();
+    runs.filter(|run| run.get("stdinWrites").is_some() == records)
+        .collect()
+}
+
+/// `--replay-user-messages` with both stream-json formats (`print/replay-user-messages.json`):
+/// each Turn writes one user record, the message it was sent, between its system/init and its
+/// first assistant record; records joined into one Turn are replayed as that Turn's one joined
+/// prompt, and a record whose content is a list of one text block keeps it. Ryuzi reads stdin to
+/// its end before the first Turn, so the writes go in the recorded order, at once.
+#[test]
+fn replay_user_messages_writes_each_turns_user_record_after_its_init() {
+    let fixture = common::fixture("print/replay-user-messages.json");
+    let runs = replay_runs(&fixture, true);
+    assert_eq!(runs.len(), 4);
+    for case in runs {
+        let name = case["run"].str();
+        let stdin: String = (case["stdinWrites"].array().iter())
+            .filter_map(|write| write.get("utf8"))
+            .map(Json::str)
+            .collect();
+        let replies: Vec<String> = (case["provider"]["replies"].strings().iter())
+            .map(|reply| format!("reply:{reply}"))
+            .collect();
+        let mut mock = vec!["--reply", "ok", "--target-model", MODEL];
+        for reply in &replies {
+            mock.extend(["--respond", reply.as_str()]);
+        }
+        let run = Run::new(&case["argv"].strings(), &stdin, &mock, &[]);
+
+        let expected = &case["expected"];
+        assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
+        assert_eq!(run.code, Some(0), "{name}: {}", run.stdout);
+        let records = run.records();
+        let templates = expected["records"].array();
+        let want: Vec<&str> = templates.iter().map(|t| t["record"].str()).collect();
+        assert_eq!(kinds(&records), want, "{name}");
+        let workspace = run.dirs.workspace.to_string_lossy().into_owned();
+        for (record, template) in records.iter().zip(templates) {
+            if let Some(template) = template.get("template") {
+                assert_like(record, template, "", &workspace, &no_extra);
+            }
+        }
+        assert_one_session(&records);
+        let sent: Vec<String> = run.bodies().iter().map(last_user_text).collect();
+        let recorded: Vec<String> = (expected["requests"].array().iter())
+            .map(|request| request["lastUserText"].str().to_owned())
+            .collect();
+        assert_eq!(sent, recorded, "{name}");
+    }
+}
+
+/// The text of the last user message of a request body.
+fn last_user_text(body: &Json) -> String {
+    let message = (body["messages"].array().iter())
+        .rev()
+        .find(|message| message["role"].str() == "user")
+        .expect("a user message");
+    match &message["content"] {
+        Json::String(text) => text.clone(),
+        blocks => (blocks.array().iter())
+            .rev()
+            .find(|block| block["type"].str() == "text")
+            .map(|block| block["text"].str().to_owned())
+            .expect("a text block"),
+    }
+}
+
+/// `-p` with a prompt argument, text output and `--replay-user-messages`
+/// (`print/replay-user-messages.json`, prompt-text): the comparator's refusal on stderr, nothing on
+/// stdout, exit 1 and no request.
+#[test]
+fn replay_user_messages_without_both_stream_json_formats_is_refused() {
+    let fixture = common::fixture("print/replay-user-messages.json");
+    let runs = replay_runs(&fixture, false);
+    assert_eq!(runs.len(), 1);
+    let case = runs[0];
+    let expected = &case["expected"];
+    let run = Run::new(
+        &case["argv"].strings(),
+        case["stdinUtf8"].str(),
+        &["--reply", "ok", "--target-model", MODEL],
+        &[],
+    );
+
+    assert_eq!(run.stdout, expected["stdoutUtf8"].str());
+    assert_eq!(run.stderr, expected["stderrUtf8"].str());
+    assert_eq!(run.code, Some(expected["exitCode"].integer() as i32));
+    assert_eq!(run.requests.len(), expected["requests"].integer() as usize);
+}
+
 /// A stream cut after `message_start` (event 1) or after the first text delta (event 3), by a
 /// reset or an orderly close, ends the Turn once and is not re-sent (ADR 0009's deliberate
 /// difference): text output prints the comparator's terminal message on stdout with exit 1;
