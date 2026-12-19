@@ -543,6 +543,12 @@ fn split_combined(words: Vec<String>) -> Vec<String> {
     let mut split = Vec::with_capacity(words.len());
     let mut words = words.into_iter();
     while let Some(mut word) = words.next() {
+        // The draft is one argument even when its text looks like combined flags.
+        if matches!(word.as_str(), "--prefill" | "--prefill-b64") {
+            split.push(word);
+            split.extend(words.next());
+            continue;
+        }
         if word == "--" {
             split.push(word);
             split.extend(words);
@@ -2036,6 +2042,8 @@ mod tests {
         // --prefill-b64 alone leaves it empty.
         for (args, want) in [
             (&["--prefill", "hello"][..], Some("hello")),
+            (&["--prefill", "-cp"][..], Some("-cp")),
+            (&["--prefill-b64", "-cpA"][..], None),
             (
                 &[
                     "--model",
