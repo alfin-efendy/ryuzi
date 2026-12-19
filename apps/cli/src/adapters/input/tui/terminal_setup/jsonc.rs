@@ -30,8 +30,8 @@ pub fn parse(text: &str) -> Option<Value> {
     Parser::new(text).document().map(|node| node.value)
 }
 
-/// `text` with `value` added at the end of the container that `path` leads to, under `key` when
-/// it is an object; `None` when the text is not one JSON value or the path leads nowhere.
+/// Add a member at the end of the container, replacing an existing property in place.
+/// Return `None` when the document or the path is invalid.
 pub fn insert(
     text: &str,
     path: &[Step],
@@ -57,7 +57,18 @@ pub fn insert(
     }
     let compact = serde_json::to_string(value).ok()?;
     let member = match (&node.value, key) {
-        (Value::Object(_), Some(key)) => format!("{}: {compact}", Value::from(key)),
+        (Value::Object(_), Some(key)) => {
+            if let Some((_, old)) = node
+                .members
+                .iter()
+                .find(|(name, _)| name.as_deref() == Some(key))
+            {
+                let mut edited = text.to_owned();
+                edited.replace_range(old.start..old.end, &compact);
+                return Some(edited);
+            }
+            format!("{}: {compact}", Value::from(key))
+        }
         (Value::Array(_), None) => compact,
         _ => return None,
     };
@@ -165,7 +176,10 @@ impl Scanner<'_> {
             b'/' if bytes.get(start + 1) == Some(&b'*') => {
                 match self.text[start + 2..].find("*/") {
                     Some(at) => self.at = start + 2 + at + 1,
-                    None => self.at = bytes.len() - 1,
+                    None => {
+                        self.at = bytes.len();
+                        return (Token::Unknown, start, self.at);
+                    }
                 }
                 Token::BlockComment
             }

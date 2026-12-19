@@ -386,3 +386,83 @@ fn a_second_run_finds_the_binding_installed() {
         assert_eq!(capture.exit_code(), 0, "{name}");
     }
 }
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn remote_editor_gives_local_instructions_without_writing_settings() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("menu", "/terminal-setup"),
+        keys("run", &["Enter"]),
+        wait_for("result", "For smoother scrolling"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &[],
+        &workspace,
+        (120, 40),
+        &steps,
+        &[
+            ("TERM_PROGRAM", "vscode".into()),
+            ("VSCODE_GIT_ASKPASS_MAIN", ".vscode-server/bin/git".into()),
+        ],
+    );
+    assert!(files_under(&probe.home).is_empty());
+    let rows = shown_block(capture.screen("result"));
+    assert!(rows[1].ends_with("Can't install keybindings from a remote VSCode session."));
+    assert!(rows
+        .iter()
+        .any(|row| row.contains("Preferences: Open Keyboard Shortcuts (JSON)")));
+    assert_eq!(
+        &rows[rows.len() - 2..],
+        [
+            "     To fix garbled text, set \"terminal.integrated.gpuAcceleration\": \"off\" in VSCode settings (undo: set it back to",
+            "     \"auto\").",
+        ]
+    );
+    assert_eq!(
+        probe.global_state().get("shiftEnterKeyBindingInstalled"),
+        Some(&Json::Bool(true))
+    );
+    assert_eq!(capture.exit_code(), 0);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn remote_iterm_session_describes_clipboard_access_without_changing_it() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("menu", "/terminal-setup"),
+        keys("run", &["Enter"]),
+        wait_for("result", "You seem to be connected from iTerm2"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &[],
+        &workspace,
+        (120, 40),
+        &steps,
+        &[
+            ("TERM_PROGRAM", "tmux".into()),
+            ("LC_TERMINAL", "iTerm2".into()),
+            ("__CFBundleIdentifier", "com.googlecode.iterm2".into()),
+        ],
+    );
+    assert_eq!(
+        shown_menu(capture.screen("menu"), 1),
+        menu_rows("Turn on iTerm2 clipboard access for /copy", '❯', COLUMN)
+    );
+    let rows = shown_block(capture.screen("result"));
+    assert!(rows
+        .last()
+        .unwrap()
+        .ends_with("\"Applications in terminal may access clipboard\""));
+    assert!(files_under(&probe.home).is_empty());
+    assert_eq!(capture.exit_code(), 0);
+}
