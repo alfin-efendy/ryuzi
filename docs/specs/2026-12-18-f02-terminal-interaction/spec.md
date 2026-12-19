@@ -212,6 +212,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D13 | The root options `--ax-screen-reader`, `--prefill`, `--prefill-b64` and `--brief` are F02's items under R40, R51 and R19, because product-parity R6 and D47 give a root option to the family of its effect (the final review of the docs-restructure-parity-audit plan); this replaces D11 | F02; F01 | F02 | agent's call |
 | D14 | Omit `$schema` and `$docs` from the keybindings template until Ryuzi has addresses of its own (ADR 0003). Accept and ignore both on read. An empty schema breaks editor lookup and an empty documentation link tells the reader nothing. | omit both or write empty strings | omit both | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 | D15 | Keep `/brief` out of the command list. In chunk-q16xncwp.js `tengu_kairos_brief_config.enable_slash_command` defaults to false. The same rule excludes the hosted timestamp toggle and extra stamps (R23). | follow the offline gates or force them on | follow the offline gates | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
+| D16 | Pass all recorded status-line stdin members with available data. Include Provider usage windows in `rate_limits`. Omit vendor-only data and identify each omission in 30, fixture `coverage` and R27. | preserve available data or invent hosted values | preserve available data | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 
 ## Left to the builder
 
