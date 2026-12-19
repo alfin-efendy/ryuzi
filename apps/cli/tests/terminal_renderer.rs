@@ -693,8 +693,7 @@ fn classic_draft_rows(screen: &Json) -> (usize, String, String) {
 
 /// esc-key-pairs-classic-120x40.json: Esc and a second key, written within the hold or after it,
 /// in the classic renderer. Rows are compared relative to the frame, as the transcript above it
-/// grows. The Model picker itself belongs to Model selection. For meta-p, compare the draft
-/// and absence of a clear hint.
+/// grows. Joined Esc and p replace the frame with the Model picker until Esc.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn esc_pairs_in_the_classic_renderer() {
@@ -751,6 +750,13 @@ fn esc_pairs_in_the_classic_renderer() {
         };
         let context = format!("Esc and {key} {gap} ms apart");
         let screen = capture.screen(&pair);
+        if *name == "p" && joined {
+            let reset = capture.screen(&format!("clear-{label}"));
+            let (_, draft, _) = classic_draft_rows(reset);
+            assert_eq!(draft, "❯", "{context}: after Esc and Ctrl+C");
+            common::shell::assert_meta_p_picker(screen, &"▔".repeat(SIZE.0), &context);
+            continue;
+        }
         let (draft_row, draft, footer_row) = classic_draft_rows(screen);
         let want_draft = match outcome.get("draft") {
             Some(Json::Array(rows)) => rows
@@ -759,8 +765,6 @@ fn esc_pairs_in_the_classic_renderer() {
                 .collect::<Vec<_>>()
                 .join("\n"),
             Some(Json::String(text)) => text.clone(),
-            // The picker waits for the Active Model: the draft stays.
-            None if *name == "p" && joined => "❯ hello world".to_owned(),
             other => panic!("{context}: draft {other:?}"),
         };
         assert_eq!(

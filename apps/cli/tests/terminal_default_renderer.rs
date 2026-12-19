@@ -1044,7 +1044,14 @@ fn esc_pairs_and_the_keys_after_esc() {
         let hint = Some(ESC_HINT);
         let (rows, cursor) = match (*key, joined) {
             ("b", true) => (draft_at_120("hello world", None), 8),
-            ("f" | "d" | "p", true) => (draft_at_120("hello world", None), 13),
+            ("f" | "d", true) => (draft_at_120("hello world", None), 13),
+            ("p", true) => {
+                let reset = capture.screen(&format!("clear-{name}"));
+                assert_rows(reset, &[(37, PROMPT.to_owned())], &context);
+                assert_drawn_cursor(reset, 37, 2, &context);
+                common::shell::assert_meta_p_picker(screen, &rule(SIZE.0), &context);
+                continue;
+            }
             ("Backspace", true) => (draft_at_120("hello", None), 8),
             ("Enter", true) => {
                 let rows = vec![
