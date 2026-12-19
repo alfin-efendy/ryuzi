@@ -9914,7 +9914,9 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
         let mut setup = setup(&case["localSettings"]["permissions"]);
         setup.files.push(("root/blocked", "regular file"));
         setup.files.push(("ws/note.txt", "NOTE-SEVENTEEN\n"));
-        setup.env.push(("RYUZI_TMPDIR", "{root}/blocked".to_owned()));
+        setup
+            .env
+            .push(("RYUZI_TMPDIR", "{root}/blocked".to_owned()));
         let run = ToolRun::new(&STREAM_JSON, &setup, |ws| {
             (0..4).map(|n| task_script(&case, n, ws)).collect()
         });
