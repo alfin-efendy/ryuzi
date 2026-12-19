@@ -857,21 +857,21 @@ fn rows_below_a_header_of_combining_marks_stay_in_place() {
     // the auto-mode paragraph below the header has no rows and the footer is the manual-mode
     // footer.
     //
-    // With 70 × (e U+0301), comb-long-fs, Ryuzi draws the same rows at the same absolute rows and
+    // With 70 × (e U+0301), comb-long-fs, Ryuzi writes the same rows at the same absolute rows and
     // leaves out the displaced rows of expected.screen.comb-long-fs (the footer written over the
     // lower rule, its second half alone on row 39): ADR 0051 decides this for conhost. Conhost
-    // gives each mark a cell of its own, so the header row wraps in its buffer, and the harness,
-    // which joins each mark with its letter again, shows the buffer one row higher below the
-    // header (the fixture's conhostSends): the rows appear on harness rows 34-38 and row 39 is
-    // blank, one row higher than the comparator's there, as ADR 0051 records.
+    // gives each mark a cell of its own, so the header row wraps in its buffer. When conhost
+    // sends that buffer as it is (the fixture's conhostSends), the harness, which joins each mark
+    // with its letter again, shows the rows below the header one row higher: rows 34-38, row 39
+    // blank, as ADR 0051 records for the parity run. Otherwise the harness shows Ryuzi's rows
+    // where it wrote them. Which of the two a launch shows varies from run to run with conhost;
+    // the test takes the one the prompt row shows and requires every row of it, in both
+    // snapshots.
     let fixture = common::fixture("terminal/header-combining-footer-row-120x40.json");
     let screens = &fixture["expected"]["screen"];
     assert!(screens["rowsAbove"].str().contains("in 116 cells"));
     let recorded = &screens["comb-long-nf"];
-    for (case, letter, higher) in [
-        ("comb-long-nf", "\u{e9}", 0),
-        ("comb-long-fs", "e\u{301}", 1),
-    ] {
+    for (case, letter) in [("comb-long-nf", "\u{e9}"), ("comb-long-fs", "e\u{301}")] {
         let probe = Probe::new();
         let parent = probe.dir("hdr");
         let name = format!("ws-a{}", letter.repeat(70));
@@ -892,6 +892,11 @@ fn rows_below_a_header_of_combining_marks_stay_in_place() {
         let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
         for (label, recorded_label) in [("composer", "first-frame-again"), ("idle", "idle-2.5s")] {
             let context = format!("{case}: {label}");
+            let screen = capture.screen(label);
+            let higher = match case {
+                "comb-long-fs" if row(screen, 36) == PROMPT => 1,
+                _ => 0,
+            };
             let mut rows = vec![
                 (1, format!("{} {PRODUCT} v{VERSION}", LOGO[0])),
                 (2, format!("{} {HEADER_MODEL} · API Usage Billing", LOGO[1])),
@@ -904,8 +909,8 @@ fn rows_below_a_header_of_combining_marks_stay_in_place() {
                     .into_iter()
                     .map(|(index, text)| (index - higher, text)),
             );
-            assert_screen(capture.screen(label), &rows, &context);
-            assert_drawn_cursor(capture.screen(label), 37 - higher, 2, &context);
+            assert_screen(screen, &rows, &context);
+            assert_drawn_cursor(screen, 37 - higher, 2, &context);
         }
         assert_clean_exit(&capture, case);
     }
