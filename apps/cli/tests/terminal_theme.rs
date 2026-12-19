@@ -22,8 +22,8 @@ use std::fs;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    cell_styles, exit_by_ctrl_c_twice, header_row, keys, row, sleep, substitute, text, wait_for,
-    Capture, Probe, Step, PRODUCT, VERSION,
+    cell_styles, exit_by_ctrl_c_twice, header_row, keys, row, substitute, text, wait_for, Capture,
+    Probe, Step, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -212,19 +212,19 @@ fn workspace(probe: &Probe) -> std::path::PathBuf {
     ws
 }
 
-/// The composer, then the frame 1.5 s later, as the recording's start snapshot waits.
+/// Capture the start frame once the header and composer footer are visible.
 fn start() -> Vec<Step> {
     vec![
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-        sleep("start", 1500),
+        wait_for("start", "? for shortcuts"),
     ]
 }
 
-/// /theme typed, Enter after 0.5 s, and the picker.
+/// Submit /theme once the composer shows it, then wait for the picker.
 fn open_picker() -> Vec<Step> {
     vec![
         text("type", "/theme"),
-        sleep("typed", 500),
+        wait_for("typed", "/theme"),
         keys("open", &["Enter"]),
         wait_for("picker", PICKER),
     ]
@@ -729,10 +729,9 @@ fn recorded_steps(shots: &[Json]) -> Vec<Step> {
         let input = &shot["input"];
         if let Some(typed) = input.get("text") {
             match input.get("keys") {
-                // As the recording, 0.5 s between the text and its key.
                 Some(_) => steps.extend([
                     text(&format!("type-{label}"), typed.str()),
-                    sleep(&format!("typed-{label}"), 500),
+                    wait_for(&format!("typed-{label}"), typed.str()),
                 ]),
                 None => {
                     steps.push(text(label, typed.str()));

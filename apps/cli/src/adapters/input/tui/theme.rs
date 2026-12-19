@@ -688,11 +688,7 @@ impl Picker {
                         text.pop();
                     }
                     Key::Enter if !text.trim().is_empty() => {
-                        let theme = Custom::new(text.trim(), self.base);
-                        // A name whose file is taken is not saved over it.
-                        if self.customs.iter().any(|known| known.slug == theme.slug) {
-                            return None;
-                        }
+                        let theme = Custom::new(text.trim(), self.base, &self.customs);
                         self.customs.push(theme.clone());
                         self.screen = Screen::Editor(Editor::new(theme.clone()));
                         return Some(Decision::Save(theme));
@@ -773,7 +769,9 @@ impl Picker {
                 let (rows, spans) = self.list_rows(width, palette, syntax);
                 (rows, spans, None)
             }
-            Screen::Name(text) => editor::name_rows(width, text, self.base, &self.folder, palette),
+            Screen::Name(text) => {
+                editor::name_rows(width, text, self.base, &self.folder, &self.customs, palette)
+            }
             Screen::Editor(editor) => editor.rows(width, palette),
         }
     }
@@ -1286,7 +1284,7 @@ mod tests {
     /// highlight stops on 'New custom theme…' (newCustomTheme, ctrlEBuiltIn).
     #[test]
     fn ctrl_e_edits_only_a_custom_theme() {
-        let mine = Custom::new("my-theme", "dark");
+        let mine = Custom::new("my-theme", "dark", &[]);
         let mut picker = Picker::new(&theme("custom:my-theme", vec![mine.clone()]), String::new());
         let (rows, _) = picker.rows(120, None, &Syntax::default());
         assert_eq!(rows[11], "  ❯ ✔ my-theme   custom");
@@ -1322,10 +1320,10 @@ mod tests {
     }
 
     /// 'New custom theme…': the name step takes a name and saves the theme on the current base;
-    /// Enter does nothing with no name or with a name whose file is taken, and Esc goes back.
+    /// Enter does nothing with no name, and Esc goes back.
     #[test]
     fn a_new_theme_is_named_and_saved_on_the_current_base() {
-        let taken = Custom::new("Taken", "dark");
+        let taken = Custom::new("Taken", "dark", &[]);
         let mut picker = Picker::new(&theme("light", vec![taken]), "P".to_owned());
         for _ in 0..8 {
             picker.key(Key::Down);
@@ -1339,7 +1337,8 @@ mod tests {
         for c in "taken".chars() {
             picker.key(Key::Char(c));
         }
-        assert!(picker.key(Key::Enter).is_none());
+        let (rows, _, _) = picker.drawn(120, None, &Syntax::default());
+        assert_eq!(rows[5], r"  based on light · saved to P\taken-2.json");
         picker.key(Key::Esc);
         assert_eq!(picker.screen, Screen::List);
         picker.key(Key::Enter);
@@ -1353,9 +1352,31 @@ mod tests {
         let Some(Decision::Save(saved)) = picker.key(Key::Enter) else {
             panic!("not saved")
         };
-        assert_eq!(saved, Custom::new("Mine 2", "light"));
+        assert_eq!(saved, Custom::new("Mine 2", "light", &[]));
         assert_eq!(saved.slug, "mine-2");
         assert_eq!(previewed(&picker).as_deref(), Some("custom:mine-2"));
+    }
+
+    #[test]
+    fn a_taken_theme_name_saves_to_the_first_free_suffix() {
+        let themes = vec![
+            Custom::new("Taken", "dark", &[]),
+            Custom::new("Taken 2", "dark", &[]),
+        ];
+        let mut picker = Picker::new(&theme("light", themes), "P".to_owned());
+        for _ in 0..9 {
+            picker.key(Key::Down);
+        }
+        picker.key(Key::Enter);
+        for c in "Taken".chars() {
+            picker.key(Key::Char(c));
+        }
+        let Some(Decision::Save(saved)) = picker.key(Key::Enter) else {
+            panic!("not saved")
+        };
+        assert_eq!(saved.name, "Taken");
+        assert_eq!(saved.slug, "taken-3");
+        assert_eq!(previewed(&picker).as_deref(), Some("custom:taken-3"));
     }
 
     /// The syntax line names the syntax theme, says highlighting is off and how to turn it on,
@@ -1411,7 +1432,7 @@ mod tests {
     /// (customOverrides); an override of a token the frame does not draw changes nothing.
     #[test]
     fn a_custom_theme_overrides_its_base_colours() {
-        let mut over = Custom::new("Over", "light");
+        let mut over = Custom::new("Over", "light", &[]);
         let red = Color::Rgb(255, 0, 0);
         assert_eq!(custom_palette(&over), LIGHT);
         over.set(custom::token("autoAccept").unwrap(), "#ff0000".to_owned());
@@ -1426,7 +1447,7 @@ mod tests {
         assert_eq!(palette.diff.added, red);
         assert_eq!(palette.preview.added, on(rgb(0x333333), red));
         assert_eq!(palette.preview.added_word, LIGHT.preview.added_word);
-        let ansi = Custom::new("Ansi", "dark-ansi");
+        let ansi = Custom::new("Ansi", "dark-ansi", &[]);
         let mut theme = ansi.clone();
         theme.set(custom::token("inactive").unwrap(), "ansi256(3)".to_owned());
         assert_eq!(custom_palette(&theme).secondary, dim(Color::Indexed(3)));

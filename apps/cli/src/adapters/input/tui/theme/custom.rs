@@ -108,24 +108,28 @@ pub(in super::super) fn placeholder(value: &str) -> String {
     }
 }
 
-/// The file name a theme named `name` is saved under, without `.json`: its letters and digits in
+/// The file name a theme named `name` is saved under, without `.json`: its ASCII letters and digits in
 /// lower case, every other run of characters one '-', none at either end; `theme` when nothing
 /// is left, as the name step shows before a name is typed.
-pub(in super::super) fn slug(name: &str) -> String {
+/// A taken slug gets the first free suffix starting at 2 (chunk-yrrzxwd3.js, en).
+pub(super) fn slug(name: &str, existing: &[Custom]) -> String {
     let mut slug = String::new();
-    for c in name.chars() {
-        if c.is_alphanumeric() {
-            slug.extend(c.to_lowercase());
+    for c in name.to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c);
         } else if !slug.is_empty() && !slug.ends_with('-') {
             slug.push('-');
         }
     }
     let slug = slug.trim_end_matches('-');
-    if slug.is_empty() {
-        "theme".to_owned()
-    } else {
-        slug.to_owned()
+    let stem = if slug.is_empty() { "theme" } else { slug };
+    let mut candidate = stem.to_owned();
+    let mut suffix = 2;
+    while existing.iter().any(|theme| theme.slug == candidate) {
+        candidate = format!("{stem}-{suffix}");
+        suffix += 1;
     }
+    candidate
 }
 
 /// A custom theme: its file's slug, its name, its base and the tokens it overrides with a colour,
@@ -140,9 +144,9 @@ pub(in super::super) struct Custom {
 
 impl Custom {
     /// A new theme named `name` on `base`, with no override.
-    pub fn new(name: &str, base: &'static str) -> Custom {
+    pub fn new(name: &str, base: &'static str, existing: &[Custom]) -> Custom {
         Custom {
-            slug: slug(name),
+            slug: slug(name, existing),
             name: name.to_owned(),
             base,
             overrides: Vec::new(),
@@ -885,10 +889,11 @@ mod tests {
             ("my-theme", "my-theme"),
             ("", "theme"),
             ("Good Theme", "good-theme"),
+            ("Café 蓝 2", "caf-2"),
             ("  --A  b--", "a-b"),
             ("***", "theme"),
         ] {
-            assert_eq!(super::slug(name), slug, "{name:?}");
+            assert_eq!(super::slug(name, &[]), slug, "{name:?}");
         }
         assert_eq!(placeholder("rgb(175,135,255)"), "#af87ff");
         assert_eq!(placeholder("ansi:red"), "ansi:red");

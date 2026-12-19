@@ -45,11 +45,12 @@ pub(super) fn name_rows(
     text: &str,
     base: &str,
     folder: &str,
+    existing: &[Custom],
     palette: Option<&Palette>,
 ) -> Drawn {
     let mut spans = Vec::new();
     let (shown, cursor) = field(4, 4, text, "my-theme", &mut spans);
-    let file = format!("{}.json", custom::slug(text));
+    let file = format!("{}.json", custom::slug(text, existing));
     let saved = format!("  based on {base} · saved to {folder}\\{file}");
     let hints = if text.is_empty() {
         "  Esc to cancel"
@@ -367,7 +368,7 @@ mod tests {
     use super::*;
 
     fn editor() -> Editor {
-        Editor::new(Custom::new("my-theme", "dark"))
+        Editor::new(Custom::new("my-theme", "dark", &[]))
     }
 
     #[test]
