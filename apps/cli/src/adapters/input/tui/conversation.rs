@@ -646,10 +646,13 @@ impl Event {
     pub(super) fn shown(event: driver::Event) -> Option<Self> {
         Some(match event {
             driver::Event::CompactionStarted
-            | driver::Event::CompactionFinished(_)
+            | driver::Event::CompactionFinished(Ok(_))
             | driver::Event::Part(_)
             | driver::Event::Fallback(_)
             | driver::Event::Hook(_) => return None,
+            driver::Event::CompactionFinished(Err(error)) => {
+                Event::Notice(format!("Error during compaction: {error}"))
+            }
             driver::Event::StopBlock(text) | driver::Event::StopCapped(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
@@ -1223,7 +1226,7 @@ impl Conversation {
         self.start_operation(line, "Compacting conversation…".into(), move |stop| {
             let reply = outgoing
                 .run(&mut |_| {}, &stop)
-                .map_err(|error| failure::reason(&error).into_owned())?;
+                .map_err(|error| format!("Error during compaction: {}", failure::reason(&error)))?;
             crate::domain::context::summary_message(
                 &reply.text,
                 path.as_deref(),
@@ -1292,6 +1295,9 @@ impl Conversation {
         if op.automatic.is_some() {
             let op = self.operation.take().unwrap();
             let pending = op.automatic.unwrap();
+            if let Err(error) = &response {
+                transcript.push(Entry::Notice(error.clone()));
+            }
             if let Ok(OperationResult::Compacted(summary)) = response {
                 let saved = self.journal.as_ref().map_or(Ok(()), |journal| {
                     let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());

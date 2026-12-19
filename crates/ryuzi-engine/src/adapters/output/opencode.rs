@@ -341,6 +341,7 @@ mod tests {
             tools: vec![crate::application::tools::TOOLS[0]],
             context: Context {
                 compacting: false,
+                compaction_attempts: 0,
                 system: vec![SystemBlock {
                     text: "Local instructions.".into(),
                     cached: false,

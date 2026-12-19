@@ -1851,6 +1851,7 @@ mod tests {
             tools,
             context: Arc::new(Context {
                 compacting: false,
+                compaction_attempts: 0,
                 system: Vec::new(),
                 reminders: Vec::new(),
                 environment: None,
@@ -1932,6 +1933,7 @@ mod tests {
         );
         request.context = Arc::new(Context {
             compacting: false,
+            compaction_attempts: 0,
             system: Vec::new(),
             reminders: vec!["A reminder.".into()],
             environment: Some("Environment facts.".into()),

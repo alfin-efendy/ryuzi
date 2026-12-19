@@ -328,6 +328,9 @@ pub fn system_blocks(mode: &str, options: &SystemOptions) -> Vec<SystemBlock> {
 pub struct Context {
     /// The final instruction asks for a summary and is outside the reusable conversation.
     pub compacting: bool,
+    /// Immediate bad-request attempt budget of a full compaction. Partial
+    /// rewind summaries use the ordinary request retry policy.
+    pub compaction_attempts: u8,
     pub system: Vec<SystemBlock>,
     pub reminders: Vec<String>,
     pub environment: Option<String>,
@@ -353,6 +356,7 @@ impl Context {
         }
         Context {
             compacting: false,
+            compaction_attempts: 0,
             system,
             reminders,
             environment: Some(environment_text(environment)),

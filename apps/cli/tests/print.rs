@@ -4403,6 +4403,107 @@ fn auto_compact_print_after_tool_result() {
 }
 
 #[test]
+fn auto_compact_print_exhausts_bad_request_without_charging_failed_usage() {
+    auto_compact_print_exhaustion(false);
+}
+
+#[test]
+fn auto_compact_print_exhausts_partial_sse_without_charging_failed_usage() {
+    auto_compact_print_exhaustion(true);
+}
+
+fn auto_compact_print_exhaustion(partial: bool) {
+    let dirs = FreshDirs::new();
+    std::fs::write(dirs.dir("config").join("settings.json"), PRICED).unwrap();
+    let mut args = vec![
+        "--respond",
+        "reply:Reply one.",
+        "--respond",
+        "reply:Reply two.",
+    ];
+    let scripts = [
+        common::mock::text_script("one", "Reply one."),
+        common::mock::text_script("two", "Reply two."),
+        {
+            let start = common::mock::text_script("partial", "Unused");
+            format!("{}event: error\ndata: {{\"type\":\"error\",\"error\":{{\"type\":\"invalid_request_error\",\"message\":\"SUMMARY-FAIL-MARKER\"}}}}\n\n", start.split("event: content_block_start").next().unwrap())
+        },
+        common::mock::text_script("after", "After."),
+    ];
+    let paths: Vec<_> = scripts
+        .iter()
+        .enumerate()
+        .map(|(i, script)| {
+            let path = dirs.harness().join(format!("queue-{i}.sse"));
+            std::fs::write(&path, script).unwrap();
+            path
+        })
+        .collect();
+    if partial {
+        args.extend(
+            paths
+                .iter()
+                .flat_map(|path| ["--queue-events", path.to_str().unwrap()]),
+        );
+        args.extend(["--respond", "reply"]);
+    }
+    let failures = if partial { 4 } else { 8 };
+    for _ in 0..failures {
+        args.extend(["--respond", "status:400"]);
+    }
+    args.extend(["--respond", "reply:After."]);
+    let mock = MockProvider::start_with(dirs.harness(), &args);
+    let mut cost = 0.0;
+    for (i, prompt) in ["One.", "Two.", "Three."].into_iter().enumerate() {
+        let mut command =
+            dirs.command(&["-p", prompt, "--output-format", "stream-json", "--verbose"]);
+        if i != 0 {
+            command.arg("--continue");
+        }
+        command
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env("RYUZI_AUTO_COMPACT_WINDOW", "150000")
+            .env("RYUZI_AUTOCOMPACT_PCT_OVERRIDE", "0.001");
+        let output = feed(&mut command, "");
+        let records: Vec<serde_json::Value> = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        if i == 2 {
+            let status = records
+                .iter()
+                .find(|r| r["compact_result"] == "failed")
+                .unwrap();
+            assert!(status["compact_error"].as_str().unwrap().contains("400"));
+            assert!(!records.iter().any(|r| r["subtype"] == "compact_boundary"));
+        }
+        assert!(output.status.success());
+        let result = records.last().unwrap();
+        assert_eq!(result["usage"]["input_tokens"], 12);
+        assert_eq!(result["usage"]["output_tokens"], 5);
+        let launch_cost = result["total_cost_usd"].as_f64().unwrap();
+        assert!(
+            (launch_cost - 0.000148).abs() < 1e-10,
+            "launch cost {launch_cost}"
+        );
+        cost += launch_cost;
+    }
+    // The existing print pricing handle starts afresh on each launch.
+    assert!((cost - 0.000444).abs() < 1e-10);
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 3 + failures + usize::from(partial));
+    assert!(requests[2..requests.len() - 1]
+        .iter()
+        .all(|r| r["bodyUtf8"].str().contains("Return a concise <summary>")));
+    let next = requests.last().unwrap()["bodyUtf8"].str();
+    assert!(next.contains("Reply one.") && next.contains("Reply two."));
+    assert!(!next.contains("Return a concise <summary>"));
+}
+
+#[test]
 fn auto_compact_print_charges_the_summary_before_another_request() {
     let dirs = FreshDirs::new();
     std::fs::write(dirs.dir("config").join("settings.json"), PRICED).unwrap();

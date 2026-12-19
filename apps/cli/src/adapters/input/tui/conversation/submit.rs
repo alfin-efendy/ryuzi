@@ -85,9 +85,9 @@ impl Conversation {
         {
             let path = self.journal.as_ref().and_then(transcript_path);
             self.start_operation(line, "Compacting conversation…".into(), move |stop| {
-                let reply = outgoing
-                    .run(&mut |_| {}, &stop)
-                    .map_err(|error| failure::reason(&error).into_owned())?;
+                let reply = outgoing.run(&mut |_| {}, &stop).map_err(|error| {
+                    format!("Error during compaction: {}", failure::reason(&error))
+                })?;
                 crate::domain::context::summary_message(
                     &reply.text,
                     path.as_deref(),

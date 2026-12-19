@@ -81,6 +81,7 @@ fn request() -> Request {
         }],
         context: Context {
             compacting: false,
+            compaction_attempts: 0,
             system: vec![SystemBlock {
                 text: "Local instructions.".into(),
                 cached: false,

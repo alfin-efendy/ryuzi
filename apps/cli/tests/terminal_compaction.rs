@@ -654,6 +654,93 @@ fn context_counts_only_loaded_files_without_entering_a_turn() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn failed_compaction_http_keeps_history() {
+    failed_compaction_exhaustion(false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn failed_compaction_partial_sse_keeps_history() {
+    failed_compaction_exhaustion(true);
+}
+
+fn failed_compaction_exhaustion(partial: bool) {
+    let probe = Probe::new();
+    let ws = probe.dir("home/work");
+    probe.seed_profile(&[&ws]);
+    let mock_dir = probe.dir("mock");
+    let mut args = vec![
+        "--respond",
+        "reply:Original reply.",
+        "--respond",
+        "reply:Second reply.",
+    ];
+    let paths: Vec<_> = [
+        common::mock::text_script("one", "Original reply."),
+        common::mock::text_script("two", "Second reply."),
+        {
+            let start = common::mock::text_script("partial", "Unused");
+            format!("{}event: error\ndata: {{\"type\":\"error\",\"error\":{{\"type\":\"invalid_request_error\",\"message\":\"SUMMARY-FAIL-MARKER\"}}}}\n\n", start.split("event: content_block_start").next().unwrap())
+        },
+        common::mock::text_script("after", "After reply."),
+    ].iter().enumerate().map(|(i, script)| {
+        let path = mock_dir.join(format!("queue-{i}.sse"));
+        std::fs::write(&path, script).unwrap();
+        path
+    }).collect();
+    if partial {
+        args.extend(
+            paths
+                .iter()
+                .flat_map(|path| ["--queue-events", path.to_str().unwrap()]),
+        );
+        args.extend(["--respond", "reply"]);
+    }
+    let failures = if partial { 5 } else { 10 };
+    for _ in 0..failures {
+        args.extend(["--respond", "status:400"]);
+    }
+    args.extend(["--respond", "reply:After reply."]);
+    let mock = MockProvider::start_with(&mock_dir, &args);
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("first", "Original prompt."),
+        keys("submit", &["Enter"]),
+        wait_for("first reply", "Original reply."),
+        text("second", "Second prompt."),
+        keys("submit second", &["Enter"]),
+        wait_for("second reply", "Second reply."),
+        text("compact", "/compact"),
+        keys("send", &["Enter"]),
+        wait_for("failed", "Error during compaction"),
+        text("next", "Next prompt."),
+        keys("again", &["Enter"]),
+        wait_for("next reply", "After reply."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &[],
+        &ws,
+        SIZE,
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+        ],
+    );
+    assert_eq!(cap.exit_code(), 0);
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 3 + failures + usize::from(partial));
+    assert!(requests[2..requests.len() - 1]
+        .iter()
+        .all(|r| r["bodyUtf8"].str().contains("Return a concise <summary>")));
+    let next = requests.last().unwrap()["bodyUtf8"].str();
+    assert!(next.contains("Original reply.") && next.contains("Second reply."));
+    assert!(!next.contains("Return a concise <summary>"));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn an_incomplete_summary_leaves_the_original_history_intact() {
     let probe = Probe::new();
     let ws = probe.dir("home/work");

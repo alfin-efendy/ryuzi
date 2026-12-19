@@ -783,7 +783,9 @@ impl Outgoing {
         if let Some(inventory) = &self.inventory {
             request.tools = inventory.offered(model);
         }
-        Arc::make_mut(&mut request.context).compacting = true;
+        let context = Arc::make_mut(&mut request.context);
+        context.compacting = true;
+        context.compaction_attempts = 8;
         started();
         Some(
             dispatch(
@@ -1731,13 +1733,14 @@ impl Chat {
         if self.history().is_empty() {
             return Ok(None);
         }
-        self.summary_request(
+        let mut outgoing = self.summary_request(
             "compaction",
             "Condense the conversation for the next turn.",
             instructions,
             None,
-        )
-        .map(Some)
+        )?;
+        Arc::make_mut(&mut outgoing.request.context).compaction_attempts = 10;
+        Ok(Some(outgoing))
     }
 
     /// Check the next main request's conversation size before recording its prompt.
@@ -1767,7 +1770,9 @@ impl Chat {
         ) {
             return None;
         }
-        self.compaction("").ok().flatten()
+        let mut outgoing = self.compaction("").ok().flatten()?;
+        Arc::make_mut(&mut outgoing.request.context).compaction_attempts = 8;
+        Some(outgoing)
     }
 
     pub fn summarize(&self, context: &str, before: Option<usize>) -> Result<Outgoing, Denied> {
