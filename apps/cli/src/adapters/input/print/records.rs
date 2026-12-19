@@ -225,10 +225,16 @@ impl Records {
         notified: Option<&Notification>,
     ) -> Result<End, ExitCode> {
         let mut thinking = 0.0;
+        let mut aborted = None;
         let outcome = run.finish(pending, &mut |event| match event {
             driver::Event::Part(event) => match event {
                 Event::Block(part) => self.part(&part, false),
-                Event::Aborted(part) => self.part(&part, true),
+                Event::Aborted(part) => {
+                    self.part(&part, true);
+                    if self.partial {
+                        aborted = Some(part);
+                    }
+                }
                 Event::FollowUp(text) => self.follow_up(text),
                 Event::Retry(retrying) => self.api_retry(&retrying),
                 Event::Streamed(streamed) => self.streamed(&streamed),
@@ -290,7 +296,19 @@ impl Records {
                 return Err(self.failed(error, started, (&mut run.actions(), prices), origin))
             }
             Err(TurnError::Interrupted) => {
-                return Err(self.interrupted(started, (&mut run.actions(), prices), origin))
+                if let Some(part) = aborted {
+                    // Only the result's Model counts estimate unfinished text. The assistant
+                    // and closing message_delta keep the Provider's counts. For the recorded
+                    // Model the estimate rounds UTF-16 length divided by three (chunk-apeq4vjx.js,
+                    // Loe and F4s; chunk-qj361kxn.js, gc; chunk-48dbct1s.js, tv).
+                    if let Block::Text(text) = part.block {
+                        let mut usage = part.usage;
+                        let estimate = (text.encode_utf16().count() as u64 + 1) / 3;
+                        usage.output_tokens = usage.output_tokens.max(estimate);
+                        self.count(&run.model, &usage);
+                    }
+                }
+                return Err(self.interrupted(started, (&mut run.actions(), prices), origin));
             }
             Err(error) => {
                 self.release(prices, &run.actions().agents.stats);
@@ -1082,11 +1100,9 @@ impl Records {
         ExitCode::FAILURE
     }
 
-    /// Writes the records of a Turn the user interrupted before any reply content: the user
-    /// record that says so, the records of the ends taken up by then and the error result, in the
-    /// order and with the values of fixtures/print/interrupt-before-first-event.json and
-    /// interrupt-during-retry-wait.json, with the `origin` of a notification Turn and after the
-    /// results held back; the run succeeds.
+    /// Writes the interruption, any closing stream events and the error result. The result's
+    /// usage stays empty even when Model counts include the aborted block
+    /// (fixtures/print/stream-json-partial-interrupt.json).
     fn interrupted<E: Effects>(
         &mut self,
         started: Instant,
@@ -1099,13 +1115,18 @@ impl Records {
         self.release(prices, &actions.agents.stats);
         let zero = || "0".to_owned();
         let diagnostic = "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null";
+        let models = if self.partial {
+            by_model(&self.totals, prices)
+        } else {
+            "{}".to_owned()
+        };
         let mut members = vec![
             ("duration_api_ms", zero()),
             ("stop_reason", "null".to_owned()),
             ("session_id", string(&self.session)),
             ("total_cost_usd", zero()),
             ("usage", failure_usage()),
-            ("modelUsage", "{}".to_owned()),
+            ("modelUsage", models),
             ("permission_denials", "[]".to_owned()),
             ("terminal_reason", string("aborted_streaming")),
             ("fast_mode_state", string("off")),
@@ -1121,12 +1142,10 @@ impl Records {
             ("uuid", string(&uuid_v4())),
             ("queued_turn_count", zero()),
             ("result_index", self.results.to_string()),
-            ("model_usage_since_last_result", "{}".to_owned()),
-            ("written_at", string(&now())),
         ];
         self.begun_messages(&mut members);
         with_origin(&mut members, origin);
-        write(&object(&members));
+        self.write_result(members, prices);
         self.results += 1;
         ExitCode::SUCCESS
     }

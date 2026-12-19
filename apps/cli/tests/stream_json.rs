@@ -1599,12 +1599,7 @@ fn partial_messages_write_a_stream_event_for_each_provider_event() {
 
     assert_eq!(run.stderr, expected["stderrUtf8"].str());
     assert_eq!(run.code, Some(expected["exitCode"].integer() as i32));
-    assert_partial(
-        &run.stdout,
-        &run.workspace(),
-        &partial_records(expected),
-        &[],
-    );
+    assert_partial(&run.stdout, &run.workspace(), &partial_records(expected));
     assert_eq!(run.requests.len(), 1);
 }
 
@@ -1660,7 +1655,7 @@ fn partial_messages_stream_thinking_and_a_tool_call_as_recorded() {
 
         assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
         assert_eq!(run.code, Some(0), "{name}: {}", run.stdout);
-        assert_partial(&run.stdout, &run.workspace(), &records, &[]);
+        assert_partial(&run.stdout, &run.workspace(), &records);
         assert_eq!(
             run.requests.len() as i64,
             expected["providerRequests"].integer(),
@@ -1686,7 +1681,8 @@ fn without_partial_messages_the_same_streams_write_no_stream_event() {
             .into_iter()
             .filter(|arg| arg != "--include-partial-messages")
             .collect();
-        let run = partial_variant(partial, &partial_records(&partial["expected"]), &argv);
+        let mut records = partial_records(&partial["expected"]);
+        let run = partial_variant(partial, &records, &argv);
 
         assert_eq!(run.stderr, "", "{name}");
         assert_eq!(run.code, Some(0), "{name}: {}", run.stdout);
@@ -1697,6 +1693,13 @@ fn without_partial_messages_the_same_streams_write_no_stream_event() {
             .map(|record| record["record"].str())
             .collect();
         assert_eq!(kinds(&run.records()), wanted, "{name}");
+        // The same messages and result, without the events or the list of begun messages.
+        records.retain(|(_, template)| template["type"].str() != "stream_event");
+        let Json::Object(result) = &mut records.last_mut().unwrap().1 else {
+            panic!("missing result");
+        };
+        result.retain(|(key, _)| key != "begun_message_ids");
+        assert_partial(&run.stdout, &run.workspace(), &records);
     }
 }
 
@@ -1712,6 +1715,30 @@ fn without_partial_messages_the_same_streams_write_no_stream_event() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn partial_messages_close_an_interrupted_stream_as_recorded() {
     use common::shell::{keys, sleep, wait_exit, Probe};
+    use std::os::windows::process::CommandExt;
+
+    // Ctrl+C handling is process-wide and inherited. Change it only in a hidden child
+    // running this one test, never in the runner that shares a console with other tests.
+    const CHILD: &str = "RYUZI_TEST_PARTIAL_INTERRUPT_CHILD";
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    if std::env::var_os(CHILD).is_none() {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "partial_messages_close_an_interrupted_stream_as_recorded",
+                "--exact",
+                "--ignored",
+                "--test-threads=1",
+            ])
+            .env(CHILD, "1")
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{output:?}"
+        );
+        return;
+    }
     #[link(name = "kernel32")]
     extern "system" {
         fn SetConsoleCtrlHandler(
@@ -1722,7 +1749,7 @@ fn partial_messages_close_an_interrupted_stream_as_recorded() {
     // Ctrl+C processing on, as the recording's shell starts the program: a runner that started
     // this test with it off would pass that on to every process the test starts.
     // SAFETY: a plain call on this process's console state.
-    unsafe { SetConsoleCtrlHandler(None, 0) };
+    assert_ne!(unsafe { SetConsoleCtrlHandler(None, 0) }, 0);
     let fixture = common::fixture("print/stream-json-partial-interrupt.json");
     for variant in fixture["variants"].array() {
         let name = variant["variant"].str();
@@ -1814,14 +1841,10 @@ fn partial_messages_close_an_interrupted_stream_as_recorded() {
             expected["exitCode"].integer(),
             "{name}"
         );
-        // The interrupted request's usage by Model is the result's of an interrupt after reply
-        // content, with or without partial messages (print/interrupt-held-stream.json, sj-ctrlc),
-        // which f05-turns-and-streaming R16 compares: Ryuzi counts none there yet.
         assert_partial(
             &stdout,
             &workspace.to_string_lossy(),
             &partial_records(expected),
-            &["modelUsage", "model_usage_since_last_result"],
         );
     }
 }
@@ -1897,9 +1920,8 @@ fn partial_script(records: &[(String, Json)], message: &str) -> String {
 
 /// The records of `stdout` without system/status, compared with `expected` one by one: the same
 /// kind, the same keys in the same order and equal values, as [`assert_like`] compares them, an
-/// input_json_delta's JSON text as a literal. The members `apart` names are left out of the
-/// result on both sides.
-fn assert_partial(stdout: &str, workspace: &str, expected: &[(String, Json)], apart: &[&str]) {
+/// input_json_delta's JSON text as a literal.
+fn assert_partial(stdout: &str, workspace: &str, expected: &[(String, Json)]) {
     let records: Vec<Json> = records(stdout)
         .into_iter()
         .filter(|record| kinds(std::slice::from_ref(record)) != ["system/status"])
@@ -1919,10 +1941,6 @@ fn assert_partial(stdout: &str, workspace: &str, expected: &[(String, Json)], ap
                 "record {index}, {name}"
             );
         }
-        let (record, template) = match record["type"].str() {
-            "result" => (without(record, apart), without(template, apart)),
-            _ => (record.clone(), template.clone()),
-        };
         let literal = template
             .get("event")
             .and_then(|event| event.get("delta"))
@@ -1933,23 +1951,9 @@ fn assert_partial(stdout: &str, workspace: &str, expected: &[(String, Json)], ap
                 .clone()
                 .filter(|_| path == "event.delta.partial_json")
         };
-        assert_like(&record, &template, "", workspace, &streamed);
+        assert_like(record, template, "", workspace, &streamed);
     }
     assert_one_session(&records);
-}
-
-/// `object` without the members `names`.
-fn without(object: &Json, names: &[&str]) -> Json {
-    match object {
-        Json::Object(members) => Json::Object(
-            members
-                .iter()
-                .filter(|(name, _)| !names.contains(&name.as_str()))
-                .cloned()
-                .collect(),
-        ),
-        other => panic!("not an object: {other:?}"),
-    }
 }
 
 /// The thinking variant's ten events (`print/stream-json-thinking-and-tool.json`).
