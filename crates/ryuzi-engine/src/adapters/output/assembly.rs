@@ -130,7 +130,7 @@ impl ToolServers for Servers<'_> {
 }
 
 /// The tool servers an interactive launch starts in the background once its screen is open, as
-/// `mcp::Startup::servers` chooses them.
+/// `mcp::Startup::shell_servers` chooses them.
 impl Background for Vec<mcp::StartupServer> {
     type Startup = mcp::Startup;
     type Guard = mcp::Shutdown;

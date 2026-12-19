@@ -386,7 +386,7 @@ impl Judgement {
         ))
     }
 
-    pub(crate) fn sign_in_names(&self) -> Vec<&'static str> {
+    fn sign_in_names(&self) -> Vec<&'static str> {
         self.mcp_tools
             .iter()
             .filter(|definition| definition.sign_in)

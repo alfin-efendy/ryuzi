@@ -1741,6 +1741,80 @@ mod tests {
         assert_eq!(b.content, "one\ntwo");
     }
 
+    /// Until the sign-in of f11-peer-and-control-protocols/20 exists, a call of either sign-in
+    /// tool of a shell server that needs a sign-in fails at once as an error result: the server
+    /// is not called and the Turn goes on.
+    #[test]
+    fn shell_sign_in_tools_fail_plainly_before_the_sign_in_exists() {
+        struct NeedsAuth(mcp::Server, Vec<String>);
+        impl mcp::Mcp for NeedsAuth {
+            fn servers(&self) -> &[mcp::Server] {
+                std::slice::from_ref(&self.0)
+            }
+            fn needs_auth(&self) -> &[String] {
+                &self.1
+            }
+            fn call(&mut self, _: &str, _: &str, _: &ToolUse) -> Result<mcp::CallResult, String> {
+                panic!("a sign-in tool reached the server")
+            }
+        }
+        let fake = NeedsAuth(
+            mcp::Server {
+                name: "peer".into(),
+                source: "dynamic",
+                display_name: None,
+                instructions: None,
+                tools: Vec::new(),
+            },
+            vec!["peer".into()],
+        );
+        let mut memory = Memory::default();
+        let mut policy = Policy::default();
+        policy.allow(Rule::parse("mcp__peer").unwrap(), Source::CliArg);
+        let mut actions = Actions::new(policy, places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell)
+            .with_mcp(fake);
+        let calls = [
+            call("a", "mcp__peer__authenticate", "{}"),
+            call(
+                "c",
+                "mcp__peer__complete_authentication",
+                r#"{"callback_url":"http://localhost:1/callback?code=x&state=y"}"#,
+            ),
+        ]
+        .map(Content::ToolUse);
+        let mut replies = [
+            reply(calls.into(), "tool_use"),
+            reply(vec![Content::Text("Done".into())], "end_turn"),
+        ]
+        .into_iter();
+        let turn = run_turn(
+            &mut actions,
+            &[Message::User("Sign in".into())],
+            &mut |_| Ok(replies.next().unwrap()),
+            &mut |_, _| panic!("unexpected permission question"),
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        let Message::UserBlocks(blocks) = &turn.messages[1] else {
+            panic!()
+        };
+        let [Content::ToolResult(a), Content::ToolResult(c)] = blocks.as_slice() else {
+            panic!("{blocks:?}")
+        };
+        for result in [a, c] {
+            assert_eq!(result.outcome, Outcome::Ran(Some(true)), "{result:?}");
+            assert!(
+                result.content.starts_with("<tool_use_error>")
+                    && result.content.contains("sign-in is not yet available"),
+                "{}",
+                result.content
+            );
+        }
+    }
+
     #[test]
     fn mcp_inventory_supplies_the_owner() {
         struct Inventory(Vec<mcp::Server>);
