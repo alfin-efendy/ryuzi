@@ -32,7 +32,7 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R24 | measured | `tests/fixtures/print/stream-json-partial-messages.json; tests/fixtures/print/stream-json-partial-interrupt.json; tests/fixtures/print/stream-json-partial-thinking-and-tool.json` gap: Ryuzi refuses `--include-partial-messages` and writes no `stream_event` record | f01-cli-and-print/10 |
 | R25 | unmeasured | gap: the stream-json fixtures list `--replay-user-messages` as not covered; Ryuzi shows the option in help only | f01-cli-and-print/11 |
 | R26 | partial | `apps/cli/tests/print/hooks.rs::print_hook_marker_with_and_without_option` gap: Ryuzi writes no `system/stop_hook_summary` record | f01-cli-and-print/13 |
-| R27 | unmeasured | gap: no fixture records `--forward-subagent-text`; Ryuzi shows the option in help only | f01-cli-and-print/12 |
+| R27 | delivered | `apps/cli/tests/print/agents.rs::forward_subagent_text_writes_the_sub_agents_thinking_and_text; apps/cli/tests/print/agents.rs::without_forward_subagent_text_the_sub_agents_thinking_and_text_are_absent; apps/cli/tests/print/agents.rs::a_sub_agents_call_and_result_are_forwarded_with_and_without_the_option` | f01-cli-and-print/12 |
 | R28 | delivered | `apps/cli/tests/stream_json.rs::system_init_keeps_every_key_with_ryuzis_values` | — |
 | R29 | partial | `apps/cli/tests/stream_json.rs::openai_stream_json_output_reports_a_retry_and_the_assistant_request_id` gap: Ryuzi writes no `system/api_error` record | f01-cli-and-print/14 |
 | R30 | delivered | `apps/cli/tests/stream_json.rs::stream_json_writes_thinking_tokens_as_each_thinking_delta_arrives; apps/cli/tests/stream_json.rs::stream_json_reports_a_thinking_block_and_its_token_estimate` | — |

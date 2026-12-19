@@ -807,7 +807,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     let mut init = |actions: &Actions<E>| {
         if options.output == OutputFormat::StreamJson {
             let records = Records::new(model.clone(), actions.mode(), id.clone(), plugins);
-            let mut records = records.holding();
+            let mut records = records.holding().forwarding(options.forward_subagent_text);
             records.init(actions, key_source);
             written = Some(records);
         }
@@ -1270,7 +1270,9 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
     options: &PrintOptions,
 ) -> ExitCode {
     let mode = run.actions().mode();
-    let mut records = Records::new(run.model.clone(), mode, session.id.clone(), plugins).holding();
+    let mut records = Records::new(run.model.clone(), mode, session.id.clone(), plugins)
+        .holding()
+        .forwarding(options.forward_subagent_text);
     for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if index == 0 { started } else { Instant::now() };
         let mentioned = attach(&prompt);

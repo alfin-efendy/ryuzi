@@ -39,8 +39,9 @@ use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, TurnError
 /// the plugins it loaded and those that failed, the results written or held so far with their
 /// usage, the usage since the last result written, the results held back and whether the run
 /// holds any, the run ID each background task its task records named has, the background tasks
-/// whose start they told, those whose end they told, and the Model ID of the reply whose blocks
-/// were written last.
+/// whose start they told, those whose end they told, the Model ID of the reply whose blocks
+/// were written last, whether a sub-agent's text and thinking blocks are forwarded, and the
+/// foreground sub-agent running now.
 pub struct Records {
     mcp_tools: Vec<(String, String, String)>,
     session: String,
@@ -58,6 +59,8 @@ pub struct Records {
     began: RefCell<Vec<Background>>,
     ended: RefCell<Vec<String>>,
     answering: RefCell<String>,
+    forward: bool,
+    agent: RefCell<Option<agent::Subagent>>,
 }
 
 impl Records {
@@ -83,7 +86,17 @@ impl Records {
             began: RefCell::default(),
             ended: RefCell::default(),
             answering: RefCell::default(),
+            forward: false,
+            agent: RefCell::default(),
         }
+    }
+
+    /// The records of a run with `--forward-subagent-text` when `forward` is true: a foreground
+    /// sub-agent's text and thinking blocks are written as its tool_use blocks are
+    /// (fixtures/print/forward-subagent-text.json, runs forwarded and plain).
+    pub fn forwarding(mut self, forward: bool) -> Records {
+        self.forward = forward;
+        self
     }
 
     /// The records of a run that waits for its notification Turns: the result of a Turn is held
@@ -211,8 +224,8 @@ impl Records {
         let mut thinking = 0.0;
         let outcome = run.finish(pending, &mut |event| match event {
             driver::Event::Part(event) => match event {
-                Event::Block(part) => self.part(&part, false),
-                Event::Aborted(part) => self.part(&part, true),
+                Event::Block(part) => self.part(&part, false, None),
+                Event::Aborted(part) => self.part(&part, true, None),
                 Event::FollowUp(text) => self.follow_up(text),
                 Event::Retry(retrying) => self.api_retry(&retrying),
                 event => {
@@ -229,7 +242,31 @@ impl Records {
             driver::Event::Began(began) => self.began(&began),
             driver::Event::Ended(ended) => self.ended(&ended),
             driver::Event::Answered { report, called, .. } => {
-                self.tool_result(&called.call, &called.result, &report, called.meta)
+                let mut running = self.agent.borrow_mut();
+                if running
+                    .as_ref()
+                    .is_some_and(|sub| sub.call == called.call.id)
+                {
+                    *running = None;
+                }
+                drop(running);
+                self.tool_result(&called.call, &called.result, &report, called.meta, None)
+            }
+            driver::Event::AgentStarted(started) => self.agent_started(started),
+            driver::Event::AgentPart(Event::Block(part)) => {
+                let running = self.agent.borrow();
+                let forwarded = match &part.block {
+                    Block::ToolUse(_) => true,
+                    Block::Text(_) | Block::Thinking { .. } => self.forward,
+                };
+                if let Some(sub) = running.as_ref().filter(|_| forwarded) {
+                    self.part(&part, false, Some(sub));
+                }
+            }
+            driver::Event::AgentAnswered(called, report) => {
+                let running = self.agent.borrow();
+                let sub = running.as_ref();
+                self.tool_result(&called.call, &called.result, &report, called.meta, sub)
             }
             _ => {}
         });
@@ -536,7 +573,14 @@ impl Records {
     /// it ran or did not. Keep MCP text blocks intact even on a text-only Provider path
     /// (fixtures/print/stream-json-thinking-and-tool.json, variant tool-then-text;
     /// interrupt-during-tool-call.json).
-    fn tool_result(&self, call: &ToolUse, result: &ToolResult, report: &Report, hook: Meta) {
+    fn tool_result(
+        &self,
+        call: &ToolUse,
+        result: &ToolResult,
+        report: &Report,
+        hook: Meta,
+        subagent: Option<&agent::Subagent>,
+    ) {
         let mcp = call.name.starts_with("mcp__");
         let mut block = tool_result_json(result);
         if let Report::Mcp {
@@ -718,12 +762,37 @@ impl Records {
             ("session_id", string(&self.session)),
             ("uuid", string(&uuid_v4())),
             ("timestamp", string(&now())),
-            ("tool_use_result", used),
         ];
+        // A sub-agent's result has no tool_use_result
+        // (fixtures/print/forward-subagent-text.json, forwarded-tool).
+        if subagent.is_none() {
+            members.push(("tool_use_result", used));
+        }
         if !meta.is_empty() {
             members.push(("tool_result_meta", meta));
         }
-        write(&object(&members));
+        write(&tagged(members, subagent));
+    }
+
+    /// Writes the user record of a foreground sub-agent's prompt, whose records follow until its
+    /// Agent call is answered (fixtures/print/forward-subagent-text.json: with the option and
+    /// without it).
+    fn agent_started(&self, started: agent::Subagent) {
+        let content = object(&[("type", string("text")), ("text", string(&started.prompt))]);
+        let message = object(&[
+            ("role", string("user")),
+            ("content", format!("[{content}]")),
+        ]);
+        let members = vec![
+            ("type", string("user")),
+            ("message", message),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+        ];
+        write(&tagged(members, Some(&started)));
+        *self.agent.borrow_mut() = Some(started);
     }
 
     /// Writes the user record of an interruption, `text`: after an interrupted tool call, or
@@ -765,8 +834,10 @@ impl Records {
     /// Writes the assistant record of a completed block; a text block with nothing but whitespace
     /// has none (fixtures/print/no-content-block-follow-up.json, whitespace-only-text-sj).
     /// request_id is there only when the response named its request, as on the comparator.
-    fn part(&self, part: &Part, aborted: bool) {
-        part.model.clone_into(&mut self.answering.borrow_mut());
+    fn part(&self, part: &Part, aborted: bool, subagent: Option<&agent::Subagent>) {
+        if subagent.is_none() {
+            part.model.clone_into(&mut self.answering.borrow_mut());
+        }
         let (content, extra) = match &part.block {
             Block::Text(text) if is_blank(text) => return,
             Block::Text(text) => (
@@ -862,8 +933,12 @@ impl Records {
                 members.push(("tool_use_meta", json!([meta]).to_string()));
             }
         }
-        members.extend(extra);
-        write(&object(&members));
+        // A sub-agent's thinking record has no thinking duration or display
+        // (fixtures/print/forward-subagent-text.json, forwarded).
+        if subagent.is_none() {
+            members.extend(extra);
+        }
+        write(&tagged(members, subagent));
     }
 
     /// Writes system/api_retry before a wait: the retry's number, the most retries, the time left
@@ -1070,6 +1145,23 @@ fn by_model(totals: &[(ModelRef, Usage)], prices: &dyn Priced) -> String {
 /// Gives the error result `members` of a notification Turn that failed or was interrupted its
 /// `origin`, after fast_mode_disabled_reason. No recording shows such a Turn: the form follows
 /// Ryuzi's other results of a notification Turn (a point to measure).
+/// The JSON object of a record's `members`; a foreground sub-agent's record names its Agent call
+/// as the parent, its ID after it, and its type and the call's description last
+/// (fixtures/print/forward-subagent-text.json).
+fn tagged(mut members: Vec<(&'static str, String)>, subagent: Option<&agent::Subagent>) -> String {
+    if let Some(agent) = subagent {
+        let parent = members
+            .iter()
+            .position(|(name, _)| *name == "parent_tool_use_id")
+            .expect("a conversation record");
+        members[parent].1 = string(&agent.call);
+        members.insert(parent + 1, ("agent_id", string(&agent.id)));
+        members.push(("subagent_type", string(&agent.kind)));
+        members.push(("task_description", string(&agent.description)));
+    }
+    object(&members)
+}
+
 fn with_origin(members: &mut Vec<(&'static str, String)>, origin: Option<String>) {
     let Some(origin) = origin else {
         return;
