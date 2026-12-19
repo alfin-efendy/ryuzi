@@ -114,5 +114,315 @@
     "Request IDs replaced by <request>; title request and transport retries distinguished from logical Agent and main requests.",
     "Selected records and screen text only; paths, IDs, timings, usage and unrelated UI omitted. All raw captures remain outside the repository.",
     "comparatorPrint.toolUseResult, toolResultMetaRemedy and taskEnd were taken later from the same print run (the user record of the Agent result and the task_updated and task_notification records of the foreground sub-agent), with the same normalizations."
-  ]
+  ],
+  "comparatorShellLifetime": {
+    "conditions": [
+      "Ordinary 120x40 shell; same Agent input and main reply; successful child in completed cases, six HTTP 400 responses in failed cases. A held notification reply separates the notification from the reply Turn end. The no-nav and return-clear cases hold it for 12000 ms; a quick snapshot 2500 ms after notification shows the Turn still running.",
+      "Navigation cases initially pressed Left then Escape (the global agent/session chooser) or Down twice then Enter (the actual sub-agent row). The Down case's Escape clears focus but leaves the agent view selected. The return-clear case goes Up then Enter to main, then Down and x to clear.",
+      "The earlier recordings that used Left or stayed in the child view were terminated by the harness at exit; all required snapshots were captured, without leftovers or non-loopback connections. The no-nav and return-clear cases exit 0."
+    ],
+    "comparison": "The failed agent remains listed throughout the notification reply and a further user Turn, with the same frozen failed · 0s status. A completed agent is already absent when its notification appears. Its row retains the elapsed suffix; the failed notification has none. The failed list entry can be selected, viewed, returned from and explicitly cleared with x. Clearing removes the row and the /tasks hint. The Left key opens the global agent/session chooser, rather than the local sub-agent detail; after Escape the list is absent. The one-time Left hint appears during the held notification, and is absent in later idle screenshots. The existing shell-background recording contains the initial idle Left hint.",
+    "cases": {
+      "failed-lifetime-no-nav": {
+        "run": "run-1",
+        "exitCode": 0,
+        "terminatedByHarness": false,
+        "stepFailures": [],
+        "requests": 12,
+        "screens": {
+          "notification": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "few-seconds": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "reply-ended": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "next-ended": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "next-settled": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ]
+        }
+      },
+      "completed-lifetime-no-nav": {
+        "run": "run-1",
+        "exitCode": 0,
+        "terminatedByHarness": false,
+        "stepFailures": [],
+        "requests": 7,
+        "screens": {
+          "notification": [
+            "● Agent \"Run failing agent\" finished · 0s",
+            "⏸ manual mode on · /tasks to see subagents · esc to interrupt · ← for agents"
+          ],
+          "few-seconds": [
+            "● Agent \"Run failing agent\" finished · 0s",
+            "⏸ manual mode on · /tasks to see subagents · esc to interrupt · ← for agents"
+          ],
+          "reply-ended": [
+            "● Agent \"Run failing agent\" finished · 0s",
+            "⏸ manual mode on · /tasks to see subagents"
+          ],
+          "next-ended": [
+            "● Agent \"Run failing agent\" finished · 0s",
+            "⏸ manual mode on · /tasks to see subagents"
+          ],
+          "next-settled": [
+            "● Agent \"Run failing agent\" finished · 0s",
+            "⏸ manual mode on · /tasks to see subagents"
+          ]
+        }
+      },
+      "failed-lifetime": {
+        "run": "run-1",
+        "exitCode": 49374,
+        "terminatedByHarness": true,
+        "stepFailures": [],
+        "requests": 16,
+        "screens": {
+          "notification": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "few-seconds": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "reply-ended": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "left": [
+            "❯ ✻ Run the failing…  NOTICE-DONE-FIFTY-FOUR                                                                          2s",
+            "enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+          ],
+          "back": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · ← for agents"
+          ],
+          "next-ended": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · ← for agents"
+          ],
+          "left-after-next": [
+            "❯ ✻ ok            NEXT-DONE-FIFTY-FOUR                                                                                8s",
+            "enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+          ],
+          "back-after-next": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · ← for agents"
+          ]
+        }
+      },
+      "completed-lifetime": {
+        "run": "run-1",
+        "exitCode": 49374,
+        "terminatedByHarness": true,
+        "stepFailures": [],
+        "requests": 11,
+        "screens": {
+          "notification": [
+            "● Agent \"Run failing agent\" finished · 0s",
+            "⏸ manual mode on · /tasks to see subagents"
+          ],
+          "few-seconds": [
+            "● Agent \"Run failing agent\" finished · 0s",
+            "⏸ manual mode on · /tasks to see subagents"
+          ],
+          "reply-ended": [
+            "● Agent \"Run failing agent\" finished · 0s",
+            "⏸ manual mode on · /tasks to see subagents"
+          ],
+          "left": [
+            "❯ ✻ Run the failing…  NOTICE-DONE-FIFTY-FOUR                                                                          2s",
+            "enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+          ],
+          "back": [
+            "● Agent \"Run failing agent\" finished · 0s",
+            "⏸ manual mode on · ← for agents"
+          ],
+          "next-ended": [
+            "● Agent \"Run failing agent\" finished · 0s",
+            "⏸ manual mode on · ← for agents"
+          ],
+          "left-after-next": [
+            "❯ ✻ ok            NEXT-DONE-FIFTY-FOUR                                                                                8s",
+            "enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+          ],
+          "back-after-next": [
+            "● Agent \"Run failing agent\" finished · 0s",
+            "⏸ manual mode on · ← for agents"
+          ]
+        }
+      },
+      "failed-lifetime-down": {
+        "run": "run-1",
+        "exitCode": 49374,
+        "terminatedByHarness": true,
+        "stepFailures": [],
+        "requests": 12,
+        "screens": {
+          "notification": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "few-seconds": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "reply-ended": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "down": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "↑/↓ to select",
+            "❯ ● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "down-agent": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "enter to view · x to clear",
+            "● main",
+            "❯ ◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "enter-agent": [
+            "↑/↓ to select",
+            "◯ main",
+            "❯ ● general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "back": [
+            "⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "◯ main",
+            "● general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "next-ended": [
+            "⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "◯ main",
+            "● general-purpose  Run failing agent                                                               25s · ↑ 17 tokens"
+          ],
+          "next-settled": [
+            "⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "◯ main",
+            "● general-purpose  Run failing agent                                                               25s · ↑ 17 tokens"
+          ]
+        }
+      },
+      "failed-lifetime-return-clear": {
+        "run": "run-1",
+        "exitCode": 0,
+        "terminatedByHarness": false,
+        "stepFailures": [],
+        "requests": 12,
+        "screens": {
+          "notification": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "few-seconds": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "reply-ended": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "next-ended": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "next-settled": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "down": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "↑/↓ to select",
+            "❯ ● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "down-agent": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "enter to view · x to clear",
+            "● main",
+            "❯ ◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "enter-agent": [
+            "↑/↓ to select",
+            "◯ main",
+            "❯ ● general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "up-main": [
+            "↑/↓ to select · enter to view",
+            "❯ ◯ main",
+            "● general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "return-main": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "↑/↓ to select",
+            "❯ ● main",
+            "◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "down-for-clear": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "enter to view · x to clear",
+            "● main",
+            "❯ ◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "down-agent-for-clear": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "enter to view · x to clear",
+            "● main",
+            "❯ ◯ general-purpose  Run failing agent                                                                     failed · 0s"
+          ],
+          "clear": [
+            "● Agent \"Run failing agent\" failed: Agent terminated early due to an API error: API Error: 400 CHILD-FAIL-FIFTY-FOUR",
+            "⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      }
+    },
+    "nextPrompt": "One more prompt.",
+    "nextReply": "NEXT-DONE-FIFTY-FOUR"
+  }
 }
