@@ -1,7 +1,7 @@
 ---
 title: "Engine Session and Turn: one engine opens a Session and drives a Turn for print mode and the shell"
 spec_id: engine-session-and-turn
-status: in-progress
+status: implemented
 size: standard
 created: 2026-12-18
 approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: D57, print mode keeps its run-wide console Interrupt, after the chain 53-42 needs-decision report)"
