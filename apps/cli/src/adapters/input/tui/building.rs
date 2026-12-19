@@ -11,6 +11,7 @@ use super::dialogs::{ask, fix_prompt, Answer, Dialog};
 use super::shell::Shell;
 use super::skills::Skills;
 use super::terminal::Console;
+use super::theme::Theme;
 use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
 use super::{memory, permissions, quit, resume, terminal, Boot, Ending, EnvironmentKey, Launched};
@@ -651,7 +652,8 @@ fn conversation(chat: Chat, selected: Selection, pin: Option<Pin>, save: Save) -
     });
     let conversation = Conversation::new(chat, pin, save)
         .with_launch_error(error)
-        .with_model_sources(selected.sources);
+        .with_model_sources(selected.sources)
+        .with_theme(Theme::from_environment(settings::user_theme()));
     match selected.origin {
         Some(Origin::ProjectSettings) => conversation.with_origin(&project_file("settings.json")),
         _ => conversation,

@@ -38,6 +38,7 @@ use super::question::Dialog;
 use super::rewind::{Decision, Picker, Point};
 use super::skills::Invocation;
 use super::status::{self, Tab};
+use super::theme::{Palette, Picker as ThemePicker, Theme};
 use super::tool_hooks::{self, ToolHooks};
 use super::view::{self, Entry};
 use super::wrap;
@@ -221,6 +222,8 @@ pub struct Conversation {
     /// The Session's policy and working directories as the /permissions panel and /add-dir show
     /// and change them, with the settings files they save changes in; none without Actions.
     policy: Option<Editor>,
+    /// The theme the frame is drawn in, and the setting /theme saves.
+    theme: Theme,
 }
 
 /// Background provider work that can be dismissed without saving a late result.
@@ -1068,6 +1071,7 @@ enum Panel {
     Skills(super::skill_panel::Panel),
     ModelPicker(super::model_picker::Picker),
     Effort(effort_panel::Panel),
+    Theme(super::theme::Picker),
     Hooks(hooks_panel::Panel),
     Mcp(mcp_panel::Panel),
     Transfer {
@@ -1672,6 +1676,7 @@ impl Conversation {
             attach: None,
             judgement: Default::default(),
             policy: None,
+            theme: Theme::default(),
         }
     }
 
@@ -2050,6 +2055,29 @@ impl Conversation {
             (id.to_owned(), text)
         });
         self
+    }
+
+    /// Draws the frame in `theme`.
+    pub fn with_theme(mut self, theme: Theme) -> Conversation {
+        self.theme = theme;
+        self
+    }
+
+    /// The colours the frame is drawn in: the previewed theme's while the theme picker is open,
+    /// else the saved theme's; none without colours.
+    pub fn palette(&self) -> Option<&'static Palette> {
+        match &self.panel {
+            Some(Panel::Theme(picker)) => match picker.previewed() {
+                Some(value) => self.theme.preview(value),
+                None => self.theme.palette(),
+            },
+            _ => self.theme.palette(),
+        }
+    }
+
+    /// /theme: the theme picker over the composer.
+    pub fn show_theme(&mut self) {
+        self.panel = Some(Panel::Theme(ThemePicker::new(self.theme.setting())));
     }
 
     /// Keeps `error`, why the launch's configured Model named no Model, for the prompts submitted

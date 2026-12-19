@@ -1341,11 +1341,16 @@ mod tests {
                 Effect::Transcript(Entry::Row(COMMAND_FORM.into()))
             ]
         );
-        // /he now opens Help (fixtures/discovery/filter-and-help.json, step 9).
-        // An unimplemented command still leaves its name with the menu closed.
+        // /he now opens Help (fixtures/discovery/filter-and-help.json, step 9), and /the the
+        // theme picker. An unimplemented command still leaves its name with the menu closed.
         typed(&mut composer, "/the", start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [Effect::History("/theme".into()), Effect::Theme]
+        );
+        typed(&mut composer, "/recap", start);
         assert!(press(&mut composer, Key::Enter, start).is_empty());
-        assert_eq!(composer.draft().text(), "/theme");
+        assert_eq!(composer.draft().text(), "/recap");
         assert_eq!(composer.menu(), None);
     }
 

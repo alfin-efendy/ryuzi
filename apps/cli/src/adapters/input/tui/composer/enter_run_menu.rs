@@ -138,6 +138,7 @@ impl Composer {
                 })
             }
             ("memory", _) => Effect::Memory,
+            ("theme", "") => Effect::Theme,
             ("help", "") => Effect::Help(menu::help_commands(&self.catalog), self.classic),
             ("usage", "") => Effect::Usage,
             ("status", "") => Effect::Status,
