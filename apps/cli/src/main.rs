@@ -7,7 +7,7 @@ use std::{env, process::ExitCode};
 
 use adapters::input::cli::{self, Invocation, Reopen};
 use adapters::input::debug::{self, Level};
-use adapters::input::session::{self, Opener};
+use adapters::input::session;
 use adapters::input::{print, selection, tui};
 use adapters::output::anthropic::Anthropic;
 use adapters::output::antigravity::Antigravity;
@@ -107,7 +107,7 @@ fn main() -> ExitCode {
                     match session::try_open_in(
                         profile::data_dir(),
                         &reopen,
-                        Opener::Shell,
+                        Entrypoint::Shell,
                         true,
                         workspace,
                         None,
@@ -312,6 +312,7 @@ fn main() -> ExitCode {
             };
             // Both adapters receive the Session context and the permitted tools.
             let inputs = assembly::Inputs {
+                turns: print::TURNS,
                 entrypoint: Entrypoint::Print,
                 workspace: workspace.clone(),
                 added,

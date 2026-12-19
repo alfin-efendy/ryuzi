@@ -25,7 +25,7 @@ use std::os::windows::ffi::OsStrExt;
 use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
-    assert_drawn_cursor, assert_restored, assert_rows, assert_screen, ending_at,
+    assert_drawn_cursor, assert_restored, assert_rows, assert_screen, cell_width, ending_at,
     exit_by_ctrl_c_twice_apart, forward, inverse_cells, keys, keys_apart, paste, quick, raw, row,
     sleep, text, wait_exit, wait_for, Capture, Probe, Step, LOGO, PRODUCT, VERSION,
 };
@@ -635,6 +635,302 @@ fn header_paths_are_cut_by_grapheme_and_cell() {
             &context,
         );
         assert_clean_exit(&capture, &context);
+    }
+}
+
+/// The Model of the header recordings' launches, which Ryuzi's header labels by its ID with the
+/// billing label of an API key (model-origin-display.json).
+const HEADER_MODEL: &str = "claude-opus-5-5";
+
+/// The settings file of the classic renderer, as the header recordings seed it.
+const CLASSIC_SETTINGS: &str = "{\n  \"theme\": \"auto\",\n  \"tui\": \"default\"\n}\n";
+
+/// A recorded row of the header recordings in Ryuzi's identity: `{logo}` is the logo of header
+/// row `index - top`, the Model label is Ryuzi's, `{workspace[a:b]}` and `{workspace}` the path
+/// as the header shows it, `{padToN}` pads the row to N cells, the prompt keeps its no-break
+/// space, and the footer is Ryuzi's manual-mode footer: auto mode stays out of the terminal
+/// program (spec D21, ADR 0025) and the timed agents suffix is omitted (ADR 0025).
+fn recorded_row(text: &str, index: usize, top: usize, columns: usize, workspace: &str) -> String {
+    let mut text = repeats_filled(text);
+    text = fill(&text, columns, workspace)
+        .replace("{version}", VERSION)
+        .replace("{workspace}", workspace)
+        .replace(
+            "{activeModelLabel} · {billingLabel}",
+            &format!("{HEADER_MODEL} · API Usage Billing"),
+        );
+    if let Some(rest) = text.strip_prefix("{logo}") {
+        text = format!("{}{rest}", LOGO[index - top]);
+    }
+    for footer in [
+        "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents",
+        "  ⏵⏵ auto mode on",
+    ] {
+        if let Some(rest) = text.strip_prefix(footer) {
+            text = format!("{DEFAULT_FOOTER}{rest}");
+        }
+    }
+    if let Some((head, rest)) = text.split_once("{padTo") {
+        let (width, tail) = rest.split_once('}').unwrap();
+        let width: usize = width.parse().unwrap();
+        let used: usize = head.chars().chain(tail.chars()).map(cell_width).sum();
+        text = format!("{head}{}{tail}", " ".repeat(width - used));
+    }
+    if text.trim_end() == "❯" {
+        text = PROMPT.to_owned();
+    }
+    text.trim_end_matches(' ').to_owned()
+}
+
+/// `text` with the recordings' `{N spaces}` and `{N × c}` written out.
+fn repeats_filled(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('{') {
+        let Some(end) = rest[start..].find('}').map(|end| start + end) else {
+            break;
+        };
+        let inner = &rest[start + 1..end];
+        let repeated = match inner.split_once(' ') {
+            Some((count, "spaces")) => count.parse().ok().map(|n: usize| " ".repeat(n)),
+            Some((count, unit)) => match (count.parse::<usize>(), unit.strip_prefix("× ")) {
+                (Ok(n), Some(unit)) => Some(unit.repeat(n)),
+                _ => None,
+            },
+            None => None,
+        };
+        out.push_str(&rest[..start]);
+        match repeated {
+            Some(repeated) => out.push_str(&repeated),
+            None => out.push_str(&rest[start..=end]),
+        }
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A fixture's `{"row": "text"}` object as rows in Ryuzi's identity (`recorded_row`).
+fn recorded_rows(rows: &Json, top: usize, columns: usize, workspace: &str) -> Vec<(usize, String)> {
+    let Json::Object(members) = rows else {
+        panic!("rows is not an object: {rows:?}")
+    };
+    members
+        .iter()
+        .map(|(index, text)| {
+            let index: usize = index.parse().unwrap();
+            (
+                index,
+                recorded_row(text.str(), index, top, columns, workspace),
+            )
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_hides_its_path_as_the_recording_does() {
+    // header-hidden-path-120x40.json: CLAUDE_CODE_HIDE_CWD, read as RYUZI_HIDE_CWD (ADR 0004),
+    // hides the path for 1 and shows it for 0, false, the empty text and when unset, in both
+    // renderers. The recording ran in manual mode, as Ryuzi does (spec D21).
+    let fixture = common::fixture("terminal/header-hidden-path-120x40.json");
+    let launches = fixture["launches"].array();
+    assert_eq!(launches.len(), 10);
+    for launch in launches {
+        let renderer = launch["renderer"].str();
+        let value = match &launch["CLAUDE_CODE_HIDE_CWD"] {
+            Json::Null => None,
+            value => Some(value.str().to_owned()),
+        };
+        let path = launch["path"].str();
+        let context = format!("{renderer}, RYUZI_HIDE_CWD {value:?}");
+        let probe = Probe::new();
+        // In the home directory, as the recording's workspace was: the header shows '~\ws'.
+        let workspace = probe.dir(r"home\ws");
+        probe.seed_profile(&[&workspace]);
+        let classic = renderer == "classic";
+        if classic {
+            probe.write_settings(CLASSIC_SETTINGS);
+        }
+        let mut extra = vec![("ANTHROPIC_MODEL", HEADER_MODEL.to_owned())];
+        if let Some(value) = &value {
+            extra.push(("RYUZI_HIDE_CWD", value.clone()));
+        }
+        let mut steps = vec![composer(), sleep("idle", 2500)];
+        steps.extend(exit_steps());
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+        let expected = &fixture["expected"][renderer][path];
+        let top = if classic { 0 } else { 1 };
+        let rows = recorded_rows(&expected["rows"], top, SIZE.0, r"~\ws");
+        let cursor = &expected["drawnCursor"];
+        for label in ["composer", "idle"] {
+            let screen = capture.screen(label);
+            let context = format!("{context}: {label}");
+            assert_eq!(
+                screen["buffer"].str(),
+                expected["buffer"].str(),
+                "{context}"
+            );
+            assert_screen(screen, &rows, &context);
+            assert_drawn_cursor(
+                screen,
+                cursor["row"].integer() as usize,
+                cursor["column"].integer() as usize,
+                &context,
+            );
+        }
+        assert_eq!(capture.exit_code(), 0, "{context}");
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_trims_the_hide_setting_as_javascript_does() {
+    // The reference's boolean reader trims U+FEFF but keeps U+0085.
+    let shown = ["\u{feff}YeS\t", "on\u{85}"].map(|value| {
+        let probe = Probe::new();
+        let workspace = probe.dir(r"home\ws");
+        probe.seed_profile(&[&workspace]);
+        let mut steps = vec![composer()];
+        steps.extend(exit_steps());
+        let extra = [("RYUZI_HIDE_CWD", value.to_owned())];
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+        assert_clean_exit(&capture, value);
+        row(capture.screen("composer"), 3).contains(r"~\ws")
+    });
+    assert_eq!(shown, [false, true]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_classic_header_cuts_a_long_path() {
+    // classic-header-path.json at both sizes: the path of 170 characters cut to columns - 15
+    // cells, the header three rows, the same 2.5 s later; a path that fits is shown whole
+    // (negativePath). The recording ran in auto mode: its auto-mode paragraph has no row in
+    // Ryuzi (spec D21), whose frame follows the header as the comparator's does in manual mode
+    // (header-hidden-path-120x40.json, classic): two blank rows, then the frame from row 5.
+    let fixture = common::fixture("terminal/classic-header-path.json");
+    let expected = &fixture["expected"];
+    assert!(expected["rule"]
+        .str()
+        .contains("its first columns − 16 characters followed by '…'"));
+    for (columns, rows_high) in [(120, 40), (80, 24)] {
+        let size = format!("{columns}x{rows_high}");
+        for long in [true, false] {
+            let probe = Probe::new();
+            let parent = probe.dir("hdr");
+            let prefix = parent.to_string_lossy().chars().count() + 1;
+            let name = match long {
+                true => format!("ws-{}", "p".repeat(170 - prefix - 3)),
+                false => "ws".to_owned(),
+            };
+            let workspace = probe.dir(&format!(r"hdr\{name}"));
+            let shown = workspace.to_string_lossy().into_owned();
+            assert_eq!(shown.chars().count() == 170, long, "{shown}");
+            probe.seed_profile(&[&workspace]);
+            probe.write_settings(CLASSIC_SETTINGS);
+            let mut steps = vec![composer(), sleep("idle", 2500)];
+            steps.extend(exit_steps());
+            let extra = [("ANTHROPIC_MODEL", HEADER_MODEL.to_owned())];
+            let capture = probe.launch_with(&[], &workspace, (columns, rows_high), &steps, &extra);
+            let context = format!("{size}, a path of {} characters", shown.chars().count());
+
+            let recorded = recorded_rows(&expected[size.as_str()]["rows"], 0, columns, &shown);
+            let footer = recorded.last().unwrap().1.clone();
+            let mut rows: Vec<(usize, String)> = recorded.into_iter().take(3).collect();
+            if !long {
+                rows[2] = (2, format!("{} {shown}", LOGO[2]));
+            }
+            assert_eq!(
+                rows[2].1.chars().count(),
+                match long {
+                    true => 11 + columns - 15,
+                    false => 11 + shown.chars().count(),
+                },
+                "{context}: the path cell"
+            );
+            rows.extend([
+                (5, rule(columns)),
+                (6, PROMPT.to_owned()),
+                (7, rule(columns)),
+                (8, footer),
+            ]);
+            for label in ["composer", "idle"] {
+                let screen = capture.screen(label);
+                assert_eq!(screen["buffer"].str(), "main", "{context}");
+                assert_screen(screen, &rows, &format!("{context}: {label}"));
+            }
+            assert_eq!(capture.exit_code(), 0, "{context}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn rows_below_a_header_of_combining_marks_stay_in_place() {
+    // header-combining-footer-row-120x40.json, comb-long-nf: the path of 'ws-a' and 70 × U+00E9
+    // cut to 105 cells in a 116-cell row, rows 35-39 the effort notice, a rule, the prompt, a
+    // rule and the footer, at the first frame and 2.5 s later. Auto mode stays out (spec D21), so
+    // the auto-mode paragraph below the header has no rows and the footer is the manual-mode
+    // footer.
+    //
+    // With 70 × (e U+0301), comb-long-fs, Ryuzi writes the same rows at the same absolute rows and
+    // leaves out the displaced rows of expected.screen.comb-long-fs (the footer written over the
+    // lower rule, its second half alone on row 39): ADR 0051 decides this for conhost. Conhost
+    // gives each mark a cell of its own, so the header row wraps in its buffer. When conhost
+    // sends that buffer as it is (the fixture's conhostSends), the harness, which joins each mark
+    // with its letter again, shows the rows below the header one row higher: rows 34-38, row 39
+    // blank, as ADR 0051 records for the parity run. Otherwise the harness shows Ryuzi's rows
+    // where it wrote them. Which of the two a launch shows varies from run to run with conhost;
+    // the test takes the one the prompt row shows and requires every row of it, in both
+    // snapshots.
+    let fixture = common::fixture("terminal/header-combining-footer-row-120x40.json");
+    let screens = &fixture["expected"]["screen"];
+    assert!(screens["rowsAbove"].str().contains("in 116 cells"));
+    let recorded = &screens["comb-long-nf"];
+    for (case, letter) in [("comb-long-nf", "\u{e9}"), ("comb-long-fs", "e\u{301}")] {
+        let probe = Probe::new();
+        let parent = probe.dir("hdr");
+        let name = format!("ws-a{}", letter.repeat(70));
+        let workspace = probe.dir(&format!(r"hdr\{name}"));
+        let shown = workspace.to_string_lossy().into_owned();
+        let prefix = parent.to_string_lossy().chars().count() + 1 + 4;
+        assert!(prefix + 70 > 105, "{case}: the path must be cut");
+        let kept = 104 - prefix;
+        let cut = format!(
+            "{}{}…",
+            &shown[..shown.len() - name.len() + 4],
+            letter.repeat(kept)
+        );
+        probe.seed_profile(&[&workspace]);
+        let mut steps = vec![composer(), sleep("idle", 2500)];
+        steps.extend(exit_steps());
+        let extra = [("ANTHROPIC_MODEL", HEADER_MODEL.to_owned())];
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+        for (label, recorded_label) in [("composer", "first-frame-again"), ("idle", "idle-2.5s")] {
+            let context = format!("{case}: {label}");
+            let screen = capture.screen(label);
+            let higher = match case {
+                "comb-long-fs" if row(screen, 36) == PROMPT => 1,
+                _ => 0,
+            };
+            let mut rows = vec![
+                (1, format!("{} {PRODUCT} v{VERSION}", LOGO[0])),
+                (2, format!("{} {HEADER_MODEL} · API Usage Billing", LOGO[1])),
+                (3, format!("{} {cut}", LOGO[2])),
+            ];
+            let below = recorded_rows(&recorded[recorded_label], 0, SIZE.0, &shown);
+            assert_eq!(below.len(), 5, "{context}");
+            rows.extend(
+                below
+                    .into_iter()
+                    .map(|(index, text)| (index - higher, text)),
+            );
+            assert_screen(screen, &rows, &context);
+            assert_drawn_cursor(screen, 37 - higher, 2, &context);
+        }
+        assert_clean_exit(&capture, case);
     }
 }
 
@@ -1586,7 +1882,10 @@ fn the_editor_hint_names_an_editor_of_grapheme_clusters() {
             keys("ctrl-j", &["Ctrl+J"]),
             sleep("editor-hint", 400),
             keys("ctrl-c", &["Ctrl+C"]),
-            sleep("editor-clear", 500),
+            // The exit hint holds the footer's row for EXIT_WINDOW, 800 ms
+            // (apps/cli/src/adapters/input/tui/composer/types.rs). The frame compared is the one
+            // after it: the footer of an empty draft, which ends in the shortcuts hint.
+            wait_for("editor-clear", "? for shortcuts"),
         ];
         steps.extend(exit_steps());
         let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &[("VISUAL", visual)]);

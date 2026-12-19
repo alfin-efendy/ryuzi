@@ -5,6 +5,15 @@
 //! account's home directory, with nothing between a probe and the drive root that holds
 //! `AGENTS.md`, `.ryuzi`, `.ryuzi.json` or `.git`. `HTTPS_PROXY` and `HTTP_PROXY` point at the
 //! stand-in below unless `RYUZI_TEST_PROXY` names another loopback address.
+//!
+//! Every launch asks the harness for a quiet window of [`QUIET_MS`] after a step, and to hurry
+//! once the program has exited (`fastAfterExit`, tools/conpty-capture/README.md). When
+//! `HARNESS_TIMING_DIR` names a directory, each launch appends one line to `<pid>.jsonl` in it,
+//! `<pid>` being the test process's: the test's arguments (`args`), its thread (`thread`), `pid`,
+//! the launch's number in the process (`run`), the milliseconds spent finding or building the
+//! harness (`toolMs`) and running it (`wallMs`), the console `size`, the first record of the
+//! harness's `chunks.jsonl` (`firstOutput`, or `null`) and the lines of its `timing.jsonl`
+//! (`steps`). The name has no `RYUZI_` prefix, since the gate's runner removes those variables.
 
 use std::env;
 use std::fs;
@@ -14,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use super::json::{quote, Json};
 
@@ -40,6 +49,9 @@ pub const TEMPORARY: [&str; 1] = ["ryuzi"];
 /// key under the label 'ryuzi environment key approval', computed independently.
 pub const KEY_FINGERPRINT: &str =
     "04a1aaf040f29e9491dca6efa62e378e5cbfc80dcdd0ced0bffc32758ec8a632";
+
+/// The milliseconds without output after which the harness takes a step's snapshot.
+const QUIET_MS: u64 = 150;
 
 /// A launch step for the harness, as a JSON object.
 #[derive(Clone)]
@@ -177,6 +189,12 @@ pub fn wait_exit_within(label: &str, timeout_ms: u64) -> Step {
         quote(label)
     ))
 }
+
+/// The milliseconds a consent dialog, such as the question whether to send the conversation
+/// history to another endpoint, waits after its frame before it takes a key: the shell's
+/// `HISTORY_QUIET` (apps/cli/src/adapters/input/tui/terminal.rs). A key read earlier is
+/// discarded and starts the wait again.
+pub const CONSENT_QUIET_MS: u64 = 300;
 
 /// The milliseconds within which a second Ctrl+C exits (fixtures/terminal/exit-paths.json).
 const EXIT_WINDOW_MS: i64 = 800;
@@ -710,7 +728,8 @@ impl Probe {
             r#"{{"executable": {executable}, "args": [{args}], "cwd": {cwd},
 "inheritEnv": ["SystemRoot", "windir", "SystemDrive", "ComSpec", "PATHEXT", "OS"],
 "env": {{{env}}}, "size": {{"columns": {columns}, "rows": {rows}}}, "scrollback": 5000,
-"replies": "none", "steps": [{steps}]}}"#,
+"replies": "none", "settle": {{"quietMs": {QUIET_MS}}}, "fastAfterExit": true,
+"steps": [{steps}]}}"#,
             executable = quote(executable),
             args = args.join(", "),
             cwd = quote(&path(cwd)),
@@ -726,7 +745,11 @@ impl Probe {
         fs::write(&scenario_path, scenario).unwrap();
         let out = harness.join("capture");
         let listing = inject_mock_listing(&self.profile);
-        let mut child = Command::new(conpty_capture())
+        let looked_up = Instant::now();
+        let tool = conpty_capture();
+        let tool_ms = looked_up.elapsed().as_millis();
+        let launched = Instant::now();
+        let mut child = Command::new(tool)
             .arg(&scenario_path)
             .arg(&out)
             .spawn()
@@ -735,6 +758,10 @@ impl Probe {
             follow_steps(&mut child, &out.join("steps.jsonl"), observe);
         }
         let status = child.wait().expect("wait for conpty-capture");
+        if let Some(dir) = env::var_os("HARNESS_TIMING_DIR") {
+            let wall_ms = launched.elapsed().as_millis();
+            record_timing(Path::new(&dir), &out, run, tool_ms, wall_ms, size);
+        }
         if let Some(listing) = listing {
             restore_mock_listing(listing);
         }
@@ -769,6 +796,40 @@ impl Probe {
             Ok((_, peer)) => panic!("a connection reached the Provider stand-in from {peer}"),
             Err(error) => panic!("accept: {error}"),
         }
+    }
+}
+
+/// Appends the launch's line to `<dir>/<pid>.jsonl`, as the module comment describes it.
+fn record_timing(
+    dir: &Path,
+    out: &Path,
+    run: usize,
+    tool_ms: u128,
+    wall_ms: u128,
+    size: (usize, usize),
+) {
+    use std::io::Write;
+    let steps = fs::read_to_string(out.join("timing.jsonl")).unwrap_or_default();
+    let steps: Vec<&str> = steps.lines().collect();
+    let first_output = fs::read_to_string(out.join("chunks.jsonl"))
+        .ok()
+        .and_then(|text| text.lines().next().map(str::to_owned))
+        .unwrap_or_else(|| "null".into());
+    let arguments: Vec<String> = env::args().skip(1).map(|arg| quote(&arg)).collect();
+    let line = format!(
+        r#"{{"args": [{}], "thread": {}, "pid": {}, "run": {run}, "toolMs": {tool_ms}, "wallMs": {wall_ms}, "size": [{}, {}], "firstOutput": {first_output}, "steps": [{}]}}"#,
+        arguments.join(", "),
+        quote(std::thread::current().name().unwrap_or("?")),
+        process::id(),
+        size.0,
+        size.1,
+        steps.join(", "),
+    );
+    let file = dir.join(format!("{}.jsonl", process::id()));
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(file) {
+        // One write for the line and its end: a test that launches from two threads at once
+        // would otherwise put both records on one line.
+        let _ = file.write_all(format!("{line}\n").as_bytes());
     }
 }
 
