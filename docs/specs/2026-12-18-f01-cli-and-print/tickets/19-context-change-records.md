@@ -2,7 +2,7 @@
 id: f01-cli-and-print/19
 type: story
 title: "Print writes the user summary after a successful compaction"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R35]
 areas: [stream/context-records]

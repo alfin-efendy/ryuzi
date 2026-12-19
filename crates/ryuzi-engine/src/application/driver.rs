@@ -1005,6 +1005,13 @@ fn run<E: Effects>(
         notes.clear();
     }
     let _ = ready.send(Ok(()));
+    // Let the executable tests lose the Turn's event sender after prompt confirmation.
+    #[cfg(feature = "testing")]
+    match std::env::var("RYUZI_TEST_TURN_WORKER").as_deref() {
+        Ok("drop") => return,
+        Ok("panic") => panic!("test Turn worker panic"),
+        _ => {}
+    }
     if ended.is_set() && !client_interrupt {
         finished.store(true, Ordering::SeqCst);
         return;
@@ -1340,10 +1347,11 @@ fn run<E: Effects>(
                                             0,
                                         );
                                         save_compaction(summary.clone(), metadata)?;
-                                        let record = journal.as_ref().map_or_else(
+                                        let mut record = journal.as_ref().map_or_else(
                                             || CompactionBoundary::new(metadata, None),
                                             |journal| lock(journal).compaction_boundary(metadata),
                                         );
+                                        record.summary = Some(summary.clone());
                                         let _ = send.send(Event::CompactionFinished(Ok(record)));
                                         outgoing.reset_after_compaction();
                                         let mut next = wire.to_vec();
@@ -1991,6 +1999,15 @@ struct Queued<E: Effects> {
     ended: Arc<AtomicBool>,
 }
 
+thread_local! {
+    static IN_TURN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the caller is running a Turn whose failure the client sees on its event channel.
+pub fn on_turn_worker() -> bool {
+    IN_TURN.get()
+}
+
 impl<E: Effects> Queued<E> {
     /// Runs the Turn on the calling thread until it ends, in `session`.
     fn run(self, environment: &Environment, session: &SessionState) {
@@ -2003,6 +2020,7 @@ impl<E: Effects> Queued<E> {
             ended,
             ..
         } = self;
+        IN_TURN.set(true);
         run(
             turn,
             interrupt,
@@ -2013,6 +2031,7 @@ impl<E: Effects> Queued<E> {
             session,
             &ended,
         );
+        IN_TURN.set(false);
     }
 }
 

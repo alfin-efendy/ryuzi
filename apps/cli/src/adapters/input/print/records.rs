@@ -13,15 +13,18 @@
 use std::cell::RefCell;
 use std::env;
 use std::ffi::OsString;
+use std::io;
 use std::process::ExitCode;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
 use std::time::Instant;
 
 use serde_json::{json, Value};
 
 use super::{
-    cli, fail, failure, failure_usage, is_unanswered, json_line, model_counts, ms, object, run_id,
-    string, subagent_stats, uuid_v4, Configured, End, Failure, Held, Pending, Priced, Turn,
-    INTERRUPTED,
+    cli, error_result, fail, failure, failure_usage, is_unanswered, json_line, model_counts, ms,
+    object, run_id, string, subagent_stats, uuid_v4, Configured, End, Failure, Held, Pending,
+    Priced, Turn, INTERRUPTED,
 };
 use crate::adapters::output::anthropic::tool_result_json;
 use crate::adapters::output::{mcp, process};
@@ -1397,27 +1400,6 @@ impl Records {
     /// (fixtures/print/invalid-key-401.json, rate-limit-429.json, x-should-retry.json and
     /// connection-error-before-response.json).
     fn synthetic(&self, error: &TurnError) {
-        let zeros = r#"{"web_search_requests":0,"web_fetch_requests":0}"#;
-        let cache = r#"{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0}"#;
-        let usage = format!(
-            r#"{{"output_tokens_details":null,"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"server_tool_use":{zeros},"service_tier":null,"cache_creation":{cache},"inference_geo":null,"iterations":null,"speed":null,"fallback_credit":null}}"#
-        );
-        let text = failure::reason(error);
-        let content = format!(r#"[{{"type":"text","text":{}}}]"#, string(&text));
-        let message = object(&[
-            ("diagnostics", "null".to_owned()),
-            ("id", string(&uuid_v4())),
-            ("container", "null".to_owned()),
-            ("model", string("<synthetic>")),
-            ("role", string("assistant")),
-            ("stop_details", "null".to_owned()),
-            ("stop_reason", string("stop_sequence")),
-            ("stop_sequence", string("")),
-            ("type", string("message")),
-            ("usage", usage),
-            ("content", content),
-            ("context_management", "null".to_owned()),
-        ]);
         let answer = match error {
             TurnError::Answered(answer) | TurnError::Overloaded(answer) => Some(answer),
             _ => None,
@@ -1429,21 +1411,13 @@ impl Records {
             Some(401) => "authentication_failed",
             Some(_) => "unknown",
         };
-        let mut members = vec![
-            ("type", string("assistant")),
-            ("message", message),
-            ("parent_tool_use_id", "null".to_owned()),
-            ("session_id", string(&self.session)),
-            ("uuid", string(&uuid_v4())),
-            ("timestamp", string(&now())),
-            ("error", string(category)),
-        ];
+        let mut tail = Vec::new();
         match answer {
             Some(answer) => {
                 if let Some(id) = &answer.request_id {
-                    members.push(("request_id", string(id)));
+                    tail.push(("request_id", string(id)));
                 }
-                members.extend([
+                tail.extend([
                     ("is_api_error_message", "true".to_owned()),
                     ("api_error_status", answer.status.to_string()),
                     (
@@ -1452,13 +1426,81 @@ impl Records {
                     ),
                 ]);
             }
-            None => members.extend([
+            None => tail.extend([
                 ("is_api_error_message", "true".to_owned()),
                 ("api_error", string("connection_failed")),
             ]),
         }
-        write(&object(&members));
+        let text = failure::reason(error);
+        synthetic_error(&self.session, (&text, category), tail);
     }
+}
+
+/// Writes the comparator's synthetic assistant record for a Turn that failed in `session`: the
+/// message `text`, its category, and `tail`, the members that name the failure.
+fn synthetic_error(session: &str, (text, category): (&str, &str), tail: Vec<(&str, String)>) {
+    let zeros = r#"{"web_search_requests":0,"web_fetch_requests":0}"#;
+    let cache = r#"{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0}"#;
+    let usage = format!(
+        r#"{{"output_tokens_details":null,"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"server_tool_use":{zeros},"service_tier":null,"cache_creation":{cache},"inference_geo":null,"iterations":null,"speed":null,"fallback_credit":null}}"#
+    );
+    let content = format!(r#"[{{"type":"text","text":{}}}]"#, string(text));
+    let message = object(&[
+        ("diagnostics", "null".to_owned()),
+        ("id", string(&uuid_v4())),
+        ("container", "null".to_owned()),
+        ("model", string("<synthetic>")),
+        ("role", string("assistant")),
+        ("stop_details", "null".to_owned()),
+        ("stop_reason", string("stop_sequence")),
+        ("stop_sequence", string("")),
+        ("type", string("message")),
+        ("usage", usage),
+        ("content", content),
+        ("context_management", "null".to_owned()),
+    ]);
+    let mut members = vec![
+        ("type", string("assistant")),
+        ("message", message),
+        ("parent_tool_use_id", "null".to_owned()),
+        ("session_id", string(session)),
+        ("uuid", string(&uuid_v4())),
+        ("timestamp", string(&now())),
+        ("error", string(category)),
+    ];
+    members.extend(tail);
+    write(&object(&members));
+}
+
+/// Answers a prompt that was not sent because no credential reaches the one Provider listing its
+/// Model, in json or stream-json output: `message` is the line text output writes for it, as the
+/// synthetic assistant record's text in stream-json and as the result's in both, which name the
+/// missing credential with `api_error` and no status; the run fails
+/// (fixtures/print/no-key-json-and-stream-json.json). Stream-json's system/init comes first.
+pub(super) fn not_logged_in(
+    output: cli::OutputFormat,
+    session: &str,
+    started: Instant,
+    message: &str,
+) -> ExitCode {
+    let kind = vec![
+        ("api_error_status", "null".to_owned()),
+        ("api_error", string("no_credential")),
+    ];
+    let mut members = error_result(session, 0, started, (kind, message));
+    if output == cli::OutputFormat::StreamJson {
+        let tail = vec![
+            ("is_api_error_message", "true".to_owned()),
+            ("api_error", string("no_credential")),
+        ];
+        synthetic_error(session, (message, "authentication_failed"), tail);
+        members.extend([
+            ("model_usage_since_last_result", "{}".to_owned()),
+            ("written_at", string(&now())),
+        ]);
+    }
+    write(&object(&members));
+    ExitCode::FAILURE
 }
 
 /// The usage `totals` by answering Model, in order of first use, priced as the Session's `prices`
@@ -1761,9 +1803,13 @@ fn system(mut record: Value, session: &str) {
 /// Writes the user record of a `text` the run itself adds inside a Turn, as the comparator marks
 /// it: synthetic (ADR 0039). Only stream-json output has records.
 fn synthetic(output: cli::OutputFormat, session: &str, text: &str) {
-    if output != cli::OutputFormat::StreamJson {
-        return;
+    if output == cli::OutputFormat::StreamJson {
+        write_synthetic(session, text, &uuid_v4(), &now());
     }
+}
+
+/// Writes a synthetic user record of `text` (ADR 0039).
+fn write_synthetic(session: &str, text: &str, uuid: &str, timestamp: &str) {
     let content = object(&[("type", string("text")), ("text", string(text))]);
     let message = object(&[
         ("role", string("user")),
@@ -1774,8 +1820,8 @@ fn synthetic(output: cli::OutputFormat, session: &str, text: &str) {
         ("message", message),
         ("parent_tool_use_id", "null".to_owned()),
         ("session_id", string(session)),
-        ("uuid", string(&uuid_v4())),
-        ("timestamp", string(&now())),
+        ("uuid", string(uuid)),
+        ("timestamp", string(timestamp)),
         ("isSynthetic", "true".to_owned()),
     ]));
 }
@@ -1996,7 +2042,10 @@ pub(super) fn compaction_started(session: &str) {
     ]));
 }
 
+/// The boundary keeps its journal UUID. Both anchors point to the synthetic user record
+/// that follows it (fixtures/print/stream-json-compact-summary.json).
 pub(super) fn compaction_finished(session: &str, result: Result<CompactionBoundary, String>) {
+    let saved = now();
     let mut status = vec![
         ("type", string("system")),
         ("subtype", string("status")),
@@ -2016,6 +2065,7 @@ pub(super) fn compaction_finished(session: &str, result: Result<CompactionBounda
     ]);
     write(&object(&status));
     if let Ok(boundary) = result {
+        let summary_uuid = boundary.summary.as_ref().map(|_| uuid_v4());
         let metadata = boundary.metadata;
         let mut compact_metadata = vec![
             ("trigger", string(metadata.trigger())),
@@ -2025,7 +2075,7 @@ pub(super) fn compaction_finished(session: &str, result: Result<CompactionBounda
             ("duration_ms", metadata.duration_ms.to_string()),
         ];
         if let (Some(anchor), Some(head), Some(tail)) = (
-            boundary.uuid.as_deref(),
+            summary_uuid.as_deref().or(boundary.uuid.as_deref()),
             boundary.preserved_uuids.first(),
             boundary.preserved_uuids.last(),
         ) {
@@ -2062,6 +2112,9 @@ pub(super) fn compaction_finished(session: &str, result: Result<CompactionBounda
             ("written_at", string(&now())),
         ]);
         write(&object(&members));
+        if let (Some(summary), Some(uuid)) = (boundary.summary, summary_uuid) {
+            write_synthetic(session, &summary, &uuid, &saved);
+        }
     }
 }
 
@@ -2133,15 +2186,124 @@ fn text_content(content: &Value) -> Option<&str> {
     }
 }
 
-/// The prompts of the Turns that user records written at once run: the first record's as soon
-/// as it is read, then, as every later record is queued while that Turn runs, theirs joined with
-/// LF, as written, into one more Turn, as the comparator joins a batch of queued prompts
-/// (chunk-7pst6nva.js).
-pub fn turns(mut prompts: Vec<Prompt>) -> Vec<Prompt> {
-    if prompts.len() <= 2 {
-        return prompts;
+/// What one read of stdin gave: the prompts of its user records, or why it refused the input.
+type Read = Result<Vec<Prompt>, Unread>;
+
+/// The user records stream-json input reads from stdin while the run answers them: the reads
+/// still to take, and the prompts read but not answered yet.
+#[derive(Default)]
+pub struct Input {
+    reads: Option<Receiver<Read>>,
+    waiting: Vec<Prompt>,
+}
+
+impl Input {
+    /// Starts reading user records from stdin on a thread of its own ([`read_records`]).
+    pub fn stdin() -> Input {
+        let (sender, reads) = mpsc::channel();
+        thread::spawn(move || read_records(&mut io::stdin().lock(), &sender));
+        Input {
+            reads: Some(reads),
+            waiting: Vec::new(),
+        }
     }
-    let queued = prompts.split_off(1);
+
+    /// The prompts of the first read that gave a user record, once it comes; none when stdin
+    /// ends first.
+    pub fn first(&mut self) -> Read {
+        match self.reads.as_ref().map(Receiver::recv) {
+            Some(Ok(read)) => read,
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    /// Keeps `prompts` for the Turns after the one running.
+    pub fn wait(&mut self, prompts: impl IntoIterator<Item = Prompt>) {
+        self.waiting.extend(prompts);
+    }
+
+    /// The prompt of the Turn after one that ended: every prompt waiting, joined into one
+    /// ([`join`]); when none waits, the first record read next, alone, the others of its read
+    /// waiting behind it; none once stdin has ended
+    /// (fixtures/print/stream-json-input-batching.json, batching).
+    pub fn next(&mut self) -> Option<Prompt> {
+        let reads = self.reads.as_ref();
+        while let Some(Ok(Ok(prompts))) = reads.map(Receiver::try_recv) {
+            self.waiting.extend(prompts);
+        }
+        if !self.waiting.is_empty() {
+            return Some(join(std::mem::take(&mut self.waiting)));
+        }
+        let mut prompts = reads?.recv().ok()?.ok()?.into_iter();
+        let first = prompts.next();
+        self.waiting.extend(prompts);
+        first
+    }
+}
+
+/// Reads user records from `reader` as they arrive and sends the prompts of each read's complete
+/// lines together ([`read_prompts`]); a last line without LF is read when the input ends. A read
+/// that refuses the input before any prompt was sent is sent for the run to report. One that
+/// refuses it later ends the process at once, whatever runs: its message on stderr and exit 1,
+/// after the record being written, as the comparator's `exitOnFatalInput` does
+/// (fixtures/print/stream-json-input-batching.json, malformed).
+fn read_records(reader: &mut impl io::Read, sender: &Sender<Read>) {
+    let mut pending = Vec::new();
+    let mut chunk = vec![0; 64 * 1024];
+    let mut sent = false;
+    loop {
+        let read = match reader.read(&mut chunk) {
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            // As in read_text, discard unreadable input. Only clean EOF completes
+            // a pending line without LF.
+            Err(_) => return,
+        };
+        pending.extend_from_slice(&chunk[..read]);
+        let lines: Vec<u8> = match (read, pending.iter().rposition(|&byte| byte == b'\n')) {
+            (0, _) => std::mem::take(&mut pending),
+            (_, Some(end)) => pending.drain(..=end).collect(),
+            (_, None) => continue,
+        };
+        match read_prompts(&String::from_utf8_lossy(&lines)) {
+            Ok(prompts) if prompts.is_empty() => {}
+            Ok(prompts) => {
+                sent = true;
+                if sender.send(Ok(prompts)).is_err() {
+                    return;
+                }
+            }
+            Err(unread) if !sent => {
+                let _ = sender.send(Err(unread));
+                return;
+            }
+            Err(unread) => {
+                match unread {
+                    Unread::Malformed(message) => cli::report(message),
+                    Unread::Unsupported => {
+                        let _ = cli::unsupported();
+                    }
+                }
+                let _written = io::stdout().lock();
+                std::process::exit(1);
+            }
+        }
+        if read == 0 {
+            return;
+        }
+    }
+}
+
+/// The prompts waiting when a Turn ends, as the one prompt of the next Turn: one prompt as it is;
+/// more, their texts joined with LF, as written, as the comparator joins a batch of queued prompts
+/// (chunk-f1f52pf1.js, `OC`; chunk-7pst6nva.js), and the content their user record is replayed
+/// with: none when a prompt had no user record, one text block per prompt when any content is a
+/// list of blocks ([`replay_blocks`]), else the joined text
+/// (fixtures/print/replay-user-messages.json).
+fn join(mut queued: Vec<Prompt>) -> Prompt {
+    if queued.len() == 1 {
+        return queued.remove(0);
+    }
     let texts: Vec<&str> = queued.iter().map(|prompt| prompt.text.as_str()).collect();
     let text = texts.join("\n");
     let content = if queued.iter().any(|p| p.content.is_none()) {
@@ -2154,8 +2316,7 @@ pub fn turns(mut prompts: Vec<Prompt>) -> Vec<Prompt> {
     } else {
         Some(Value::String(text.clone()))
     };
-    prompts.push(Prompt { text, content });
-    prompts
+    Prompt { text, content }
 }
 
 /// When any queued message uses blocks, each prompt contributes one text block.
@@ -2330,24 +2491,155 @@ mod tests {
         ));
     }
 
-    /// Records read at once: the first runs alone, and the comparator joins every record queued
-    /// behind it with LF, as written, into one more Turn (evidence
-    /// f9391fa4-092d-4289-bc24-c02191e9f370, q-three, q-five, q-multiline and q-padded; evidence
-    /// 86ddc7f9-361b-4d5f-9466-1a56d1fa8512, b-three and b-four; static: chunk-7pst6nva.js).
+    /// The prompts of `reads`, already read.
+    fn input_of(reads: Vec<Vec<Prompt>>) -> Input {
+        let (sender, receiver) = mpsc::channel();
+        for read in reads {
+            sender.send(Ok(read)).unwrap();
+        }
+        Input {
+            reads: Some(receiver),
+            waiting: Vec::new(),
+        }
+    }
+
+    /// The prompts of the Turns that `reads` run, read before the first Turn ends.
+    fn turns_of(reads: Vec<Vec<Prompt>>) -> Vec<Prompt> {
+        let mut input = input_of(reads);
+        let mut prompts = input.first().ok().unwrap().into_iter();
+        let mut turns: Vec<Prompt> = prompts.next().into_iter().collect();
+        input.wait(prompts);
+        turns.extend(std::iter::from_fn(|| input.next()));
+        turns
+    }
+
+    /// Records read at once: the first runs alone, and the comparator joins every record waiting
+    /// behind it with LF, as written, into one more Turn, and so the records read while a Turn
+    /// runs (evidence f9391fa4-092d-4289-bc24-c02191e9f370, q-three, q-five, q-multiline and
+    /// q-padded; evidence 86ddc7f9-361b-4d5f-9466-1a56d1fa8512, b-three and b-four; static:
+    /// chunk-f1f52pf1.js).
     #[test]
-    fn the_records_queued_behind_the_first_join_into_one_turn() {
-        let turns_of = |prompts: &[&str]| -> Vec<String> {
-            let prompts = prompts.iter().map(|p| Prompt::of(p.to_string())).collect();
-            turns(prompts).into_iter().map(|p| p.text).collect()
+    fn the_records_waiting_when_a_turn_ends_join_into_one_turn() {
+        let turns = |reads: &[&[&str]]| -> Vec<String> {
+            let reads = (reads.iter())
+                .map(|read| read.iter().map(|p| Prompt::of(p.to_string())).collect())
+                .collect();
+            turns_of(reads).into_iter().map(|p| p.text).collect()
         };
-        assert!(turns_of(&[]).is_empty());
-        assert_eq!(turns_of(&["a"]), ["a"]);
-        assert_eq!(turns_of(&["a", "b"]), ["a", "b"]);
-        assert_eq!(turns_of(&["a", "b", "c"]), ["a", "b\nc"]);
+        assert!(turns(&[]).is_empty());
+        assert_eq!(turns(&[&["a"]]), ["a"]);
+        assert_eq!(turns(&[&["a", "b"]]), ["a", "b"]);
+        assert_eq!(turns(&[&["a", "b", "c"]]), ["a", "b\nc"]);
         assert_eq!(
-            turns_of(&["a", "b\n", "  c  ", "\td\n\n", "e"]),
+            turns(&[&["a", "b\n", "  c  "], &["\td\n\n", "e"]]),
             ["a", "b\n\n  c  \n\td\n\n\ne"]
         );
+        assert_eq!(turns(&[&["a"], &["b"], &["c"]]), ["a", "b\nc"]);
+    }
+
+    /// The content a Turn's user record is replayed with (--replay-user-messages): one record's
+    /// as written; records joined into one Turn, their string contents joined with LF, or, when
+    /// any is a list of blocks, one text block per record, the LF ending the block before; none
+    /// when a prompt had no user record (fixtures/print/replay-user-messages.json; static:
+    /// chunk-apeq4vjx.js, KRa).
+    #[test]
+    fn a_joined_turn_replays_the_contents_of_its_records() {
+        let string = |text: &str| Prompt {
+            text: text.to_owned(),
+            content: Some(json!(text)),
+        };
+        let blocks = |text: &str| Prompt {
+            text: text.to_owned(),
+            content: Some(json!([{"type": "text", "text": text}])),
+        };
+        let contents = |reads| -> Vec<Option<Value>> {
+            turns_of(reads).into_iter().map(|p| p.content).collect()
+        };
+        assert_eq!(
+            contents(vec![vec![string("a")], vec![string("b"), string("c\n")]]),
+            [Some(json!("a")), Some(json!("b\nc\n"))]
+        );
+        assert_eq!(
+            contents(vec![vec![string("a"), blocks("b")], vec![string("c")]]),
+            [
+                Some(json!("a")),
+                Some(json!([{"type": "text", "text": "b\n"}, {"type": "text", "text": "c"}]))
+            ]
+        );
+        assert_eq!(
+            contents(vec![vec![string("a"), blocks("b")]]),
+            [
+                Some(json!("a")),
+                Some(json!([{"type": "text", "text": "b"}]))
+            ]
+        );
+        assert_eq!(
+            contents(vec![vec![string("a"), string("b"), Prompt::of("c".into())]]),
+            [Some(json!("a")), None]
+        );
+    }
+
+    /// A reader that gives `chunks`, one per read.
+    struct Chunks(Vec<&'static str>);
+
+    impl io::Read for Chunks {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            match self.0.is_empty() {
+                true => Ok(0),
+                false => {
+                    let chunk = self.0.remove(0).as_bytes();
+                    buf[..chunk.len()].copy_from_slice(chunk);
+                    Ok(chunk.len())
+                }
+            }
+        }
+    }
+
+    /// The prompts `chunks` send, read by read.
+    fn sent(chunks: Vec<&'static str>) -> Vec<Read> {
+        let (sender, receiver) = mpsc::channel();
+        read_records(&mut Chunks(chunks), &sender);
+        drop(sender);
+        receiver.into_iter().collect()
+    }
+
+    #[test]
+    fn a_failed_read_does_not_submit_an_unterminated_record() {
+        struct Broken;
+
+        impl io::Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::ConnectionReset.into())
+            }
+        }
+
+        let line = br#"{"type":"user","message":{"role":"user","content":"pending"}}"#;
+        let mut reader = io::Read::chain(line.as_slice(), Broken);
+        let (sender, receiver) = mpsc::channel();
+        read_records(&mut reader, &sender);
+        assert!(receiver.try_recv().is_err(), "only clean EOF ends the line");
+    }
+
+    /// Each read's complete lines are read together, a line cut between reads when its LF comes,
+    /// and a last line without LF when the input ends; blank lines give nothing, and a malformed
+    /// line before any prompt is sent for the run to report, its read's records with it.
+    #[test]
+    fn stdin_is_read_as_its_lines_arrive() {
+        let user = |text: &str| {
+            format!(r#"{{"type":"user","message":{{"role":"user","content":"{text}"}}}}"#)
+        };
+        let (a, b, c) = (user("a"), user("b"), user("c"));
+        let chunks: Vec<&'static str> = vec![
+            format!("{a}\n{}", &b[..9]).leak(),
+            format!("{}\r\n\n  \t\r\n", &b[9..]).leak(),
+            "\n",
+            c.leak(),
+        ];
+        let texts = |read: Read| read.ok().unwrap().into_iter().map(|p| p.text).collect();
+        let prompts: Vec<Vec<String>> = sent(chunks).into_iter().map(texts).collect();
+        assert_eq!(prompts, [["a"], ["b"], ["c"]]);
+        let refused = sent(vec![format!("{a}\nthis is not json\n").leak(), "{}\n"]);
+        assert!(matches!(refused.as_slice(), [Err(Unread::Malformed(_))]));
     }
 
     /// The type is the first that the comparator's pattern matches (chunk-f1f52pf1.js; evidence
