@@ -236,6 +236,7 @@ fn turn(
         outgoing,
         prompt: Some(prompt.into()),
         prompt_hooks_ran: false,
+        interrupt: None,
         recorded: Message::User(prompt.into()),
         mode: Mode::Default,
         attached: Vec::new(),
@@ -680,6 +681,7 @@ fn an_interrupt_before_the_prompt_is_recorded_is_still_stopping_until_it_is() {
         outgoing,
         prompt: Some("hello".into()),
         prompt_hooks_ran: false,
+        interrupt: None,
         recorded: Message::User("hello".into()),
         mode: Mode::Default,
         attached: Vec::new(),
@@ -1889,6 +1891,7 @@ fn recorded_in(chat: &mut Chat, prompt: &str, prompts: &Prompts) -> Turn<Ran> {
         outgoing,
         prompt: Some(prompt.into()),
         prompt_hooks_ran: false,
+        interrupt: None,
         recorded: Message::User(prompt.into()),
         mode: Mode::Default,
         attached: Vec::new(),
@@ -2099,6 +2102,7 @@ fn turn_of<E: Effects>(
         outgoing,
         prompt: Some(prompt.into()),
         prompt_hooks_ran: false,
+        interrupt: None,
         recorded: Message::User(prompt.into()),
         mode: Mode::Default,
         attached: Vec::new(),
@@ -2722,5 +2726,381 @@ fn a_failed_sub_agent_request_fails_its_call_or_the_turn_as_the_session_says() {
             result.map(|_| ())
         );
         assert_eq!(inner.requests().len(), 1);
+    }
+}
+
+/// Effects whose command waits as [`Ran`]'s does and then ends as interrupted when its Cancel was
+/// cancelled meanwhile, as Ryuzi's Bash stops a command.
+#[derive(Clone, Default)]
+struct Stoppable(Ran);
+
+impl Effects for Stoppable {
+    fn has_shell(&self) -> bool {
+        true
+    }
+    fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
+        let mut run = self.0.bash(command, cancel)?;
+        run.interrupted = cancel.is_cancelled();
+        Ok(run)
+    }
+    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        self.0.read(path)
+    }
+    fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)> {
+        self.0.open_read(path)
+    }
+    fn write(&mut self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.0.write(path, bytes)
+    }
+    fn exists(&self, path: &Path) -> bool {
+        self.0.exists(path)
+    }
+    fn is_dir(&self, path: &Path) -> bool {
+        self.0.is_dir(path)
+    }
+    fn resolved(&self, path: &Path) -> Option<PathBuf> {
+        self.0.resolved(path)
+    }
+    fn bash_path(&self, path: &Path, windows: bool) -> Option<PathBuf> {
+        self.0.bash_path(path, windows)
+    }
+    fn find_files(&mut self, query: &FileQuery) -> Result<SearchResult<Found>, String> {
+        self.0.find_files(query)
+    }
+    fn search(&mut self, query: &LineQuery) -> Result<SearchResult<FileHits>, String> {
+        self.0.search(query)
+    }
+    fn agent_output(&mut self, id: &str, folder: &Path, kind: &str) -> Result<PathBuf, String> {
+        self.0.agent_output(id, folder, kind)
+    }
+    fn save_mcp_json(&mut self, folder: &Path, id: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+        self.0.save_mcp_json(folder, id, bytes)
+    }
+    fn fetch(
+        &mut self,
+        fetch: &web_fetch::Fetch<'_>,
+        folder: Option<&Path>,
+        cancel: &Cancel,
+    ) -> web_fetch::Fetched {
+        self.0.fetch(fetch, folder, cancel)
+    }
+}
+
+fn install() -> Content {
+    call(
+        "install",
+        "Bash",
+        serde_json::json!({"command": "npm install", "description": "Install"}),
+    )
+}
+
+/// A Turn submitted with the client's own interrupt, as print mode submits each Turn with its
+/// run-wide console interrupt (D57): setting it while a call runs cancels the call's work, the
+/// call's result is still recorded, and the Turn ends as interrupted from its own flow, as print
+/// mode's Ctrl+C during a tool ends; the Turn's interrupt is the client's.
+#[test]
+fn a_turn_stopped_by_the_clients_own_interrupt_keeps_its_results_open() {
+    let provider = provider(vec![vec![install()], vec![text("Installed.")]]);
+    let mut chat = signed_in(&provider);
+    let effects = Stoppable::default();
+    let (gate, held) = mpsc::channel();
+    *effects.0 .1.lock().unwrap() = Some(held);
+    let kept = Kept::default();
+    let journal = Arc::new(Mutex::new(Recorder::new(Box::new(kept.clone()))));
+    let actions = Some((bash_actions(effects, true), None));
+    let mut turn = turn_of(&mut chat, "install it", actions, Some(journal));
+    let client = Interrupt::default();
+    turn.interrupt = Some(client.clone());
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    let mut seen = Vec::new();
+    let (result, spent) = loop {
+        let event = submitted.events.recv_timeout(WAIT).expect("an event");
+        seen.push(name(&event));
+        match event {
+            Event::Running(_) => {
+                client.set();
+                gate.send(()).unwrap();
+            }
+            Event::End { result, spent, .. } => break (result, spent),
+            _ => {}
+        }
+    };
+    assert!(submitted.interrupt.is_set(), "{seen:?}");
+    let turn = result.expect("the Turn's own end").expect("a Turn");
+    assert!(turn.stopped, "{seen:?}");
+    assert_eq!(spent.ending, Ending::Interrupted);
+    assert!(seen.contains(&"Answered(install)".to_owned()), "{seen:?}");
+    assert_eq!(provider.requests().len(), 1);
+    let records = kept.0.lock().unwrap().clone();
+    let result_recorded = records.iter().any(|record| {
+        matches!(record, Record::Message(Message::UserBlocks(blocks))
+            if matches!(blocks.first(), Some(Content::ToolResult(r)) if r.tool_use_id == "install"))
+    });
+    assert!(result_recorded, "{records:?}");
+}
+
+/// Hooks that keep, for each SessionStart and PreToolUse run, its event and whether its interrupt
+/// was set when it ended. A SessionStart hook reports a matcher it cannot test; a PreToolUse hook reports its start and
+/// then runs until its interrupt stops it, for five seconds at most.
+#[derive(Clone, Default)]
+struct Stopping(Arc<Mutex<Vec<(&'static str, bool)>>>);
+
+impl PromptHooks for Stopping {
+    fn run(
+        &mut self,
+        input: &Input<'_>,
+        interrupt: &Interrupt,
+        report: &mut dyn FnMut(Progress<'_>),
+    ) -> Result<Responses, Blocked> {
+        let event = match input.hook {
+            Hook::PreToolUse { .. } => {
+                report(Progress::Started);
+                let begun = std::time::Instant::now();
+                while !interrupt.is_set() && begun.elapsed() < Duration::from_secs(5) {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                "PreToolUse"
+            }
+            Hook::SessionStart => {
+                report(Progress::InvalidMatcher("SessionStart", "(?=x)"));
+                "SessionStart"
+            }
+            _ => return Ok(Responses::default()),
+        };
+        self.0.lock().unwrap().push((event, interrupt.is_set()));
+        Ok(Responses::default())
+    }
+}
+
+/// The client's own interrupt (D57) stops the hook the Turn runs, as print mode's Ctrl+C stops a
+/// running PreToolUse hook.
+#[test]
+fn the_clients_own_interrupt_stops_the_turns_running_hook() {
+    let provider = provider(vec![vec![install()], vec![text("Installed.")]]);
+    let mut chat = signed_in(&provider);
+    let stopping = Stopping::default();
+    let hooks = turn_hooks(stopping.clone());
+    let actions = Some((bash_actions(Ran::default(), true), Some(hooks)));
+    let mut turn = turn_of(&mut chat, "install it", actions, None);
+    let client = Interrupt::default();
+    turn.interrupt = Some(client.clone());
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    loop {
+        match submitted.events.recv_timeout(WAIT).expect("an event") {
+            Event::Hook(hook) if hook.event == "PreToolUse" => client.set(),
+            Event::End { .. } => break,
+            _ => {}
+        }
+    }
+    assert_eq!(*stopping.0.lock().unwrap(), [("PreToolUse", true)]);
+}
+
+/// The SessionStart call as print mode makes it: what the hooks report reaches the client as it
+/// runs, named as print mode writes it, and the hooks run with the client's interrupt.
+#[test]
+fn session_start_tells_its_progress_and_runs_with_the_clients_interrupt() {
+    let stopping = Stopping::default();
+    let session = SessionHooks::new(
+        stopping.clone(),
+        PathBuf::from(r"D:\p\profile"),
+        PathBuf::from(r"D:\p\ws"),
+        "session-one",
+    );
+    let interrupt = Interrupt::default();
+    interrupt.set();
+    let mut progress = Vec::new();
+    let started = session.session_start_with(
+        PathBuf::from(r"D:\p\t.jsonl"),
+        Hook::SessionStart,
+        &interrupt,
+        &mut |reported| progress.push(reported),
+    );
+    assert!(started.blocked.is_none());
+    assert_eq!(
+        progress,
+        [HookProgress {
+            event: "SessionStart",
+            name: "SessionStart:startup".into(),
+            tool_id: String::new(),
+            progress: Reported::InvalidMatcher("SessionStart", "(?=x)".into()),
+        }]
+    );
+    assert_eq!(*stopping.0.lock().unwrap(), [("SessionStart", true)]);
+}
+
+/// Hooks whose PreToolUse hook allows the call with another command.
+struct Allowing;
+
+impl PromptHooks for Allowing {
+    fn run(
+        &mut self,
+        input: &Input<'_>,
+        _: &Interrupt,
+        _: &mut dyn FnMut(Progress<'_>),
+    ) -> Result<Responses, Blocked> {
+        let changed = serde_json::json!({"command": "npm ci", "description": "Install"});
+        match input.hook {
+            Hook::PreToolUse { .. } => Ok(Responses {
+                verdict: Some(hooks::ToolHooks {
+                    before: Some(hooks::Verdict::Allow(Some(changed))),
+                    ..hooks::ToolHooks::default()
+                }),
+                ..Responses::default()
+            }),
+            _ => Ok(Responses::default()),
+        }
+    }
+}
+
+/// Each answered call comes with what print mode's records write of it: the call as it ran,
+/// with the input a hook gave it, its whole result, and how it was decided.
+#[test]
+fn an_answered_call_comes_with_the_call_as_it_ran_its_result_and_its_decision() {
+    let provider = provider(vec![vec![install()], vec![text("Installed.")]]);
+    let mut chat = signed_in(&provider);
+    let actions = Some((
+        bash_actions(Ran::default(), true),
+        Some(turn_hooks(Allowing)),
+    ));
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn_of(&mut chat, "install it", actions, None));
+    let mut answered = Vec::new();
+    loop {
+        match submitted.events.recv_timeout(WAIT).expect("an event") {
+            Event::Answered { called, .. } => answered.push(called),
+            Event::End { result, .. } => {
+                result.unwrap();
+                break;
+            }
+            _ => {}
+        }
+    }
+    let [called] = answered.as_slice() else {
+        panic!("one answered call");
+    };
+    assert_eq!(
+        (called.call.id.as_str(), called.call.name.as_str()),
+        ("install", "Bash")
+    );
+    assert_eq!(called.call.input["command"], "npm ci");
+    assert_eq!(called.result.tool_use_id, "install");
+    assert!(
+        called.result.content.contains("installed"),
+        "{:?}",
+        called.result
+    );
+    assert!(
+        matches!(called.meta, Meta::Allowed { changed: true }),
+        "the hook allowed it with another input"
+    );
+}
+
+/// Effects whose plan file is still to be written, which a plan write creates, and which
+/// otherwise act as [`Ran`]'s.
+#[derive(Clone, Default)]
+struct Planned(Ran);
+
+impl Effects for Planned {
+    fn has_shell(&self) -> bool {
+        true
+    }
+    fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
+        self.0.bash(command, cancel)
+    }
+    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        self.0.read(path)
+    }
+    fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)> {
+        self.0.open_read(path)
+    }
+    fn write(&mut self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.0.write(path, bytes)
+    }
+    fn write_plan(
+        &mut self,
+        _: &Path,
+        _: &[u8],
+        _: Option<journal::PlanFileId>,
+    ) -> io::Result<journal::PlanFileId> {
+        Ok((0, [1; 16]))
+    }
+    fn plan_entry(&self, _: &Path) -> Option<tools::PlanEntry> {
+        Some(tools::PlanEntry::Missing)
+    }
+    fn exists(&self, path: &Path) -> bool {
+        self.0.exists(path)
+    }
+    fn is_dir(&self, path: &Path) -> bool {
+        self.0.is_dir(path)
+    }
+    fn resolved(&self, path: &Path) -> Option<PathBuf> {
+        self.0.resolved(path)
+    }
+    fn bash_path(&self, path: &Path, windows: bool) -> Option<PathBuf> {
+        self.0.bash_path(path, windows)
+    }
+    fn find_files(&mut self, query: &FileQuery) -> Result<SearchResult<Found>, String> {
+        self.0.find_files(query)
+    }
+    fn search(&mut self, query: &LineQuery) -> Result<SearchResult<FileHits>, String> {
+        self.0.search(query)
+    }
+    fn agent_output(&mut self, id: &str, folder: &Path, kind: &str) -> Result<PathBuf, String> {
+        self.0.agent_output(id, folder, kind)
+    }
+    fn save_mcp_json(&mut self, folder: &Path, id: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+        self.0.save_mcp_json(folder, id, bytes)
+    }
+    fn fetch(
+        &mut self,
+        fetch: &web_fetch::Fetch<'_>,
+        folder: Option<&Path>,
+        cancel: &Cancel,
+    ) -> web_fetch::Fetched {
+        self.0.fetch(fetch, folder, cancel)
+    }
+}
+
+/// Print mode's journal records the write of a plan file in plan mode as it records any other
+/// result, as it did before its Turns ran in the driver (D5); the shell's records it as a plan's
+/// write.
+#[test]
+fn print_mode_records_a_plan_write_as_any_result_and_the_shell_as_a_plans_write() {
+    for print in [true, false] {
+        let actions = bash_actions(Planned::default(), print);
+        let path = {
+            let mut actions = actions.lock().unwrap();
+            actions.set_shell_mode(Mode::Plan);
+            actions.plan_for_replay(Path::new(r"D:\p\profile"), false)
+        };
+        let write = call(
+            "w",
+            "Write",
+            serde_json::json!({"file_path": path, "content": "The plan."}),
+        );
+        let provider = provider(vec![vec![write], vec![text("Planned.")]]);
+        let mut chat = signed_in(&provider);
+        let kept = Kept::default();
+        let journal = Arc::new(Mutex::new(Recorder::new(Box::new(kept.clone()))));
+        let actions = Some((actions, None));
+        let mut handle = Handle::new(environment());
+        let submitted = handle.submit(turn_of(&mut chat, "plan it", actions, Some(journal)));
+        let (seen, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+        result.unwrap();
+        let records = kept.0.lock().unwrap().clone();
+        let result_of_w = |message: &Message| {
+            matches!(message, Message::UserBlocks(blocks)
+                if matches!(blocks.first(), Some(Content::ToolResult(r)) if r.tool_use_id == "w"))
+        };
+        let written = records.iter().find(|record| match record {
+            Record::Message(message) | Record::PlanWrite(message, _) => result_of_w(message),
+            _ => false,
+        });
+        match (print, written) {
+            (true, Some(Record::Message(_))) | (false, Some(Record::PlanWrite(..))) => {}
+            _ => panic!("print {print}: {written:?} {seen:?}"),
+        }
     }
 }

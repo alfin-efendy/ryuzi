@@ -29,12 +29,12 @@ use super::tools::{
     self, plan, question, Actions, Answer, Background, Cancel, Effects, Notification, Question,
     Report, RunningShell, Step, TurnRequest, WaitingPrompt,
 };
-use crate::domain::action::{Content, Outcome, ToolUse};
+use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Attachment;
 use crate::domain::journal::{self, Record};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::Mode;
-use crate::domain::session::{ContextAnchor, Message};
+use crate::domain::session::{ContextAnchor, Entrypoint, Message};
 use crate::domain::turn::{self, Event as Part, Reply, TurnError, Usage};
 
 /// The Session's journal, shared between the client's thread and the thread a Turn runs on.
@@ -69,13 +69,15 @@ pub enum Event {
     /// The call with this ID is about to run.
     Running(String),
     /// The result and report belong to the same tool-use block, even for a refusal; `hook`
-    /// says that a PreToolUse hook blocked the call.
+    /// says that a PreToolUse hook blocked the call. `called` holds the call as it ran, its whole
+    /// result and how it was decided, as print mode's records write them.
     Answered {
         id: String,
         report: Report,
         content: String,
         failed: bool,
         hook: bool,
+        called: Box<Called>,
     },
     /// What keeps a configured hook from running, told once, and what a Stop hook blocked with.
     Notice(String),
@@ -120,6 +122,15 @@ pub enum Event {
         spent: Box<Spent>,
         model: ModelRef,
     },
+}
+
+/// An answered call as print mode's records write it: the call as it ran, after a hook changed
+/// its input, its whole result, and how the hooks and the checks decided it.
+#[derive(Clone)]
+pub struct Called {
+    pub call: ToolUse,
+    pub result: ToolResult,
+    pub meta: Meta,
 }
 
 /// The limits a client gives a Turn at submit, all optional: a budget in US dollars, which the
@@ -585,13 +596,26 @@ impl SessionHooks {
     /// the Session's `transcript`, on the caller's thread. Their notices come back, and their
     /// additional context goes with the next accepted prompt only.
     pub fn session_start(&self, transcript: PathBuf, hook: Hook<'_>) -> SessionStarted {
+        self.session_start_with(transcript, hook, &Interrupt::default(), &mut |_| {})
+    }
+
+    /// Runs the SessionStart hooks of `hook`'s source as [`SessionHooks::session_start`] does,
+    /// as print mode runs them: until `interrupt` stops them, with `progress` told what each
+    /// reports as it runs.
+    pub fn session_start_with(
+        &self,
+        transcript: PathBuf,
+        hook: Hook<'_>,
+        interrupt: &Interrupt,
+        progress: &mut dyn FnMut(HookProgress),
+    ) -> SessionStarted {
         let hooks = self.turn(transcript, String::new(), None);
         let mut notices = Vec::new();
-        let (context, blocked) =
-            match hooks.run(hook, &Interrupt::default(), &mut |text| notices.push(text)) {
-                Ok(response) => (hooks::context_message(response, hook), None),
-                Err(blocked) => (None, Some(blocked)),
-            };
+        let ran = hooks.run_with(hook, interrupt, &mut |text| notices.push(text), progress);
+        let (context, blocked) = match ran {
+            Ok(response) => (hooks::context_message(response, hook), None),
+            Err(blocked) => (None, Some(blocked)),
+        };
         self.told.lock().unwrap_or_else(|p| p.into_inner()).context = context;
         SessionStarted { notices, blocked }
     }
@@ -798,12 +822,17 @@ pub struct Environment {
 /// hooks, or none, the Session's journal, the Turn's worker log and its limits.
 /// `prompt_hooks_ran` says that the client ran the prompt's UserPromptSubmit hooks itself
 /// ([`SessionHooks::prompt_submit`]) and put their context into the Turn's request: the Turn
-/// runs them no more and records that context after the prompt (D54).
+/// runs them no more and records that context after the prompt (D54). `interrupt` is the
+/// client's own interrupt, as print mode passes its run-wide console interrupt into each Turn
+/// (D57): the Turn's request, its tool work and its hooks stop by it, and its results stay open,
+/// so that a call it stops still records its result. Without it the handle makes the Turn one of
+/// its own, which the handle's interrupt sets ([`Handle::interrupt`]).
 pub struct Turn<E: Effects> {
     pub options: Options,
     pub outgoing: Outgoing,
     pub prompt: Option<String>,
     pub prompt_hooks_ran: bool,
+    pub interrupt: Option<Interrupt>,
     pub recorded: Message,
     pub mode: Mode,
     pub attached: Vec<Attachment>,
@@ -856,6 +885,13 @@ fn run<E: Effects>(
     let stop = cancel;
     let submitted = turn.submitted().map(str::to_owned);
     let inputs = session.inputs();
+    // A Turn that stops by the client's own interrupt (D57) stops its hooks by it too, and keeps
+    // its results open: a call it stops records its result as any other.
+    let client_interrupt = turn.interrupt.is_some();
+    let hooks_stop = match client_interrupt {
+        true => ended.clone(),
+        false => stop.hooks().clone(),
+    };
     let Turn {
         options,
         mut outgoing,
@@ -947,7 +983,22 @@ fn run<E: Effects>(
             .transcript_path()
     });
     let skill_bodies = Cell::new(0);
+    // Print mode's journal records a plan's write and review as any other result, and a plan's
+    // exit with the mode it leaves for, as print mode's own tool loop recorded them (D5).
+    let print = actions.as_ref().is_some_and(|(actions, _)| {
+        let actions = lock(actions);
+        tools::judged(&actions.judgement()).entrypoint() == Entrypoint::Print
+    });
     let mut record = |message: &Message, detail: Option<tools::RecordDetail<'_>>| {
+        let (detail, exited) = match detail {
+            Some(tools::RecordDetail::PlanWrite(..) | tools::RecordDetail::Review(_)) if print => {
+                (None, None)
+            }
+            Some(tools::RecordDetail::Exit(path, mode)) if print => {
+                (Some(tools::RecordDetail::Exit(path, mode)), Some(mode))
+            }
+            detail => (detail, None),
+        };
         if matches!(detail, Some(tools::RecordDetail::Tool(ToolRecord::Body(_)))) {
             skill_bodies.set(skill_bodies.get() + 1);
         }
@@ -960,7 +1011,7 @@ fn run<E: Effects>(
             log.directories.clear();
         }
         // Let poll group the stopped batch's tail with its marker if a prompt waits.
-        if !log.closed && stop.is_cancelled() {
+        if !client_interrupt && !log.closed && stop.is_cancelled() {
             if let Message::UserBlocks(blocks) = message {
                 if let (
                     Some(tools::RecordDetail::Report(Report::Rejected)),
@@ -974,7 +1025,14 @@ fn run<E: Effects>(
                 }
             }
         }
-        log.append(journal.as_ref(), message, detail)
+        log.append(journal.as_ref(), message, detail)?;
+        match (exited, &journal) {
+            (Some(mode), Some(journal)) => lock(journal).append(Record::PermissionMode {
+                mode,
+                origin: journal::ModeOrigin::Unmarked,
+            }),
+            _ => Ok(()),
+        }
     };
     // Local journal and queue failures can also return TurnError::Failed.
     // Classify only errors from the conversation request itself.
@@ -1347,6 +1405,11 @@ fn run<E: Effects>(
                                 _ => String::new(),
                             },
                             failed: result.outcome == Outcome::Ran(Some(true)),
+                            called: Box::new(Called {
+                                call: call.clone(),
+                                result: result.clone(),
+                                meta,
+                            }),
                         },
                         Step::Loaded(id, files) => Event::Loaded(id.to_owned(), files.to_vec()),
                         Step::Stopped(stopped) => Event::Stopped(stopped.clone()),
@@ -1375,7 +1438,7 @@ fn run<E: Effects>(
                 (environment.stop_block_cap)(),
                 &mut notice,
                 &limits,
-                &send,
+                (&send, &hooks_stop),
             );
             let turn = match outcome {
                 Ok((turn, end)) => {
@@ -1479,12 +1542,12 @@ fn count_saved(inputs: Inputs, outgoing: &Outgoing, counts: Vec<String>, interru
     }
 }
 
-/// Sends `messages` on `outgoing`, as print mode's `dispatch` does. Only the first request can
-/// change Models, and only before any response content (ADR 0034): with `fallback`, a request that
-/// fails as an overloaded Model fails before any content, and that `interrupt` did not stop, goes
-/// once more, to the same Provider with the same account and the `fallback` Model, which
-/// `fell_back` is told; its parts are not reported.
-fn dispatch(
+/// Sends `messages` on `outgoing`, as a Turn's request of the conversation goes. Only the first
+/// request can change Models, and only before any response content (ADR 0034): with `fallback`, a
+/// request that fails as an overloaded Model fails before any content, and that `interrupt` did
+/// not stop, goes once more, to the same Provider with the same account and the `fallback`
+/// Model, which `fell_back` is told; its parts are not reported.
+pub fn dispatch(
     outgoing: &mut Outgoing,
     messages: &[Message],
     fallback: Option<String>,
@@ -1552,7 +1615,8 @@ fn client_reply<T>(answer: Receiver<T>, stop: &Cancel) -> Option<T> {
 /// The Turn's tool rounds and its Stop hooks. Only a user Turn runs Stop. As in print mode, a
 /// block adds the reminder to the journal and continues with the same prompt ID and accumulated
 /// usage, until `cap` consecutive blocks, or until the turn limit of `limits` is reached, which
-/// ends the Turn with that end. A failure comes with the messages the blocks added before it.
+/// ends the Turn with that end. A failure comes with the messages the blocks added before it. The
+/// tool hooks and the Stop hooks run until `hooks_stop` stops them.
 #[allow(clippy::too_many_arguments)]
 fn tool_rounds<E: Effects>(
     actions: &mut Actions<E>,
@@ -1567,7 +1631,7 @@ fn tool_rounds<E: Effects>(
     cap: i64,
     notice: &mut dyn FnMut(String),
     limits: &Limits<'_>,
-    events: &Sender<Event>,
+    (events, hooks_stop): (&Sender<Event>, &Interrupt),
 ) -> Result<(tools::Turn, Option<Ending>), (TurnError, Vec<Message>)> {
     let prompted = messages.len();
     let mut blocked = hooks::StopBlocks::default();
@@ -1586,7 +1650,7 @@ fn tool_rounds<E: Effects>(
             cancel,
             record,
             &mut |call, mode, child| {
-                let mut verdict = hooks?.before(call, mode, child, cancel.hooks(), notice)?;
+                let mut verdict = hooks?.before(call, mode, child, hooks_stop, notice)?;
                 if verdict.after.is_some() {
                     let (events, tool) = (events.clone(), call.name.clone());
                     verdict.post_progress = Some(Box::new(move |event, progress| {
@@ -1618,7 +1682,7 @@ fn tool_rounds<E: Effects>(
                     blocked.active(),
                     &turn.reply.text,
                     &actions.shells().cloned().collect::<Vec<_>>(),
-                    cancel.hooks(),
+                    hooks_stop,
                     notice,
                 )
             }
@@ -1871,11 +1935,12 @@ impl<E: Effects + Send + 'static> Handle<E> {
     }
 
     /// Submits `turn`, which the owner thread starts once the Turn before it has ended or was
-    /// interrupted: its events come on the channel this gives.
+    /// interrupted: its events come on the channel this gives. The Turn stops by the client's own
+    /// interrupt when it has one ([`Turn::interrupt`]), otherwise by one of its own.
     pub fn submit(&mut self, turn: Turn<E>) -> Submitted {
         let (events, received) = mpsc::channel();
         let (ready, first) = mpsc::channel();
-        let interrupt = Interrupt::default();
+        let interrupt = turn.interrupt.clone().unwrap_or_default();
         let cancel = Cancel::with_interrupt(interrupt.clone());
         let phase = Arc::new(Mutex::new(Phase::Queued));
         let ended = Arc::new(AtomicBool::new(false));

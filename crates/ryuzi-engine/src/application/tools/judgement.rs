@@ -100,7 +100,6 @@ impl Judgement {
     }
 
     /// Who opened the Session.
-    #[cfg(test)]
     pub(in crate::application) fn entrypoint(&self) -> Entrypoint {
         self.entrypoint
     }

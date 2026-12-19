@@ -663,6 +663,7 @@ impl Event {
                 content,
                 failed,
                 hook,
+                ..
             } => Event::Answered {
                 id,
                 report,

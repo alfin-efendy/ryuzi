@@ -808,6 +808,7 @@ fn start(
         outgoing,
         prompt: prompt.as_ref().map(Draft::request),
         prompt_hooks_ran: false,
+        interrupt: None,
         recorded,
         mode,
         attached,

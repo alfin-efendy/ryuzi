@@ -16,16 +16,17 @@ use serde_json::{json, Value};
 
 use super::{
     cli, fail, failure, failure_usage, is_unanswered, json_line, model_counts, ms, object, run_id,
-    string, subagent_stats, uuid_v4, Configured, End, Failure, Spending, Turn, INTERRUPTED,
+    string, subagent_stats, uuid_v4, Configured, End, Failure, Held, Pending, Priced, Turn,
+    INTERRUPTED,
 };
 use crate::adapters::output::anthropic::tool_result_json;
 use crate::adapters::output::{mcp, process};
-use crate::application::chat::Outgoing;
-use crate::application::hooks::{Hook, Meta, Outcome, Progress};
+use crate::application::chat::CredentialMask;
+use crate::application::driver::{self, HookProgress};
+use crate::application::hooks::{Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
-use crate::application::session::Recorder;
 use crate::application::tools::{
-    self, agent, bash, monitor, Actions, Background, Effects, Notification, Report, Step, Told,
+    self, agent, bash, monitor, Actions, Background, Effects, Notification, Report, Told,
 };
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
@@ -198,24 +199,17 @@ impl Records {
     /// record before the error result. The ends of background commands are told as they are
     /// taken up: before the record that follows them (fixtures/background/bg-start-1-print.json,
     /// stdoutSequence), and at the latest before the result.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn turn<P: FnOnce(), E: Effects>(
+    pub(super) fn turn<P: FnOnce(), E: Effects + Send + 'static>(
         &mut self,
         run: &mut Configured<P, E>,
-        outgoing: Outgoing,
-        spending: &mut Spending,
-        actions: &mut Actions<E>,
+        pending: Pending,
+        session: &Held<'_, E>,
         started: Instant,
-        recorder: &mut Recorder,
         notified: Option<&Notification>,
     ) -> Result<End, ExitCode> {
         let mut thinking = 0.0;
-        let outcome = run.send(
-            outgoing,
-            spending,
-            actions,
-            recorder,
-            &mut |event| match event {
+        let outcome = run.finish(pending, &mut |event| match event {
+            driver::Event::Part(event) => match event {
                 Event::Block(part) => self.part(&part, false),
                 Event::Aborted(part) => self.part(&part, true),
                 Event::FollowUp(text) => self.follow_up(text),
@@ -228,18 +222,15 @@ impl Records {
                     }
                 }
             },
-            &mut |step, meta| match step {
-                Step::Stopped(stopped) => self.stopped(stopped),
-                Step::Began(began) => self.began(began),
-                Step::Ended(ended) => self.ended(ended),
-                Step::Answered(call, result, report) => {
-                    self.tool_result(call, result, report, meta)
-                }
-                _ => {}
-            },
-            Some(&mut |ended| self.ended(ended)),
-            notified.is_none(),
-        );
+            driver::Event::Stopped(stopped) => self.stopped(&stopped),
+            driver::Event::Began(began) => self.began(&began),
+            driver::Event::Ended(ended) => self.ended(&ended),
+            driver::Event::Answered { report, called, .. } => {
+                self.tool_result(&called.call, &called.result, &report, called.meta)
+            }
+            _ => {}
+        });
+        let prices = &session.turns;
         // The origin names the run of the task whose end started the Turn, a background
         // command's or a background sub-agent's
         // (fixtures/background/bg-start-1-print.json, resultRecords[1].origin). A sub-agent's
@@ -276,13 +267,13 @@ impl Records {
                 End::Completed(0),
             ),
             Err(error) if is_unanswered(error) => {
-                return Err(self.failed(error, started, (actions, &*spending), origin))
+                return Err(self.failed(error, started, (&mut run.actions(), prices), origin))
             }
             Err(TurnError::Interrupted) => {
-                return Err(self.interrupted(started, (actions, &*spending), origin))
+                return Err(self.interrupted(started, (&mut run.actions(), prices), origin))
             }
             Err(error) => {
-                self.release(spending, &actions.agents.stats);
+                self.release(prices, &run.actions().agents.stats);
                 return Err(fail(error));
             }
         };
@@ -292,7 +283,8 @@ impl Records {
         if matches!(end, End::Interrupted) {
             self.interruption(tools::INTERRUPTED);
         }
-        self.ended_now(actions);
+        let mut actions = run.actions();
+        self.ended_now(&mut actions);
         let model = &run.model;
         match &outcome {
             Ok(turn) => self.count(model, &turn.spent()),
@@ -300,8 +292,8 @@ impl Records {
         }
         let turn = Turn {
             stats: actions.agents.stats.clone(),
-            model_usage: by_model(&self.totals, spending),
-            total: spending.total,
+            model_usage: by_model(&self.totals, prices),
+            total: prices.total(),
             session: &self.session,
             usage,
             index: self.results,
@@ -317,8 +309,8 @@ impl Records {
         if self.holds && completed && actions.awaits_agent_turn() {
             self.held.push(members);
         } else {
-            self.release(spending, &actions.agents.stats);
-            self.write_result(members, spending);
+            self.release(prices, &actions.agents.stats);
+            self.write_result(members, prices);
         }
         self.results += 1;
         if outcome.is_err() || matches!(end, End::MaxTurns(_) | End::Budget(_)) {
@@ -344,10 +336,10 @@ impl Records {
     /// anew: a result written right after another has none
     /// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent, the
     /// second result).
-    fn write_result(&mut self, mut members: Vec<(&'static str, String)>, spending: &Spending) {
+    fn write_result(&mut self, mut members: Vec<(&'static str, String)>, prices: &dyn Priced) {
         let since = std::mem::take(&mut self.since);
         members.extend([
-            ("model_usage_since_last_result", by_model(&since, spending)),
+            ("model_usage_since_last_result", by_model(&since, prices)),
             ("written_at", string(&now())),
         ]);
         write(&object(&members));
@@ -357,17 +349,17 @@ impl Records {
     /// latest when the run ends. Each keeps what belongs to its Turn, its own usage and denials
     /// among it, and takes as it is written the run's usage by Model, the run's cost and the
     /// sub-agents' statistics `stats` (chunk-jweyq8hm.js, `WDr`).
-    pub(super) fn release(&mut self, spending: &Spending, stats: &agent::Stats) {
+    pub(super) fn release(&mut self, prices: &dyn Priced, stats: &agent::Stats) {
         for mut members in std::mem::take(&mut self.held) {
             for (name, value) in &mut members {
                 match *name {
-                    "total_cost_usd" => *value = spending.total.to_string(),
-                    "modelUsage" => *value = by_model(&self.totals, spending),
+                    "total_cost_usd" => *value = prices.total().to_string(),
+                    "modelUsage" => *value = by_model(&self.totals, prices),
                     "subagent_stats" => *value = subagent_stats(stats),
                     _ => {}
                 }
             }
-            self.write_result(members, spending);
+            self.write_result(members, prices);
         }
     }
 
@@ -873,12 +865,12 @@ impl Records {
         &mut self,
         error: &TurnError,
         started: Instant,
-        (actions, spending): (&mut Actions<E>, &Spending),
+        (actions, prices): (&mut Actions<E>, &dyn Priced),
         origin: Option<String>,
     ) -> ExitCode {
         self.synthetic(error);
         self.ended_now(actions);
-        self.release(spending, &actions.agents.stats);
+        self.release(prices, &actions.agents.stats);
         let mut members = Failure::new(error, started).result(&self.session, self.results);
         with_origin(&mut members, origin);
         members.extend([
@@ -898,12 +890,12 @@ impl Records {
     fn interrupted<E: Effects>(
         &mut self,
         started: Instant,
-        (actions, spending): (&mut Actions<E>, &Spending),
+        (actions, prices): (&mut Actions<E>, &dyn Priced),
         origin: Option<String>,
     ) -> ExitCode {
         self.interruption(INTERRUPTED);
         self.ended_now(actions);
-        self.release(spending, &actions.agents.stats);
+        self.release(prices, &actions.agents.stats);
         let zero = || "0".to_owned();
         let diagnostic = "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null";
         let mut members = vec![
@@ -1007,8 +999,9 @@ impl Records {
     }
 }
 
-/// The usage `totals` by answering Model, in order of first use, priced as `spending` prices it.
-fn by_model(totals: &[(ModelRef, Usage)], spending: &Spending) -> String {
+/// The usage `totals` by answering Model, in order of first use, priced as the Session's `prices`
+/// price it.
+fn by_model(totals: &[(ModelRef, Usage)], prices: &dyn Priced) -> String {
     let entries: Vec<_> = totals
         .iter()
         .map(|(model, total)| {
@@ -1018,7 +1011,7 @@ fn by_model(totals: &[(ModelRef, Usage)], spending: &Spending) -> String {
                     &model.id,
                     &model.provider,
                     total,
-                    spending.cost(&model.provider, &model.id, total),
+                    prices.cost(&model.provider, &model.id, total),
                 ),
             )
         })
@@ -1145,7 +1138,7 @@ fn system(mut record: Value, session: &str) {
 
 /// Writes the user record of a `text` the run itself adds inside a Turn, as the comparator marks
 /// it: synthetic (ADR 0039). Only stream-json output has records.
-pub(super) fn synthetic(output: cli::OutputFormat, session: &str, text: &str) {
+fn synthetic(output: cli::OutputFormat, session: &str, text: &str) {
     if output != cli::OutputFormat::StreamJson {
         return;
     }
@@ -1166,7 +1159,7 @@ pub(super) fn synthetic(output: cli::OutputFormat, session: &str, text: &str) {
 }
 
 /// Writes a warning of the run's own as a stream-json record.
-pub(super) fn warning(output: cli::OutputFormat, session: &str, content: &str) {
+fn warning(output: cli::OutputFormat, session: &str, content: &str) {
     if output == cli::OutputFormat::StreamJson {
         let record =
             json!({"type":"system","subtype":"informational","content":content,"level":"warning"});
@@ -1174,85 +1167,59 @@ pub(super) fn warning(output: cli::OutputFormat, session: &str, content: &str) {
     }
 }
 
-/// Startup records are always visible in stream-json. Each command has its own ID.
-pub(super) fn hook<'a>(
+/// How print mode writes what its hooks report as they run, in the Session `session` with the
+/// output format `output`: SessionStart's records are always visible in stream-json, the others
+/// when `include` asks for hook events; each command's records carry the ID its start gave; what
+/// keeps a hook from running goes to stderr in every format; and a PostToolUse hook's output is
+/// written with the Chat's credentials masked by `mask`.
+pub(super) struct Hooks {
     output: cli::OutputFormat,
     include: bool,
-    session: &'a str,
-    hook: Hook<'a>,
-) -> impl FnMut(Progress<'_>) + 'a {
-    let (name, event, include, tool_id) = match hook {
-        Hook::SessionStart | Hook::SessionResume | Hook::SessionClear => (
-            format!("SessionStart:{}", hook.session_source().unwrap()),
-            "SessionStart",
-            true,
-            "",
-        ),
-        Hook::UserPromptSubmit { .. } => {
-            ("UserPromptSubmit".into(), "UserPromptSubmit", include, "")
-        }
-        Hook::PreToolUse { call, .. } => (
-            format!("PreToolUse:{}", call.name),
-            "PreToolUse",
-            include,
-            call.id.as_str(),
-        ),
-        Hook::Stop { .. } => ("Stop".into(), "Stop", include, ""),
-    };
-    hook_writer(output, include, session, name, event, tool_id)
+    session: String,
+    mask: CredentialMask,
+    id: String,
 }
 
-pub(super) fn post_tool(
-    ctx: &super::ToolContext,
-    call: &ToolUse,
-) -> impl FnMut(&'static str, Progress<'_>) {
-    let writer = |event| {
-        hook_writer(
-            ctx.output,
-            ctx.include,
-            ctx.session.clone(),
-            format!("{event}:{}", call.name),
-            event,
-            "",
-        )
-    };
-    let mut success = writer("PostToolUse");
-    let mut failure = writer("PostToolUseFailure");
-    let mask = ctx.mask.clone();
-    move |event, progress| {
-        let report = if event == "PostToolUseFailure" {
-            &mut failure
-        } else {
-            &mut success
-        };
-        match progress {
+impl Hooks {
+    pub(super) fn new(
+        output: cli::OutputFormat,
+        include: bool,
+        session: &str,
+        mask: CredentialMask,
+    ) -> Hooks {
+        Hooks {
+            output,
+            include,
+            session: session.to_owned(),
+            mask,
+            id: String::new(),
+        }
+    }
+
+    /// Writes what a hook reported, `hook`, as it came.
+    pub(super) fn write(&mut self, hook: &HookProgress) {
+        let include = self.include || hook.event == "SessionStart";
+        let masked;
+        let progress = match hook.progress.progress() {
             Progress::Finished {
                 stdout,
                 stderr,
                 exit_code,
                 outcome,
-            } => report(Progress::Finished {
-                stdout: &mask.redact(stdout),
-                stderr: &mask.redact(stderr),
-                exit_code,
-                outcome,
-            }),
-            _ => report(progress),
-        }
-    }
-}
-
-fn hook_writer<'a>(
-    output: cli::OutputFormat,
-    include: bool,
-    session: impl AsRef<str> + 'a,
-    name: String,
-    event: &'static str,
-    tool_id: &'a str,
-) -> impl FnMut(Progress<'_>) + 'a {
-    let mut id = String::new();
-    move |progress| {
-        let session = session.as_ref();
+            } if hook.event.starts_with("PostToolUse") => {
+                masked = (self.mask.redact(stdout), self.mask.redact(stderr));
+                Progress::Finished {
+                    stdout: &masked.0,
+                    stderr: &masked.1,
+                    exit_code,
+                    outcome,
+                }
+            }
+            progress => progress,
+        };
+        let hook_id = &mut self.id;
+        let (name, event, tool_id) = (&hook.name, hook.event, hook.tool_id.as_str());
+        let (output, session) = (self.output, self.session.as_str());
         let subtype = match progress {
             Progress::InvalidMatcher(..) | Progress::NoShell => {
                 return cli::report(progress.not_run().unwrap_or_default());
@@ -1290,13 +1257,13 @@ fn hook_writer<'a>(
                 );
             }
             Progress::Started => {
-                id = uuid_v4();
+                *hook_id = uuid_v4();
                 "hook_started"
             }
             Progress::Output { .. } => "hook_progress",
             Progress::Finished { .. } => "hook_response",
         };
-        let mut record = json!({"type":"system","subtype":subtype,"hook_id":id,"hook_name":name,"hook_event":event});
+        let mut record = json!({"type":"system","subtype":subtype,"hook_id":hook_id,"hook_name":name,"hook_event":event});
         if let Progress::Finished { stdout, stderr, .. } | Progress::Output { stdout, stderr } =
             progress
         {
@@ -1316,6 +1283,16 @@ fn hook_writer<'a>(
             });
         }
         system(record, session);
+    }
+
+    /// Writes a Stop hook's feedback, the text the Turn goes on with ([`synthetic`]).
+    pub(super) fn synthetic(&self, text: &str) {
+        synthetic(self.output, &self.session, text);
+    }
+
+    /// Writes the warning of Stop hooks that blocked too many times in a row ([`warning`]).
+    pub(super) fn warning(&self, content: &str) {
+        warning(self.output, &self.session, content);
     }
 }
 

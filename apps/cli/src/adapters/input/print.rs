@@ -2,7 +2,9 @@
 //! reply's text, as one JSON result object or as stream-json records; or, with stream-json input,
 //! a Turn for the first user record on stdin and one for the records queued behind it. Every run
 //! answers in a Session recorded in Ryuzi's journal: a new one, or the one `-c` or `--resume`
-//! reopens (ADR 0010, part 4; fixtures/sessions/print-create.json).
+//! reopens (ADR 0010, part 4; fixtures/sessions/print-create.json). Each Turn runs in the
+//! engine's Turn driver, submitted through the Session's handle; print mode reads its events on
+//! its own thread and turns them into its output formats (ADR 0063).
 
 mod records;
 
@@ -11,8 +13,10 @@ use std::env;
 use std::fmt::Write;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, IsTerminal, Read};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::{MutexGuard, PoisonError};
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -23,19 +27,18 @@ use super::failure;
 use super::selection;
 use super::session::{self, Opened, Opener};
 use crate::adapters::output::assembly::Disk;
+use crate::adapters::output::hooks::Commands;
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{journal, profile, temporary};
 use crate::application::assembly::{self, Journal, Notice};
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
-use crate::application::hooks::{self, Blocked, Hook, Input};
-use crate::application::pricing::{self, Spending, Usd, UNMETERED_FOLLOW_UP};
+use crate::application::driver::{self, Ending, Handle, PromptFailure, SessionHooks, TurnLog};
+use crate::application::hooks::{Blocked, Hook};
+use crate::application::pricing::{self, Usd};
 use crate::application::retry::{Interrupt, Retrying};
-use crate::application::session::{MessageDetail, Recorder, ToolRecord};
+use crate::application::session::{MessageDetail, Recorder};
 use crate::application::tools::Notification;
-use crate::application::tools::{
-    agent, monitor, run_with_hooks, Actions, Answer, Background, Cancel, Effects, RecordDetail,
-    Step, Told, TurnRequest,
-};
+use crate::application::tools::{agent, monitor, Actions, Answer, Background, Effects, Told};
 use crate::domain::action::ToolUse;
 use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::journal::Reopened;
@@ -59,6 +62,26 @@ const EXECUTION_ERROR: &str = "Execution error";
 const INTERRUPTED: &str = "[Request interrupted by user]";
 /// ADR 0020's line for print mode without a configured Model.
 const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model\" in settings, or set ANTHROPIC_MODEL.";
+
+/// What the Turn driver reaches of print mode's adapters: the automatic compaction settings of
+/// the Workspace, the cap on consecutive Stop hook blocks, and the debug log, which numbers each
+/// Turn as it starts, writes its end, and names the destination of each request of the
+/// conversation before it goes.
+const TURNS: driver::Environment = driver::Environment {
+    auto_compact: crate::adapters::output::settings::auto_compact,
+    stop_block_cap: super::stop_block_cap,
+    turn_start: debug::turn_start,
+    turn_end: debug::turn_end,
+    request: |model| {
+        debug::log(
+            Level::Debug,
+            &format!(
+                "[API REQUEST] dispatching to {} model={}",
+                model.provider, model.id
+            ),
+        );
+    },
+};
 
 /// Reads the files a prompt's mentions attach, with the notices for those too large to attach.
 pub type Attach<'a> = dyn Fn(&str) -> Mentioned + 'a;
@@ -96,7 +119,8 @@ pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<String>, S
 
 /// What print mode answers with: the chat whose Session holds the configured Model, that Model's
 /// ID as requests name it with the registry ID of the Provider they go to, the housekeeping to do
-/// once, before the run's first request, and what interrupts the running Turn.
+/// once, before the run's first request, and the run's one interrupt, which print mode passes
+/// into each Turn it submits (D57) and which stops its own steps too.
 pub struct Configured<P, E: Effects> {
     pub tool_context: Option<ToolContext>,
     pub key_source: &'static str,
@@ -111,100 +135,129 @@ pub struct Configured<P, E: Effects> {
     pub preparation_usage: Usage,
 }
 
+/// The hooks of print mode's Turns once its first prompt has started them: the Session's hooks,
+/// the transcript their input names, the prompt ID of the last prompt, which the Turns of its
+/// notifications keep, the effort level in force, and how what they report is written.
 pub struct ToolContext {
-    session: String,
+    hooks: SessionHooks,
+    transcript: PathBuf,
     prompt_id: String,
-    transcript: std::path::PathBuf,
-    cwd: std::path::PathBuf,
-    profile: std::path::PathBuf,
-    effort: String,
-    output: OutputFormat,
-    include: bool,
-    mask: crate::application::chat::CredentialMask,
+    effort: Option<String>,
+    written: records::Hooks,
 }
 
-impl<P: FnOnce(), E: Effects> Configured<P, E> {
-    /// Only a user submission starts a new prompt for the hooks.
-    #[allow(clippy::too_many_arguments)]
+/// A Turn print mode submitted through the Session's handle, whose prompt is recorded: its
+/// events, and its worker log, whose context the Chat keeps once it has ended.
+struct Pending {
+    events: Receiver<driver::Event>,
+    log: Arc<Mutex<TurnLog>>,
+}
+
+impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
+    /// The Session's Actions, which a Turn holds while it runs.
+    fn actions(&self) -> MutexGuard<'_, Actions<E>> {
+        (self.session.actions.lock()).unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Only a user submission starts a new prompt for the hooks: the SessionStart hooks before
+    /// the first prompt of a new Session, then the prompt's UserPromptSubmit hooks, through the
+    /// Session's calls on this thread; then the automatic compaction the prompt needs, and the
+    /// dispatch check. The prompt's Turn is submitted as one whose prompt hooks ran (D54), and
+    /// comes back once its prompt is recorded.
     fn user_prompt(
         &mut self,
-        session: &mut Held<'_>,
-        actions: &Actions<E>,
-        prompt: &str,
-        attached: &[Attachment],
-        spending: &mut Spending,
+        session: &mut Held<'_, E>,
+        (prompt, attached): (&str, &[Attachment]),
         options: &PrintOptions,
         started: Instant,
-    ) -> Result<Outgoing, ExitCode> {
+        ready: &mut Ready<'_, E>,
+    ) -> Result<Pending, ExitCode> {
         let output = options.output;
         let first = self.prepare.is_some();
         if let Some(prepare) = self.prepare.take() {
             prepare();
         }
-        let places = actions.places();
+        let (root, mode) = {
+            let actions = self.actions();
+            (
+                actions.places().root().map(Path::to_path_buf),
+                actions.mode(),
+            )
+        };
         let mut notes = Vec::new();
-        if let (Some(cwd), Some(data)) = (places.root(), profile::data_dir()) {
-            let transcript = session
-                .recorder
-                .transcript_path()
-                .unwrap_or_else(|| journal::path(&data, cwd, &session.id));
-            let mut run = |hook| {
-                let input = Input {
-                    session_id: &session.id,
-                    transcript_path: &transcript,
-                    cwd,
-                    profile: &data,
-                    hook,
-                };
-                let mut report =
-                    records::hook(output, options.include_hook_events, &session.id, hook);
-                hooks::check(
-                    self.session.hooks.as_mut(),
-                    &input,
-                    &self.interrupt,
-                    &mut report,
-                )
-                .map_err(|reason| blocked(reason, prompt, output, &session.id, started))
-            };
+        if let (Some(cwd), Some(data)) = (root.as_deref(), profile::data_dir()) {
+            if self.tool_context.is_none() {
+                let transcript = (session.recorder().transcript_path())
+                    .unwrap_or_else(|| journal::path(&data, cwd, &session.id));
+                let commands =
+                    std::mem::replace(&mut self.session.hooks, Box::new(Commands::default()));
+                self.tool_context = Some(ToolContext {
+                    hooks: SessionHooks::new(commands, data, cwd.to_owned(), &session.id),
+                    transcript,
+                    prompt_id: String::new(),
+                    effort: options.limits.effort.clone(),
+                    written: records::Hooks::new(
+                        output,
+                        options.include_hook_events,
+                        &session.id,
+                        self.session.chat.credential_mask().clone(),
+                    ),
+                });
+            }
+            let ToolContext {
+                hooks,
+                transcript,
+                prompt_id: last,
+                written,
+                ..
+            } = self
+                .tool_context
+                .as_mut()
+                .expect("the hooks of print mode's Turns");
+            let blocked = |reason| blocked(reason, prompt, output, &session.id, started);
             // Even --continue opens a fresh Session when there is none to reopen.
             if first && session.reopened.id.is_none() {
-                notes.extend(run(Hook::SessionStart)?);
+                let started = hooks.session_start_with(
+                    transcript.clone(),
+                    Hook::SessionStart,
+                    &self.interrupt,
+                    &mut |progress| written.write(&progress),
+                );
+                if let Some(reason) = started.blocked {
+                    return Err(blocked(reason));
+                }
             }
             let prompt_id = uuid_v4();
-            notes.extend(run(Hook::UserPromptSubmit {
-                prompt_id: &prompt_id,
-                mode: actions.mode(),
-                prompt,
-            })?);
-            self.tool_context = Some(ToolContext {
-                session: session.id.clone(),
-                prompt_id,
-                transcript,
-                cwd: cwd.to_owned(),
-                profile: data,
-                effort: options
-                    .limits
-                    .effort
-                    .clone()
-                    .unwrap_or_else(|| "medium".into()),
-                output,
-                include: options.include_hook_events,
-                mask: self.session.chat.credential_mask().clone(),
-            });
+            let submitted = hooks.prompt_submit(
+                transcript.clone(),
+                &prompt_id,
+                (prompt, mode),
+                &self.interrupt,
+                &mut |progress| written.write(&progress),
+            );
+            notes = submitted.outcome.map_err(blocked)?;
+            *last = prompt_id;
         }
         if self.interrupt.is_set() {
             return Err(cli::answer(EXECUTION_ERROR));
         }
-        let settings = crate::adapters::output::settings::auto_compact(places.root());
+        let settings = crate::adapters::output::settings::auto_compact(root.as_deref());
         if let Some(summary) = self.session.chat.automatic_compaction(
             &settings,
             &Message::User(prompt.to_owned()),
             attached,
         ) {
-            let path = session.recorder.transcript_path();
+            let path = session.recorder().transcript_path();
             if let Ok(reply) = summary.run(&mut |_| {}, &self.interrupt) {
-                let exhausted = spending
-                    .charge(summary.recipient(), &reply.model, &reply.usage)
+                // The Session's running total counts the compaction, as a Turn's request.
+                let exhausted = session
+                    .turns
+                    .charge(
+                        summary.recipient(),
+                        &reply.model,
+                        &reply.usage,
+                        session.budget,
+                    )
                     .map_err(|error| cli::refuse(&failure::reason(&error), 1))?;
                 self.preparation_usage = reply.usage.clone();
                 if let Some(limit) = exhausted {
@@ -219,7 +272,7 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
                     &summary.request.messages,
                 ) {
                     session
-                        .recorder
+                        .recorder()
                         .message_with(
                             &Message::Summary(text.clone()),
                             MessageDetail::AutomaticCompaction,
@@ -238,11 +291,7 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
         let outgoing = self
             .submit(prompt, attached.to_vec())
             .map_err(|denied| refused(&denied, output))?;
-        record_prompt(session, attached, prompt, &outgoing)?;
-        for message in notes {
-            session.recorder.message(&message).map_err(record_failure)?;
-        }
-        Ok(outgoing)
+        self.start_turn(session, outgoing, (prompt, true), attached.to_vec(), ready)
     }
 
     /// Submits `prompt` through the chat's dispatch check, which starts its Turn and builds the
@@ -257,540 +306,148 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
         self.session.chat.submit_with(prompt, &mentioned)
     }
 
-    /// Both output paths use the same tool loop. A round ends with a reply, regardless of
-    /// retries or a fallback before that reply. The next send happens only after the journal
-    /// has recorded all of the round's tool results (fixtures/print/max-turns.json). With
-    /// `ended`, the ends of background commands that came while a request was out are taken up
-    /// before each of its events and given to it. With `stop`, the Stop hooks run after a reply
-    /// that leaves no tool call to run, and a block sends one more request with their reminder.
-    /// Each call is one Turn, whose start and end go to the debug log.
-    #[allow(clippy::too_many_arguments)]
-    fn send(
+    /// Submits the Turn of the checked request `outgoing` through the Session's handle, as the
+    /// prompt `prompt` after the files its mentions `attached`: a user's prompt, whose prompt
+    /// hooks ran (`user`), runs the Stop hooks; a notification's runs neither. The Turn runs with
+    /// the Session's Actions and the hooks of the last prompt, the budget, the turn limit and the
+    /// fallback Model, names print mode's Model as each request's destination, and stops by the
+    /// run's interrupt. A Session that cannot record the prompt fails the run before anything is
+    /// sent.
+    fn start_turn(
         &mut self,
+        session: &mut Held<'_, E>,
         outgoing: Outgoing,
-        spending: &mut Spending,
-        actions: &mut Actions<E>,
-        recorder: &mut Recorder,
-        event: &mut dyn FnMut(Event),
-        observe: &mut dyn FnMut(Step<'_>, hooks::Meta),
-        ended: Option<&mut dyn FnMut(&Notification)>,
-        stop: bool,
-    ) -> Result<Printed, TurnError> {
-        let turn = debug::turn_start();
-        let outcome = self.send_turn(
-            outgoing, spending, actions, recorder, event, observe, ended, stop,
-        );
-        debug::turn_end(turn);
-        outcome
+        (prompt, user): (&str, bool),
+        attached: Vec<Attachment>,
+        ready: &mut Ready<'_, E>,
+    ) -> Result<Pending, ExitCode> {
+        // The Turn takes the Actions once print mode has written what goes before it.
+        let shared = self.session.actions.clone();
+        let actions = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let log = Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor)));
+        let hooks = (self.tool_context.as_ref()).map(|ctx| {
+            (ctx.hooks).turn(
+                ctx.transcript.clone(),
+                ctx.prompt_id.clone(),
+                ctx.effort.clone(),
+            )
+        });
+        let mode = actions.mode();
+        let submitted = session.turns.submit(driver::Turn {
+            options: driver::Options {
+                budget: session.budget,
+                max_turns: self.max_turns,
+                fallback: self.fallback.clone(),
+                destination: Some(self.model.clone()),
+            },
+            outgoing,
+            prompt: user.then(|| prompt.to_owned()),
+            prompt_hooks_ran: user,
+            interrupt: Some(self.interrupt.clone()),
+            recorded: Message::User(prompt.to_owned()),
+            mode,
+            attached,
+            actions: Some((self.session.actions.clone(), hooks)),
+            journal: Some(session.journal.recorder.clone()),
+            log: log.clone(),
+        });
+        if let Err(PromptFailure::Journal(why) | PromptFailure::Blocked(why)) =
+            session.turns.recorded()
+        {
+            return Err(record_failure(why));
+        }
+        ready(&actions);
+        Ok(Pending {
+            events: submitted.events,
+            log,
+        })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn send_turn(
+    /// Reads the events of the submitted Turn `pending` on this thread until its end, and gives
+    /// the Turn as print mode answers it. A refused account, what the hooks report, a Stop hook's
+    /// feedback and its cap's warning are written here, for every output format as each writes
+    /// them; `event` gets the rest. The Turn's usage counts the compaction before its prompt. A
+    /// Turn that the run's interrupt stopped before it sent anything has no end, and ends
+    /// interrupted.
+    fn finish(
         &mut self,
-        mut outgoing: Outgoing,
-        spending: &mut Spending,
-        actions: &mut Actions<E>,
-        recorder: &mut Recorder,
-        event: &mut dyn FnMut(Event),
-        observe: &mut dyn FnMut(Step<'_>, hooks::Meta),
-        mut ended: Option<&mut dyn FnMut(&Notification)>,
-        stop: bool,
+        pending: Pending,
+        event: &mut dyn FnMut(driver::Event),
     ) -> Result<Printed, TurnError> {
-        let mut messages = std::mem::take(&mut outgoing.request.messages);
-        let prompted = messages.len();
-        let compact_settings =
-            crate::adapters::output::settings::auto_compact(actions.places().root());
-        let transcript_path = recorder.transcript_path();
-        let mut fallback = self.fallback.as_deref();
-        let mut rounds = 0;
-        let mut context_anchor = outgoing.context_anchor;
-        let mut skill_bodies = 0;
-        let mut partial: Option<Reply> = None;
-        let mut reached = None;
-        let bounded = self.max_turns.is_some() || spending.limit.is_some();
-        let reminders = outgoing.request.context.reminders.len();
-        let mut helper_error: Option<String> = None;
-        let mut isolated_usage = std::mem::take(&mut self.preparation_usage);
-        let mut apart_usage = Usage::default();
-        // A Stop hook that blocks keeps the Turn going: the loop runs again over the history,
-        // the Turn's messages and the hooks' reminder
-        // (fixtures/extensions/stop-hook-print.json).
-        let cap = super::stop_block_cap();
-        let mut total: Option<Reply> = None;
-        let mut denied = Vec::new();
-        let mut blocked = hooks::StopBlocks::default();
-        let outcome = loop {
-            let previous = rounds;
-            let outcome = run_with_hooks(
-                actions,
-                &messages,
-                &mut |request| {
-                    let metered = spending.limit.is_some()
-                        && (self.key_source == "combo" || outgoing.recipient() != "opencode-free");
-                    let (wire, denials, ends, added, save_compaction) = match request {
-                        TurnRequest::Conversation(
-                            wire,
-                            denials,
-                            ends,
-                            counts,
-                            added,
-                            save_compaction,
-                        ) => {
-                            for text in counts {
-                                outgoing.count_mcp_result(text, &self.interrupt);
-                            }
-                            (wire, denials, ends, added, save_compaction)
-                        }
-                        TurnRequest::Isolated(request, agent, apart) => {
-                            // A sub-agent launched in the background spends for the run, not for
-                            // the Turn that launched it
-                            // (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the
-                            // plugin's agent: 24 input tokens in the Turn's usage, 48 in the run's).
-                            let spent = match apart {
-                                true => &mut apart_usage,
-                                false => &mut isolated_usage,
-                            };
-                            if let Some(error) = &helper_error {
-                                return Err(TurnError::Invalid(error.clone()));
-                            }
-                            let reply = outgoing.isolated(
-                                request,
-                                agent,
-                                &mut |part| {
-                                    if metered && matches!(part, Event::FollowUp(_)) {
-                                        helper_error = Some(UNMETERED_FOLLOW_UP.into());
-                                        self.interrupt.set();
-                                    }
-                                },
-                                &self.interrupt,
-                            );
-                            let reply = match reply {
-                                Ok(reply) => reply,
-                                Err(TurnError::Interrupted) => return Err(TurnError::Interrupted),
-                                Err(error) => {
-                                    if let TurnError::Dropped { usage, .. }
-                                    | TurnError::StreamStopped {
-                                        partial: Some(usage),
-                                        ..
-                                    } = &error
-                                    {
-                                        *spent = std::mem::take(spent) + usage.as_ref().clone();
-                                    }
-                                    return Err(TurnError::Failed(
-                                        failure::reason(&error).into_owned(),
-                                    ));
-                                }
-                            };
-                            *spent = std::mem::take(spent) + reply.usage.clone();
-                            let responder = self.session.chat.combo_model();
-                            let provider = responder
-                                .as_ref()
-                                .map_or(self.model.provider.as_str(), |m| &m.provider);
-                            let error = match spending.charge(provider, &reply.model, &reply.usage)
-                            {
-                                Ok(None) => return Ok(reply),
-                                Ok(Some(limit)) => format!("Error: Exceeded USD budget ({limit})"),
-                                Err(error) => failure::reason(&error).into_owned(),
-                            };
-                            helper_error = Some(error.clone());
-                            return Err(TurnError::Invalid(error));
-                        }
-                        TurnRequest::WebFetch(request) => {
-                            let helper = outgoing.helper(request).ok_or_else(|| {
-                                TurnError::Invalid("No active Model for the web tool.".into())
-                            })?;
-                            if let Some(error) = &helper_error {
-                                return Err(TurnError::Invalid(error.to_owned()));
-                            }
-                            if spending.limit.is_some()
-                                && spending
-                                    .cost(helper.recipient(), &helper.model, &Usage::default())
-                                    .is_none()
-                            {
-                                return Err(TurnError::Invalid(pricing::UNPRICED_HELPER.into()));
-                            }
-                            let reply = helper.send(&self.interrupt)?;
-                            match spending.charge(helper.recipient(), &reply.model, &reply.usage) {
-                                Ok(Some(limit)) => {
-                                    helper_error =
-                                        Some(format!("Error: Exceeded USD budget ({limit})"))
-                                }
-                                Ok(None) => {}
-                                Err(TurnError::Invalid(error)) => helper_error = Some(error),
-                                Err(error) => return Err(error),
-                            }
-                            return Ok(reply);
-                        }
-                    };
-                    if let Some(error) = helper_error.take() {
-                        reached = partial.take().map(|mut reply| {
-                            reply.content.clear();
-                            (
-                                reply,
-                                messages[prompted..]
-                                    .iter()
-                                    .chain(added)
-                                    .cloned()
-                                    .collect::<Vec<_>>(),
-                                denials.to_vec(),
-                                End::Budget(spending.limit.expect("budget failure")),
-                            )
-                        });
-                        return Err(TurnError::Invalid(error));
-                    }
-                    if self.max_turns == Some(rounds) {
-                        // The tool loop has appended its completed exchanges to the original
-                        // messages. Keep those exchanges in the Session even though sending stops.
-                        reached = partial.take().map(|reply| {
-                            (
-                                reply,
-                                messages[prompted..].iter().chain(added).cloned().collect(),
-                                denials.to_vec(),
-                                End::MaxTurns(rounds),
-                            )
-                        });
-                        return Err(TurnError::Invalid(format!(
-                            "Error: Reached max turns ({rounds})"
-                        )));
-                    }
-                    if let Some(reminder) = spending.reminder() {
-                        let context = std::sync::Arc::make_mut(&mut outgoing.request.context);
-                        context.reminders.truncate(reminders);
-                        context.reminders.push(reminder);
-                    }
-                    let mut compacted_wire = None;
-                    let mut boundary = None;
-                    if rounds > 0 {
-                        if let Some((summary, reply)) = outgoing.round_compaction(
-                            &compact_settings,
-                            wire,
-                            context_anchor,
-                            transcript_path.as_deref(),
-                            &self.interrupt,
-                        ) {
-                            let exhausted = spending.charge(
-                                outgoing.recipient(),
-                                &reply.model,
-                                &reply.usage,
-                            )?;
-                            isolated_usage = std::mem::take(&mut isolated_usage) + reply.usage;
-                            if let Some(limit) = exhausted {
-                                reached = partial.take().map(|mut previous| {
-                                    previous.content.clear();
-                                    (
-                                        previous,
-                                        messages[prompted..].iter().chain(added).cloned().collect(),
-                                        denials.to_vec(),
-                                        End::Budget(limit),
-                                    )
-                                });
-                                return Err(TurnError::Invalid(format!(
-                                    "Error: Exceeded USD budget ({limit})"
-                                )));
-                            }
-                            if let Some(summary) = summary {
-                                save_compaction(summary.clone())?;
-                                outgoing.reset_after_compaction();
-                                let mut next = wire.to_vec();
-                                crate::domain::journal::compact(&mut next, summary.clone());
-                                compacted_wire = Some(next);
-                                context_anchor = Default::default();
-                                boundary = Some(Message::Summary(summary));
-                            }
-                        }
-                    }
-                    let wire = compacted_wire.as_deref().unwrap_or(wire);
-                    // Native adapters announce an empty reply's follow-up before exposing
-                    // the first request's usage. Stop there if we cannot price that request.
-                    let mut unmetered = false;
-                    debug::log(
-                        Level::Debug,
-                        &format!(
-                            "[API REQUEST] dispatching to {} model={}",
-                            self.model.provider, self.model.id
-                        ),
-                    );
-                    let reply = dispatch(
-                        &mut outgoing,
-                        wire,
-                        fallback.take(),
-                        &mut |part| {
-                            if let Some(ended) = ended.as_mut() {
-                                for notification in ends() {
-                                    ended(&notification);
-                                }
-                            }
-                            if metered && matches!(part, Event::FollowUp(_)) {
-                                unmetered = true;
-                                self.interrupt.set();
-                            } else {
-                                event(part);
-                            }
-                        },
-                        &self.interrupt,
-                    );
-                    if unmetered {
-                        return Err(TurnError::Invalid(UNMETERED_FOLLOW_UP.into()));
-                    }
-                    let reply = reply?;
-                    if !reply.content.is_empty() {
-                        context_anchor.observe(reply.usage.context());
-                    }
-                    rounds += 1;
-                    let responder = self.session.chat.combo_model();
-                    let provider = responder
-                        .as_ref()
-                        .map_or(self.model.provider.as_str(), |m| &m.provider);
-                    if let Some(limit) = spending.charge(provider, &reply.model, &reply.usage)? {
-                        // Preserve the assistant blocks, but never run or record a tool result
-                        // for an exhausted round (fixtures/print/max-budget-usd.json).
-                        let reply = match partial.take() {
-                            Some(previous) => previous.followed_by(reply),
-                            None => reply,
-                        };
-                        let message = format!("Error: Exceeded USD budget ({limit})");
-                        reached = Some((
-                            reply,
-                            messages[prompted..]
-                                .iter()
-                                .chain(added)
-                                .cloned()
-                                .chain(boundary)
-                                .collect(),
-                            denials.to_vec(),
-                            End::Budget(limit),
-                        ));
-                        return Err(TurnError::Invalid(message));
-                    }
-                    // run_turn returns no partial result on a refused send. Retain the usage
-                    // and timing of preceding tool replies only when a limit can stop the loop.
-                    if bounded && reply.stop_reason.as_deref() == Some("tool_use") {
-                        partial = Some(match partial.take() {
-                            Some(previous) => previous.followed_by(reply.clone()),
-                            None => reply.clone(),
-                        });
-                    }
-                    Ok(reply)
-                },
-                &mut |_, _| Answer::Unanswerable,
-                observe,
-                &Cancel::with_interrupt(self.interrupt.clone()),
-                &mut |message, detail| match detail {
-                    Some(RecordDetail::Message(detail)) => recorder.message_with(message, detail),
-                    Some(RecordDetail::Tool(detail)) => {
-                        if matches!(detail, ToolRecord::Body(_)) {
-                            skill_bodies += 1;
-                        }
-                        recorder.tool(message, detail)
-                    }
-                    Some(RecordDetail::Exit(path, mode)) => {
-                        recorder.exited_plan(message, path, mode)
-                    }
-                    _ => recorder.message(message),
-                },
-                &mut |call, mode, child| {
-                    let ctx = self.tool_context.as_ref()?;
-                    let hook = Hook::PreToolUse {
-                        call,
-                        mode,
-                        prompt_id: &ctx.prompt_id,
-                        effort: &ctx.effort,
-                        child,
-                    };
-                    let input = Input {
-                        session_id: &ctx.session,
-                        transcript_path: &ctx.transcript,
-                        cwd: &ctx.cwd,
-                        profile: &ctx.profile,
-                        hook,
-                    };
-                    let mut report = records::hook(ctx.output, ctx.include, &ctx.session, hook);
-                    let mut hooks = (self.session.hooks)
-                        .run(&input, &self.interrupt, &mut report)
-                        .ok()?
-                        .verdict?;
-                    if hooks.after.is_some() {
-                        hooks.post_progress = Some(Box::new(records::post_tool(ctx, call)));
-                    }
-                    Some(hooks)
-                },
-            );
-            let turn = match outcome {
-                Ok(turn) => turn,
-                Err(error) => break Err(error),
+        let preparation = std::mem::take(&mut self.preparation_usage);
+        let ended = loop {
+            let Ok(next) = pending.events.recv() else {
+                break None;
             };
-            messages.extend(turn.messages);
-            denied.extend(turn.denials);
-            let reply = match total.take() {
-                Some(earlier) => earlier.followed_by(turn.reply),
-                None => turn.reply,
-            };
-            if turn.stopped {
-                break Ok((reply, End::Interrupted));
-            }
-            let blocks = match &self.tool_context {
-                Some(ctx) if stop => {
-                    // No request is out now: a command that ended since the last one is
-                    // taken up here, so the hooks are told only of what still runs.
-                    for notification in actions.ended_now() {
-                        if let Some(ended) = ended.as_mut() {
-                            ended(&notification);
-                        }
+            match next {
+                driver::Event::End {
+                    result,
+                    spent,
+                    model,
+                    ..
+                } => break Some((result, spent, model)),
+                driver::Event::Delta(Delta::AccountRefused(line)) => cli::report(line),
+                driver::Event::Hook(progress) => {
+                    if let Some(ctx) = &mut self.tool_context {
+                        ctx.written.write(&progress);
                     }
-                    let background: Vec<_> = actions.shells().cloned().collect();
-                    let hook = Hook::Stop {
-                        prompt_id: &ctx.prompt_id,
-                        mode: actions.mode(),
-                        effort: &ctx.effort,
-                        active: blocked.active(),
-                        reply: &reply.text,
-                        background: &background,
-                    };
-                    let input = Input {
-                        session_id: &ctx.session,
-                        transcript_path: &ctx.transcript,
-                        cwd: &ctx.cwd,
-                        profile: &ctx.profile,
-                        hook,
-                    };
-                    let mut report = records::hook(ctx.output, ctx.include, &ctx.session, hook);
-                    let blocks = (self.session.hooks)
-                        .run(&input, &self.interrupt, &mut report)
-                        .map_or_else(|_| Vec::new(), |responses| responses.blocks);
-                    for block in &blocks {
-                        records::synthetic(ctx.output, &ctx.session, &hooks::stop_feedback(block));
-                    }
-                    blocks
                 }
-                _ => Vec::new(),
-            };
-            if blocks.is_empty() {
-                break Ok((reply, End::Completed(skill_bodies)));
-            }
-            let reminder = hooks::stop_reminder(&blocks);
-            if let Err(why) = recorder.message(&reminder) {
-                break Err(TurnError::Failed(format!(
-                    "the Session could not be recorded: {why}"
-                )));
-            }
-            messages.push(reminder);
-            if self.max_turns == Some(rounds) {
-                break Ok((reply, End::MaxTurns(rounds)));
-            }
-            if let Some(warning) = blocked.blocked(rounds > previous + 1, cap) {
-                if let Some(ctx) = &self.tool_context {
-                    records::warning(ctx.output, &ctx.session, &warning);
+                driver::Event::StopBlock(feedback) => {
+                    if let Some(ctx) = &self.tool_context {
+                        ctx.written.synthetic(&feedback);
+                    }
                 }
-                break Ok((reply, End::Completed(skill_bodies)));
+                driver::Event::StopCapped(warning) => {
+                    if let Some(ctx) = &self.tool_context {
+                        ctx.written.warning(&warning);
+                    }
+                }
+                // Print mode asks nobody.
+                driver::Event::Ask(_, _, reply)
+                | driver::Event::Collect(_, reply)
+                | driver::Event::Plan(_, reply) => {
+                    let _ = reply.send(Answer::Unanswerable);
+                }
+                driver::Event::TakePrompts(reply) => {
+                    let _ = reply.send(Ok(Vec::new()));
+                }
+                other => event(other),
             }
-            if bounded {
-                partial = Some(reply.clone());
-            }
-            total = Some(reply);
+        };
+        let stats = self.actions().agents.stats.clone();
+        let Some((result, spent, model)) = ended else {
+            // Only a Turn that panicked on the owner thread ends otherwise without its end event.
+            assert!(self.interrupt.is_set(), "the Turn ended without its end");
+            self.session.chat.fail();
+            return Err(TurnError::Interrupted);
         };
         if let Some(model) = self.session.chat.combo_model() {
             self.model = model;
         } else {
-            self.model.id = outgoing.request.model;
+            self.model.id = model.id;
         }
-        let stats = actions.agents.stats.clone();
-        match outcome {
-            Ok((mut reply, end)) => {
-                self.session.chat.finish_with(messages.split_off(prompted));
-                self.session.chat.remember_context(context_anchor);
-                reply.usage = isolated_usage + reply.usage;
-                // A budget that ran out in a sub-agent launched in the background ends the run
-                // as one that ran out in the Turn does.
-                let exhausted = spending.limit.filter(|limit| {
-                    helper_error == Some(format!("Error: Exceeded USD budget ({limit})"))
-                });
+        match result {
+            Ok(turn) => {
+                let turn = turn.expect("print mode's Turns run with its Actions");
+                let context = pending.log.lock().unwrap_or_else(PoisonError::into_inner);
+                self.session.chat.finish_with(turn.messages);
+                self.session.chat.remember_context(context.context_anchor);
+                let mut reply = turn.reply;
+                reply.usage = preparation + spent.isolated + reply.usage;
                 Ok(Printed {
                     stats,
                     reply,
-                    apart: apart_usage,
-                    denials: denied,
-                    end: match exhausted {
-                        Some(limit) if !matches!(end, End::Interrupted) => End::Budget(limit),
-                        _ => end,
-                    },
+                    apart: spent.apart,
+                    denials: turn.denials,
+                    end: End::from(spent.ending),
                 })
             }
             Err(error) => {
-                let Some((mut reply, mut added, denials, end)) = reached else {
-                    self.session.chat.fail();
-                    return Err(error);
-                };
-                if matches!(end, End::Budget(_)) && !reply.content.is_empty() {
-                    let blocks = Message::AssistantBlocks(reply.content.clone());
-                    if let Err(why) =
-                        recorder.message_with(&blocks, MessageDetail::Reply(reply.usage.context()))
-                    {
-                        self.session.chat.fail();
-                        return Err(TurnError::Failed(format!(
-                            "the Session could not be recorded: {why}"
-                        )));
-                    }
-                    added.push(blocks);
-                }
-                self.session.chat.finish_with(added);
-                self.session.chat.remember_context(context_anchor);
-                reply.usage = isolated_usage + reply.usage;
-                denied.extend(denials);
-                Ok(Printed {
-                    stats,
-                    reply,
-                    apart: apart_usage,
-                    denials: denied,
-                    end,
-                })
+                self.session.chat.fail();
+                Err(error)
             }
         }
     }
-}
-
-/// Only the first request can change Models, and only before any response content (ADR 0034).
-/// The same Provider rebuilds the request with the same account and the resolved fallback ID.
-fn dispatch(
-    outgoing: &mut Outgoing,
-    messages: &[Message],
-    fallback: Option<&str>,
-    event: &mut dyn FnMut(Event),
-    interrupt: &Interrupt,
-) -> Result<Reply, TurnError> {
-    let mut notice = |delta| {
-        if let Delta::AccountRefused(line) = delta {
-            cli::report(line);
-        }
-    };
-    let Some(model) = fallback else {
-        return outgoing.continue_with(messages, &mut notice, event, interrupt);
-    };
-    let started = std::cell::Cell::new(false);
-    let result = outgoing.continue_with(
-        messages,
-        &mut |delta| {
-            // A refusal notice names an account the Combo passed over, not arrived content.
-            if !matches!(
-                delta,
-                Delta::Retry(_) | Delta::Resent | Delta::AccountRefused(_)
-            ) {
-                started.set(true);
-            }
-            notice(delta);
-        },
-        &mut |e| {
-            if !matches!(e, Event::Retry(_)) {
-                started.set(true);
-            }
-            event(e)
-        },
-        interrupt,
-    );
-    if !started.get() && !interrupt.is_set() && matches!(result, Err(TurnError::Overloaded(_))) {
-        model.clone_into(&mut outgoing.request.model);
-        return outgoing.continue_with(messages, &mut |_| {}, event, interrupt);
-    }
-    result
 }
 
 /// A Turn as print mode answers it: the reply with the usage of the Turn's own requests, those
@@ -818,6 +475,34 @@ enum End {
     Interrupted,
     MaxTurns(usize),
     Budget(Usd),
+}
+
+impl From<Ending> for End {
+    fn from(ending: Ending) -> End {
+        match ending {
+            Ending::Completed(skill_bodies) => End::Completed(skill_bodies as u64),
+            Ending::Interrupted => End::Interrupted,
+            Ending::MaxTurns(limit) => End::MaxTurns(limit),
+            Ending::Budget(limit) => End::Budget(limit),
+        }
+    }
+}
+
+/// What print mode reads of the Session's pricing for its results: what a usage of a Model costs,
+/// and the running total.
+trait Priced {
+    fn cost(&self, provider: &str, model: &str, usage: &Usage) -> Option<Usd>;
+    fn total(&self) -> Usd;
+}
+
+impl<E: Effects + Send + 'static> Priced for Handle<E> {
+    fn cost(&self, provider: &str, model: &str, usage: &Usage) -> Option<Usd> {
+        Handle::cost(self, provider, model, usage)
+    }
+
+    fn total(&self) -> Usd {
+        Handle::total(self)
+    }
 }
 
 const ADD_DIR_UNAVAILABLE: &str = "/add-dir isn't available in this environment.";
@@ -940,7 +625,7 @@ impl Launch {
 /// journal records the prompt before the request and the Turn as it runs. A
 /// reopened Session first writes what it owes, and its history comes before the prompt (ADR 0010,
 /// part 4).
-pub fn run<P: FnOnce(), E: Effects>(
+pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     launch: Launch,
     notices: &[String],
     configured: Result<Configured<P, E>, Unconfigured>,
@@ -972,8 +657,8 @@ pub fn run<P: FnOnce(), E: Effects>(
         temporary::create_directory();
         return ExitCode::SUCCESS;
     };
-    let mut spending = match spending(&options.limits, configured.as_ref().ok()) {
-        Ok(spending) => spending,
+    let prices = match pricing(&options.limits, configured.as_ref().ok()) {
+        Ok(prices) => prices,
         Err(reason) => return cli::refuse(reason, 1),
     };
     // /add-dir is the shell's: print mode answers it on stdout and sends nothing
@@ -1042,24 +727,28 @@ pub fn run<P: FnOnce(), E: Effects>(
         .session
         .bind_recorder(fresh, options.persist, recipient.as_deref(), &Disk)
         .expect("print mode's Session has a journal");
-    let mut session = Held::of(&journal);
+    // The Session's Turns run in the engine's Turn driver, which follows print mode's launch
+    // inputs and prices the Session's requests with the user's table.
+    let turns = Handle::new(TURNS);
+    turns.follow(driver::Inputs {
+        count_saved_results: run.session.count_saved_results,
+        record_prompt_mode: run.session.record_prompt_mode,
+        fail_sub_agent_calls: run.session.fail_sub_agent_calls,
+    });
+    turns.price_with(prices);
+    let mut session = Held::of(&journal, turns, options.limits.max_budget);
     if let Some(name) = &options.name {
-        session.recorder.name(name);
+        session.recorder().name(name);
     }
-    let shared = run.session.actions.clone();
-    let mut held = shared.lock().unwrap_or_else(PoisonError::into_inner);
-    let actions = &mut *held;
     let context = run.session.context.clone();
     if options.records {
         return answer_records(
             prompts,
             &mut session,
             run,
-            actions,
             &context,
             plugins,
             started,
-            spending,
             attach,
             &options,
         );
@@ -1068,66 +757,51 @@ pub fn run<P: FnOnce(), E: Effects>(
     run.session
         .chat
         .set_context(context.with_notices(&mentioned.notices));
-    let outgoing = match run.user_prompt(
-        &mut session,
-        actions,
-        prompt,
-        &mentioned.attached,
-        &mut spending,
-        &options,
-        started,
-    ) {
-        Ok(outgoing) => outgoing,
+    // Stream-json output writes system/init once the prompt is recorded, before the Turn runs.
+    let (model, id, key_source) = (run.model.clone(), session.id.clone(), run.key_source);
+    let mut written = None;
+    let mut init = |actions: &Actions<E>| {
+        if options.output == OutputFormat::StreamJson {
+            let records = Records::new(model.clone(), actions.mode(), id.clone(), plugins);
+            let mut records = records.holding();
+            records.init(actions, key_source);
+            written = Some(records);
+        }
+    };
+    let prompted = (prompt.as_str(), mentioned.attached.as_slice());
+    let pending = match run.user_prompt(&mut session, prompted, &options, started, &mut init) {
+        Ok(pending) => pending,
         Err(code) => return code,
     };
-    if options.output == OutputFormat::StreamJson {
-        let mut records = Records::new(
-            run.model.clone(),
-            actions.mode(),
-            session.id.clone(),
-            plugins,
-        )
-        .holding();
-        records.init(actions, run.key_source);
-        let outcome = records.turn(
-            &mut run,
-            outgoing,
-            &mut spending,
-            actions,
-            started,
-            &mut session.recorder,
-            None,
-        );
+    if let Some(mut records) = written {
+        let outcome = records.turn(&mut run, pending, &session, started, None);
         // The same wait as text and json output's, below; each notification Turn writes its
         // records as the first Turn does, after the end's own records
         // (fixtures/background/bg-start-1-print.json, stdoutSequence and resultRecords[1]).
         let mut stopped = Vec::new();
         let outcome = notification_turns(
-            (&mut run, &mut *actions, &mut session),
+            (&mut run, &mut session),
             options.output,
             outcome,
             |outcome| matches!(outcome, Ok(End::Completed(_))),
             Actions::running,
             &mut stopped,
-            &mut |(run, actions, session), outgoing, notification, _| {
-                records.ended(notification);
-                records.init(actions, run.key_source);
-                records.turn(
-                    run,
-                    outgoing,
-                    &mut spending,
-                    actions,
-                    Instant::now(),
-                    &mut session.recorder,
-                    Some(notification),
-                )
+            &mut |(run, session), outgoing, notification, _| {
+                let key_source = run.key_source;
+                let prompt = (notification.prompt.as_str(), false);
+                let mut init = |actions: &Actions<E>| {
+                    records.ended(notification);
+                    records.init(actions, key_source);
+                };
+                let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
+                Ok(records.turn(run, pending, session, Instant::now(), Some(notification)))
             },
         );
         for task in &stopped {
             records.stopped(task);
         }
         // A result still held when the wait ends, whatever ended it, is written now.
-        records.release(&spending, &actions.agents.stats);
+        records.release(&session.turns, &run.actions().agents.stats);
         return match outcome {
             Ok(Ok(_)) => ExitCode::SUCCESS,
             Ok(Err(code)) | Err(code) => code,
@@ -1139,22 +813,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         io::stdout().is_terminal(),
     );
     let mut notices = Notices::new(started);
-    let outcome = run.send(
-        outgoing,
-        &mut spending,
-        actions,
-        &mut session.recorder,
-        &mut |event| {
-            if let (true, Event::Retry(retrying)) = (console, event) {
-                if let Some(notice) = notices.notice(&retrying, Instant::now()) {
-                    cli::report(notice);
-                }
-            }
-        },
-        &mut |_, _| {},
-        None,
-        true,
-    );
+    let outcome = print_turn(&mut run, pending, (&mut notices, console));
     // A background command that ended while its Turn ran was announced within that Turn
     // (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). Print mode then waits for those still
     // running ([`notification_turns`]): each one's end sends its notification as the next prompt,
@@ -1167,26 +826,21 @@ pub fn run<P: FnOnce(), E: Effects>(
     let mut index = 0;
     let mut told = Told::Ended;
     let outcome = notification_turns(
-        (&mut run, &mut *actions, &mut session),
+        (&mut run, &mut session),
         options.output,
         outcome,
         |outcome| matches!(outcome, Ok(turn) if matches!(turn.end, End::Completed(_))),
         Actions::running,
         &mut Vec::new(),
-        &mut |(run, actions, session), outgoing, notification, previous| {
+        &mut |(run, session), outgoing, notification, previous| {
+            let prompt = (notification.prompt.as_str(), false);
+            let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut |_| {})?;
             if let Ok(turn) = &previous {
                 earlier = std::mem::take(&mut earlier) + turn.spent();
             }
             index += 1;
             told = notification.told;
-            print_turn(
-                run,
-                actions,
-                outgoing,
-                &mut spending,
-                (&mut notices, console),
-                session,
-            )
+            Ok(print_turn(run, pending, (&mut notices, console)))
         },
     );
     let outcome = match outcome {
@@ -1195,12 +849,13 @@ pub fn run<P: FnOnce(), E: Effects>(
     };
     match outcome {
         Ok(turn) => {
-            let cost = spending.cost(&run.model.provider, &turn.reply.model, &turn.spent());
+            let spent = turn.spent();
+            let cost = (session.turns).cost(&run.model.provider, &turn.reply.model, &spent);
             let text = match (options.output, turn.end) {
                 (OutputFormat::Json, _) if index > 0 => json_line(&notification_result(
                     &turn,
                     &run.model.provider,
-                    &spending,
+                    &session.turns,
                     started,
                     &session.id,
                     (index, &earlier, told),
@@ -1259,47 +914,33 @@ pub fn run<P: FnOnce(), E: Effects>(
     }
 }
 
-/// Runs a notification's Turn, the checked request `outgoing`, in print mode as the run's first
-/// Turn runs: nobody is asked about a call, `spending` is charged, the Session's `session`
-/// journal records the Turn as it runs, and a retry's wait is noticed on a console that
-/// `notices` tells. No Stop hook runs after it.
-fn print_turn<P: FnOnce(), E: Effects>(
+/// Reads a submitted Turn, `pending`, in text and json output: a retry's wait is noticed on a
+/// console that `notices` tells.
+fn print_turn<P: FnOnce(), E: Effects + Send + 'static>(
     run: &mut Configured<P, E>,
-    actions: &mut Actions<E>,
-    outgoing: Outgoing,
-    spending: &mut Spending,
+    pending: Pending,
     (notices, console): (&mut Notices, bool),
-    session: &mut Held<'_>,
 ) -> Result<Printed, TurnError> {
-    run.send(
-        outgoing,
-        spending,
-        actions,
-        &mut session.recorder,
-        &mut |event| {
-            if let (true, Event::Retry(retrying)) = (console, event) {
-                if let Some(notice) = notices.notice(&retrying, Instant::now()) {
-                    cli::report(notice);
-                }
+    run.finish(pending, &mut |event| {
+        if let (true, driver::Event::Part(Event::Retry(retrying))) = (console, event) {
+            if let Some(notice) = notices.notice(&retrying, Instant::now()) {
+                cli::report(notice);
             }
-        },
-        &mut |_, _| {},
-        None,
-        false,
-    )
+        }
+    })
 }
 
-/// What a notification Turn runs with: the configured Model, the Actions and the Session.
-type Running<'a, 'b, P, E> = (
-    &'a mut Configured<P, E>,
-    &'a mut Actions<E>,
-    &'a mut Held<'b>,
-);
+/// What a notification Turn runs with: the configured Model and the Session.
+type Running<'a, 'b, P, E> = (&'a mut Configured<P, E>, &'a mut Held<'b, E>);
 
 /// Runs a notification Turn with what it runs with, its checked request, the end that started it
-/// and the last Turn's outcome, and gives its own.
+/// and the last Turn's outcome, and gives its own, or the exit code of a prompt not recorded.
 type NotificationTurn<'a, P, E, T> =
-    dyn FnMut(Running<'_, '_, P, E>, Outgoing, &Notification, T) -> T + 'a;
+    dyn FnMut(Running<'_, '_, P, E>, Outgoing, &Notification, T) -> Result<T, ExitCode> + 'a;
+
+/// What print mode writes once a Turn's prompt is recorded and before the Turn runs, with the
+/// Actions the Turn takes next.
+type Ready<'a, E> = dyn FnMut(&Actions<E>) + 'a;
 
 fn background_ceiling(value: Option<&str>) -> Duration {
     Duration::from_millis(value.and_then(|v| v.trim().parse().ok()).unwrap_or(600_000))
@@ -1349,8 +990,8 @@ fn listed(description: &str) -> String {
 /// the wait goes on: while anything runs ([`Actions::running`]), or, between the Turns of
 /// stream-json input, only while a background sub-agent's end is still to be told
 /// ([`Actions::awaits_agent_turn`]).
-fn notification_turns<P: FnOnce(), E: Effects, T>(
-    (run, actions, session): Running<'_, '_, P, E>,
+fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
+    (run, session): Running<'_, '_, P, E>,
     output: OutputFormat,
     mut outcome: T,
     completed: impl Fn(&T) -> bool,
@@ -1360,7 +1001,9 @@ fn notification_turns<P: FnOnce(), E: Effects, T>(
 ) -> Result<T, ExitCode> {
     let interrupt = run.interrupt.clone();
     let ceiling = background_ceiling(env::var("RYUZI_PRINT_BG_WAIT_CEILING_MS").ok().as_deref());
-    while completed(&outcome) && awaited(actions) {
+    while completed(&outcome) && awaited(&run.actions()) {
+        // No Turn runs while print mode waits: the wait holds the Actions.
+        let mut actions = run.actions();
         let idle = Instant::now();
         let limited = !ceiling.is_zero() && actions.only_monitors_running();
         let expired = || limited && idle.elapsed() >= ceiling;
@@ -1380,16 +1023,11 @@ fn notification_turns<P: FnOnce(), E: Effects, T>(
             }
             break;
         };
+        drop(actions);
         let outgoing = run
             .submit(&notification.prompt, Vec::new())
             .map_err(|denied| refused(&denied, output))?;
-        record_prompt(session, &[], &notification.prompt, &outgoing)?;
-        outcome = turn(
-            (&mut *run, &mut *actions, &mut *session),
-            outgoing,
-            &notification,
-            outcome,
-        );
+        outcome = turn((&mut *run, &mut *session), outgoing, &notification, outcome)?;
     }
     Ok(outcome)
 }
@@ -1577,25 +1215,18 @@ fn failure_usage() -> String {
 /// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent; with
 /// stream-json input not measured). Background commands are not waited for here, as before.
 #[allow(clippy::too_many_arguments)]
-fn answer_records<P: FnOnce(), E: Effects>(
+fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
     prompts: Vec<String>,
-    session: &mut Held<'_>,
+    session: &mut Held<'_, E>,
     mut run: Configured<P, E>,
-    actions: &mut Actions<E>,
     context: &Context,
     plugins: &Inventory,
     started: Instant,
-    mut spending: Spending,
     attach: &Attach<'_>,
     options: &PrintOptions,
 ) -> ExitCode {
-    let mut records = Records::new(
-        run.model.clone(),
-        actions.mode(),
-        session.id.clone(),
-        plugins,
-    )
-    .holding();
+    let mode = run.actions().mode();
+    let mut records = Records::new(run.model.clone(), mode, session.id.clone(), plugins).holding();
     for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if index == 0 { started } else { Instant::now() };
         let mentioned = attach(&prompt);
@@ -1604,55 +1235,38 @@ fn answer_records<P: FnOnce(), E: Effects>(
                 .chat
                 .set_context(context.clone().with_notices(&mentioned.notices));
         }
-        let outgoing = match run.user_prompt(
-            session,
-            actions,
-            &prompt,
-            &mentioned.attached,
-            &mut spending,
-            options,
-            started,
-        ) {
-            Ok(outgoing) => outgoing,
+        let key_source = run.key_source;
+        let mut init = |actions: &Actions<E>| records.init(actions, key_source);
+        let prompted = (prompt.as_str(), mentioned.attached.as_slice());
+        let pending = match run.user_prompt(session, prompted, options, started, &mut init) {
+            Ok(pending) => pending,
             Err(code) => return code,
         };
-        records.init(actions, run.key_source);
-        let outcome = records.turn(
-            &mut run,
-            outgoing,
-            &mut spending,
-            actions,
-            started,
-            &mut session.recorder,
-            None,
-        );
+        let outcome = records.turn(&mut run, pending, session, started, None);
         let mut stopped = Vec::new();
         let outcome = notification_turns(
-            (&mut run, &mut *actions, &mut *session),
+            (&mut run, &mut *session),
             options.output,
             outcome,
             |outcome| matches!(outcome, Ok(End::Completed(_))),
             Actions::awaits_agent_turn,
             &mut stopped,
-            &mut |(run, actions, session), outgoing, notification, _| {
-                records.ended(notification);
-                records.init(actions, run.key_source);
-                records.turn(
-                    run,
-                    outgoing,
-                    &mut spending,
-                    actions,
-                    Instant::now(),
-                    &mut session.recorder,
-                    Some(notification),
-                )
+            &mut |(run, session), outgoing, notification, _| {
+                let key_source = run.key_source;
+                let prompt = (notification.prompt.as_str(), false);
+                let mut init = |actions: &Actions<E>| {
+                    records.ended(notification);
+                    records.init(actions, key_source);
+                };
+                let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
+                Ok(records.turn(run, pending, session, Instant::now(), Some(notification)))
             },
         );
         for task in &stopped {
             records.stopped(task);
         }
         // A result still held when the wait ends, whatever ended it, is written now.
-        records.release(&spending, &actions.agents.stats);
+        records.release(&session.turns, &run.actions().agents.stats);
         if let Ok(Err(code)) | Err(code) = outcome {
             return code;
         }
@@ -1660,13 +1274,13 @@ fn answer_records<P: FnOnce(), E: Effects>(
     ExitCode::SUCCESS
 }
 
-/// What the run spends, priced by the user's `modelPricing` table, which only the user's
-/// settings file holds, under the budget `options` gives; or the refusal of a budget that cannot
-/// price every Model the run can answer with.
-fn spending<P, E: Effects>(
+/// The user's `modelPricing` table, which only the user's settings file holds, after the
+/// engine's check that the budget `options` gives can price every Model the run can answer with;
+/// or the refusal of one that cannot.
+fn pricing<P, E: Effects>(
     options: &cli::TurnOptions,
     run: Option<&Configured<P, E>>,
-) -> Result<Spending, &'static str> {
+) -> Result<Value, &'static str> {
     let prices = crate::adapters::output::settings::model_pricing();
     if let Some(run) = run {
         pricing::check(
@@ -1678,7 +1292,7 @@ fn spending<P, E: Effects>(
             &options.combo_targets,
         )?;
     }
-    Ok(Spending::new(prices, options.max_budget))
+    Ok(prices)
 }
 
 /// Opens the Session `reopen` names in the current directory, or the line that refuses it.
@@ -1704,38 +1318,32 @@ fn writable_recipient<P, E: Effects>(run: &Configured<P, E>) -> Option<String> {
     })
 }
 
-/// The Session's journal as print mode holds it while it runs: its ID, what it reopened, and its
-/// Recorder, locked for the whole run.
-struct Held<'a> {
+/// The Session as print mode holds it while it runs: its ID, what it reopened, its journal, whose
+/// Recorder print mode and the Turn driver share, each taking it for one record at a time, the
+/// handle its Turns go through, and the budget they run under.
+struct Held<'a, E: Effects + Send + 'static> {
     id: String,
     reopened: &'a Reopened,
-    recorder: MutexGuard<'a, Recorder>,
+    journal: &'a Journal,
+    turns: Handle<E>,
+    budget: Option<Usd>,
 }
 
-impl<'a> Held<'a> {
-    fn of(journal: &'a Journal) -> Self {
+impl<'a, E: Effects + Send + 'static> Held<'a, E> {
+    fn of(journal: &'a Journal, turns: Handle<E>, budget: Option<Usd>) -> Self {
         Held {
             id: journal.id.clone(),
             reopened: &journal.reopened,
-            recorder: (journal.recorder.lock()).unwrap_or_else(PoisonError::into_inner),
+            journal,
+            turns,
+            budget,
         }
     }
-}
 
-/// Records a submitted prompt, after the files its mentions `attached` and with the Model its
-/// checked request `outgoing` goes to, before that request; a Session that cannot record it fails
-/// the run before anything is sent.
-fn record_prompt(
-    session: &mut Held<'_>,
-    attached: &[Attachment],
-    prompt: &str,
-    outgoing: &Outgoing,
-) -> Result<(), ExitCode> {
-    let prompt = Message::User(prompt.to_owned());
-    let recorded = session
-        .recorder
-        .prompt_message(attached, &prompt, &outgoing.model(), None);
-    recorded.map_err(record_failure)
+    /// The journal's Recorder, for one record.
+    fn recorder(&self) -> MutexGuard<'_, Recorder> {
+        (self.journal.recorder.lock()).unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 fn record_failure(why: String) -> ExitCode {
@@ -2046,19 +1654,19 @@ fn result(
 
 /// The result of a Turn a background command's notification started after `earlier` Turns of
 /// the run, their count and usage: its index among them, the run's whole usage by model priced
-/// as `spending` prices it, and its origin by what the notification `told`
+/// as the Session's `prices` price it, and its origin by what the notification `told`
 /// (fixtures/authorization/bash-process-control-print.json, the long sleeps).
 fn notification_result(
     turn: &Printed,
     provider: &str,
-    spending: &Spending,
+    prices: &dyn Priced,
     started: Instant,
     session: &str,
     (index, earlier, told): (usize, &Usage, Told),
 ) -> String {
     let reply = &turn.reply;
     let total = earlier.clone() + turn.spent();
-    let cost = spending.cost(provider, &reply.model, &total);
+    let cost = prices.cost(provider, &reply.model, &total);
     let result = Turn {
         stats: turn.stats.clone(),
         session,
@@ -2477,6 +2085,27 @@ mod tests {
             delay: Duration::from_millis(delay_ms),
             error,
         }
+    }
+
+    /// Sends `messages` on `outgoing` as the Turn driver sends print mode's first request, with
+    /// the `fallback` Model.
+    fn dispatch(
+        outgoing: &mut Outgoing,
+        messages: &[Message],
+        fallback: Option<&str>,
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let fallback = fallback.map(str::to_owned);
+        driver::dispatch(
+            outgoing,
+            messages,
+            fallback,
+            &mut |_| {},
+            event,
+            &mut |_| {},
+            interrupt,
+        )
     }
 
     fn answered(status: u16) -> TurnError {
