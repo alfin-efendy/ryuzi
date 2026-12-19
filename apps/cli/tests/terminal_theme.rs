@@ -3,7 +3,8 @@
 //! fixtures/terminal/theme-picker-120x40.json after Ryuzi's identity substitutions (seams S2 and
 //! S4): the rows and cell styles of the picker for each highlight, of the frame after Enter and
 //! after a relaunch with the saved theme, `auto` under COLORFGBG, Esc, and the settings and
-//! history files the profile keeps.
+//! history files the profile keeps; and the composer's rules in the Session colour /color sets,
+//! against fixtures/terminal/prompt-bar-colour-120x40.json.
 //!
 //! Custom themes and the syntax highlighting toggle are checked against
 //! fixtures/terminal/custom-themes-and-highlighting-120x40.json the same way: the new theme's
@@ -22,8 +23,8 @@ use std::fs;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    cell_styles, exit_by_ctrl_c_twice, header_row, keys, row, substitute, text, wait_for, Capture,
-    Probe, Step, PRODUCT, VERSION,
+    cell_styles, exit_by_ctrl_c_twice, header_row, keys, resize, row, substitute, text, wait_for,
+    Capture, Probe, Step, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -101,6 +102,26 @@ fn fixture_cells(shot: &Json, index: usize) -> Vec<String> {
 /// (the completion row's verb, the footer without the agents hint) is compared over its own
 /// cells, the completion row's text taking the style of the fixture's first text cell.
 fn assert_shot(screen: &Json, shot: &Json, skip: &[usize], context: &str) {
+    assert_shot_of(screen, shot, skip, context, |_| true);
+}
+
+/// As [`assert_shot`], comparing only the cell attributes `kept` keeps.
+fn assert_shot_of(
+    screen: &Json,
+    shot: &Json,
+    skip: &[usize],
+    context: &str,
+    kept: fn(&str) -> bool,
+) {
+    let only = |cells: Vec<String>| -> Vec<String> {
+        cells
+            .iter()
+            .map(|cell| {
+                let attributes: Vec<&str> = cell.split(',').filter(|attr| kept(attr)).collect();
+                attributes.join(",")
+            })
+            .collect()
+    };
     for index in 0..SIZE.1 {
         if skip.contains(&index) {
             continue;
@@ -113,8 +134,8 @@ fn assert_shot(screen: &Json, shot: &Json, skip: &[usize], context: &str) {
             same_row(&actual, &expected),
             "{context}: row {index}\n  actual: {actual:?}\nexpected: {expected:?}"
         );
-        let actual_cells = cell_styles(screen, index);
-        let mut cells = fixture_cells(shot, index);
+        let actual_cells = only(cell_styles(screen, index));
+        let mut cells = only(fixture_cells(shot, index));
         let width = actual.chars().count();
         if (1..=3).contains(&index) && width > 11 {
             // Row 1: the product name, a space and 'v' with the version (fixture columns 11 and
@@ -1129,4 +1150,663 @@ fn a_custom_theme_draws_the_frame_in_its_colours() {
         fs::read_to_string(probe.profile.join("settings.json")).unwrap(),
         case["settingsAfter"].str()
     );
+}
+
+/// The recording of the colour variables: fixtures/terminal/colour-levels-120x40.json.
+fn levels_fixture() -> Json {
+    common::fixture("terminal/colour-levels-120x40.json")
+}
+
+/// The launch `case` of the colour recording.
+fn colour_launch(fixture: &Json, case: &str) -> Json {
+    fixture["launches"]
+        .array()
+        .iter()
+        .find(|launch| launch["case"].str() == case)
+        .unwrap_or_else(|| panic!("no launch {case}"))
+        .clone()
+}
+
+/// The colour level each launch of the recording reached (AC2): 0 without colours, 2 in the
+/// 256-colour palette, 3 in true colours. No launch reached level 1 (16 colours).
+const LEVELS: [(&str, i64); 26] = [
+    ("a-nocolor", 0),
+    ("a-unset", 3),
+    ("b-fc0", 0),
+    ("b-fc1", 3),
+    ("b-fc2", 3),
+    ("b-fc3", 3),
+    ("b-fctrue", 3),
+    ("b-fcfalse", 0),
+    ("b-fcempty", 3),
+    ("b-fc2-alone", 3),
+    ("c-truecolor", 3),
+    ("c-24bit", 3),
+    ("c-truecolor-fc1", 3),
+    ("c-24bit-fc1", 3),
+    ("c-unset-fc1", 3),
+    ("d-vscode", 2),
+    ("d-vscode-alone", 2),
+    ("e-alacritty", 3),
+    ("e-kitty", 3),
+    ("e-alacritty-fc1", 3),
+    ("e-kitty-fc1", 3),
+    ("f-fc3", 3),
+    ("f-tmux", 2),
+    ("f-sty", 2),
+    ("f-tmux-truecolor", 3),
+    ("f-tmux-alone", 2),
+];
+
+/// Ryuzi's environment for a launch of the recording: the variables it sets, the comparator's
+/// own under Ryuzi's names (ADR 0004), and those it removes.
+fn colour_environment(launch: &Json) -> (Vec<(&'static str, String)>, Vec<String>) {
+    let Json::Object(set) = &launch["set"] else {
+        panic!("set")
+    };
+    let extra = set
+        .iter()
+        .map(|(name, value)| {
+            let name = match name.as_str() {
+                "CLAUDE_CODE_TMUX_TRUECOLOR" => "RYUZI_TMUX_TRUECOLOR",
+                "CLAUDE_CODE_FORCE_STRIKETHROUGH" => "RYUZI_FORCE_STRIKETHROUGH",
+                "FORCE_COLOR" => "FORCE_COLOR",
+                "COLORTERM" => "COLORTERM",
+                "TERM" => "TERM",
+                "TERM_PROGRAM" => "TERM_PROGRAM",
+                "TMUX" => "TMUX",
+                "STY" => "STY",
+                other => panic!("unexpected variable {other}"),
+            };
+            (name, value.str().to_owned())
+        })
+        .collect();
+    (extra, launch["unset"].strings())
+}
+
+/// The mock Provider of a colour launch: the recording's reply, a Write call, an Edit call on
+/// the written file and a last reply.
+fn colour_provider(probe: &Probe, ws: &std::path::Path, reply: &str) -> MockProvider {
+    let root = probe.dir("mock");
+    let note = common::json::quote(&ws.join("note.txt").display().to_string());
+    let write = format!(r#"{{"file_path":{note},"content":"alpha\nbeta\n"}}"#);
+    let edit = format!(r#"{{"file_path":{note},"old_string":"alpha","new_string":"gamma"}}"#);
+    let scripts = [
+        text_script("msg_colour_1", reply),
+        tool_use_script("msg_colour_2", "toolu_colour_w", "Write", &write),
+        tool_use_script("msg_colour_3", "toolu_colour_e", "Edit", &edit),
+        text_script("msg_colour_4", "STYLE_DONE"),
+    ];
+    let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
+    for (n, script) in scripts.iter().enumerate() {
+        let path = root.join(format!("colour-{n}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// Runs the recording's steps for `launch` (theme dark, Write and Edit allowed) and returns its
+/// final frame, without the effort notice the recording's frame no longer shows.
+fn colour_frame(fixture: &Json, launch: &Json) -> Json {
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    probe.write_settings(&fixture["userSettings"].to_text());
+    let mock = colour_provider(&probe, &ws, fixture["reply"].str());
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    steps.extend([
+        text("type-reply", "Show the styles."),
+        keys("send-reply", &["Enter"]),
+        wait_for("reply", "STYLE_REPLY_END"),
+        wait_for("reply-done", " · done "),
+        text("type-edit", "Edit the note."),
+        keys("send-edit", &["Enter"]),
+        wait_for("final", "STYLE_DONE"),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let (mut extra, unset) = colour_environment(launch);
+    extra.push(("ANTHROPIC_BASE_URL", mock.base_url()));
+    extra.push(("ANTHROPIC_MODEL", MODEL.to_owned()));
+    let unset: Vec<&str> = unset.iter().map(String::as_str).collect();
+    let capture = probe.launch_unsetting(
+        &["--allowedTools", "Write,Edit"],
+        &ws,
+        SIZE,
+        &steps,
+        (&extra, &unset),
+    );
+    assert_eq!(capture.exit_code(), 0);
+    common::shell::without_effort_notice(capture.screen("final"), "◐ medium · /effort")
+}
+
+/// Whether a cell attribute is a colour.
+fn is_colour(attribute: &str) -> bool {
+    attribute.starts_with("fg=") || attribute.starts_with("bg=")
+}
+
+/// AC2 for the launches of `group`: the level the test states, then the rows and the foreground
+/// and background colours of every cell of Ryuzi's frame against the recording's.
+fn colour_group(group: &str) {
+    let fixture = levels_fixture();
+    let launches: Vec<&Json> = fixture["launches"]
+        .array()
+        .iter()
+        .filter(|launch| launch["group"].str() == group)
+        .collect();
+    assert!(!launches.is_empty());
+    for launch in launches {
+        let case = launch["case"].str();
+        let level = LEVELS.iter().find(|(name, _)| *name == case).unwrap().1;
+        assert_eq!(launch["level"].integer(), level, "{case}: level");
+        let screen = colour_frame(&fixture, launch);
+        let shot = with_seconds(&launch["final"], &screen);
+        assert_shot_of(&screen, &shot, &[], case, is_colour);
+    }
+}
+
+/// The recording's `shot` with each completion row's seconds those of Ryuzi's row on `screen`:
+/// how long a Turn took is no colour.
+fn with_seconds(shot: &Json, screen: &Json) -> Json {
+    let mut shot = shot.clone();
+    let Json::Object(members) = &mut shot else {
+        return shot;
+    };
+    let Some((_, Json::Object(rows))) = members.iter_mut().find(|(name, _)| name == "rows") else {
+        return shot;
+    };
+    for (index, text) in rows.iter_mut() {
+        let Json::String(text) = text else { continue };
+        let Some(rest) = text.strip_prefix("✻ {verb} for ") else {
+            continue;
+        };
+        let actual = row(screen, index.parse().unwrap());
+        let seconds = actual
+            .split(" for ")
+            .nth(1)
+            .and_then(|rest| rest.split(' ').next());
+        if let (Some(seconds), Some((_, after))) = (seconds, rest.split_once(' ')) {
+            *text = format!("✻ {{verb}} for {seconds} {after}");
+        }
+    }
+    shot
+}
+
+/// (a) `NO_COLOR=1`, the harness's default, draws no colour but the diff rows' palette colours;
+/// without it, true colours.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn colour_levels_under_no_color() {
+    colour_group("a");
+}
+
+/// (b) `FORCE_COLOR` set to any value but `0` and `false`, the empty one included, overrides
+/// `NO_COLOR`; `0` and `false` draw no colour.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn force_color_overrides_no_color() {
+    colour_group("b");
+}
+
+/// (c) `COLORTERM` with and without `FORCE_COLOR=1`: true colours, as without it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn colorterm_keeps_true_colours() {
+    colour_group("c");
+}
+
+/// (d) `TERM_PROGRAM=vscode`, with `FORCE_COLOR=2` and without: the 256-colour palette.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vscode_draws_the_256_colour_palette() {
+    colour_group("d");
+}
+
+/// (e) `TERM` naming a true-colour terminal, with and without `FORCE_COLOR=1`: true colours, as
+/// without it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn terminal_names_keep_true_colours() {
+    colour_group("e");
+}
+
+/// (f) `TMUX` or `STY` draw the 256-colour palette, with `FORCE_COLOR=3` and without, unless
+/// `RYUZI_TMUX_TRUECOLOR` is set.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn tmux_and_screen_draw_the_256_colour_palette() {
+    colour_group("f");
+}
+
+/// AC2: the variables whose launches differ from the launch without them in no cell's colour
+/// are read and change nothing on the Windows pseudo console: `COLORTERM` and `TERM` (against
+/// the launch with `NO_COLOR` unset, or with `FORCE_COLOR=1`), `FORCE_COLOR` 1, 2, 3, `true`
+/// and empty under `NO_COLOR=1` and `FORCE_COLOR=2` alone (against `NO_COLOR` unset),
+/// `RYUZI_TMUX_TRUECOLOR` beside `TMUX` (against `FORCE_COLOR=3`), `STY` (against `TMUX`), and
+/// `FORCE_COLOR` beside `TERM_PROGRAM=vscode` and `TMUX` (against each alone).
+#[test]
+fn variables_that_change_no_colour_here() {
+    let fixture = levels_fixture();
+    let colours = |case: &str| -> Vec<Vec<String>> {
+        let shot = &colour_launch(&fixture, case)["final"];
+        (0..SIZE.1)
+            .map(|index| {
+                let mut cells: Vec<String> = fixture_cells(shot, index)
+                    .into_iter()
+                    .map(|cell| {
+                        let kept: Vec<&str> = cell.split(',').filter(|a| is_colour(a)).collect();
+                        kept.join(",")
+                    })
+                    .collect();
+                // A completion row's length follows how long the Turn took.
+                let completion = shot["rows"]
+                    .get(&index.to_string())
+                    .is_some_and(|text| text.str().starts_with("✻ "));
+                if completion {
+                    cells.truncate(3);
+                }
+                // The mark's cells keep what earlier frames painted on them.
+                if (1..=3).contains(&index) {
+                    cells.drain(..11);
+                }
+                cells
+            })
+            .collect()
+    };
+    for (case, without) in [
+        ("c-truecolor", "a-unset"),
+        ("c-24bit", "a-unset"),
+        ("e-alacritty", "a-unset"),
+        ("e-kitty", "a-unset"),
+        ("c-unset-fc1", "a-unset"),
+        ("c-truecolor-fc1", "c-unset-fc1"),
+        ("c-24bit-fc1", "c-unset-fc1"),
+        ("e-alacritty-fc1", "c-unset-fc1"),
+        ("e-kitty-fc1", "c-unset-fc1"),
+        ("b-fc1", "a-unset"),
+        ("b-fc2", "a-unset"),
+        ("b-fc3", "a-unset"),
+        ("b-fctrue", "a-unset"),
+        ("b-fcempty", "a-unset"),
+        ("b-fc2-alone", "a-unset"),
+        ("f-fc3", "a-unset"),
+        ("f-tmux-truecolor", "f-fc3"),
+        ("f-sty", "f-tmux"),
+        ("d-vscode", "d-vscode-alone"),
+        ("f-tmux", "f-tmux-alone"),
+        ("b-fc0", "a-nocolor"),
+        ("b-fcfalse", "a-nocolor"),
+    ] {
+        assert_eq!(colours(case), colours(without), "{case} against {without}");
+    }
+}
+
+/// AC3: with `WT_SESSION` unset, `~~struck text~~` is struck through under
+/// `RYUZI_FORCE_STRIKETHROUGH` and keeps its tildes, unstruck, under
+/// `TERM_PROGRAM=Apple_Terminal`, under `TERM=linux` and with none of them: the reply's row and
+/// the strike attribute of each of its cells are the recording's.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn strikethrough_follows_the_terminal() {
+    let fixture = levels_fixture();
+    let struck = |cells: Vec<String>| -> Vec<bool> {
+        cells
+            .iter()
+            .map(|cell| cell.split(',').any(|attr| attr == "strike"))
+            .collect()
+    };
+    for launch in fixture["launches"].array() {
+        if launch["group"].str() != "g" {
+            continue;
+        }
+        let case = launch["case"].str();
+        assert_eq!(launch["struck"].bool(), case == "g-force", "{case}: struck");
+        let shot = &launch["final"];
+        let index = (0..SIZE.1)
+            .find(|&index| {
+                shot["rows"]
+                    .get(&index.to_string())
+                    .is_some_and(|row| row.str().starts_with("  Some bold words"))
+            })
+            .unwrap();
+        let screen = colour_frame(&fixture, launch);
+        assert_eq!(
+            row(&screen, index),
+            shot["rows"][index.to_string().as_str()].str(),
+            "{case}: row {index}"
+        );
+        assert_eq!(
+            struck(cell_styles(&screen, index)),
+            struck(fixture_cells(shot, index)),
+            "{case}: strike on row {index}"
+        );
+    }
+}
+
+/// fixtures/terminal/prompt-bar-colour-120x40.json: /color and the composer's rules.
+fn colour_fixture() -> Json {
+    common::fixture("terminal/prompt-bar-colour-120x40.json")
+}
+
+/// The notice /color gives for `name`.
+fn colour_notice(name: &str) -> String {
+    match name {
+        "default" => "Session color reset to default".to_owned(),
+        _ => format!("Session color set to: {name}"),
+    }
+}
+
+/// Submit /color once the draft appears, then wait for its notice.
+fn colour(label: &str, argument: &str, notice: &str) -> Vec<Step> {
+    let line = match argument {
+        "" => "/color".to_owned(),
+        _ => format!("/color {argument}"),
+    };
+    vec![
+        text(&format!("type-{label}"), &line),
+        wait_for(&format!("typed-{label}"), &line),
+        keys(&format!("submit-{label}"), &["Enter"]),
+        wait_for(label, notice),
+    ]
+}
+
+/// The cells of the fixture's `row` in `shot`, at the shot's own width, as [`cell_styles`] gives
+/// Ryuzi's.
+fn shot_cells(shot: &Json, index: usize) -> Vec<String> {
+    let columns = shot["size"]["columns"].integer() as usize;
+    let text = shot["rows"]
+        .get(&index.to_string())
+        .map_or(String::new(), |text| {
+            text.str().replace("{ruleFullWidth}", &"─".repeat(columns))
+        });
+    let mut rows = vec!["\"\"".to_owned(); index];
+    rows.push(common::json::quote(&text));
+    let screen = Json::parse(&format!(
+        r#"{{"size": {{"columns": {columns}}}, "rows": [{}], "styles": {}}}"#,
+        rows.join(", "),
+        shot["styles"].to_text()
+    ));
+    cell_styles(&screen, index)
+}
+
+/// [`assert_shot`] for a frame with /color lines in the transcript. A command line's background
+/// is compared over its text only: the comparator ends it one cell after the text, Ryuzi
+/// fills the row, as for a prompt (the rows of the transcript's lines are not this ticket's).
+/// Skip the timed effort notice above the composer (row 35). In the recording it is still
+/// visible when the blue answer appears and gone by the later blue snapshot.
+fn assert_colour_shot(screen: &Json, shot: &Json, context: &str) {
+    let Json::Object(rows) = &shot["rows"] else {
+        panic!("rows")
+    };
+    let lines: Vec<usize> = rows
+        .iter()
+        .filter(|(_, text)| text.str().starts_with("❯ /"))
+        .map(|(index, _)| index.parse().unwrap())
+        .collect();
+    let mut skipped = lines.clone();
+    skipped.push(35);
+    assert_shot(screen, shot, &skipped, context);
+    for index in lines {
+        let text = shot["rows"][index.to_string().as_str()].str();
+        assert_eq!(row(screen, index), text, "{context}: row {index}");
+        let width = text.chars().count();
+        assert_eq!(
+            cell_styles(screen, index)[..width],
+            shot_cells(shot, index)[..width],
+            "{context}: styles of row {index}"
+        );
+    }
+}
+
+/// The composer's rules and the prompt row between them, which a width does not move from the
+/// bottom: their text and their cells' styles. After the resize the comparator's prompt row
+/// holds '❯' and a space where it drew U+00A0 before, which looks the same.
+fn assert_bar(screen: &Json, shot: &Json, context: &str) {
+    let rows = shot["size"]["rows"].integer() as usize;
+    let columns = shot["size"]["columns"].integer() as usize;
+    for index in rows - 4..=rows - 2 {
+        let expected = shot["rows"][index.to_string().as_str()]
+            .str()
+            .replace("{ruleFullWidth}", &"─".repeat(columns));
+        assert_eq!(
+            row(screen, index).replace('\u{a0}', " ").trim_end(),
+            expected.trim_end(),
+            "{context}: row {index}"
+        );
+        assert_eq!(
+            cell_styles(screen, index),
+            shot_cells(shot, index),
+            "{context}: styles of row {index}"
+        );
+    }
+}
+
+/// The record kinds the comparator's Session file and Ryuzi's share, in file order: each
+/// agent-color record that a /color wrote before its command (the comparator writes it again
+/// with its other metadata at moments that vary from run to run, which are left out), the
+/// /color command, and the prompts and replies.
+fn colour_records(records: &[Json]) -> Vec<String> {
+    let mut kinds = Vec::new();
+    for (at, record) in records.iter().enumerate() {
+        let kind = match record["type"].str() {
+            "agent-color" => {
+                let next = records.get(at + 1).map(Json::to_text);
+                if !next.is_some_and(|next| next.contains("/color")) {
+                    continue;
+                }
+                format!("agent-color {}", record["agentColor"].str())
+            }
+            "system" if record.get("subtype").map(Json::str) == Some("local_command") => {
+                // The comparator writes the command's name and its output as two records,
+                // Ryuzi one with the line.
+                let text = record.to_text();
+                if text.contains("local-command-stdout") {
+                    continue;
+                }
+                match record.get("line") {
+                    Some(line) => format!("command {}", line.str()),
+                    None => format!(
+                        "command /color {}",
+                        text.split("<command-args>")
+                            .nth(1)
+                            .and_then(|rest| rest.split("</command-args>").next())
+                            .unwrap()
+                    ),
+                }
+            }
+            "user" | "assistant" => {
+                let text = record.get("text").map_or_else(
+                    || record["message"]["content"].to_text(),
+                    |text| text.str().to_owned(),
+                );
+                match ["Say it.", "COLOR_REPLY_1", "COLOR_REPLY_2"]
+                    .into_iter()
+                    .find(|word| text.contains(word))
+                {
+                    Some(word) => format!("{} {word}", record["type"].str()),
+                    None => continue,
+                }
+            }
+            _ => continue,
+        };
+        kinds.push(kind);
+    }
+    kinds
+}
+
+/// The records of the profile's only Session file, and the file's name.
+fn session_file(probe: &Probe) -> (String, Vec<Json>) {
+    let mut files = Vec::new();
+    for project in fs::read_dir(probe.profile.join("projects")).unwrap() {
+        for entry in fs::read_dir(project.unwrap().path()).unwrap() {
+            let path = entry.unwrap().path();
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "jsonl")
+            {
+                files.push(path);
+            }
+        }
+    }
+    assert_eq!(files.len(), 1, "Session files: {files:?}");
+    let records = fs::read_to_string(&files[0])
+        .unwrap()
+        .lines()
+        .map(Json::parse)
+        .collect();
+    let stem = files[0].file_stem().unwrap().to_string_lossy().into_owned();
+    (stem, records)
+}
+
+/// R31 AC2: /color with each name of the list, then default: the transcript's line and notice
+/// and the composer's rules in the colour the recording shows, under the auto theme; at AS4 an
+/// agent-color record before each /color's command.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn color_names_set_the_prompt_bar_colour() {
+    let fixture = colour_fixture();
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    let mut steps = start();
+    for shot in fixture["colors"].array() {
+        let name = shot["step"].str();
+        steps.extend(colour(name, name, &colour_notice(name)));
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = launch(&probe, &ws, &steps, &[]);
+    assert_shot(capture.screen("start"), &fixture["start"], &[], "start");
+    for shot in fixture["colors"].array() {
+        let name = shot["step"].str();
+        assert_colour_shot(capture.screen(name), shot, name);
+    }
+    probe.assert_no_provider_request();
+    let (id, records) = session_file(&probe);
+    assert_eq!(
+        colour_records(&records),
+        colour_records(fixture["colorsSession"].array())
+    );
+    for record in records.iter().filter(|r| r["type"].str() == "agent-color") {
+        assert_eq!(record["sessionId"].str(), id);
+    }
+}
+
+/// R31 AC2: /color with no argument names one colour of the list and draws the rules in it; at
+/// 80x24 the rules keep the colour over the narrower width.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn color_without_a_name_and_at_80_columns() {
+    let fixture = colour_fixture();
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    let mut steps = start();
+    steps.extend(colour("noarg", "", "Session color set to: "));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = launch(&probe, &ws, &steps, &[]);
+    let screen = capture.screen("noarg");
+    let recorded = &fixture["noArgument"][0];
+    let notice = row(screen, 7);
+    let name = notice
+        .strip_prefix("  ⎿ \u{a0}Session color set to: ")
+        .unwrap_or_else(|| panic!("notice: {notice:?}"));
+    assert!(
+        ["red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"].contains(&name),
+        "{name}"
+    );
+    assert_eq!(row(screen, 6), recorded["rows"]["6"].str());
+    for index in [6, 7] {
+        assert_eq!(
+            cell_styles(screen, index)[..5],
+            shot_cells(recorded, index)[..5],
+            "styles of row {index}"
+        );
+    }
+    let rule = fixture["barByTheme"]["auto"][name].str();
+    for index in [36, 38] {
+        assert_eq!(cell_styles(screen, index), vec![rule.to_owned(); SIZE.0]);
+    }
+
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    let mut steps = start();
+    steps.extend(colour("blue", "blue", &colour_notice("blue")));
+    steps.push(resize("resize", 80, 24));
+    steps.push(wait_for("w80", &colour_notice("blue")));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = launch(&probe, &ws, &steps, &[]);
+    let [wide, narrow] = fixture["width"].array() else {
+        panic!("width")
+    };
+    assert_colour_shot(capture.screen("blue"), wide, "blue at 120x40");
+    assert_bar(capture.screen("w80"), narrow, "blue at 80x24");
+}
+
+/// R31 AC3: a colour set before a Turn is back after a relaunch with --continue, and the
+/// Session file carries the agent-color record the recording shows, at AS4 after each exit.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn continue_brings_the_colour_back() {
+    let fixture = colour_fixture();
+    let case = &fixture["continue"];
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    let root = probe.dir("mock");
+    let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
+    for n in 1..=2 {
+        let reply = root.join(format!("reply-{n}.sse"));
+        fs::write(
+            &reply,
+            text_script(&format!("msg_reply_{n}"), &format!("COLOR_REPLY_{n}")),
+        )
+        .unwrap();
+        args.extend(["--queue-events".to_owned(), reply.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let url = [("ANTHROPIC_BASE_URL", mock.base_url())];
+    let said = |label: &str, reply: &str| {
+        vec![
+            text(&format!("type-{label}"), "Say it."),
+            keys(&format!("send-{label}"), &["Enter"]),
+            wait_for(&format!("replied-{label}"), reply),
+            wait_for(label, " · done "),
+        ]
+    };
+    let mut steps = start();
+    steps.extend(colour("green", "green", &colour_notice("green")));
+    steps.extend(said("reply-1", "COLOR_REPLY_1"));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = launch(&probe, &ws, &steps, &url);
+    let shots = case["launch"].array();
+    assert_colour_shot(capture.screen("green"), &shots[0], "green");
+    assert_colour_shot(capture.screen("reply-1"), &shots[1], "reply-1");
+    let (id, records) = session_file(&probe);
+    assert_eq!(
+        colour_records(&records),
+        colour_records(case["sessionAfterLaunch"].array()),
+        "after the first launch"
+    );
+
+    let mut steps = start();
+    steps.extend(said("reply-2", "COLOR_REPLY_2"));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_coloured(
+        &["--continue"],
+        &ws,
+        SIZE,
+        &steps,
+        &[url[0].clone(), ("ANTHROPIC_MODEL", MODEL.to_owned())],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let shots = case["relaunch"]["shots"].array();
+    assert_colour_shot(capture.screen("start"), &shots[0], "relaunch start");
+    assert_colour_shot(capture.screen("reply-2"), &shots[1], "reply-2");
+    let (relaunched, records) = session_file(&probe);
+    assert_eq!(relaunched, id);
+    assert_eq!(
+        colour_records(&records),
+        colour_records(case["sessionAfterRelaunch"].array()),
+        "after the relaunch"
+    );
+    for record in records.iter().filter(|r| r["type"].str() == "agent-color") {
+        assert_eq!(record["sessionId"].str(), id);
+    }
 }

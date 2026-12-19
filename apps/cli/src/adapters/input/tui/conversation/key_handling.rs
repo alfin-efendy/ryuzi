@@ -26,6 +26,12 @@ impl Conversation {
                     self.panel = None;
                 }
             }
+            Some(Panel::Offer(offer)) => {
+                if let Some(answer) = offer.key(key) {
+                    self.panel = None;
+                    self.offer_answer = Some(answer);
+                }
+            }
             Some(Panel::Status {
                 panel,
                 first_frame,

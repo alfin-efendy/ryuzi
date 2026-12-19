@@ -4,6 +4,7 @@
 use std::io;
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::sync::{Arc, PoisonError};
+use std::time::Instant;
 
 use super::composer::{Composer, Paths};
 use super::conversation::{self, Conversation, Pin, Save, SaveRule};
@@ -14,7 +15,10 @@ use super::terminal::Console;
 use super::theme::{self, Theme};
 use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
-use super::{memory, permissions, quit, resume, terminal, Boot, Ending, EnvironmentKey, Launched};
+use super::{
+    memory, permissions, quit, resume, terminal, terminal_setup, Boot, Ending, EnvironmentKey,
+    Launched,
+};
 use crate::adapters::input::session as sessions;
 use crate::adapters::input::{cli, combos, print, selection};
 use crate::adapters::output::assembly as assembly_files;
@@ -411,7 +415,14 @@ pub(super) fn session<P: Profile>(
         .map(|skills| skills.catalog.clone())
         .unwrap_or_default();
     let paths = WorkspaceFiles(workspace.clone());
-    let shown = view::shown_workspace(&workspace, home.as_deref());
+    // The reference reads CLAUDE_CODE_HIDE_CWD as a boolean after JavaScript's trim,
+    // which removes U+FEFF and keeps U+0085 (ADR 0004, header-hidden-path-120x40.json).
+    let hide = std::env::var("RYUZI_HIDE_CWD").unwrap_or_default();
+    let hide = hide.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}');
+    let shown = match hide.to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => String::new(),
+        _ => view::shown_workspace(&workspace, home.as_deref()),
+    };
     let save: Save = Box::new(move |edit| {
         let file = settings::user_settings_file().ok_or("No user settings folder.")?;
         edit.save(&file)
@@ -435,6 +446,7 @@ pub(super) fn session<P: Profile>(
     let (sources, web_search) = assembly_files::Disk.read(&workspace);
     let environment = |name: &str| std::env::var(name).ok();
     let inputs = assembly::Inputs {
+        turns: conversation::TURNS,
         entrypoint: Entrypoint::Shell,
         workspace: workspace.clone(),
         added: added.clone(),
@@ -523,15 +535,18 @@ pub(super) fn session<P: Profile>(
     let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
     let startup_actions = assembled.actions.clone();
-    let mut conversation = conversation(chat, selected, pin, save)
-        .with_fallback(fallback)
-        .with_effort(launch.models.effort)
-        .with_reduced_motion(settings::reduced_motion(&workspace))
-        .with_actions(assembled.actions, rule_saver(&workspace))
-        .with_attach(Box::new(move |prompt| {
-            files::attachments(prompt, &mentioned)
-        }))
-        .with_files(Box::new(SettingsFiles(workspace.clone())));
+    let mut conversation = conversation(
+        Conversation::with_turns(chat, pin, save, assembled.turns),
+        selected,
+    )
+    .with_fallback(fallback)
+    .with_effort(launch.models.effort)
+    .with_reduced_motion(settings::reduced_motion(&workspace))
+    .with_actions(assembled.actions, rule_saver(&workspace))
+    .with_attach(Box::new(move |prompt| {
+        files::attachments(prompt, &mentioned)
+    }))
+    .with_files(Box::new(SettingsFiles(workspace.clone())));
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
     if let Some(data) = profile::data_dir() {
@@ -591,6 +606,10 @@ pub(super) fn session<P: Profile>(
     }
     composer.set_mcp_configured(has_mcp);
     composer.set_renderer(renderer);
+    composer.set_terminal_setup(terminal_setup::description_here());
+    if let Some(text) = &launch.prefill {
+        composer.prefill(text, Instant::now());
+    }
     let mut shell = Shell {
         first_composer: true,
         session_data: profile::data_dir(),
@@ -614,6 +633,7 @@ pub(super) fn session<P: Profile>(
         panel_scroll: 0,
         list_start: None,
         boot,
+        status: None,
     };
     shell.run(console, renderer, picked, initial_prompt)
 }
@@ -646,12 +666,12 @@ fn public() -> Arc<dyn Provider> {
 /// (fixtures/terminal/model-origin-display.json); the comparator shows none for `--model` or
 /// `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json). A source that names no Model
 /// leaves it unset, and the shell still opens: a prompt is refused with why (ADR 0036).
-fn conversation(chat: Chat, selected: Selection, pin: Option<Pin>, save: Save) -> Conversation {
+fn conversation(conversation: Conversation, selected: Selection) -> Conversation {
     let error = selected.refusal.map(|refusal| match refusal {
         Refusal::Combo(message) => message,
         Refusal::Model(refused) => selection::refused(&refused),
     });
-    let conversation = Conversation::new(chat, pin, save)
+    let conversation = conversation
         .with_launch_error(error)
         .with_model_sources(selected.sources)
         .with_theme(
@@ -678,7 +698,7 @@ pub(super) fn launched(
     let mut sources = sources;
     Conversation::resolve_saved_alias(&chat, &mut sources);
     let selected = assembly::select(&mut chat, sources, route, &combos::resolve, &public());
-    conversation(chat, selected, pin, save)
+    conversation(Conversation::new(chat, pin, save), selected)
 }
 
 /// Why the `model` user setting was not saved to `file`: the file as the shell shows it, and that

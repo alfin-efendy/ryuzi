@@ -123,7 +123,10 @@ fn replay(id: &str) {
             "write" => quick(observe_text(label, "Do you want to create", 3000)),
             "done" => observe_text(label, "DONE", 3500),
             "panel" => observe_text(label, "mkdir key-marker", 3000),
-            _ => sleep(label, 350),
+            // The frame that follows the key. 600 ms and the 150 ms settle leave the 750 ms
+            // these eleven steps had with the 400 ms settle: under load the frame of
+            // `amend` came after 500 ms.
+            _ => sleep(label, 600),
         });
     }
     steps.push(keys("dismiss", &["Escape"]));

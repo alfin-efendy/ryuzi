@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/21
 type: story
 title: "The header path matches its recordings"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R10, R11]
 areas: [screen/header]

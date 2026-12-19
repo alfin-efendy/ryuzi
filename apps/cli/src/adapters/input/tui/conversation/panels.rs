@@ -39,6 +39,7 @@ impl Conversation {
         match self.panel.as_ref()? {
             Panel::Background(panel) => Some(panel.rows(width)),
             Panel::BackgroundExit(dialog) => Some(dialog.rows(width, &self.footer_shells)),
+            Panel::Offer(offer) => Some(offer.rows(width)),
             Panel::Status {
                 picker: Some(picker),
                 plans,
@@ -75,7 +76,7 @@ impl Conversation {
             Panel::Effort(panel) => Some(panel.rows(width)),
             Panel::Theme(picker) => Some(
                 picker
-                    .rows(width, self.palette().as_ref(), self.theme.syntax())
+                    .rows(width, self.colours().panel_palette(), self.theme.syntax())
                     .0,
             ),
             Panel::Transfer {
@@ -135,7 +136,7 @@ impl Conversation {
         match &self.panel {
             Some(Panel::Theme(picker)) => {
                 picker
-                    .rows(width, self.palette().as_ref(), self.theme.syntax())
+                    .rows(width, self.colours().panel_palette(), self.theme.syntax())
                     .1
             }
             _ => Vec::new(),

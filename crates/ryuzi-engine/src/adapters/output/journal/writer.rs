@@ -762,6 +762,14 @@ impl Writer {
             self.entrypoint == Entrypoint::Shell && matches!(record, Record::Prompt { .. });
         let checkpoint = self.entrypoint == Entrypoint::Shell && checkpoint;
         if self.entrypoint == Entrypoint::Shell {
+            // The colour comes before the /color command that set it
+            // (prompt-bar-colour-120x40.json, colorsSession).
+            if let Some(color) = journal::colored(record) {
+                metadata(
+                    &mut bytes,
+                    json!({"type":"agent-color","agentColor":color,"sessionId":self.session}),
+                );
+            }
             if let Some(name) = journal::renamed(record) {
                 metadata(
                     &mut bytes,
@@ -915,6 +923,51 @@ mod tests {
         for at in [1, 3, 4] {
             assert!(!records[at].contains_key("promptId"), "{:?}", records[at]);
         }
+    }
+
+    /// prompt-bar-colour-120x40.json, colorsSession: an agent-color record with the Session's id
+    /// before each /color command a shell Session records; none for a refused name.
+    #[test]
+    fn a_shell_color_command_is_preceded_by_its_agent_color() {
+        let scratch = Scratch::new("agent-color");
+        let journal = scratch.0.join("projects").join("ws").join("s1.jsonl");
+        let mut writer = Writer::create(journal.clone(), Path::new(r"D:\w\ws"), Entrypoint::Shell);
+        let command = |line: &str, result: &str| Record::Command {
+            line: line.into(),
+            result: vec![result.into()],
+        };
+        for record in [
+            command("/color red", "Session color set to: red"),
+            command("/color mauve", "\"mauve\" isn't an available color."),
+            command("/color default", "Session color reset to default"),
+        ] {
+            writer.append(&record).unwrap();
+        }
+        let bytes = fs::read(&journal).unwrap();
+        let records: Vec<_> = bytes
+            .split(|b| *b == b'\n')
+            .filter_map(checked_object)
+            .collect();
+        let kinds: Vec<String> = records
+            .iter()
+            .map(|record| match record["type"].as_str().unwrap() {
+                "agent-color" => {
+                    assert_eq!(record["sessionId"], json!(writer.session));
+                    format!("agent-color {}", record["agentColor"].as_str().unwrap())
+                }
+                _ => format!("command {}", record["line"].as_str().unwrap()),
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                "agent-color red",
+                "command /color red",
+                "command /color mauve",
+                "agent-color default",
+                "command /color default"
+            ]
+        );
     }
 
     #[test]

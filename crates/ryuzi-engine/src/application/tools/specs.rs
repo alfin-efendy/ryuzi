@@ -145,7 +145,7 @@ const REBUILT: [&str; 3] = ["Bash", "Edit", "Write"];
 
 /// `call` as the conversation keeps it, in the reply's records and in the next request: conformed
 /// for a tool whose input the comparator rebuilds, as streamed for any other. The decision and the
-/// denial records take it conformed ([`super::run_turn`]).
+/// denial records take it conformed ([`super::run_with_hooks`]).
 pub fn kept(call: &ToolUse, tools: &[ToolSpec]) -> ToolUse {
     match REBUILT.contains(&call.name.as_str()) {
         true => conform(call, tools),

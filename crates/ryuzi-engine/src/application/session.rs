@@ -14,7 +14,7 @@ use crate::domain::journal::{self, Record, Reopened};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{Grant, Mode, Source};
 use crate::domain::retry::Retrying;
-use crate::domain::session::Message;
+use crate::domain::session::{Entrypoint, Message};
 use crate::domain::turn::TurnError;
 
 /// A new approval and a subsequent use of its saved rule have different journal fields.
@@ -270,16 +270,6 @@ impl Reopen {
     }
 }
 
-/// Who opens the Session, which decides what `--continue` finds and what happens when it finds
-/// none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Opener {
-    /// Print mode: `-c` takes the project's newest Session of either kind, or starts a new one.
-    Print,
-    /// The shell: `--continue` takes the project's newest shell Session, or is refused.
-    Shell,
-}
-
 /// An open Session: its ID, what its journal kept, and the recorder its Turns write to.
 pub struct Opened {
     pub id: String,
@@ -337,14 +327,14 @@ fn by_id(store: Option<&dyn Store>, id: &str) -> Result<Saved, Refusal> {
         .ok_or_else(|| Refusal::NoSuchId(id.to_owned()))
 }
 
-/// Opens the Session `reopen` names for `opener` in `store`, the profile's Sessions of the working
+/// Opens the Session `reopen` names for `entrypoint` in `store`, the profile's Sessions of the working
 /// directory's project, if the profile has a location. A new Session is named by `new_id`. With
 /// `persist` false nothing is written: a reopened Session is only read, and a new one is not kept
 /// (fixtures/sessions/print-no-persistence.json).
 pub fn open(
     store: Option<&dyn Store>,
     reopen: &Reopen,
-    opener: Opener,
+    entrypoint: Entrypoint,
     persist: bool,
     new_id: impl FnOnce() -> String,
 ) -> Result<Opened, Refusal> {
@@ -355,8 +345,8 @@ pub fn open(
             return Ok(fresh(store, id.clone(), persist));
         }
         Reopen::Continue => {
-            let found = store.and_then(|store| store.latest(opener == Opener::Shell));
-            if found.is_none() && opener == Opener::Shell {
+            let found = store.and_then(|store| store.latest(entrypoint == Entrypoint::Shell));
+            if found.is_none() && entrypoint == Entrypoint::Shell {
                 return Err(Refusal::NothingToContinue);
             }
             found
@@ -1208,8 +1198,8 @@ mod tests {
             )
     }
 
-    fn opened(store: &Shelf, reopen: Reopen, opener: Opener) -> Result<String, Refusal> {
-        open(Some(store), &reopen, opener, true, || "new".into()).map(|opened| opened.id)
+    fn opened(store: &Shelf, reopen: Reopen, entrypoint: Entrypoint) -> Result<String, Refusal> {
+        open(Some(store), &reopen, entrypoint, true, || "new".into()).map(|opened| opened.id)
     }
 
     /// fixtures/sessions/resume-picker-and-continue-120x40.json printSessionsOnly,
@@ -1219,57 +1209,57 @@ mod tests {
     fn a_launch_opens_the_session_its_options_name() {
         let shelf = shelf();
         assert_eq!(
-            opened(&shelf, Reopen::Continue, Opener::Print),
+            opened(&shelf, Reopen::Continue, Entrypoint::Print),
             Ok(C.into())
         );
         assert_eq!(
-            opened(&shelf, Reopen::Continue, Opener::Shell),
+            opened(&shelf, Reopen::Continue, Entrypoint::Shell),
             Ok(B.into())
         );
         assert_eq!(
-            opened(&shelf, Reopen::Resume(A.into()), Opener::Print),
+            opened(&shelf, Reopen::Resume(A.into()), Entrypoint::Print),
             Ok(A.into())
         );
         assert!(shelf.read.borrow().is_empty(), "a record was read");
         assert_eq!(
-            opened(&Shelf::default(), Reopen::Continue, Opener::Shell),
+            opened(&Shelf::default(), Reopen::Continue, Entrypoint::Shell),
             Err(Refusal::NothingToContinue)
         );
         assert_eq!(
-            opened(&Shelf::default(), Reopen::Continue, Opener::Print),
+            opened(&Shelf::default(), Reopen::Continue, Entrypoint::Print),
             Ok("new".into())
         );
         assert_eq!(
-            opened(&shelf, Reopen::Resume(" ALPHA ".into()), Opener::Print),
+            opened(&shelf, Reopen::Resume(" ALPHA ".into()), Entrypoint::Print),
             Ok(A.into())
         );
         assert_eq!(*shelf.read.borrow(), [C, B, A]);
         assert_eq!(
-            opened(&shelf, Reopen::Resume("Alp".into()), Opener::Print),
+            opened(&shelf, Reopen::Resume("Alp".into()), Entrypoint::Print),
             Err(Refusal::NoSuchTitle("Alp".into()))
         );
         let Err(Refusal::Ambiguous { matches, .. }) =
-            opened(&shelf, Reopen::Resume("Shared".into()), Opener::Print)
+            opened(&shelf, Reopen::Resume("Shared".into()), Entrypoint::Print)
         else {
             panic!("not ambiguous");
         };
         let ids: Vec<&str> = matches.iter().map(|saved| saved.id.as_str()).collect();
         assert_eq!(ids, [C, B]);
         assert_eq!(
-            opened(&shelf, Reopen::Pick, Opener::Print),
+            opened(&shelf, Reopen::Pick, Entrypoint::Print),
             Err(Refusal::NeedsValue)
         );
         assert_eq!(
-            opened(&shelf, Reopen::Named(A.into()), Opener::Print),
+            opened(&shelf, Reopen::Named(A.into()), Entrypoint::Print),
             Err(Refusal::IdInUse(A.into()))
         );
         let unknown = "9f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b";
         assert_eq!(
-            opened(&shelf, Reopen::Named(unknown.into()), Opener::Print),
+            opened(&shelf, Reopen::Named(unknown.into()), Entrypoint::Print),
             Ok(unknown.into())
         );
         assert_eq!(
-            opened(&shelf, Reopen::Resume(unknown.into()), Opener::Print),
+            opened(&shelf, Reopen::Resume(unknown.into()), Entrypoint::Print),
             Err(Refusal::NoSuchId(unknown.into()))
         );
     }
@@ -1282,7 +1272,7 @@ mod tests {
         let mut opened = open(
             Some(&shelf),
             &Reopen::Continue,
-            Opener::Print,
+            Entrypoint::Print,
             false,
             || "new".into(),
         )
