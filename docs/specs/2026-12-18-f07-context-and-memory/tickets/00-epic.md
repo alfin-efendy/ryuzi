@@ -3,8 +3,8 @@ id: f07-context-and-memory/00
 type: epic
 title: "Cut the open work of F07 context and memory into tickets"
 status: in-progress
-approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval under R21)"
-approved_digest: "sha256:844c4aa3a0e826c41b85cae693eff906d580183a70505578e6e3e3c0908d2b71"
+approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: follow-ups from the old clones, owner 2026-12-19)"
+approved_digest: "sha256:86cb80ce3eb737e346e04709b652a99121c1adaf9c15d5fdaa59bbb011236a99"
 spec: docs/specs/2026-12-18-f07-context-and-memory/spec.md
 spec_digest: "sha256:fb91e8d9433cf0ef338d0e4310618b73d6bc243b3a0858558be62e59ab7b59b7"
 method: flow
@@ -67,6 +67,8 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | 2 | 25 /autocompact and --autocompact set how full the context gets | story | 24 | S | low | review |
 | 2 | 27 precomputeCompactionEnabled prepares the summary in the background | story | 24 | S | low | review |
 | 2 | 29 Enter on a Memory panel row opens the file in the editor | story | 22 | M | low | review |
+| 2 | 33 A Turn recovers when the Provider refuses an oversized prompt | story | 24 | M | medium | review |
+| 2 | 34 The shell shows how much context remains before automatic compaction | story | 24 | S | low | review |
 | 3 | 10 --system-prompt-snapshot reuses one system prompt for a conversation | story | 09 | M | medium | review |
 | 3 | 20 The prompt cache lifetime follows its settings, variables and account | story | 19 | S | low | review |
 | 3 | 30 Auto memory reads and saves the project memory folder | story | 29 | M | medium | review |
@@ -117,7 +119,7 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | R34 | 01 |
 | R35 | 01 |
 | R36 | 23 |
-| R37 | 24 |
+| R37 | 24, 33, 34 |
 | R38 | 25 |
 | R39 | 26 |
 | R40 | 27 |
