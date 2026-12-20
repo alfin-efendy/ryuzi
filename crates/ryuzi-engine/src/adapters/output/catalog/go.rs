@@ -318,8 +318,10 @@ mod tests {
             )
             .unwrap_err()
         };
-        let unavailable = TurnError::Invalid("OpenCode Go model unavailable. Reload /model.".into());
-        let unrouted = TurnError::Invalid("OpenCode Go inference is unavailable in this build.".into());
+        let unavailable =
+            TurnError::Invalid("OpenCode Go model unavailable. Reload /model.".into());
+        let unrouted =
+            TurnError::Invalid("OpenCode Go inference is unavailable in this build.".into());
         assert_eq!(send("kept"), unrouted);
         effort.refresh_go(list("other"));
         assert_eq!(send("kept"), unavailable);
