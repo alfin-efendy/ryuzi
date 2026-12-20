@@ -389,17 +389,13 @@ impl Shell<'_> {
             Input::Key(Key::Esc | Key::SendNow) if self.conversation.stopping() => {
                 return Vec::new()
             }
+            // Submit the draft through the composer before replacing the running Turn.
+            Input::Key(Key::SendNow) if !self.composer.draft().is_empty() => {}
             Input::Key(key @ (Key::Esc | Key::SendNow))
                 if self.conversation.turn_running()
                     && matches!(self.queue.front(), Some(Effect::Submit(_))) =>
             {
-                self.begin_submission();
-                self.conversation.send_now(
-                    &mut self.queue,
-                    key == Key::Esc,
-                    now,
-                    &mut self.transcript,
-                );
+                self.send_waiting(key == Key::Esc, now);
                 return Vec::new();
             }
             Input::Key(Key::SendNow) => return Vec::new(),
@@ -420,6 +416,10 @@ impl Shell<'_> {
             _ => {}
         }
         let mut effects = Vec::new();
+        let send_now = input == Input::Key(Key::SendNow);
+        if send_now {
+            input = Input::Key(Key::Enter);
+        }
         let ctrl_c = input == Input::Key(Key::CtrlC);
         self.composer.has_session_store = self.session_data.is_some();
         for effect in self
@@ -532,8 +532,20 @@ impl Shell<'_> {
                 effect => effects.push(effect),
             }
         }
+        if send_now
+            && self.conversation.turn_running()
+            && matches!(self.queue.front(), Some(Effect::Submit(_)))
+        {
+            self.send_waiting(false, now);
+        }
         self.drain_queue(now);
         effects
+    }
+
+    fn send_waiting(&mut self, interrupted: bool, now: Instant) {
+        self.begin_submission();
+        self.conversation
+            .send_now(&mut self.queue, interrupted, now, &mut self.transcript);
     }
 
     /// The contexts whose bindings a key is read against: Global always; Chat, with
@@ -626,7 +638,7 @@ impl Shell<'_> {
                 return Ran::Done;
             }
             "chat:cycleMode" => Key::BackTab,
-            "chat:submit" => Key::Enter,
+            "chat:submit" | "chat:queueSubmit" => Key::Enter,
             // With text to submit, keep Ctrl+Enter's existing draft handler.
             "chat:sendNow" if !chord && !self.composer.draft().is_empty() => Key::Enter,
             "chat:sendNow" => Key::SendNow,
@@ -726,12 +738,10 @@ impl Shell<'_> {
 
     pub(super) fn drain_queue(&mut self, now: Instant) {
         while self.can_drain() {
-            if let Some(Effect::Submit(prompt)) = self.queue.front() {
-                let prompt = prompt.clone();
+            if matches!(self.queue.front(), Some(Effect::Submit(_))) {
                 self.begin_submission();
-                self.conversation.submit(prompt, now, &mut self.transcript);
                 self.conversation
-                    .accept_waiting(&mut self.queue, 1, false, &mut self.transcript);
+                    .submit_waiting(&mut self.queue, now, &mut self.transcript);
                 break;
             }
             let Some(effect) = self.queue.pop_front() else {

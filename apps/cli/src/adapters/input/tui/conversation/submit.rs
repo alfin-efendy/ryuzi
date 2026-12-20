@@ -616,6 +616,41 @@ impl Conversation {
         if !self.finish_interruption(running, saved, false, transcript) {
             return;
         }
+        self.submit_batch(queue, interrupted, now, transcript);
+    }
+
+    /// Consecutive queued prompts form one request, also when the previous Turn
+    /// ended on its own. A block prompt separates a retained failed prompt with LF.
+    pub fn submit_waiting(
+        &mut self,
+        queue: &mut super::super::shell::Queue,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
+        use super::super::Effect;
+
+        // The first prompt of a Session stands alone, including while a switch to
+        // a previous Session awaits consent. Keep single typed prompts' mentions.
+        let batch = match self.chat.history().last() {
+            None => false,
+            Some(Message::User(_)) => true,
+            Some(_) => matches!(queue.get(1), Some(Effect::Submit(_))),
+        };
+        if batch {
+            self.submit_batch(queue, false, now, transcript);
+        } else if let Some(Effect::Submit(prompt)) = queue.front() {
+            self.submit(prompt.clone(), now, transcript);
+            self.accept_waiting(queue, 1, false, transcript);
+        }
+    }
+
+    fn submit_batch(
+        &mut self,
+        queue: &mut super::super::shell::Queue,
+        interrupted: bool,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
         let prompts = super::super::shell::waiting_prompts(queue);
         self.submit_message(
             Submission {
