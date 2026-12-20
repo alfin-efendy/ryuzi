@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/75
 type: story
 title: "Browse and remove images in a question’s text option"
-status: ready-for-agent
+status: done
 blocked_by: [09, 52, 68]
 covers: [R43, R65]
 areas: [screen/question-dialog]

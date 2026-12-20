@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/26
 type: story
 title: "Keys scroll the fullscreen transcript and preserve partial rows"
-status: ready-for-agent
+status: done
 blocked_by: [04]
 covers: [R20]
 areas: [screen/scrolling]
