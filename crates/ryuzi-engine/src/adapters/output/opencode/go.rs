@@ -191,14 +191,11 @@ impl OpenCodeGo {
         .map_err(http::unreached)
         .and_then(|response| {
             if response.status != 200 {
-                let mut answer = refusal(response, key.combo);
+                let mut answer = refusal(response, key.combo, key.is_plan());
                 if key.is_plan() && matches!(answer.status, 401 | 403) {
                     if let Some(reason) = device::recheck(&self.store, &self.effort, key, interrupt)
                     {
                         answer.message = format!("OpenCode Go HTTP {}. {reason}", answer.status);
-                    } else if answer.status == 401 {
-                        answer.message =
-                            "OpenCode Go HTTP 401. Authentication refused. Use /connect.".into();
                     }
                     answer.should_retry = Some("false".into());
                 }
@@ -267,7 +264,11 @@ impl GoStream<'_> {
 }
 
 // Never copy the response body, arbitrary headers or provider prose into a Turn error.
-pub(in crate::adapters::output) fn refusal(response: http::Response, combo: bool) -> Answer {
+pub(in crate::adapters::output) fn refusal(
+    response: http::Response,
+    combo: bool,
+    signed_in: bool,
+) -> Answer {
     let status = response.status;
     let hint = response
         .header("x-should-retry")
@@ -294,6 +295,9 @@ pub(in crate::adapters::output) fn refusal(response: http::Response, combo: bool
     const REQUIRED: &str = "OpenCode Go subscription required.";
     let mut limit = None;
     let message = match status {
+        401 if signed_in => {
+            "OpenCode Go HTTP 401. Authentication refused. Use /connect.".to_owned()
+        }
         401 => "OpenCode Go HTTP 401. Invalid key. Use /connect.".to_owned(),
         403 if kind == Some("EntitlementError") && error["message"] == REQUIRED => {
             format!("OpenCode Go HTTP 403. {REQUIRED}")

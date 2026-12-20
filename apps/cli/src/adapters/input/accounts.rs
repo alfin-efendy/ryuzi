@@ -1,5 +1,6 @@
 //! Account management for the terminal. Secrets never come from arguments.
 use crate::adapters::output::credentials::{Account, Change, Protected};
+use crate::adapters::output::opencode::{device, OpenCodeGo};
 use crate::adapters::output::plan;
 use crate::adapters::output::plan::{render_account_usage, AccountUsage};
 use crate::application::chat::Credential;
@@ -333,16 +334,31 @@ pub(super) fn has_usage(provider: &str, method: &str) -> bool {
     method == "plan" || (provider == "opencode-go" && method == "api_key")
 }
 
-pub(super) fn usage_key(
+pub(super) fn read_usage(
     store: &Protected,
-    provider: &str,
+    account: AccountUsage,
     saved: &Credential,
     stop: &Interrupt,
-) -> Result<Credential, String> {
-    if provider == "opencode-go" && saved.method() == "api_key" {
-        return Ok(saved.clone());
+    fetch: impl FnOnce(AccountUsage, &Credential, &Interrupt) -> Result<AccountUsage, String>,
+) -> Result<AccountUsage, String> {
+    let provider = account.provider.as_str();
+    if provider == OpenCodeGo::ID && saved.method() == "api_key" {
+        return fetch(account, saved, stop);
     }
-    store.plan_key(provider, saved, stop)
+    // Renewal can sign out this revision while the tab shows its cached windows.
+    let signed_out = || {
+        provider == OpenCodeGo::ID
+            && saved.account_id.as_deref().is_some_and(|id| {
+                store.by_id(provider, id).is_ok_and(|current| {
+                    current.revision == saved.revision && device::reconnect(&current)
+                })
+            })
+    };
+    match store.plan_key(provider, saved, stop) {
+        Ok(key) => fetch(account, &key, stop),
+        Err(_) if signed_out() => Ok(account.refused(device::RECONNECT.into())),
+        Err(error) => Err(error),
+    }
 }
 
 pub(super) fn codex_key(
@@ -469,22 +485,18 @@ pub(crate) fn usage_with(
                     continue;
                 }
             }
-            Ok(saved) => {
-                match usage_key(store, p, &saved, stop)
-                    .and_then(|key| fetch(usage.clone(), &key, stop))
-                {
-                    Ok(fresh) => {
-                        success |= !fresh.is_failed();
-                        usage = fresh;
-                    }
-                    Err(_) => {
-                        if !json {
-                            usage = cached(usage.clone(), &saved).unwrap_or(usage);
-                        }
-                        usage.failed();
-                    }
+            Ok(saved) => match read_usage(store, usage.clone(), &saved, stop, &fetch) {
+                Ok(fresh) => {
+                    success |= !fresh.is_failed();
+                    usage = fresh;
                 }
-            }
+                Err(_) => {
+                    if !json {
+                        usage = cached(usage.clone(), &saved).unwrap_or(usage);
+                    }
+                    usage.failed();
+                }
+            },
             Err(_) => usage.failed(),
         }
         if json {

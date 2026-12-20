@@ -219,7 +219,7 @@ pub(in crate::adapters::output) const GO_MODELS: &str = "/v1/models";
 pub(in crate::adapters::output) const GO_CATALOG_HEADERS: [(&str, &str); 2] =
     [("Accept", "application/json"), ("User-Agent", USER_AGENT)];
 
-pub(in crate::adapters::output) const GO_USAGE_PATH: &str = "/inference/go/v1/usage";
+const GO_USAGE_PATH: &str = "/inference/go/v1/usage";
 
 pub(in crate::adapters::output) fn go_usage_origin() -> String {
     #[cfg(feature = "testing")]
@@ -232,12 +232,21 @@ pub(in crate::adapters::output) fn go_usage_origin() -> String {
     "https://opencode.ai".into()
 }
 
-pub(in crate::adapters::output) fn go_usage_headers(bearer: &str) -> [(&str, &str); 3] {
-    [
-        ("Accept", "application/json"),
-        ("Authorization", bearer),
-        ("User-Agent", USER_AGENT),
-    ]
+pub(in crate::adapters::output) fn go_usage_request<'a>(
+    bearer: &'a str,
+    org: Option<&'a str>,
+) -> (&'static str, Vec<(&'static str, &'a str)>) {
+    if let Some(org) = org {
+        return (GO_WORKSPACE_USAGE, workspace_usage_headers(bearer, org));
+    }
+    (
+        GO_USAGE_PATH,
+        vec![
+            ("Accept", "application/json"),
+            ("Authorization", bearer),
+            ("User-Agent", USER_AGENT),
+        ],
+    )
 }
 
 pub(in crate::adapters::output) const ZEN_BASE: &str = "https://opencode.ai/zen/v1";

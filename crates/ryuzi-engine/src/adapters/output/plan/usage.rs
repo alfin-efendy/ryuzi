@@ -184,7 +184,7 @@ impl AccountUsage {
         matches!(self.state, ReadState::Failed(_))
     }
 
-    pub(super) fn refused(mut self, reason: String) -> Self {
+    pub fn refused(mut self, reason: String) -> Self {
         self.failed();
         self.state = ReadState::Failed(Some(reason));
         self

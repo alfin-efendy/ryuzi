@@ -409,6 +409,7 @@ struct Client {
     path: PathBuf,
     bearer: String,
     codex: bool,
+    // ChatGPT account ID or the validated organization of an OpenCode grant.
     account: Option<String>,
 }
 
@@ -424,7 +425,7 @@ pub(super) fn codex_test_usage(base: &str, key: &Credential) {
 impl Client {
     fn new(provider: &str, key: &Credential, root: PathBuf) -> Result<Self, String> {
         let origin = match provider {
-            "opencode-go" if key.method() == "api_key" => &opencode::go_usage_origin(),
+            "opencode-go" => &opencode::go_usage_origin(),
             "openai" => openai::PLAN_BASE,
             "anthropic" => claude::DEFAULT_BASE_URL,
             "antigravity" => super::antigravity::identity::BASE_URL,
@@ -433,17 +434,18 @@ impl Client {
         if key.secret().is_empty() || !key.secret().bytes().all(|b| b.is_ascii_graphic()) {
             return Err("Missing subscription access.".into());
         }
+        let account = match (provider, key.authorization.as_deref()) {
+            ("opencode-go", Some(grant)) => Some(super::opencode::device::binding(grant)?),
+            ("openai", Some(grant)) => grant["chatgpt_account_id"].as_str(),
+            _ => None,
+        };
         Ok(Self {
             interrupt: Interrupt::default(),
             endpoint: Endpoint::parse(origin).unwrap(),
             path: root.join(scope(provider, key).ok_or("Missing account revision.")?),
             bearer: format!("Bearer {}", key.secret()),
             codex: provider == "openai",
-            account: key
-                .authorization
-                .as_deref()
-                .and_then(|grant| grant["chatgpt_account_id"].as_str())
-                .map(str::to_owned),
+            account: account.map(str::to_owned),
         })
     }
 
@@ -618,25 +620,23 @@ impl Client {
     }
 
     fn go_usage(&self, account: AccountUsage) -> Result<AccountUsage, String> {
-        let Ok(response) = http::discovery(
-            &self.endpoint,
-            opencode::GO_USAGE_PATH,
-            &opencode::go_usage_headers(&self.bearer),
-            None,
-            Some(&self.interrupt),
-        ) else {
+        let (path, headers) = opencode::go_usage_request(&self.bearer, self.account.as_deref());
+        let Ok(response) =
+            http::discovery(&self.endpoint, path, &headers, None, Some(&self.interrupt))
+        else {
             return Err(self.stale(UNAVAILABLE.into())?);
         };
         let status = response.status;
         if matches!(status, 401 | 403) {
-            // A refused key must replace even the reading already on screen.
+            // A refusal must replace even the reading already on screen.
             let mut cleared = Ok(());
             if let Err(error) = fs::remove_file(&self.path) {
                 if error.kind() != std::io::ErrorKind::NotFound {
                     cleared = self.save(&json!({}));
                 }
             }
-            let mut reason = super::opencode::go_refusal(response, false).message;
+            let mut reason =
+                super::opencode::go_refusal(response, false, self.account.is_some()).message;
             if let Err(error) = cleared {
                 reason += &format!(" {error}");
             }
@@ -644,7 +644,8 @@ impl Client {
         }
         if status == 429 {
             self.stale(UNAVAILABLE.into())?;
-            let reason = super::opencode::go_refusal(response, false).message;
+            let reason =
+                super::opencode::go_refusal(response, false, self.account.is_some()).message;
             let row = usage::load(&self.path).unwrap_or_default();
             return Ok(account.with_row(&row).refused(reason));
         }

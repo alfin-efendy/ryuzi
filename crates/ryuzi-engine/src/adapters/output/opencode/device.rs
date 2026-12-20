@@ -255,7 +255,7 @@ fn organization<'a>(
         .ok_or(NO_ORG)
 }
 
-fn binding(grant: &Value) -> Result<&str, &'static str> {
+pub(in crate::adapters::output) fn binding(grant: &Value) -> Result<&str, &'static str> {
     if grant["server"] != identity::CONSOLE
         || grant["plan_provider"] != OpenCodeGo::ID
         || grant["client_id"] != identity::CLIENT_ID

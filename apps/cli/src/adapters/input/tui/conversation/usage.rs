@@ -193,8 +193,7 @@ pub(super) fn read_plan(
     stop: &Interrupt,
     fetch: impl FnOnce(AccountUsage, &Credential, &Interrupt) -> Result<AccountUsage, String>,
 ) -> Result<PlanReply, String> {
-    let key = accounts::usage_key(store, &account.provider, saved, stop)?;
-    fetch(account, &key, stop).map(PlanReply::Reading)
+    accounts::read_usage(store, account, saved, stop, fetch).map(PlanReply::Reading)
 }
 
 pub(super) enum PlanReply {
