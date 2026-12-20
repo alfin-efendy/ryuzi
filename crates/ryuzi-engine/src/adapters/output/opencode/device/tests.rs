@@ -8,6 +8,9 @@ use std::sync::{
 };
 use std::thread;
 
+#[cfg(windows)]
+mod refresh;
+
 #[derive(Default)]
 struct Time {
     seconds: AtomicU64,
@@ -65,20 +68,38 @@ fn run(replies: Vec<(u16, Value)>) -> Run {
 
 // Serve only while the client is running. Extra requests and early returns are observable.
 fn simulate(replies: Vec<(u16, Value)>, before_reply: impl Fn(usize, &Time, &Interrupt)) -> Run {
+    let clock = Time::default();
+    let stop = Interrupt::default();
+    let mut challenge = None;
+    let (result, requests) = serve_console(
+        replies,
+        |i| before_reply(i, &clock, &stop),
+        |effort| {
+            authorize(effort, &stop, &clock, |url, code| {
+                challenge = Some((url, code))
+            })
+        },
+    );
+    Run {
+        result,
+        requests,
+        challenge,
+        waits: clock.waits.into_inner().unwrap(),
+    }
+}
+
+fn serve_console<T: Send>(
+    replies: Vec<(u16, Value)>,
+    before_reply: impl Fn(usize),
+    run: impl FnOnce(&catalog::Effort) -> T + Send,
+) -> (T, Vec<Request>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let effort = catalog::Effort::default();
     effort.go_loopback(listener.local_addr().unwrap().port());
-    let clock = Time::default();
-    let stop = Interrupt::default();
-    let mut challenge = None;
     let mut requests = vec![];
     let result = thread::scope(|scope| {
-        let task = scope.spawn(|| {
-            authorize(&effort, &stop, &clock, |url, code| {
-                challenge = Some((url, code));
-            })
-        });
+        let task = scope.spawn(|| run(&effort));
         let mut replies = replies.into_iter();
         while !task.is_finished() {
             let (mut socket, _) = match listener.accept() {
@@ -107,7 +128,7 @@ fn simulate(replies: Vec<(u16, Value)>, before_reply: impl Fn(usize, &Time, &Int
                 serde_json::from_slice(&bytes).unwrap()
             };
             requests.push(Request { head, body });
-            before_reply(requests.len(), &clock, &stop);
+            before_reply(requests.len());
             let (status, response) = replies.next().unwrap_or((500, Value::Null));
             let location = if status == 307 {
                 "Location: /console/other\r\n"
@@ -119,12 +140,7 @@ fn simulate(replies: Vec<(u16, Value)>, before_reply: impl Fn(usize, &Time, &Int
         }
         task.join().unwrap()
     });
-    Run {
-        result,
-        requests,
-        challenge,
-        waits: clock.waits.into_inner().unwrap(),
-    }
+    (result, requests)
 }
 
 #[test]

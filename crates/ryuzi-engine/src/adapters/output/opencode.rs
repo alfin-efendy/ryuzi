@@ -294,12 +294,29 @@ impl Provider for OpenCodeGo {
         key: &Credential,
         _: &mut dyn FnMut(Delta),
         _: &mut dyn FnMut(Event),
-        _: &Interrupt,
+        stop: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        if device::reconnect(key) {
+            return Err(TurnError::Invalid(
+                device::RenewalError::Reconnect.message().into(),
+            ));
+        }
         if !self.effort.go_ids(key).contains(&request.model) {
             return Err(TurnError::Invalid(
                 "OpenCode Go model unavailable. Reload /model.".into(),
             ));
+        }
+        if key.is_plan() {
+            device::current(
+                &super::credentials::Protected::open(),
+                &self.effort,
+                key,
+                stop,
+            )
+            .map_err(|error| match error {
+                device::RenewalError::Interrupted => TurnError::Interrupted,
+                other => TurnError::Invalid(other.message().into()),
+            })?;
         }
         Err(TurnError::Invalid(
             "OpenCode Go inference is unavailable in this build.".into(),

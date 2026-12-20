@@ -1,9 +1,13 @@
-//! Console device authorization for Go. The worker never touches the saved accounts.
+//! Console device authorization for Go. Only renewal updates a saved account.
 use super::{catalog, identity, Credential, Interrupt, OpenCodeGo};
+use crate::adapters::output::credentials::{Protect, Protected};
 use crate::adapters::output::http::{self, Endpoint};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use url::Url;
+
+mod renewal;
+pub(in crate::adapters::output) use renewal::{current, reconnect, RenewalError};
 
 const INVALID: &str = "Incomplete OpenCode account sign-in. Try again.";
 const EXPIRED: &str = "The OpenCode device code expired. Sign in again.";
@@ -223,15 +227,7 @@ fn authorize(
     let id = field(&user, "id")?;
     field(&user, "email")?;
     let orgs = console.get(identity::ORGS, access, None)?;
-    let mut members = Vec::new();
-    for org in orgs.as_array().ok_or(INVALID)? {
-        members.push((field(org, "name")?, opaque(org, "id")?));
-    }
-    let (name, org) = members
-        .into_iter()
-        .filter(|(_, id)| scoped.is_none_or(|target| target == *id))
-        .min_by(|a, b| collate(a.0, b.0).then_with(|| collate(a.1, b.1)))
-        .ok_or(NO_ORG)?;
+    let (name, org) = organization(&orgs, scoped)?;
     let grant = json!({
         "plan_provider":OpenCodeGo::ID, "client_id":identity::CLIENT_ID,
         "access_token":access, "refresh_token":refresh, "expires_at":expires_at,
@@ -241,13 +237,50 @@ fn authorize(
     Ok((Credential::oauth(grant, None).map_err(|_| INVALID)?, models))
 }
 
+fn organization<'a>(
+    orgs: &'a Value,
+    scoped: Option<&str>,
+) -> Result<(&'a str, &'a str), &'static str> {
+    let mut members = Vec::new();
+    for org in orgs.as_array().ok_or(INVALID)? {
+        members.push((field(org, "name")?, opaque(org, "id")?));
+    }
+    members
+        .into_iter()
+        .filter(|(_, id)| scoped.is_none_or(|target| target == *id))
+        .min_by(|a, b| collate(a.0, b.0).then_with(|| collate(a.1, b.1)))
+        .ok_or(NO_ORG)
+}
+
+fn binding(grant: &Value) -> Result<&str, &'static str> {
+    if grant["server"] != identity::CONSOLE
+        || grant["plan_provider"] != OpenCodeGo::ID
+        || grant["client_id"] != identity::CLIENT_ID
+    {
+        return Err(INVALID);
+    }
+    opaque(grant, "org_id")
+}
+
 /// Import only effective Model IDs. Endpoints, credentials and Workspace policy stay local.
-pub(in crate::adapters::output) fn permitted(
+pub(in crate::adapters::output) fn permitted<P: Protect>(
+    store: &Protected<P>,
     effort: &catalog::Effort,
-    grant: &Value,
+    key: &Credential,
     stop: &Interrupt,
 ) -> Result<Vec<catalog::go::Model>, String> {
-    Console::new(effort, stop).models(effort, grant)
+    let console = Console::new(effort, stop);
+    // Process-only test accounts have no saved label or protected store.
+    #[cfg(any(test, feature = "testing"))]
+    if key.account_label.is_none() && effort.go_port().is_some() {
+        return console.models(effort, key.authorization.as_deref().ok_or(INVALID)?);
+    }
+    let fresh = current(store, effort, key, stop).map_err(|e| e.message())?;
+    let rows = console.models(effort, fresh.authorization.as_deref().ok_or(INVALID)?);
+    if rows.is_err() {
+        effort.forget_go(key);
+    }
+    rows
 }
 
 impl Console<'_> {
@@ -256,14 +289,8 @@ impl Console<'_> {
         effort: &catalog::Effort,
         grant: &Value,
     ) -> Result<Vec<catalog::go::Model>, String> {
-        if grant["server"] != identity::CONSOLE
-            || grant["plan_provider"] != OpenCodeGo::ID
-            || grant["client_id"] != identity::CLIENT_ID
-        {
-            return Err(INVALID.into());
-        }
         let access = opaque(grant, "access_token")?;
-        let org = opaque(grant, "org_id")?;
+        let org = binding(grant)?;
         let config = self.get(identity::CONFIG, access, Some(org))?;
         let entries = config["providers"][OpenCodeGo::ID]["models"]
             .as_object()

@@ -1,5 +1,6 @@
 //! OpenCode Go's public Model list (ADR 0084).
 use super::{http, opencode, read_json, response, Effort, Endpoint, Interrupt, Value};
+use crate::adapters::output::{credentials::Protected, opencode::device};
 use crate::application::chat::Credential;
 use crate::domain::turn::ModelLimits;
 
@@ -44,6 +45,9 @@ pub(super) struct Scope {
 
 impl Scope {
     fn of(key: &Credential) -> Option<Self> {
+        if device::reconnect(key) {
+            return None;
+        }
         Some(Self {
             account: key.account_id.clone()?,
             revision: key.revision.clone()?,
@@ -72,7 +76,7 @@ impl Effort {
         stop: &Interrupt,
     ) -> Result<Vec<Model>, String> {
         match &key.authorization {
-            Some(grant) => super::super::opencode::device::permitted(self, grant, stop),
+            Some(_) => device::permitted(&Protected::open(), self, key, stop),
             None => self.discover_go(stop),
         }
     }
@@ -84,6 +88,14 @@ impl Effort {
             state.go.clear();
         } else {
             state.go = models;
+        }
+    }
+
+    pub(in crate::adapters::output) fn forget_go(&self, key: &Credential) {
+        let mut state = self.0.lock().unwrap();
+        if state.go_scope.is_some() && state.go_scope == Scope::of(key) {
+            state.go.clear();
+            state.go_scope = None;
         }
     }
 
