@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/61
 type: task
 title: "Run the published highlighter on demand within time and memory bounds"
-status: ready-for-agent
+status: done
 blocked_by: [55]
 covers: [R4]
 areas: [highlight/runtime]
