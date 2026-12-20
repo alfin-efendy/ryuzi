@@ -269,6 +269,15 @@ impl Composer {
                 selected: *selected,
                 column: self.column,
             }),
+            List::Emoji {
+                matches, selected, ..
+            } => Some(Menu::Choices {
+                choices: matches
+                    .iter()
+                    .map(|(name, glyph)| format!("{glyph}   :{name}:"))
+                    .collect(),
+                selected: Some(*selected),
+            }),
             List::NoMatch => Some(Menu::NoMatch(self.draft.text())),
             List::Mentions {
                 suggestions,

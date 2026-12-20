@@ -1,0 +1,144 @@
+{
+  "case": "footer-links-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost)",
+  "conditions": [
+    "Reference 2.1.337 pin 22c67de30d21ccd5, trusted workspace, loopback mock, fullscreen, --permission-mode default, disableAutoMode disable.",
+    "Reply N is https://example.test/issue/N. Down after final reply, resize to 80x24, Escape, /clear. Variables set individually to 1, without replies.",
+    "one, six and bad use user settings. named retries with named capture groups. project and local use only the respective workspace file. indicator and hide set CLAUDE_CODE_FOOTER_INDICATOR and CLAUDE_CODE_HIDE_SETTINGS_HINT respectively. The agents suffix is timed. Rows are zero-based. Styles cover the snapshot."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "coverage": [
+    "No badge observed. Entry acceptance unknown. No selected badge, displacement, opening, dismissal or removal established. No external opener invoked.",
+    "No tool result, classic renderer or selected Footer action measured. No Enter on a badge because opening a link could launch another program."
+  ],
+  "evidenceId": "8e9fe2fd-234e-40b4-9bb4-f9b58a4ab332",
+  "footerLinksRegexes": {
+    "one": [
+      {
+        "pattern": "https://example\\.test/issue/(\\d+)",
+        "regex": "https://example\\.test/issue/(\\d+)",
+        "label": "Issue $1",
+        "url": "https://example.test/issue/$1",
+        "urlTemplate": "https://example.test/issue/$1",
+        "labelTemplate": "Issue $1",
+        "name": "Issue"
+      }
+    ],
+    "named": [
+      {
+        "pattern": "(?<url>https://example\\.test/issue/(?<label>\\d+))",
+        "regex": "(?<url>https://example\\.test/issue/(?<label>\\d+))",
+        "label": "Issue $2",
+        "url": "$1",
+        "urlTemplate": "$1",
+        "labelTemplate": "Issue $2",
+        "name": "Issue",
+        "match": "(?<url>https://example\\.test/issue/(?<label>\\d+))"
+      },
+      {
+        "pattern": "(?<url>https://example\\.test/issue/(?<label>\\d+))",
+        "label": "Named"
+      },
+      {
+        "regex": "(?<url>https://example\\.test/issue/(?<label>\\d+))",
+        "label": "Regex"
+      },
+      "(?<url>https://example\\.test/issue/(?<label>\\d+))"
+    ],
+    "bad": [
+      {
+        "pattern": "[",
+        "regex": "[",
+        "label": "Issue $1",
+        "url": "https://example.test/issue/$1",
+        "urlTemplate": "https://example.test/issue/$1",
+        "labelTemplate": "Issue $1",
+        "name": "Issue"
+      },
+      {
+        "pattern": "https://example\\.test/issue/(\\d+)",
+        "regex": "https://example\\.test/issue/(\\d+)",
+        "label": "Issue $1",
+        "url": "https://example.test/issue/$1",
+        "urlTemplate": "https://example.test/issue/$1",
+        "labelTemplate": "Issue $1",
+        "name": "Issue"
+      }
+    ]
+  },
+  "cases": {
+    "one": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "small": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "esc": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "clear": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]}
+    },
+    "named": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "small": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "esc": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "clear": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]}
+    },
+    "six": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply2": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply3": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[37, 2, 3, "inverse"]]},
+      "reply4": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[37, 2, 3, "inverse"]]},
+      "reply5": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[37, 2, 3, "inverse"]]},
+      "reply6": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[37, 2, 3, "inverse"]]},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[37, 2, 3, "inverse"]]},
+      "small": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "esc": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "clear": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]}
+    },
+    "bad": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "small": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "esc": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "clear": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]}
+    },
+    "local": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "small": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "esc": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "clear": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]}
+    },
+    "project": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "small": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "esc": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "clear": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]}
+    },
+    "indicator": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ◆ 1 · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · ◆ 1 · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "small": {"row": 23, "text": "  ⏸ manual mode on · ◆ 1 · ? for shortcuts · ← for agents", "styles": [[21, 2, 3, "inverse"]]},
+      "esc": {"row": 23, "text": "  ⏸ manual mode on · ◆ 1 · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "clear": {"row": 23, "text": "  ⏸ manual mode on · ◆ 1 · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]}
+    },
+    "hide": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "small": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[21, 2, 3, "inverse"]]},
+      "esc": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "clear": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]}
+    }
+  }
+}

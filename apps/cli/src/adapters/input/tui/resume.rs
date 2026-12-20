@@ -150,8 +150,15 @@ pub(super) fn choose_masked(
             .collect();
         let (width, height) = super::shell::size()?;
         let mut rows = if let Some((saved, model)) = &preview {
-            let header =
-                view::classic_header(width, &shown, None, Option::as_deref(model), None, None);
+            let header = view::classic_header(
+                width,
+                &shown,
+                None,
+                Option::as_deref(model),
+                None,
+                None,
+                None,
+            );
             preview_rows(header, saved, items[focus], width, height, &mut scroll)
         } else {
             list_rows(
@@ -289,17 +296,13 @@ pub(super) fn choose_masked(
         // E0o delegates Ctrl+C/D to independent double presses (Ke, wJn, Yle).
         match key {
             Key::CtrlC | Key::CtrlD => {
-                let now = if key == Key::CtrlC {
-                    console.last_read
-                } else {
-                    now
-                };
+                let read = console.last_read;
                 let index = usize::from(key == Key::CtrlD);
-                if exits[index].is_some_and(|until| now <= until) {
+                if exits[index].is_some_and(|until| read < until) {
                     return Ok(None);
                 }
-                let until = now + super::EXIT_WINDOW;
-                exits[index] = Some(until);
+                exits[index] = Some(read + super::EXIT_WINDOW);
+                let until = if key == Key::CtrlC { read } else { now } + super::EXIT_WINDOW;
                 pending = Some((until, ["Ctrl-C", "Ctrl-D"][index]));
             }
             Key::Esc if preview.is_some() => preview = None,

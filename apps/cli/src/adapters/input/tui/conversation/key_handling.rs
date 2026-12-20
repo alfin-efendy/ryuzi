@@ -6,6 +6,7 @@ impl Conversation {
     pub fn key(
         &mut self,
         key: Key,
+        read: Instant,
         size: (usize, usize),
         transcript: &mut Vec<Entry>,
         queue: &mut super::super::shell::Queue,
@@ -554,7 +555,7 @@ impl Conversation {
                 }
                 _ => {}
             },
-            Some(Panel::Switch(switch)) => match switch.key(key) {
+            Some(Panel::Switch(switch)) => match switch.key(key, read) {
                 Key::Up | Key::Down | Key::CtrlN | Key::CtrlP => switch.focus = 1 - switch.focus,
                 Key::Char('1') => self.accept(transcript),
                 Key::Enter if switch.focus == 0 => self.accept(transcript),

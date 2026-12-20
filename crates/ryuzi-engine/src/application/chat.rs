@@ -1209,6 +1209,11 @@ impl Chat {
         self.session.note(message);
     }
 
+    /// Takes back `message`, noted for the next prompt, which was not sent; whether it was noted.
+    pub fn withdraw_prompt_context(&mut self, message: &Message) -> bool {
+        self.session.withdraw(message)
+    }
+
     /// Preserve the instruction and git reminders while restoring the tool list.
     pub fn refresh_tool_reminders(&mut self) {
         let offers_bash = self.offered().iter().any(|tool| tool.name == "Bash");

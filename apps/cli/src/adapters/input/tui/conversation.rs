@@ -21,6 +21,7 @@ mod usage;
 #[cfg(test)]
 mod sign_in;
 
+use std::hash::{BuildHasher, RandomState};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::thread;
@@ -206,6 +207,8 @@ pub struct Conversation {
     /// The notice under the header naming the file the Session's Model came from, while that
     /// Model is the Session's: its ID and the notice.
     origin: Option<(String, String)>,
+    /// The company announcement shown under the header for the launch.
+    pub(super) announcement: Option<String>,
     /// Why the launch's configured Model named no Model, which a prompt is refused with until a
     /// Model is selected (ADR 0036).
     launch_error: Option<String>,
@@ -231,6 +234,7 @@ pub struct Conversation {
     started_servers: Vec<mcp::StartedServer>,
     // Retain the current journal chain until ToolSearch can see the server inventory.
     pub(super) mcp_startup: Option<(mcp::Startup, Vec<Record>)>,
+    pub(super) footer: super::footer::Footer,
     agents: background::Agents,
     /// Last snapshot before a Turn takes the Actions lock.
     footer_shells: Vec<tools::RunningShell>,
@@ -997,6 +1001,7 @@ fn account_selection_asks_before_sharing_history() {
     let mut transcript = Vec::new();
     conversation.key(
         Key::Enter,
+        Instant::now(),
         (120, 40),
         &mut transcript,
         &mut Default::default(),
@@ -1186,6 +1191,7 @@ struct Switch {
     drawn: PromptFrame,
     reason: SwitchReason,
     cancel: Option<(Key, Instant)>,
+    last_ctrl_d: Option<Instant>,
     target: ModelRef,
     line: String,
     selector: String,
@@ -1722,6 +1728,7 @@ impl Conversation {
             approved_command: None,
             debug_log: None,
             origin: None,
+            announcement: None,
             launch_error: None,
             fallback: None,
             pin,
@@ -1737,6 +1744,7 @@ impl Conversation {
             started_servers: Vec::new(),
             mcp_state: None,
             mcp_startup: None,
+            footer: super::footer::Footer::default(),
             agents: background::Agents::default(),
             footer_shells: Vec::new(),
             shell_focus: false,
@@ -1909,6 +1917,7 @@ impl Conversation {
             }
             self.chat.restore_journal(reopened);
         }
+        self.footer.rehydrate(&reopened.history);
         let mut points = Vec::new();
         let rows = transcript(
             &reopened.records,
@@ -1998,6 +2007,7 @@ impl Conversation {
     }
 
     pub fn reset_session(&mut self) {
+        self.footer.clear();
         self.session_name = None;
         self.session_color = None;
         self.session_title = None;
@@ -2153,6 +2163,16 @@ impl Conversation {
         })
     }
 
+    /// Shows one of `announcements` under the header, drawn at random
+    /// (fixtures/terminal/company-announcements-120x40.json).
+    pub fn with_announcement(mut self, announcements: &[String]) -> Conversation {
+        if !announcements.is_empty() {
+            let drawn = RandomState::new().hash_one(Instant::now()) as usize;
+            self.announcement = Some(announcements[drawn % announcements.len()].clone());
+        }
+        self
+    }
+
     /// Adds the notice under the header that the Session's Model came from `file`.
     pub fn with_origin(mut self, file: &str) -> Conversation {
         self.origin = self.chat.model_id().map(|id| {
@@ -2271,6 +2291,7 @@ impl Conversation {
 
     pub(super) fn switch_interrupt(&mut self, at: Instant) -> bool {
         if let Some(Panel::Switch(switch)) = &mut self.panel {
+            switch.last_ctrl_d = None;
             switch.cancel = Some((Key::CtrlC, at + super::EXIT_WINDOW));
             return true;
         }
@@ -2860,6 +2881,7 @@ mod tests {
     fn usage_key(view: &mut Conversation, key: Key) {
         view.key(
             key,
+            Instant::now(),
             (120, 40),
             &mut Vec::new(),
             &mut Default::default(),
@@ -3263,6 +3285,7 @@ mod tests {
         let mut queue = Default::default();
         view.key(
             Key::Esc,
+            Instant::now(),
             (120, 40),
             &mut transcript,
             &mut queue,
