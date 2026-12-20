@@ -14,6 +14,7 @@ pub(super) fn check(
     prior: &Decision,
     places: &Places,
     resolve: &impl Fn(&Path, bool) -> Option<PathBuf>,
+    exact_compound: bool,
 ) -> Option<Ask> {
     // Preserve the existing write evaluator's questions about hidden syntax
     // and outside targets. A pipeline names the part requiring approval.
@@ -61,6 +62,16 @@ pub(super) fn check(
             let glob = globs
                 .iter()
                 .any(|s| s == word || s.ends_with(word) && word.contains(['*', '?', '[']));
+            // bash-whole-line-print.json: an explicit relative parent in the
+            // exact line is covered. A link to a different target is not.
+            if exact_compound && !glob && !home && word.split('/').any(|s| s == "..") {
+                if let Some(root) = roots.first().filter(|_| Path::new(word).is_relative()) {
+                    let path = normalize(&root.join(word));
+                    if resolve(&path, false).as_ref() == Some(&path) {
+                        return None;
+                    }
+                }
+            }
             let ask = outside(name, word, home, glob, places, roots, resolve)?;
             Some(if pipe {
                 Ask::OutsidePipe(part.clone())
