@@ -1,0 +1,321 @@
+//! Console device authorization for Go. Only renewal updates a saved account.
+use super::{catalog, identity, Credential, Interrupt, OpenCodeGo};
+use crate::adapters::output::credentials::{Protect, Protected};
+use crate::adapters::output::http::{self, Endpoint};
+use serde_json::{json, Value};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use url::Url;
+
+mod renewal;
+pub(in crate::adapters::output) use renewal::{current, reconnect, RenewalError};
+
+const INVALID: &str = "Incomplete OpenCode account sign-in. Try again.";
+const EXPIRED: &str = "The OpenCode device code expired. Sign in again.";
+const NO_ORG: &str = "No matching OpenCode organization. Check your membership.";
+/// The organization's config permits no listed Go Model: a missing grant, not a failed request.
+pub const NO_GO: &str =
+    "No usable OpenCode Go grant for this organization. Check access and use /connect.";
+const UNAVAILABLE: &str = "Could not reach OpenCode Console. Try again.";
+const CANCELLED: &str = "OpenCode sign-in cancelled.";
+
+trait Clock {
+    fn now(&self) -> Duration;
+    fn wait(&self, delay: Duration, stop: &Interrupt);
+}
+
+impl Clock for Instant {
+    fn now(&self) -> Duration {
+        self.elapsed()
+    }
+    fn wait(&self, delay: Duration, stop: &Interrupt) {
+        if let Some(until) = Instant::now().checked_add(delay) {
+            stop.sleep_until(until);
+        } else {
+            stop.set();
+        }
+    }
+}
+
+type Login = (Credential, Vec<catalog::go::Model>);
+
+pub fn login(
+    effort: &catalog::Effort,
+    stop: &Interrupt,
+    challenge: impl FnOnce(String, String),
+) -> Result<Login, String> {
+    authorize(effort, stop, &Instant::now(), challenge)
+}
+
+struct Console<'a> {
+    endpoint: Endpoint,
+    stop: &'a Interrupt,
+    deadline: Option<(&'a dyn Clock, Duration)>,
+}
+
+impl<'a> Console<'a> {
+    fn new(_effort: &catalog::Effort, stop: &'a Interrupt) -> Self {
+        let endpoint = Endpoint::parse(identity::CONSOLE).unwrap();
+        #[cfg(any(test, feature = "testing"))]
+        let endpoint = match _effort.go_port() {
+            Some(port) => Endpoint::parse(&format!("http://127.0.0.1:{port}/console")).unwrap(),
+            None => endpoint,
+        };
+        Self {
+            endpoint,
+            stop,
+            deadline: None,
+        }
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if self.stop.is_set() {
+            return Err(CANCELLED.into());
+        }
+        if self
+            .deadline
+            .is_some_and(|(clock, until)| clock.now() >= until)
+        {
+            return Err(EXPIRED.into());
+        }
+        Ok(())
+    }
+
+    fn request(
+        &self,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
+    ) -> Result<Value, String> {
+        self.check()?;
+        let response = http::discovery(&self.endpoint, path, headers, body, Some(self.stop))
+            .map_err(|_| UNAVAILABLE)?;
+        let status = response.status;
+        if path == identity::CONFIG && status == 404 {
+            return Err(NO_GO.into());
+        }
+        let data = catalog::read_json(response).map_err(|_| INVALID)?;
+        self.check()?;
+        if (200..300).contains(&status)
+            || (path == identity::DEVICE_TOKEN && status == 400 && data["error"].is_string())
+        {
+            Ok(data)
+        } else {
+            Err(INVALID.into())
+        }
+    }
+
+    fn post(&self, path: &str, body: &Value) -> Result<Value, String> {
+        self.request(
+            path,
+            &identity::console_headers(None, None),
+            Some(body.to_string().as_bytes()),
+        )
+    }
+
+    fn get(&self, path: &str, token: &str, org: Option<&str>) -> Result<Value, String> {
+        let bearer = format!("Bearer {token}");
+        self.request(path, &identity::console_headers(Some(&bearer), org), None)
+    }
+}
+
+fn field<'a>(data: &'a Value, name: &str) -> Result<&'a str, &'static str> {
+    data[name]
+        .as_str()
+        .filter(|s| !s.trim().is_empty() && !s.chars().any(char::is_control))
+        .ok_or(INVALID)
+}
+
+fn opaque<'a>(data: &'a Value, name: &str) -> Result<&'a str, &'static str> {
+    let value = field(data, name)?;
+    if !value.bytes().all(|c| c.is_ascii_graphic()) {
+        return Err(INVALID);
+    }
+    Ok(value)
+}
+
+fn seconds(data: &Value, name: &str) -> Result<u64, &'static str> {
+    data[name].as_u64().filter(|n| *n > 0).ok_or(INVALID)
+}
+
+/// OpenCode sorts organizations with `localeCompare`, the root collation: spaces and punctuation
+/// come before digits and digits before letters. Accents and then letter case decide only between
+/// otherwise equal text, unaccented and lowercase first.
+fn collate(a: &str, b: &str) -> std::cmp::Ordering {
+    let decomposed = |s: &str| -> Vec<char> {
+        icu_normalizer::DecomposingNormalizerBorrowed::new_nfd()
+            .normalize_iter(s.chars())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let class = |c: char| u8::from(c.is_numeric()) + 2 * u8::from(c.is_alphabetic());
+    let base = |s: &[char]| -> Vec<(u8, char)> {
+        s.iter()
+            .filter(|c| !('\u{300}'..='\u{36f}').contains(*c))
+            .map(|&c| (class(c), c))
+            .collect()
+    };
+    let (x, y) = (decomposed(a), decomposed(b));
+    base(&x)
+        .cmp(&base(&y))
+        .then_with(|| x.cmp(&y))
+        .then_with(|| b.cmp(a))
+}
+
+fn authorize(
+    effort: &catalog::Effort,
+    stop: &Interrupt,
+    clock: &dyn Clock,
+    challenge: impl FnOnce(String, String),
+) -> Result<Login, String> {
+    let mut console = Console::new(effort, stop);
+    let code = console.post(
+        identity::DEVICE_CODE,
+        &json!({
+            "client_id":identity::CLIENT_ID, "supports_org_scope":true
+        }),
+    )?;
+    let deadline = clock
+        .now()
+        .checked_add(Duration::from_secs(seconds(&code, "expires_in")?))
+        .ok_or(INVALID)?;
+    let mut delay = Duration::from_secs(seconds(&code, "interval")?);
+    console.deadline = Some((clock, deadline));
+    let device = opaque(&code, "device_code")?;
+    let user = field(&code, "user_code")?;
+    let base = Url::parse(&format!("{}/", identity::CONSOLE)).unwrap();
+    let link = base
+        .join(field(&code, "verification_uri_complete")?)
+        .map_err(|_| INVALID)?;
+    if link.scheme() != "https"
+        || link.origin() != base.origin()
+        || !link.username().is_empty()
+        || link.password().is_some()
+        || link.as_str().contains(device)
+        || user.contains(device)
+    {
+        return Err(INVALID.into());
+    }
+    challenge(link.into(), user.into());
+    let body = json!({"client_id":identity::CLIENT_ID,"device_code":device,
+        "grant_type":"urn:ietf:params:oauth:grant-type:device_code"});
+    let pair = loop {
+        clock.wait(delay.min(deadline.saturating_sub(clock.now())), stop);
+        let reply = console.post(identity::DEVICE_TOKEN, &body)?;
+        match reply.get("error").map(Value::as_str) {
+            Some(Some("authorization_pending")) => continue,
+            Some(Some("slow_down")) => delay = delay.saturating_add(Duration::from_secs(5)),
+            Some(Some("access_denied")) => return Err("OpenCode sign-in denied.".into()),
+            Some(Some("expired_token")) => return Err(EXPIRED.into()),
+            Some(_) => return Err(INVALID.into()),
+            None => break reply,
+        }
+    };
+    let expires_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| INVALID)?
+        .as_secs()
+        .checked_add(seconds(&pair, "expires_in")?)
+        .ok_or(INVALID)?;
+    let access = opaque(&pair, "access_token")?;
+    let refresh = opaque(&pair, "refresh_token")?;
+    let scoped = if pair["org_id"].is_null() {
+        None
+    } else {
+        Some(opaque(&pair, "org_id")?)
+    };
+    let user = console.get(identity::USER, access, None)?;
+    let id = field(&user, "id")?;
+    field(&user, "email")?;
+    let orgs = console.get(identity::ORGS, access, None)?;
+    let (name, org) = organization(&orgs, scoped)?;
+    let grant = json!({
+        "plan_provider":OpenCodeGo::ID, "client_id":identity::CLIENT_ID,
+        "access_token":access, "refresh_token":refresh, "expires_at":expires_at,
+        "server":identity::CONSOLE, "user_id":id, "org_id":org, "org_name":name
+    });
+    let models = console.models(effort, &grant)?;
+    Ok((Credential::oauth(grant, None).map_err(|_| INVALID)?, models))
+}
+
+fn organization<'a>(
+    orgs: &'a Value,
+    scoped: Option<&str>,
+) -> Result<(&'a str, &'a str), &'static str> {
+    let mut members = Vec::new();
+    for org in orgs.as_array().ok_or(INVALID)? {
+        members.push((field(org, "name")?, opaque(org, "id")?));
+    }
+    members
+        .into_iter()
+        .filter(|(_, id)| scoped.is_none_or(|target| target == *id))
+        .min_by(|a, b| collate(a.0, b.0).then_with(|| collate(a.1, b.1)))
+        .ok_or(NO_ORG)
+}
+
+fn binding(grant: &Value) -> Result<&str, &'static str> {
+    if grant["server"] != identity::CONSOLE
+        || grant["plan_provider"] != OpenCodeGo::ID
+        || grant["client_id"] != identity::CLIENT_ID
+    {
+        return Err(INVALID);
+    }
+    opaque(grant, "org_id")
+}
+
+/// Import only effective Model IDs. Endpoints, credentials and Workspace policy stay local.
+pub(in crate::adapters::output) fn permitted<P: Protect>(
+    store: &Protected<P>,
+    effort: &catalog::Effort,
+    key: &Credential,
+    stop: &Interrupt,
+) -> Result<Vec<catalog::go::Model>, String> {
+    let console = Console::new(effort, stop);
+    // Process-only test accounts have no saved label or protected store.
+    #[cfg(any(test, feature = "testing"))]
+    if key.account_label.is_none() && effort.go_port().is_some() {
+        return console.models(effort, key.authorization.as_deref().ok_or(INVALID)?);
+    }
+    let fresh = current(store, effort, key, stop).map_err(|e| e.message())?;
+    let rows = console.models(effort, fresh.authorization.as_deref().ok_or(INVALID)?);
+    if rows.is_err() {
+        effort.forget_go(key);
+    }
+    rows
+}
+
+impl Console<'_> {
+    fn models(
+        &self,
+        effort: &catalog::Effort,
+        grant: &Value,
+    ) -> Result<Vec<catalog::go::Model>, String> {
+        let access = opaque(grant, "access_token")?;
+        let org = binding(grant)?;
+        let config = self.get(identity::CONFIG, access, Some(org))?;
+        let entries = config["providers"][OpenCodeGo::ID]["models"]
+            .as_object()
+            .ok_or(NO_GO)?;
+        let allowed: std::collections::HashSet<_> = entries
+            .iter()
+            .filter_map(|(id, model)| match model.as_object()?.get("modelID") {
+                Some(value) => value.as_str(),
+                None => Some(id.as_str()),
+            })
+            .collect();
+        if allowed.is_empty() {
+            return Err(NO_GO.into());
+        }
+        // A catalog that fails says so: only a list without a permitted Model means no grant.
+        let rows = effort.discover_go(self.stop);
+        self.check()?;
+        let mut rows = rows?;
+        rows.retain(|row| allowed.contains(row.id.as_str()));
+        if rows.is_empty() {
+            return Err(NO_GO.into());
+        }
+        Ok(rows)
+    }
+}
+
+#[cfg(test)]
+mod tests;

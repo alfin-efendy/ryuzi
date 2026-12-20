@@ -514,6 +514,7 @@ impl Conversation {
                     let accepted = *confirm && key == Key::Enter;
                     if let Some(Panel::Account {
                         just_saved,
+                        go_models,
                         choice,
                         line,
                         provider,
@@ -523,7 +524,7 @@ impl Conversation {
                     }) = self.panel.take()
                     {
                         let result = if just_saved {
-                            self.finish_sign_in(&provider, &label, key, accepted)
+                            self.finish_sign_in(&provider, &label, key, go_models, accepted)
                         } else if accepted {
                             self.activate_account(&provider, &label, key, choice)
                         } else if let Some(choice) = choice {

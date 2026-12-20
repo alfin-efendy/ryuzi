@@ -1,5 +1,7 @@
 //! OpenCode Go's public Model list (ADR 0084).
 use super::{http, opencode, read_json, response, Effort, Endpoint, Interrupt, Value};
+use crate::adapters::output::{credentials::Protected, opencode::device};
+use crate::application::chat::Credential;
 use crate::domain::turn::ModelLimits;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,11 +35,74 @@ pub struct Model {
     pub api_capabilities: Value,
 }
 
+/// A Console listing belongs to a local account revision and an organization.
+#[derive(PartialEq, Eq)]
+pub(super) struct Scope {
+    account: String,
+    revision: String,
+    org: String,
+}
+
+impl Scope {
+    fn of(key: &Credential) -> Option<Self> {
+        if device::reconnect(key) {
+            return None;
+        }
+        Some(Self {
+            account: key.account_id.clone()?,
+            revision: key.revision.clone()?,
+            org: key.authorization.as_deref()?["org_id"].as_str()?.into(),
+        })
+    }
+}
+
 impl Effort {
+    pub fn show_go_warning(&self) -> bool {
+        !self.0.lock().unwrap().skip_go_warning
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(in crate::adapters::output) fn go_port(&self) -> Option<u16> {
+        self.0
+            .lock()
+            .unwrap()
+            .go_port
+            .or_else(|| std::env::var("RYUZI_TEST_GO_PORT").ok()?.parse().ok())
+    }
+
+    pub fn discover_go_for(
+        &self,
+        key: &Credential,
+        stop: &Interrupt,
+    ) -> Result<Vec<Model>, String> {
+        match &key.authorization {
+            Some(_) => device::permitted(&Protected::open(), self, key, stop),
+            None => self.discover_go(stop),
+        }
+    }
+
+    pub fn refresh_go_for(&self, key: &Credential, models: Vec<Model>) {
+        let mut state = self.0.lock().unwrap();
+        state.go_scope = Scope::of(key);
+        if key.authorization.is_some() && state.go_scope.is_none() {
+            state.go.clear();
+        } else {
+            state.go = models;
+        }
+    }
+
+    pub(in crate::adapters::output) fn forget_go(&self, key: &Credential) {
+        let mut state = self.0.lock().unwrap();
+        if state.go_scope.is_some() && state.go_scope == Scope::of(key) {
+            state.go.clear();
+            state.go_scope = None;
+        }
+    }
+
     pub(in crate::adapters::output) fn go_endpoint(&self) -> Endpoint {
         let endpoint = Endpoint::parse(opencode::GO_BASE).expect("fixed Go endpoint");
         #[cfg(any(test, feature = "testing"))]
-        let endpoint = match self.0.lock().unwrap().go_port {
+        let endpoint = match self.go_port() {
             Some(port) => {
                 Endpoint::parse(&format!("http://127.0.0.1:{port}/inference/go")).unwrap()
             }
@@ -53,7 +118,9 @@ impl Effort {
     }
 
     pub fn refresh_go(&self, models: Vec<Model>) {
-        self.0.lock().unwrap().go = models;
+        let mut state = self.0.lock().unwrap();
+        state.go_scope = None;
+        state.go = models;
     }
 
     pub fn go_model(&self, id: &str) -> Option<Model> {
@@ -66,14 +133,16 @@ impl Effort {
             .cloned()
     }
 
-    pub(in crate::adapters::output) fn go_ids(&self) -> Vec<String> {
-        self.0
-            .lock()
-            .unwrap()
-            .go
-            .iter()
-            .map(|row| row.id.clone())
-            .collect()
+    pub(in crate::adapters::output) fn go_ids(&self, key: &Credential) -> Vec<String> {
+        let mut state = self.0.lock().unwrap();
+        if key.authorization.is_some() != state.go_scope.is_some()
+            || Scope::of(key) != state.go_scope
+        {
+            state.go.clear();
+            state.go_scope = None;
+            return vec![];
+        }
+        state.go.iter().map(|row| row.id.clone()).collect()
     }
 }
 
@@ -260,8 +329,8 @@ mod tests {
                 .parse()
                 .unwrap(),
         );
-        let go = Arc::new(OpenCodeGo::for_print(effort.clone()).unwrap());
         let key = Credential::api_key("test-go-key-0001");
+        let go = Arc::new(OpenCodeGo::for_print(effort.clone(), &key).unwrap());
         let store = Memory::default().with(OpenCodeGo::ID, key.clone());
         let mut chat = Chat::new(vec![go.clone()], Box::new(store));
         chat.login(OpenCodeGo::ID).unwrap();
@@ -344,6 +413,76 @@ mod tests {
         let requests = worker.join().unwrap();
         assert_eq!(requests[0].body["model"], "kept");
         assert_eq!(requests[1].body["model"], "other");
+    }
+
+    #[test]
+    fn go_device_discovery_rechecks_config_and_isolates_grants() {
+        use crate::adapters::output::opencode::OpenCodeGo;
+        use crate::application::chat::Provider;
+        let effort = Effort::default();
+        let go = OpenCodeGo::new(effort.clone());
+        let mut key = Credential::oauth(
+            json!({
+                "plan_provider":"opencode-go","access_token":"test-go-access",
+                "client_id":"opencode-cli","refresh_token":"test-go-refresh","expires_at":u64::MAX,
+                "server":"https://opencode.ai/console","org_id":"test-org"
+            }),
+            Some("account".into()),
+        )
+        .unwrap();
+        key.revision = Some("first".into());
+        let public = json!({"object":"list","data":[{"id":"one"},{"id":"two"}]});
+        let (server, worker) = serve(vec![
+            (
+                "200 OK",
+                "application/json",
+                json!({"providers":{"opencode-go":{"models":{"two":{}}}}}).to_string(),
+            ),
+            ("200 OK", "application/json", public.to_string()),
+            ("404 Not Found", "application/json", "{}".into()),
+        ]);
+        effort.go_loopback(
+            server
+                .host_header()
+                .split_once(':')
+                .unwrap()
+                .1
+                .parse()
+                .unwrap(),
+        );
+        let rows = effort.discover_go_for(&key, &Interrupt::default()).unwrap();
+        assert_eq!(
+            rows.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["two"]
+        );
+        effort.refresh_go_for(&key, rows.clone());
+        let ids = |key: &Credential| go.connect(key).unwrap().models.unwrap();
+        assert_eq!(ids(&key), ["two"]);
+        let mut changed = key.clone();
+        changed.revision = Some("second".into());
+        assert!(ids(&changed).is_empty());
+        assert!(ids(&key).is_empty(), "switching back requires rediscovery");
+        effort.refresh_go_for(&key, rows.clone());
+        changed = key.clone();
+        changed.account_id = Some("another".into());
+        assert!(ids(&changed).is_empty());
+        effort.refresh_go_for(&key, rows.clone());
+        changed = key.clone();
+        std::sync::Arc::make_mut(changed.authorization.as_mut().unwrap())["org_id"] =
+            json!("new-org");
+        assert!(ids(&changed).is_empty());
+        effort.refresh_go_for(&key, rows);
+        assert!(ids(&Credential::api_key("test-go-key-0001")).is_empty());
+        assert!(effort.discover_go_for(&key, &Interrupt::default()).is_err());
+        effort.refresh_go(vec![]);
+        assert!(ids(&key).is_empty());
+        effort.refresh_go(decode(&public).unwrap());
+        assert!(ids(&key).is_empty());
+        let requests = worker.join().unwrap();
+        for i in [0, 2] {
+            assert_eq!(requests[i].line, "GET /console/api/v2/config HTTP/1.1\r\n");
+            assert!(requests[i].head.contains("x-org-id: test-org\r\n"));
+        }
     }
 
     #[test]

@@ -1,0 +1,463 @@
+use super::super::renewal::current_at;
+use super::*;
+use crate::adapters::output::{
+    credentials::{Change, Dpapi, FILE},
+    plan::{self, AccountUsage},
+    profile::tests::Scratch,
+};
+use crate::application::chat::Provider;
+use std::sync::Barrier;
+
+const GO: &str = OpenCodeGo::ID;
+const NOW: u64 = 10_000;
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+struct Account {
+    dir: Scratch,
+    pinned: Credential,
+}
+
+impl Account {
+    fn new(expires: u64) -> Self {
+        let dir = Scratch::new(&format!(
+            "go-refresh-{}",
+            crate::adapters::output::history::new_session_id()
+        ));
+        let mut store = Protected::at(Some(dir.0.join(FILE)), Dpapi);
+        let key = Credential::oauth(json!({
+            "plan_provider":GO,"client_id":"opencode-cli","server":"https://opencode.ai/console",
+            "access_token":"test-old-access","refresh_token":"test-old-refresh",
+            "expires_at":expires,"user_id":"test-member","org_id":"test-org","org_name":"Work"
+        }), None).unwrap();
+        store.change(GO, Change::Add("work", &key, false)).unwrap();
+        store
+            .change(
+                GO,
+                Change::Add("personal", &Credential::api_key("test-go-key-0001"), false),
+            )
+            .unwrap();
+        Self {
+            dir,
+            pinned: store.named(GO, "work").unwrap(),
+        }
+    }
+
+    fn store(&self) -> Protected {
+        Protected::at(Some(self.dir.0.join(FILE)), Dpapi)
+    }
+
+    fn saved(&self) -> Credential {
+        self.store().named(GO, "work").unwrap()
+    }
+
+    fn current(&self, effort: &catalog::Effort, now: u64) -> Result<Credential, RenewalError> {
+        current_at(
+            &self.store(),
+            effort,
+            &self.pinned,
+            &Interrupt::default(),
+            || now,
+            TIMEOUT,
+        )
+    }
+}
+
+#[test]
+fn go_refresh_at_five_minutes_rotates_once_for_two_readers() {
+    let account = Account::new(NOW + 301);
+    let ((early, readers), requests) = serve_console(
+        vec![(200, token())],
+        |_| {},
+        |effort| {
+            let early = account.current(effort, NOW);
+            let start = Barrier::new(2);
+            let read = || {
+                start.wait();
+                account.current(effort, NOW + 1)
+            };
+            let readers = thread::scope(|s| {
+                let second = s.spawn(read);
+                [read(), second.join().unwrap()]
+            });
+            (early, readers)
+        },
+    );
+    assert_eq!(early.unwrap().secret(), "test-old-access");
+    assert_eq!(requests.len(), 1);
+    for reader in readers {
+        let key = reader.unwrap();
+        assert_eq!(key.secret(), "test-go-access");
+        assert_eq!(key.authorization.as_deref().unwrap()["org_id"], "test-org");
+        assert_eq!(key.revision, account.pinned.revision);
+    }
+    let request = &requests[0];
+    assert!(request
+        .head
+        .starts_with("POST /console/auth/device/token HTTP/1.1\r\n"));
+    assert!(request.head.contains("Content-Type: application/json\r\n"));
+    assert!(request.head.contains("Accept: application/json\r\n"));
+    assert!(request
+        .head
+        .contains(&format!("User-Agent: {}\r\n", crate::identity::USER_AGENT)));
+    assert!(!request.head.to_ascii_lowercase().contains("authorization:"));
+    assert_eq!(
+        request.body,
+        json!({
+            "grant_type":"refresh_token","refresh_token":"test-old-refresh","client_id":"opencode-cli"
+        })
+    );
+}
+
+#[test]
+fn go_refresh_saves_pair_and_receipt_expiry_before_failed_config() {
+    for org in [None, Some(Value::Null), Some(json!("test-org"))] {
+        let account = Account::new(1);
+        let mut pair = token();
+        if let Some(id) = org {
+            pair["org_id"] = id;
+        }
+        let before = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let (result, requests) = serve_console(
+            vec![(200, pair), (503, json!({"error":"test-go-access"}))],
+            |i| {
+                if i == 2 {
+                    let saved = account.saved();
+                    let grant = saved.authorization.as_deref().unwrap();
+                    assert_eq!(grant["refresh_token"], "test-go-refresh");
+                    assert_eq!(grant["access_token"], "test-go-access");
+                }
+            },
+            |effort| {
+                permitted(
+                    &account.store(),
+                    effort,
+                    &account.pinned,
+                    &Interrupt::default(),
+                )
+            },
+        );
+        assert_eq!(requests.len(), 2);
+        assert!(!result.unwrap_err().contains("test-go-access"));
+        let saved = account.saved();
+        let grant = saved.authorization.as_deref().unwrap();
+        let after = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        assert!((before + 3600..=after + 3600).contains(&grant["expires_at"].as_u64().unwrap()));
+        assert_eq!(saved.revision, account.pinned.revision);
+        assert_eq!(grant["org_id"], "test-org");
+        assert_eq!(grant["org_name"], "Work");
+        let (rows, next) = serve_console(
+            vec![(200, config()), (200, catalog())],
+            |_| {},
+            |effort| permitted(&account.store(), effort, &saved, &Interrupt::default()),
+        );
+        assert_eq!(rows.unwrap().len(), 2);
+        assert_eq!(next.len(), 2);
+        for request in [&requests[1], &next[0]] {
+            assert!(request.head.starts_with("GET /console/api/v2/config "));
+            assert!(request
+                .head
+                .contains("Authorization: Bearer test-go-access\r\n"));
+            assert!(request.head.contains("x-org-id: test-org\r\n"));
+            assert!(!request.head.contains("test-old-access"));
+        }
+        assert!(!next[1].head.contains("Authorization:"));
+    }
+}
+
+#[test]
+fn go_refresh_new_org_requires_login_even_after_restart() {
+    let account = Account::new(1);
+    let mut pair = token();
+    pair["org_id"] = json!("test-second");
+    let usage = || AccountUsage::new(GO, "work", false);
+    plan::observe(GO, &account.pinned, true, Some(json!({"used":23})), None);
+    assert!(plan::cached(usage(), &account.pinned).is_some());
+    let (result, requests) = serve_console(
+        vec![
+            (200, catalog()),
+            (200, pair),
+            (200, json!([{"id":"test-second","name":"Second"}])),
+        ],
+        |_| {},
+        |effort| {
+            let rows = effort.discover_go(&Interrupt::default()).unwrap();
+            effort.refresh_go_for(&account.pinned, rows);
+            let go = OpenCodeGo::new(effort.clone());
+            assert!(!go
+                .connect(&account.pinned)
+                .unwrap()
+                .models
+                .unwrap()
+                .is_empty());
+            let result = account.current(effort, NOW);
+            assert!(go
+                .connect(&account.pinned)
+                .unwrap()
+                .models
+                .unwrap()
+                .is_empty());
+            result
+        },
+    );
+    assert_eq!(result.unwrap_err(), RenewalError::Reconnect);
+    assert_eq!(requests.len(), 3);
+    assert!(requests[2].head.starts_with("GET /console/api/orgs "));
+    assert!(requests[2]
+        .head
+        .contains("Authorization: Bearer test-go-access\r\n"));
+    assert!(!requests[2].head.contains("x-org-id"));
+    let saved = account.saved();
+    let grant = saved.authorization.as_deref().unwrap();
+    assert_eq!(grant["org_id"], "test-second");
+    assert!(grant.get("org_name").is_none());
+    assert_eq!(grant["refresh_token"], "test-go-refresh");
+    assert!(plan::cached(usage(), &saved).is_none());
+    assert!(plan::cached(usage(), &account.pinned).is_none());
+
+    let ((), calls) = serve_console(
+        vec![],
+        |_| {},
+        |effort| {
+            let stop = Interrupt::default();
+            for key in [&saved, &account.pinned] {
+                assert_eq!(
+                    current_at(&account.store(), effort, key, &stop, || NOW + 5000, TIMEOUT)
+                        .unwrap_err(),
+                    RenewalError::Reconnect
+                );
+                assert!(permitted(&account.store(), effort, key, &stop).is_err());
+                assert!(account.store().plan_key(GO, key, &stop).is_err());
+            }
+            let go = OpenCodeGo::new(effort.clone());
+            let request = crate::application::chat::Request {
+                model: "m1".into(),
+                messages: vec![crate::domain::session::Message::User("test-history".into())],
+                tools: vec![],
+                context: Default::default(),
+            };
+            let result = go.stream(
+                &request,
+                &saved,
+                &mut |_| panic!(),
+                &mut |_| panic!(),
+                &stop,
+            );
+            assert!(
+                matches!(result, Err(crate::domain::turn::TurnError::Invalid(message)) if message.contains("Reconnect"))
+            );
+        },
+    );
+    assert!(calls.is_empty());
+    let mut login = account.pinned.authorization.as_deref().unwrap().clone();
+    login["expires_at"] = json!(u64::MAX);
+    let login = Credential::oauth(login, None).unwrap();
+    account
+        .store()
+        .change(GO, Change::Add("work", &login, true))
+        .unwrap();
+    let fresh = account.saved();
+    assert_ne!(fresh.revision, saved.revision);
+    assert!(account
+        .store()
+        .plan_key(GO, &fresh, &Interrupt::default())
+        .is_ok());
+}
+
+#[test]
+fn go_refresh_missing_membership_never_falls_back_to_the_old_org() {
+    let account = Account::new(1);
+    let mut pair = token();
+    pair["org_id"] = json!("test-second");
+    let (result, calls) = serve_console(
+        vec![(200, pair), (200, json!([{"id":"test-org","name":"Work"}]))],
+        |_| {},
+        |effort| account.current(effort, NOW),
+    );
+    assert_eq!(calls.len(), 2);
+    assert_eq!(result.unwrap_err(), RenewalError::NoMembership);
+    let saved = account.saved();
+    assert_eq!(
+        saved.authorization.as_deref().unwrap()["org_id"],
+        "test-second"
+    );
+    assert!(account
+        .store()
+        .plan_key(GO, &saved, &Interrupt::default())
+        .is_err());
+}
+
+#[test]
+fn go_refresh_malformed_membership_reply_is_not_a_missing_membership() {
+    for orgs in [
+        json!({"orgs":[{"id":"test-second","name":"Second"}]}),
+        json!([{"id":"test-second"}]),
+    ] {
+        let account = Account::new(1);
+        let mut pair = token();
+        pair["org_id"] = json!("test-second");
+        let (result, calls) = serve_console(
+            vec![(200, pair), (200, orgs)],
+            |_| {},
+            |effort| account.current(effort, NOW),
+        );
+        assert_eq!(calls.len(), 2);
+        assert_eq!(result.unwrap_err(), RenewalError::Unavailable);
+        let saved = account.saved();
+        assert_eq!(
+            saved.authorization.as_deref().unwrap()["org_id"],
+            "test-second"
+        );
+        assert!(account
+            .store()
+            .plan_key(GO, &saved, &Interrupt::default())
+            .is_err());
+    }
+}
+
+#[test]
+fn go_refresh_only_400_invalid_grant_is_definitive() {
+    for (status, body, expected) in [
+        (
+            400,
+            json!({"error":"invalid_grant","error_description":"test-old-refresh"}),
+            RenewalError::InvalidGrant,
+        ),
+        (
+            403,
+            json!({"error":"invalid_grant"}),
+            RenewalError::Unavailable,
+        ),
+        (
+            200,
+            json!({"error":"invalid_grant"}),
+            RenewalError::Unavailable,
+        ),
+        (
+            400,
+            json!({"error":"test-old-access"}),
+            RenewalError::Unavailable,
+        ),
+        (307, token(), RenewalError::Unavailable),
+    ] {
+        let account = Account::new(NOW);
+        let (result, requests) = serve_console(
+            vec![(status, body)],
+            |_| {},
+            |effort| account.current(effort, NOW),
+        );
+        assert_eq!(requests.len(), 1);
+        let error = result.unwrap_err();
+        assert_eq!(error, expected);
+        assert!(!error.message().contains("test-"));
+        assert_eq!(account.saved(), account.pinned);
+    }
+}
+
+#[test]
+fn go_refresh_rejects_incomplete_pairs_without_writing() {
+    for (field, value) in [
+        ("access_token", Value::Null),
+        ("refresh_token", json!(" ")),
+        ("access_token", json!("bad\r\nvalue")),
+        ("expires_in", json!(0)),
+        ("expires_in", json!(u64::MAX)),
+        ("org_id", json!("")),
+    ] {
+        let account = Account::new(NOW + 299);
+        let mut reply = token();
+        reply[field] = value;
+        let (result, requests) = serve_console(
+            vec![(200, reply)],
+            |_| {},
+            |effort| account.current(effort, NOW),
+        );
+        assert_eq!(requests.len(), 1);
+        assert_eq!(result.unwrap_err(), RenewalError::Unavailable);
+        assert_eq!(account.saved(), account.pinned);
+    }
+}
+
+#[test]
+fn go_refresh_timeout_stops_before_discovery() {
+    let account = Account::new(NOW);
+    let (result, requests) = serve_console(
+        vec![(200, token())],
+        |_| thread::sleep(Duration::from_millis(600)),
+        |effort| {
+            current_at(
+                &account.store(),
+                effort,
+                &account.pinned,
+                &Interrupt::default(),
+                || NOW,
+                Duration::from_millis(300),
+            )
+        },
+    );
+    assert_eq!(requests.len(), 1);
+    assert_eq!(result.unwrap_err(), RenewalError::Unavailable);
+    assert_eq!(account.saved(), account.pinned);
+}
+
+#[test]
+fn go_refresh_failed_protection_keeps_the_saved_pair() {
+    struct ReadOnly;
+    impl Protect for ReadOnly {
+        fn protect(&self, _: &[u8], _: &str) -> Result<Vec<u8>, String> {
+            Err("cannot save test-go-refresh".into())
+        }
+        fn unprotect(&self, blob: &[u8], scope: &str) -> Result<Vec<u8>, String> {
+            Dpapi.unprotect(blob, scope)
+        }
+    }
+    let account = Account::new(NOW);
+    let store = Protected::at(Some(account.dir.0.join(FILE)), ReadOnly);
+    let (result, requests) = serve_console(
+        vec![(200, token())],
+        |_| {},
+        |effort| {
+            current_at(
+                &store,
+                effort,
+                &account.pinned,
+                &Interrupt::default(),
+                || NOW,
+                TIMEOUT,
+            )
+        },
+    );
+    assert_eq!(requests.len(), 1);
+    assert_eq!(result.unwrap_err(), RenewalError::Unavailable);
+    assert_eq!(account.saved(), account.pinned);
+}
+
+#[test]
+fn go_refresh_cannot_follow_or_overwrite_a_replacement() {
+    let account = Account::new(NOW);
+    let replacement = Credential::api_key("test-replacement");
+    let (result, requests) = serve_console(
+        vec![(200, token())],
+        |_| {
+            account
+                .store()
+                .change(GO, Change::Add("work", &replacement, true))
+                .unwrap();
+        },
+        |effort| account.current(effort, NOW),
+    );
+    assert_eq!(requests.len(), 1);
+    assert_eq!(result.unwrap_err(), RenewalError::Unavailable);
+    let saved = account.saved();
+    assert_ne!(saved.revision, account.pinned.revision);
+    assert_eq!(saved.secret(), replacement.secret());
+    let (result, calls) = serve_console(vec![], |_| {}, |effort| account.current(effort, NOW));
+    assert!(result.is_err());
+    assert!(calls.is_empty());
+    assert_eq!(account.saved(), saved);
+}

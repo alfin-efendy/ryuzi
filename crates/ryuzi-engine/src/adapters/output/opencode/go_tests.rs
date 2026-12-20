@@ -78,7 +78,7 @@ fn provider(data: Value, replies: Vec<Fixture>) -> (OpenCodeGo, JoinHandle<Vec<W
             .parse()
             .unwrap(),
     );
-    (OpenCodeGo::for_print(effort).unwrap(), worker)
+    (OpenCodeGo::for_print(effort, &key()).unwrap(), worker)
 }
 
 fn request(id: &str) -> Request {

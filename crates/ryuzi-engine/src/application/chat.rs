@@ -395,6 +395,7 @@ pub enum Billing {
     Claude,
     Codex,
     Antigravity,
+    OpenCodeGo,
     Public,
     Mixed,
 }
@@ -465,6 +466,8 @@ impl Credential {
             Billing::Claude
         } else if provider == "antigravity" {
             Billing::Antigravity
+        } else if provider == "opencode-go" {
+            Billing::OpenCodeGo
         } else if self.is_plan() {
             Billing::Codex
         } else {

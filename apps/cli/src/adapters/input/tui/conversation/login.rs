@@ -84,6 +84,36 @@ impl Conversation {
                 auth,
                 line,
             } => {
+                if provider == OpenCodeGo::ID && auth == "device" {
+                    let Some(Panel::Connect(panel)) = &mut self.panel else {
+                        return;
+                    };
+                    let Some(worker) = panel.start_sign_in(self.effort.show_go_warning()) else {
+                        return;
+                    };
+                    let effort = self.effort.clone();
+                    self.start_operation(
+                        line,
+                        "Waiting for approval · Esc cancels".into(),
+                        move |stop| {
+                            let (key, models) = crate::adapters::output::opencode::device::login(
+                                &effort,
+                                &stop,
+                                |link, code| {
+                                    if worker
+                                        .updates
+                                        .send(enrollment::SignInUpdate::Device { link, code })
+                                        .is_err()
+                                    {
+                                        stop.set();
+                                    }
+                                },
+                            )?;
+                            Ok(OperationResult::Login(provider, label, key, Some(models)))
+                        },
+                    );
+                    return;
+                }
                 let route = format!("{provider} {label} {auth}");
                 self.login(&route, line, transcript);
             }
@@ -98,6 +128,7 @@ impl Conversation {
                     &provider,
                     &label,
                     Credential::api_key(secret),
+                    None,
                     line,
                     transcript,
                 );
@@ -168,19 +199,21 @@ impl Conversation {
         provider: &str,
         label: &str,
         key: Credential,
+        go_models: Option<Vec<GoModel>>,
         line: String,
         transcript: &mut Vec<Entry>,
     ) {
         let result = match self.save_sign_in(provider, label, &key) {
             Err(reason) => reason,
             Ok(key) if self.chat.history().is_empty() => {
-                self.finish_sign_in(provider, label, key, true)
+                self.finish_sign_in(provider, label, key, go_models, true)
             }
             Ok(key) => {
                 self.panel = Some(Panel::Account {
                     drawn: PromptFrame::Pending,
                     choice: None,
                     just_saved: true,
+                    go_models,
                     line,
                     provider: provider.into(),
                     label: label.into(),
@@ -201,11 +234,22 @@ impl Conversation {
         provider: &str,
         label: &str,
         key: Credential,
+        go_models: Option<Vec<GoModel>>,
         accepted: bool,
     ) -> String {
         let saved = format!("Saved {provider} account {label}.");
         if !accepted {
             return format!("{saved} Account unchanged.");
+        }
+        if let Some(models) = go_models {
+            if !self
+                .sign_in_store()
+                .named(provider, label)
+                .is_ok_and(|current| current == key)
+            {
+                return "Saved accounts changed. Choose an account again.".into();
+            }
+            self.effort.refresh_go_for(&key, models);
         }
         if let Err(error) = self.chat.select_account(provider, label, key.clone()) {
             let mut reason = match error {
@@ -273,6 +317,7 @@ impl Conversation {
             &provider,
             &label,
             Credential::api_key(key),
+            None,
             line,
             transcript,
         );
@@ -414,6 +459,7 @@ impl Conversation {
                     p,
                     label,
                     Credential::oauth(data, None).map_err(|e| e.0)?,
+                    None,
                 ))
             });
             return;

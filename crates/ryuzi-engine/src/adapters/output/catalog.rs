@@ -246,6 +246,8 @@ pub struct Effort(Arc<Mutex<EffortState>>);
 #[derive(Default)]
 struct EffortState {
     go: Vec<go::Model>,
+    go_scope: Option<go::Scope>,
+    skip_go_warning: bool,
     #[cfg(any(test, feature = "testing"))]
     go_port: Option<u16>,
     settings: BTreeMap<String, Levels>,
@@ -286,6 +288,7 @@ impl Effort {
     }
 
     pub fn from_settings(settings: &Value) -> Self {
+        let skip_go_warning = settings["skipOpenCodeGoUsageWarning"] == true;
         let entries = || settings["modelSettings"].as_object().into_iter().flatten();
         let mut settings: BTreeMap<_, _> = entries()
             .filter(|(key, _)| key.contains("::"))
@@ -308,6 +311,7 @@ impl Effort {
         }
         Self(Arc::new(Mutex::new(EffortState {
             settings,
+            skip_go_warning,
             ..Default::default()
         })))
     }
@@ -1481,7 +1485,7 @@ pub(super) fn zen_refusal(json: &Value) -> Option<&'static str> {
     })
 }
 
-fn read_json(reply: Response) -> Result<Value, String> {
+pub(super) fn read_json(reply: Response) -> Result<Value, String> {
     read_json_limited(reply, MAX_LISTING_BYTES)
 }
 

@@ -441,6 +441,7 @@ pub(super) fn status_account_kind(provider: &str, credential: &Credential) -> &'
             "anthropic" => "Claude subscription",
             "openai" => "Codex subscription",
             "antigravity" => "Antigravity subscription",
+            "opencode-go" => "OpenCode account",
             _ => "Subscription",
         };
     }

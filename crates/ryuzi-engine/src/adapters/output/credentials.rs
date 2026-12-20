@@ -247,6 +247,10 @@ impl Protected<Dpapi> {
         credential: &Credential,
         stop: &Interrupt,
     ) -> Result<Credential, String> {
+        if provider == super::opencode::OpenCodeGo::ID {
+            return super::opencode::device::current(self, &Default::default(), credential, stop)
+                .map_err(|error| error.message().into());
+        }
         self.load_plan(provider, credential, stop, None)
             .map(|(key, _)| key)
             .map_err(GrantError::message)
@@ -419,7 +423,10 @@ impl<P: Protect> Protected<P> {
                     method: match a["method"].as_str() {
                         Some("oauth") if provider == "openai" => "oauth",
                         Some("plan")
-                            if matches!(provider, "openai" | "anthropic" | "antigravity") =>
+                            if matches!(
+                                provider,
+                                "openai" | "anthropic" | "antigravity" | "opencode-go"
+                            ) =>
                         {
                             "plan"
                         }
@@ -441,8 +448,10 @@ impl<P: Protect> Protected<P> {
                 format!("the {provider} key {why}"),
             )
         };
-        let plan =
-            matches!(provider, "openai" | "anthropic" | "antigravity") && entry["method"] == "plan";
+        let plan = matches!(
+            provider,
+            "openai" | "anthropic" | "antigravity" | "opencode-go"
+        ) && entry["method"] == "plan";
         let oauth = plan || (provider == "openai" && entry["method"] == "oauth");
         if !oauth && entry["method"] != API_KEY {
             return Err(fail("has an unknown method"));
@@ -493,8 +502,10 @@ impl<P: Protect> Protected<P> {
         let data;
         let bytes = if let Some(auth) = &key.authorization {
             if key.is_plan() {
-                if !matches!(provider, "anthropic" | "openai" | "antigravity")
-                    || auth["plan_provider"] != provider
+                if !matches!(
+                    provider,
+                    "anthropic" | "openai" | "antigravity" | "opencode-go"
+                ) || auth["plan_provider"] != provider
                 {
                     return Err(invalid());
                 }
@@ -609,6 +620,36 @@ impl<P: Protect> Protected<P> {
         stop: &Interrupt,
         refresh: impl FnOnce(&Value) -> Result<Value, GrantError>,
     ) -> Result<Credential, GrantError> {
+        let due = |auth: &Value| {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|error| error.to_string())?
+                .as_secs();
+            // On a Codex 401 a concurrent rotation wins even if its expiry is close.
+            Ok(
+                if provider == "openai" && auth["plan_provider"] == "openai" {
+                    rejected.map_or_else(
+                        || super::enrollment::codex_due(auth, now),
+                        |key| auth["access_token"] == key.secret(),
+                    )
+                } else {
+                    rejected.is_some_and(|key| auth["access_token"] == key.secret())
+                        || auth["expires_at"].as_u64().unwrap_or(0) <= now + 60
+                },
+            )
+        };
+        self.oauth_key_if(provider, credential, stop, due, refresh)
+    }
+
+    /// Decide whether to renew only after rereading the pinned account under its lock.
+    pub(super) fn oauth_key_if(
+        &self,
+        provider: &str,
+        credential: &Credential,
+        stop: &Interrupt,
+        due: impl FnOnce(&Value) -> Result<bool, GrantError>,
+        refresh: impl FnOnce(&Value) -> Result<Value, GrantError>,
+    ) -> Result<Credential, GrantError> {
         let id = credential
             .account_id
             .as_deref()
@@ -667,21 +708,7 @@ impl<P: Protect> Protected<P> {
         {
             return Err("The subscription account changed. Select it again.".into());
         }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_secs();
-        // On a Codex 401 a concurrent rotation wins even if its expiry is close.
-        let due = if codex {
-            rejected.map_or_else(
-                || super::enrollment::codex_due(auth, now),
-                |key| auth["access_token"] == key.secret(),
-            )
-        } else {
-            rejected.is_some_and(|key| auth["access_token"] == key.secret())
-                || auth["expires_at"].as_u64().unwrap_or(0) <= now + 60
-        };
-        if !due {
+        if !due(auth)? {
             let token = auth["access_token"]
                 .as_str()
                 .ok_or("Missing OAuth authorization.")?
@@ -1519,6 +1546,7 @@ pub mod tests {
     #[test]
     fn plan_accounts_keep_their_own_provider() {
         for (provider, other) in [
+            ("opencode-go", "openai"),
             ("anthropic", "openai"),
             ("openai", "anthropic"),
             ("antigravity", "openai"),

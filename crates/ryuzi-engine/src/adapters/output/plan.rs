@@ -54,12 +54,21 @@ fn digest(fields: Value) -> String {
 }
 
 fn scope(provider: &str, key: &Credential) -> Option<String> {
+    if provider == "opencode-go" && super::opencode::device::reconnect(key) {
+        return None;
+    }
     let account = key.account_id.as_deref().filter(|v| !v.is_empty())?;
     let revision = key.revision.as_deref().filter(|v| !v.is_empty())?;
     Some(format!(
         "plan-{}.json",
         digest(json!([provider, account, revision]))
     ))
+}
+
+pub(super) fn forget_go(key: &Credential) {
+    if let (Some(root), Some(file)) = (profile::data_dir(), scope("opencode-go", key)) {
+        let _ = fs::remove_file(root.join(file));
+    }
 }
 
 /// Header observations share the usage cache. Cache failures never fail a reply.

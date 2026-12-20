@@ -23,7 +23,9 @@ use adapters::output::{
     settings, temporary,
 };
 use application::assembly;
-use application::chat::{BareLogout, Chat, Credential, CredentialStore, LogoutError, Provider};
+use application::chat::{
+    BareLogout, Billing, Chat, Credential, CredentialStore, LogoutError, Provider,
+};
 use application::client::ClientCapabilities;
 use application::model::{ModelSources, Origin};
 use application::retry::Interrupt;
@@ -441,6 +443,12 @@ fn main() -> ExitCode {
                         ) {
                             cli::report(warning);
                         }
+                        // A print run is a Session in which the OpenCode account is active.
+                        if chat.billing_kinds().contains(&Billing::OpenCodeGo)
+                            && effort.show_go_warning()
+                        {
+                            cli::report(adapters::input::accounts::GO_WARNING);
+                        }
                         if let Some(level) = &options.limits.effort {
                             // An Anthropic Model without effort gets no effort member and the run
                             // goes on, as the comparator does (fixtures/print/
@@ -818,8 +826,8 @@ fn headless_access(
         providers.push(antigravity);
     }
     if let Some(credential) = key(OpenCodeGo::ID)? {
+        providers.push(Arc::new(OpenCodeGo::for_print(effort, &credential)?));
         store = store.with(OpenCodeGo::ID, credential);
-        providers.push(Arc::new(OpenCodeGo::for_print(effort)?));
     }
     if matches!(requested, Some(OpenCode::ID | "combo")) {
         if account.is_some() {

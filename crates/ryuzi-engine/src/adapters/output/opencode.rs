@@ -1,4 +1,5 @@
 //! OpenCode Go accounts are separate from keyless Zen and its public free catalog.
+pub mod device;
 mod go;
 pub(super) mod identity;
 pub(super) use go::GoStream;
@@ -262,9 +263,9 @@ impl OpenCodeGo {
         }
     }
 
-    pub fn for_print(effort: catalog::Effort) -> Result<Self, String> {
-        let models = effort.discover_go(&Interrupt::default())?;
-        effort.refresh_go(models);
+    pub fn for_print(effort: catalog::Effort, key: &Credential) -> Result<Self, String> {
+        let models = effort.discover_go_for(key, &Interrupt::default())?;
+        effort.refresh_go_for(key, models);
         Ok(Self::new(effort))
     }
 }
@@ -282,9 +283,9 @@ impl Provider for OpenCodeGo {
         Some(&[])
     }
 
-    fn connect(&self, _: &Credential) -> Result<Catalog, String> {
+    fn connect(&self, key: &Credential) -> Result<Catalog, String> {
         Ok(Catalog {
-            models: Some(self.effort.go_ids()),
+            models: Some(self.effort.go_ids(key)),
             default: None,
         })
     }
@@ -302,9 +303,35 @@ impl Provider for OpenCodeGo {
         key: &Credential,
         delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
-        interrupt: &Interrupt,
+        stop: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        self.send(request, key, delta, event, interrupt)
+        if device::reconnect(key) {
+            return Err(TurnError::Invalid(
+                device::RenewalError::Reconnect.message().into(),
+            ));
+        }
+        if !self.effort.go_ids(key).contains(&request.model) {
+            return Err(TurnError::Invalid(
+                "OpenCode Go model unavailable. Reload /model.".into(),
+            ));
+        }
+        if key.is_plan() {
+            device::current(
+                &super::credentials::Protected::open(),
+                &self.effort,
+                key,
+                stop,
+            )
+            .map_err(|error| match error {
+                device::RenewalError::Interrupted => TurnError::Interrupted,
+                other => TurnError::Invalid(other.message().into()),
+            })?;
+            return Err(TurnError::Invalid(
+                "OpenCode Go inference is unavailable for signed-in accounts until ticket 44."
+                    .into(),
+            ));
+        }
+        self.send(request, key, delta, event, stop)
     }
 }
 

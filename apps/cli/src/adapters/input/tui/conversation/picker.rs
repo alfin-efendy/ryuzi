@@ -9,9 +9,9 @@ use super::{
     Conversation, Entry, Interrupt, Levels, ModelRef, Panel, PromptFrame, Switch, SwitchReason,
 };
 use super::{Instant, Key};
-use crate::adapters::output::opencode::OpenCodeGo;
+use crate::adapters::output::opencode::{self, OpenCodeGo};
 use crate::adapters::output::{catalog, credentials::Protected};
-use crate::application::chat::{Chat, Source};
+use crate::application::chat::{Chat, Credential, Source};
 
 #[derive(Default)]
 pub(super) struct State {
@@ -19,6 +19,8 @@ pub(super) struct State {
     pub(super) listed: BTreeMap<String, Vec<String>>,
     pub(super) pending: Option<Decision>,
     failed: HashSet<String>,
+    /// Failed Providers whose account config permits no listed Model.
+    no_grant: HashSet<String>,
     reload: Option<Reload>,
     pub(super) post: Option<String>,
     pub(super) picked_default: Option<bool>,
@@ -59,10 +61,11 @@ impl Switch {
 
 #[derive(Default)]
 struct Listing {
-    go: Option<Vec<catalog::go::Model>>,
+    go: Option<(Credential, Vec<catalog::go::Model>)>,
     options: Vec<String>,
     effort: BTreeMap<String, Levels>,
     codex_account: Option<String>,
+    no_grant: bool,
 }
 
 struct Reload {
@@ -316,7 +319,9 @@ impl Conversation {
             }
             let failed = self.picker.failed.contains(p);
             if failed || models.len() == start {
-                let state = if failed {
+                let state = if failed && self.picker.no_grant.contains(p) {
+                    "OpenCode Go grant unavailable · r to retry or /connect"
+                } else if failed {
                     "Catalog unavailable · r to retry"
                 } else if self.picker.listed.contains_key(p) {
                     "No eligible models listed."
@@ -374,6 +379,10 @@ impl Conversation {
         let codex =
             provider == "openai" && (account.is_some() || self.effort.active_codex().is_some());
         self.effort.refresh(provider, BTreeMap::new());
+        if provider == OpenCodeGo::ID {
+            self.picker.listed.remove(provider);
+            self.picker.failed.remove(provider);
+        }
         if codex {
             self.picker.listed.remove(provider);
             self.picker.failed.remove(provider);
@@ -392,16 +401,7 @@ impl Conversation {
             .catalogs()
             .iter()
             .filter(|(p, _)| only.is_none_or(|id| id == p))
-            .map(|(p, _)| {
-                (
-                    p.clone(),
-                    if p == OpenCodeGo::ID {
-                        Ok(None)
-                    } else {
-                        self.chat.catalog_credential(p)
-                    },
-                )
-            })
+            .map(|(p, _)| (p.clone(), self.chat.catalog_credential(p)))
             .collect();
         let catalogs = self.effort.clone();
         let (tx, results) = std::sync::mpsc::channel();
@@ -437,13 +437,24 @@ impl Conversation {
                     continue;
                 }
                 if provider == OpenCodeGo::ID {
-                    let listing = catalogs.discover_go(&stop).ok().map(|rows| Listing {
-                        options: rows
-                            .iter()
-                            .map(|row| format!("{provider}::{}", row.id))
-                            .collect(),
-                        go: Some(rows),
-                        ..Listing::default()
+                    let listing = selected.ok().flatten().and_then(|key| {
+                        let rows = match catalogs.discover_go_for(&key, &stop) {
+                            Ok(rows) => rows,
+                            Err(error) => {
+                                return (error == opencode::device::NO_GO).then(|| Listing {
+                                    no_grant: true,
+                                    ..Listing::default()
+                                })
+                            }
+                        };
+                        Some(Listing {
+                            options: rows
+                                .iter()
+                                .map(|row| format!("{provider}::{}", row.id))
+                                .collect(),
+                            go: Some((key, rows)),
+                            ..Listing::default()
+                        })
                     });
                     batch.push((provider, listing));
                     continue;
@@ -461,10 +472,10 @@ impl Conversation {
                                 .map(str::to_owned)
                                 .collect();
                             Listing {
-                                go: None,
                                 codex_account,
                                 options,
                                 effort,
+                                ..Listing::default()
                             }
                         });
                 batch.push((provider, listing));
@@ -493,26 +504,43 @@ impl Conversation {
         };
         self.picker.reload = None;
         for (provider, listing) in batch {
+            let no_grant = listing.as_ref().is_some_and(|l| l.no_grant);
             let Some(Listing {
                 go,
                 options,
                 effort,
                 codex_account,
-            }) = listing
+                ..
+            }) = listing.filter(|_| !no_grant)
             else {
                 if provider == OpenCodeGo::ID {
                     self.effort.refresh_go(Vec::new());
                     self.chat.update_listing(&provider, Vec::new());
                     self.picker.listed.remove(&provider);
                 }
+                if no_grant {
+                    self.picker.no_grant.insert(provider.clone());
+                } else {
+                    self.picker.no_grant.remove(&provider);
+                }
                 self.picker.failed.insert(provider);
                 continue;
             };
             self.picker.failed.remove(&provider);
-            if let Some(rows) = go {
+            if let Some((key, rows)) = go {
+                if self
+                    .chat
+                    .catalog_credential(&provider)
+                    .ok()
+                    .flatten()
+                    .as_ref()
+                    != Some(&key)
+                {
+                    continue;
+                }
                 self.chat
                     .update_listing(&provider, rows.iter().map(|m| m.id.clone()).collect());
-                self.effort.refresh_go(rows);
+                self.effort.refresh_go_for(&key, rows);
             } else if provider == "antigravity" {
                 self.chat.update_listing(
                     &provider,
