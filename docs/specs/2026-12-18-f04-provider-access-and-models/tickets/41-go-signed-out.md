@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/41
 type: story
 title: "Ask for a new OpenCode login after revocation"
-status: ready-for-agent
+status: done
 blocked_by: [36, 44]
 covers: [R67]
 areas: [access/go-signed-out]
