@@ -208,7 +208,10 @@ mod tests {
             failed: true,
             ..bash("cat missing.txt", &[])
         };
-        assert_eq!(summary(&[failed.clone()]), "  Read 1 file · 1 failed");
+        assert_eq!(
+            summary(std::slice::from_ref(&failed)),
+            "  Read 1 file · 1 failed"
+        );
         let mixed = [
             bash("cat sample.txt", &[]),
             read("sample.txt"),
