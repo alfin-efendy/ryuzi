@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/04
 type: story
 title: "Every other context has the reference's default keys"
-status: ready-for-agent
+status: done
 blocked_by: [03]
 covers: [R57]
 areas: [input/key-contexts]

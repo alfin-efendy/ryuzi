@@ -325,13 +325,11 @@ impl Case {
         }
         let resume = self.hold(&mut shell, &steps, stale);
         let resume = if self == DirectoryAgain {
-            shell.key(Key::Esc);
+            // Esc leaves the detailed transcript first, which the composer stands in again.
+            escape_from(&mut shell, detailed);
             resume.send(()).unwrap();
             at_step(&steps, ToolStep::Answered).send(()).unwrap();
             let end = at_step(&steps, ToolStep::End);
-            if detailed {
-                shell.key(Key::CtrlO);
-            }
             shell.enter("next");
             if detailed {
                 shell.key(Key::CtrlO);
@@ -345,7 +343,7 @@ impl Case {
         };
         drop(steps);
         let (control, _) = shell.conversation.turn_control();
-        shell.key(Key::Esc);
+        escape_from(&mut shell, detailed);
         let stopping = control.stopped();
         resume.send(()).unwrap();
         if matches!(self, RuleSearch | AskSearch) {
@@ -372,7 +370,7 @@ impl Case {
                 "follow-up {self:?} {stale}"
             );
         }
-        if detailed {
+        if shell.conversation.detailed() {
             shell.key(Key::CtrlO);
         }
         if matches!(self, Batch(..) | BeforeDispatch | PendingQuestion) {

@@ -15,6 +15,7 @@ mod hints_paste;
 mod keys_history;
 mod setup;
 mod types;
+mod vim;
 
 use std::time::{Duration, Instant};
 
@@ -25,6 +26,7 @@ use types::{
     EFFORT_NOTICE, ESC_WINDOW, INDEX_FAILED, KILL_AGENTS_CONFIRM, KILL_AGENTS_WINDOW, PASTE_BREAKS,
     PASTE_HINT, PASTE_LIMIT, PASTE_ROWS_KEPT,
 };
+pub(super) use vim::indicated;
 
 use super::draft::Draft;
 use super::keybindings::{self, Chords, Context, Resolved};
@@ -101,6 +103,8 @@ pub struct Composer {
     /// The draft's text before the characters of the write being typed, whose list is made
     /// after the last of them.
     owed: Option<String>,
+    /// The Vim modes of the draft, with `editorMode` set to `vim`.
+    vim: Option<vim::Vim>,
 }
 
 /// A history entry shown in place of the draft: its place counted from the newest (1), its
