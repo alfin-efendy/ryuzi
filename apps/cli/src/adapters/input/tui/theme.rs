@@ -417,7 +417,7 @@ pub struct Palette {
     mark: Style,
     /// The header's version, model label and path, a result's '⎿', the completion row, the
     /// effort notice, the footer's hints and the picker's notes.
-    secondary: Style,
+    pub(super) secondary: Style,
     /// The footer's mode label and the '❯' of a submitted line.
     subtle: Style,
     /// A submitted line's text and a reply's '●'.

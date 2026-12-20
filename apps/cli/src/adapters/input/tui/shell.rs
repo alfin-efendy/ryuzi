@@ -19,6 +19,7 @@ use super::keybindings::{Context, Resolved};
 use super::keys::{Input, Key};
 use super::menu::Menu;
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
+use super::status_line::StatusLine;
 use super::terminal::{self, Console, Event};
 use super::theme;
 use super::view::{self, DraftView, Entry, Frame};
@@ -92,6 +93,7 @@ pub(super) struct Shell<'a> {
     pub(super) boot: &'a mut Boot,
     /// The terminal title and progress state, written once the composer runs.
     pub(super) status: Option<terminal::Status>,
+    pub(super) status_line: Option<StatusLine>,
 }
 
 pub(super) type Queue = std::collections::VecDeque<Effect>;
@@ -164,6 +166,7 @@ pub(super) struct Shown {
     menu: Option<Menu>,
     notice: Option<String>,
     footer: Option<String>,
+    status_rows: Vec<ratatui::text::Line<'static>>,
     shortcuts: bool,
     model: Option<String>,
     startup: Option<String>,
@@ -1431,6 +1434,7 @@ impl Shell<'_> {
             self.composer.deadline(),
             self.conversation.deadline(Instant::now()),
             self.status.as_ref().and_then(terminal::Status::deadline),
+            self.status_line.as_ref().and_then(StatusLine::deadline),
         ]
         .into_iter()
         .flatten()
@@ -1520,6 +1524,8 @@ impl Shell<'_> {
         drawing.printed = 0;
         let mut first = picked;
         let terminal_settings = settings::terminal_settings(&self.workspace);
+        // Shell::run starts only after the Workspace trust dialog has been accepted.
+        self.status_line = terminal_settings.status_line.map(StatusLine::new);
         self.conversation.title_from_rename = terminal_settings.title_from_rename;
         self.status = Some(terminal::Status::start(terminal_settings.progress_bar)?);
         loop {
@@ -1915,6 +1921,11 @@ impl Shell<'_> {
             }
         }
         let mut shown = Shown {
+            status_rows: self
+                .status_line
+                .as_ref()
+                .map(|line| line.rows(width, height, self.conversation.colours()))
+                .unwrap_or_default(),
             size: (width, height),
             transcript: self.transcript.len(),
             draft: DraftView::new(self.composer.draft(), width)
@@ -1974,6 +1985,7 @@ impl Shell<'_> {
             menu: shown.menu.clone(),
             notice: shown.notice.clone(),
             footer: shown.footer.clone(),
+            status_rows: shown.status_rows.clone(),
             shortcuts: shown.shortcuts.then_some(view::SHORTCUTS),
             model: shown.model.clone(),
             info: self.info.clone(),
@@ -2023,13 +2035,19 @@ impl Shell<'_> {
     /// (fixtures/terminal/vim-modes-120x40.json); the other permission modes' rows with it were
     /// not recorded.
     fn mode_footer(&self, width: usize, switching: bool) -> Option<String> {
-        let indicator = self.composer.vim_indicator();
+        let indicator = self
+            .composer
+            .vim_indicator()
+            .filter(|_| !self.status_line.as_ref().is_some_and(StatusLine::hide_vim));
         let empty = self.composer.draft().is_empty();
         let busy = (switching || self.conversation.busy()) && empty;
         let footer = match (self.conversation.mode(), busy) {
             (Mode::Default, true) if switching => "  ⏸ manual mode on · esc to interrupt",
             (Mode::Default, _) => {
-                let footer = self.conversation.shell_footer(empty, width);
+                let mut footer = self.conversation.shell_footer(empty, width);
+                if self.status_line.is_some() {
+                    footer = footer.replacen(" · ? for shortcuts", "", 1);
+                }
                 return Some(composer::indicated(&footer, indicator));
             }
             (Mode::BypassPermissions, false) => "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
@@ -2074,6 +2092,10 @@ impl Shell<'_> {
         } else if self.first_composer {
             self.first_composer = false;
             self.composer.post_effort(self.conversation.effort_notice());
+        }
+        if let Some(mut line) = self.status_line.take() {
+            line.update(self, (width, height));
+            self.status_line = Some(line);
         }
         let (mut shown, frame) = self.frame(drawing.message, width, height);
         if drawing.shown.as_ref() == Some(&shown) {

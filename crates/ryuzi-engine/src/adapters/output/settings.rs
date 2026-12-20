@@ -790,9 +790,35 @@ fn prose_width(value: &Value) -> Option<usize> {
         .then_some(number as usize)
 }
 
-/// The terminal title and progress settings, with the precedence of Model selection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusLine {
+    pub command: String,
+    pub padding: usize,
+    pub refresh: Option<std::time::Duration>,
+    pub hide_vim: bool,
+}
+
+impl StatusLine {
+    fn read(value: &Value) -> Option<Self> {
+        if value["type"] != "command" {
+            return None;
+        }
+        Some(Self {
+            command: value["command"].as_str()?.to_owned(),
+            padding: value["padding"].as_f64().unwrap_or_default() as usize,
+            refresh: value["refreshInterval"]
+                .as_f64()
+                .filter(|seconds| *seconds >= 1.)
+                .and_then(|seconds| std::time::Duration::try_from_secs_f64(seconds).ok()),
+            hide_vim: value["hideVimModeIndicator"] == true,
+        })
+    }
+}
+
+/// The terminal settings, with the precedence of Model selection.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalSettings {
+    pub status_line: Option<StatusLine>,
     /// `terminalTitleFromRename`: whether `/rename` sets the terminal title; true unless false.
     pub title_from_rename: bool,
     /// `terminalProgressBarEnabled`: whether progress sequences are written; true unless false.
@@ -816,6 +842,13 @@ pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
             .unwrap_or(true)
     };
     TerminalSettings {
+        status_line: if values.iter().find_map(|v| v["disableAllHooks"].as_bool()) == Some(true) {
+            None
+        } else {
+            values
+                .iter()
+                .find_map(|v| StatusLine::read(&v["statusLine"]))
+        },
         title_from_rename: flag("terminalTitleFromRename"),
         progress_bar: flag("terminalProgressBarEnabled"),
     }

@@ -482,6 +482,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         list_start: None,
         boot,
         status: None,
+        status_line: None,
     }
 }
 

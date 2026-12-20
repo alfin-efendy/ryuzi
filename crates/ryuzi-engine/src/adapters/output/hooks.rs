@@ -851,6 +851,56 @@ impl Handler {
     }
 }
 
+/// Run in the trusted Workspace with the hook runner's process tree and bounded pipes.
+pub fn status_line(
+    command: &str,
+    cwd: &Path,
+    mut input: Value,
+    account: Option<&super::plan::AccountUsage>,
+    (columns, rows): (usize, usize),
+    stop: &Interrupt,
+) -> Option<String> {
+    if let Some(limits) = account.and_then(|usage| usage.status_limits()) {
+        input["rate_limits"] = limits;
+    }
+    let bash = tools::find_bash(|key| env::var(key).ok())?;
+    let handler = Handler {
+        matcher: Matcher::Every,
+        command: command.to_owned(),
+        args: None,
+        timeout: Duration::from_secs(600),
+        plugin: None,
+    };
+    let mut child = handler.command(
+        Some(&bash),
+        cwd,
+        input["effort"]["level"].as_str(),
+        Entrypoint::Shell,
+    );
+    child
+        .env("COLUMNS", columns.to_string())
+        .env("LINES", rows.to_string())
+        .env("RYUZI_PID", std::process::id().to_string())
+        .env("RYUZI_SESSION_ATTENDED", "1")
+        .env("RYUZI_CHILD_SESSION", "1");
+    if let Some(id) = input["session_id"].as_str() {
+        child.env("RYUZI_SESSION_ID", id);
+    }
+    let output = invoke(
+        child,
+        input.to_string().as_bytes(),
+        handler.timeout,
+        stop,
+        None,
+    )
+    .ok()?;
+    output.status.success().then(|| {
+        String::from_utf8_lossy(&output.stdout)
+            .trim_end()
+            .to_owned()
+    })
+}
+
 impl PromptHooks for Commands {
     fn all_off(&self) -> bool {
         self.disabled

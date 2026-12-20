@@ -44,6 +44,7 @@ mod shell;
 mod skill_panel;
 mod skills;
 mod status;
+mod status_line;
 mod terminal;
 mod terminal_setup;
 mod theme;

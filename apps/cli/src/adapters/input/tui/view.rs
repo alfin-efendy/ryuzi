@@ -1053,6 +1053,7 @@ pub struct Frame<'a> {
     pub menu: Option<Menu>,
     pub notice: Option<String>,
     pub footer: Option<String>,
+    pub status_rows: Vec<ratatui::text::Line<'static>>,
     pub shortcuts: Option<[&'a [&'a str]; 3]>,
     pub model: Option<String>,
     /// The information notice under the header, after [`INFO`].
@@ -1215,7 +1216,8 @@ impl Frame<'_> {
         let rows = &self.draft.rows;
         let (cursor_row, cursor_column) = self.draft.cursor;
         let (shown, skipped_rows, footer) = self.shown_draft(width, height);
-        let lower = height.saturating_sub(footer.len() + 1);
+        let status = self.status_height(shown, footer.len(), height);
+        let lower = height.saturating_sub(footer.len() + status + 1);
         let Some((top, room)) = self.room(width, height) else {
             for (row, text) in above.iter().enumerate() {
                 put(row, text, above_roles[row]);
@@ -1302,7 +1304,15 @@ impl Frame<'_> {
             } else {
                 Role::Plain
             };
-            put(lower + 1 + index, text, role);
+            put(lower + status + 1 + index, text, role);
+        }
+        for (index, line) in self.status_rows.iter().take(status).enumerate() {
+            buf.set_line(
+                area.x,
+                area.y + (lower + 1 + index) as u16,
+                line,
+                area.width,
+            );
         }
         if let Some(count) = footer
             .first()
@@ -1313,7 +1323,9 @@ impl Frame<'_> {
         {
             let start = wrap::cells(MANUAL_MODE) + 3;
             for x in start..start + wrap::cells(count) {
-                if let Some(cell) = buf.cell_mut((area.x + x as u16, area.y + lower as u16 + 1)) {
+                if let Some(cell) =
+                    buf.cell_mut((area.x + x as u16, area.y + (lower + status + 1) as u16))
+                {
                     cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
                 }
             }
@@ -1511,6 +1523,16 @@ impl Frame<'_> {
         (shown, skipped, footer)
     }
 
+    fn status_height(&self, shown: usize, footer: usize, height: usize) -> usize {
+        if footer == 0 || self.shortcuts.is_some() {
+            0
+        } else {
+            self.status_rows
+                .len()
+                .min(height.saturating_sub(shown + 3 + footer))
+        }
+    }
+
     /// The composer's first row and how many transcript rows are above the notice row on a screen
     /// `width` x `height`, when the composer is shown and fits.
     fn room(&self, width: usize, height: usize) -> Option<(usize, usize)> {
@@ -1518,7 +1540,8 @@ impl Frame<'_> {
             return None;
         }
         let (shown, _, footer) = self.shown_draft(width, height);
-        let lower = height.saturating_sub(footer.len() + 1);
+        let lower = height
+            .saturating_sub(footer.len() + self.status_height(shown, footer.len(), height) + 1);
         let top = lower.checked_sub(shown)?;
         Some((
             top,
@@ -1681,6 +1704,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         rows.extend(frame.shown_draft(width, height).2);
         return rows;
     }
+    rows.extend(frame.status_rows.iter().map(super::status_line::classic));
     let left = frame.footer.as_deref().unwrap_or_default();
     let left_only = || manual_row(left, width).unwrap_or_else(|| left.to_owned());
     let footer = match &frame.notice {
