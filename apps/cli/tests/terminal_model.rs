@@ -42,10 +42,12 @@ fn model_picker_offers_opencode_free_before_connect() {
     let probe = Probe::new();
     let ws = probe.dir("ws");
     probe.seed_profile(&[&ws]);
+    let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
     let mut steps = vec![
         wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
         raw("open", "/model\r"),
         wait_for("picker", "Select model"),
+        wait_for("unavailable", "Catalog unavailable"),
         keys("cancel", &["Esc"]),
         raw("status", "/status\r"),
         wait_for("empty", "No model selected"),
@@ -57,9 +59,10 @@ fn model_picker_offers_opencode_free_before_connect() {
         &ws,
         (COLUMNS, ROWS),
         &steps,
-        (&[], &["ANTHROPIC_API_KEY"]),
+        (&[("HTTPS_PROXY", proxy.base_url())], &["ANTHROPIC_API_KEY"]),
     );
     assert_eq!(capture.exit_code(), 0);
+    proxy.assert_opencode_tunnels(1);
     probe.assert_no_provider_request();
     let picker = capture.screen("picker")["rows"].strings().join("\n");
     assert!(picker.contains("OpenCode Free · Public"), "{picker}");
@@ -72,6 +75,7 @@ fn model_picker_routes_only_the_two_submitted_prompts() {
 
     for renderer in ["fullscreen", "default"] {
         let probe = Probe::new();
+        let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
         let ws = probe.dir("ws");
         probe.seed_profile(&[&ws]);
         probe.write_settings(&format!(
@@ -111,8 +115,12 @@ fn model_picker_routes_only_the_two_submitted_prompts() {
             &ws,
             (COLUMNS, ROWS),
             &steps,
-            &[("ANTHROPIC_BASE_URL", mock.base_url())],
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("HTTPS_PROXY", proxy.base_url()),
+            ],
         );
+        proxy.assert_opencode_tunnels(1);
         assert_eq!(capture.exit_code(), 0);
         // classic-renderer-panels-80x24.json records /model at 80x24. Here we
         // check the same plain rule at 120x40 alongside model-picker-empty-120x40.
@@ -604,10 +612,14 @@ fn catalog_on_open_restores_effort_before_the_loopback_reply() {
 
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     server.set_nonblocking(true).unwrap();
-    let extra = [(
-        "ANTHROPIC_BASE_URL",
-        format!("http://{}", server.local_addr().unwrap()),
-    )];
+    let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
+    let extra = [
+        (
+            "ANTHROPIC_BASE_URL",
+            format!("http://{}", server.local_addr().unwrap()),
+        ),
+        ("HTTPS_PROXY", proxy.base_url()),
+    ];
     for id in ["previous", "replacement"] {
         let mut steps = vec![
             wait_for("ready", "for shortcuts"),
@@ -644,6 +656,7 @@ fn catalog_on_open_restores_effort_before_the_loopback_reply() {
                 > 0
         );
     }
+    proxy.assert_opencode_tunnels(2);
 }
 
 #[test]

@@ -339,7 +339,7 @@ fn partial_reload_and_cancel_preserve_last_good_rows() {
     open(&mut shell);
     shell.key(Key::Char('r'));
     shell.wait(|s| s.screen().iter().any(|r| r.contains(". fresh")));
-    let before = shell.screen();
+    let before = shell.conversation.panel(WIDTH).unwrap();
     assert_eq!(
         before
             .iter()
@@ -356,8 +356,14 @@ fn partial_reload_and_cancel_preserve_last_good_rows() {
     shell.key(Key::Char('r'));
     assert!(shell.screen().iter().any(|r| r.contains("Reloading")));
     shell.key(Key::Esc);
+    assert!(!shell.conversation.modal());
     shell.tick(Instant::now());
-    assert_eq!(shell.screen(), before);
+    open(&mut shell);
+    assert_eq!(shell.conversation.panel(WIDTH).unwrap(), before);
+    assert!(shell
+        .screen()
+        .join("\n")
+        .contains("Kept model as anthropic-default"));
     shell.conversation.script_catalogs(|_, _| None);
     shell.key(Key::Char('r'));
     shell.wait(|s| {
@@ -962,6 +968,88 @@ fn consent_no_keeps_model_and_effort() {
 }
 
 #[test]
+fn catalog_in_flight_esc_returns_ctrl_c_to_the_draft() {
+    for loading in [false, true] {
+        let mut boot = Boot::default();
+        let (mut shell, _, _) = picker(&mut boot);
+        if loading {
+            shell.conversation.script_catalogs(|_, _| None);
+        }
+        for c in "hello world".chars() {
+            shell.key(Key::Char(c));
+        }
+        shell.key(Key::Meta('p'));
+        assert!(shell.conversation.modal());
+        assert_eq!(shell.screen().join("\n").contains("Reloading"), loading);
+        // Only a tick can apply the reply. Send both keys before polling.
+        shell.key(Key::Esc);
+        let still_open = shell.conversation.modal();
+        assert_eq!(shell.composer.draft().text(), "hello world");
+        shell.key(Key::CtrlC);
+        assert_eq!(
+            shell.composer.draft().text(),
+            "",
+            "loading={loading}, picker open after Esc={still_open}"
+        );
+        assert!(!still_open);
+        shell.tick(Instant::now());
+        assert!(!shell.conversation.modal());
+        assert!(shell.transcript.is_empty());
+    }
+}
+
+#[test]
+fn catalog_in_flight_keeps_the_filter_and_selection_on_refresh() {
+    let mut boot = Boot::default();
+    let (mut shell, _, saves) = picker(&mut boot);
+    shell.conversation.script_catalogs(|_, _| None);
+    open(&mut shell);
+    shell.key(Key::Char('/'));
+    shell.conversation.paste("two");
+    assert!(shell.screen().join("\n").contains("Filter  two▏"));
+    shell.wait(|s| !s.screen().join("\n").contains("Reloading"));
+    assert!(shell.screen().join("\n").contains("Filter  two▏"));
+    shell.key(Key::Esc);
+    assert!(shell.conversation.modal());
+    shell.key(Key::Enter);
+    assert_eq!(saved(&saves), ["anthropic::two"]);
+}
+
+#[test]
+fn catalog_in_flight_shows_controls_and_accepts_a_choice() {
+    let mut boot = Boot::default();
+    let (mut shell, _, saves) = picker(&mut boot);
+    shell.conversation.script_catalogs(|_, _| None);
+    open(&mut shell);
+    let rows = shell.screen().join("\n");
+    assert!(rows.contains("Enter to save · Esc to cancel"), "{rows}");
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    assert_eq!(saved(&saves), ["anthropic::two"]);
+    shell.tick(Instant::now());
+    assert!(!shell.conversation.modal());
+}
+
+#[test]
+fn catalog_in_flight_keeps_the_combo_draft_on_refresh() {
+    let scratch = Scratch::new("catalog-combo");
+    let file = scratch.0.join(credentials::FILE);
+    seed_codex(&file, "private-label", "first");
+    let mut boot = Boot::default();
+    let mut shell = codex_shell(&mut boot, &file);
+    open(&mut shell);
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    shell.conversation.paste("daily");
+    assert!(shell.screen().join("\n").contains("Name  daily"));
+    let cache = scratch.0.join("model-catalogs.json");
+    shell.wait(|_| std::fs::read_to_string(&cache).unwrap().contains("fresh"));
+    assert!(shell.screen().join("\n").contains("Name  daily"));
+    shell.key(Key::Esc);
+    assert!(shell.screen().join("\n").contains(". fresh"));
+}
+
+#[test]
 fn catalog_on_open_loads_once_per_provider_and_only_r_retries_failures() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static CALLS: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
@@ -1081,7 +1169,7 @@ fn catalog_on_open_is_scoped_and_logout_forgets_only_that_account() {
         "{rows}"
     );
     shell.key(Key::Esc);
-    shell.key(Key::Esc);
+    assert!(!shell.conversation.modal());
     shell.enter("/logout openai");
     let cache = std::fs::read_to_string(scratch.0.join("model-catalogs.json")).unwrap();
     assert!(cache.contains("first") && !cache.contains("second"));

@@ -336,6 +336,7 @@ impl Conversation {
         }
         models.extend(combos);
         let mut picker = Picker::new(models, choices, active);
+        picker.loading = self.picker.reloading();
         if let Some(p) = provider {
             picker.focus_provider(p);
         }
@@ -533,14 +534,8 @@ impl Conversation {
                 self.reload_catalogs(false);
                 return;
             }
-            Decision::Stop => {
-                self.picker.reload = None;
-                if let Some(Panel::ModelPicker(panel)) = &mut self.panel {
-                    panel.loading = false;
-                }
-                return;
-            }
-            _ => {}
+            Decision::Cancel => self.picker.reload = None,
+            Decision::Choose { .. } => {}
         }
         let line = "/model".to_owned();
         if std::mem::take(&mut self.picker.by_key) && matches!(decision, Decision::Cancel) {
@@ -596,6 +591,9 @@ impl Conversation {
                     }));
                 } else {
                     self.model(&selector, line, transcript);
+                }
+                if !matches!(self.panel, Some(Panel::ModelPicker(_))) {
+                    self.picker.reload = None;
                 }
             }
             _ => unreachable!(),
