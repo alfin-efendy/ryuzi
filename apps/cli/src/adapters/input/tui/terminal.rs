@@ -5,6 +5,7 @@
 //! the shell runs, then 0x0007, then the mode it started with.
 
 mod mode;
+mod notify;
 mod progress;
 mod reader;
 mod reading;
@@ -14,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use super::view::COMMAND;
 
+use notify::Notifier;
 use progress::Progress;
 #[cfg(test)]
 pub(super) use reading::scripted;
@@ -67,7 +69,7 @@ pub fn title(title: &str) -> String {
     }
 }
 
-/// The title and the progress state the shell writes while it runs.
+/// The title, the progress state and the notifications the shell writes while it runs.
 pub struct Status {
     shown: Option<String>,
     /// When the composer's first frame was drawn, until the first marked title follows it.
@@ -75,16 +77,19 @@ pub struct Status {
     /// When the Turn's frames started, or started again after a permission prompt's Yes.
     animated: Option<Instant>,
     progress: Progress,
+    notifier: Notifier,
 }
 
 impl Status {
-    /// Writes the launch's progress clear; `progress_bar` is `terminalProgressBarEnabled`.
-    pub fn start(progress_bar: bool) -> io::Result<Status> {
+    /// Writes the launch's progress clear; `progress_bar` is `terminalProgressBarEnabled`. The
+    /// notifications follow the settings of `workspace`.
+    pub fn start(progress_bar: bool, workspace: &std::path::Path) -> io::Result<Status> {
         Ok(Status {
             shown: None,
             first_frame: None,
             animated: None,
             progress: Progress::start(progress_bar)?,
+            notifier: Notifier::start(workspace),
         })
     }
 
@@ -94,7 +99,12 @@ impl Status {
     /// the frames from the first one after Yes. We apply this to permission prompts generally.
     /// AskUserQuestion and plan dialogs were not measured and keep the animation.
     /// The first marked title follows the composer's first frame by [`FIRST_TITLE`].
+    /// The notification due at `now` is written first.
     pub fn update(&mut self, name: &str, busy: bool, asking: bool, now: Instant) -> io::Result<()> {
+        let notification = self.notifier.update(busy, asking, now);
+        if !notification.is_empty() {
+            write(&notification)?;
+        }
         self.progress.update(busy, now)?;
         if self.shown.is_none() && now < *self.first_frame.get_or_insert(now) + FIRST_TITLE {
             return Ok(());
@@ -117,11 +127,14 @@ impl Status {
         Ok(())
     }
 
-    /// When the first marked title is due, until it is written.
+    /// When the first marked title is due, until it is written, or a notification.
     pub fn deadline(&self) -> Option<Instant> {
         self.first_frame
             .filter(|_| self.shown.is_none())
             .map(|drawn| drawn + FIRST_TITLE)
+            .into_iter()
+            .chain(self.notifier.deadline())
+            .min()
     }
 }
 

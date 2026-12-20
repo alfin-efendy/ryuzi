@@ -18,13 +18,18 @@ pub(super) enum Answer {
 pub(super) struct Offer {
     /// The second choice, `Not now`, has the focus.
     not_now: bool,
+    last_ctrl_c: Option<Instant>,
     pub(super) cancel_until: Option<Instant>,
 }
 
 impl Offer {
     /// The confirmation dialog has its own Ctrl+C window, independent of the shell's exit.
     pub(super) fn interrupt(&mut self, at: Instant) -> bool {
-        if self.cancel_until.is_some_and(|until| at <= until) {
+        if self
+            .last_ctrl_c
+            .replace(at)
+            .is_some_and(|first| at < first + super::EXIT_WINDOW)
+        {
             return true;
         }
         self.cancel_until = Some(at + super::EXIT_WINDOW);

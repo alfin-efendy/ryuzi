@@ -470,7 +470,7 @@ impl Vim {
         (self
             .remaps
             .contains(&format!("{}{typed}", pending.grapheme))
-            && now.saturating_duration_since(pending.at) <= REMAP_WINDOW
+            && now < pending.at + REMAP_WINDOW
             && draft.cursor() == pending.after
             && before.ends_with(&pending.grapheme))
         .then(|| pending.grapheme.chars().count())
