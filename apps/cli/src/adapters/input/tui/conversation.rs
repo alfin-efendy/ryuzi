@@ -20,6 +20,7 @@ mod usage;
 #[cfg(test)]
 mod sign_in;
 
+use std::hash::{BuildHasher, RandomState};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::thread;
@@ -204,6 +205,8 @@ pub struct Conversation {
     /// The notice under the header naming the file the Session's Model came from, while that
     /// Model is the Session's: its ID and the notice.
     origin: Option<(String, String)>,
+    /// The company announcement shown under the header for the launch.
+    pub(super) announcement: Option<String>,
     /// Why the launch's configured Model named no Model, which a prompt is refused with until a
     /// Model is selected (ADR 0036).
     launch_error: Option<String>,
@@ -1690,6 +1693,7 @@ impl Conversation {
             approved_command: None,
             debug_log: None,
             origin: None,
+            announcement: None,
             launch_error: None,
             fallback: None,
             pin,
@@ -2116,6 +2120,16 @@ impl Conversation {
             working,
             home: self.places.as_ref()?.home.clone(),
         })
+    }
+
+    /// Shows one of `announcements` under the header, drawn at random
+    /// (fixtures/terminal/company-announcements-120x40.json).
+    pub fn with_announcement(mut self, announcements: &[String]) -> Conversation {
+        if !announcements.is_empty() {
+            let drawn = RandomState::new().hash_one(Instant::now()) as usize;
+            self.announcement = Some(announcements[drawn % announcements.len()].clone());
+        }
+        self
     }
 
     /// Adds the notice under the header that the Session's Model came from `file`.

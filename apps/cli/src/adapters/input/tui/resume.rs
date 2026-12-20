@@ -150,8 +150,15 @@ pub(super) fn choose_masked(
             .collect();
         let (width, height) = super::shell::size()?;
         let mut rows = if let Some((saved, model)) = &preview {
-            let header =
-                view::classic_header(width, &shown, None, Option::as_deref(model), None, None);
+            let header = view::classic_header(
+                width,
+                &shown,
+                None,
+                Option::as_deref(model),
+                None,
+                None,
+                None,
+            );
             preview_rows(header, saved, items[focus], width, height, &mut scroll)
         } else {
             list_rows(

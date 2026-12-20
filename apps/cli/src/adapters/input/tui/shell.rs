@@ -1502,7 +1502,10 @@ impl Shell<'_> {
         let mut first = picked;
         let terminal_settings = settings::terminal_settings(&self.workspace);
         self.conversation.title_from_rename = terminal_settings.title_from_rename;
-        self.status = Some(terminal::Status::start(terminal_settings.progress_bar)?);
+        self.status = Some(terminal::Status::start(
+            terminal_settings.progress_bar,
+            &self.workspace,
+        )?);
         loop {
             let rewinding = self.conversation.rewind_open();
             let input = if let Some(prompt) = initial_prompt.take() {
@@ -1651,6 +1654,7 @@ impl Shell<'_> {
                     model.as_deref(),
                     self.info.as_deref(),
                     startup.as_deref(),
+                    self.conversation.announcement.as_deref(),
                 );
                 for row in header {
                     text.push_str(&row);
@@ -1957,6 +1961,7 @@ impl Shell<'_> {
             model: shown.model.clone(),
             info: self.info.clone(),
             startup: shown.startup.clone(),
+            announcement: self.conversation.announcement.clone(),
             spinner: shown.spinner.clone(),
             panel: shown.panel.clone(),
             plan,

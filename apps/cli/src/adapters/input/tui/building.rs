@@ -550,6 +550,7 @@ pub(super) fn session<P: Profile>(
     .with_fallback(fallback)
     .with_effort(launch.models.effort)
     .with_reduced_motion(settings::reduced_motion(&workspace))
+    .with_announcement(&settings::company_announcements(&workspace))
     .with_actions(assembled.actions, rule_saver(&workspace))
     .with_attach(Box::new(move |prompt| {
         files::attachments(prompt, &mentioned)
