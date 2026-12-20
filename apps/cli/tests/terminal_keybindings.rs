@@ -443,7 +443,18 @@ fn kitty_keys_reach_the_same_handlers_as_legacy_keys() {
         let mut labels = Vec::new();
         let mut key = |steps: &mut Vec<Step>, label: &str, legacy: &str, encoded: &str| {
             labels.push(label.to_owned());
-            steps.push(raw(label, if kitty { encoded } else { legacy }));
+            let bytes = if kitty { encoded } else { legacy };
+            let expected = match label {
+                "panel-left" => "No custom commands yet",
+                "panel-right" => "Shortcuts",
+                "turn-esc" => "Interrupted",
+                _ => {
+                    steps.push(raw(label, bytes));
+                    return;
+                }
+            };
+            steps.push(raw(&format!("{label}-key"), bytes));
+            steps.push(wait_for(label, expected));
         };
         for context in ["composer", "menu", "panel", "turn"] {
             match context {
@@ -495,7 +506,6 @@ fn kitty_keys_reach_the_same_handlers_as_legacy_keys() {
                     keys("show", &["Enter"]),
                     wait_for("help-again", "Esc to close"),
                 ]),
-                "turn" => steps.push(wait_for("stopped", "Interrupted")),
                 _ => {}
             }
             if context == "turn" {
