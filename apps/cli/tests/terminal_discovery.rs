@@ -2059,6 +2059,31 @@ fn the_mention_list_in_git_workspaces() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn model_picker_in_the_classic_renderer() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
+    let mut steps = vec![
+        composer(),
+        common::shell::raw("command", "/model\r"),
+        wait_for("picker", "Select model"),
+        keys("dismiss", &["Esc"]),
+    ];
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let capture = probe.launch(&workspace, (80, 24), &steps);
+    // classic-renderer-panels-80x24.json rows 4 and 5 follow a different transcript.
+    let rows = capture.screen("picker")["rows"].strings();
+    let title = rows
+        .iter()
+        .position(|r| r.trim_end() == "  Select model")
+        .unwrap();
+    assert_eq!(rows[title - 1], rule(80));
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_menu_and_mention_list_in_the_classic_renderer() {
     // fixtures/discovery/classic-renderer-120x40.json, launch 3.
     const CLASSIC: &str = "{\n  \"theme\": \"auto\",\n  \"tui\": \"default\"\n}\n";

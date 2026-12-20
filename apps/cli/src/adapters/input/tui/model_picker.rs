@@ -272,12 +272,12 @@ impl Picker {
         None
     }
 
-    pub fn rows(&self, width: usize, height: usize, by_key: bool) -> Vec<String> {
+    pub fn rows(&self, width: usize, height: usize, plain_rule: bool) -> Vec<String> {
         if let Some(builder) = &self.builder {
             return builder.rows(width, height);
         }
         let mut rows = vec![
-            if by_key { "─" } else { "▔" }.repeat(width),
+            if plain_rule { "─" } else { "▔" }.repeat(width),
             "  Select model".into(),
             "  Your pick is the default for new sessions. For other models, use --model.".into(),
             String::new(),

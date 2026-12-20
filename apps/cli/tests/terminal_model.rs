@@ -83,13 +83,18 @@ fn model_picker_routes_only_the_two_submitted_prompts() {
             &[("ANTHROPIC_BASE_URL", mock.base_url())],
         );
         assert_eq!(capture.exit_code(), 0);
-        // Unlike Meta+P, /model keeps the overline from model-picker-empty-120x40.
-        let overline = "▔".repeat(COLUMNS);
+        // classic-renderer-panels-80x24.json records /model at 80x24. Here we
+        // check the same plain rule at 120x40 alongside model-picker-empty-120x40.
+        let top = if renderer == "fullscreen" {
+            "▔".repeat(COLUMNS)
+        } else {
+            rule()
+        };
         for label in ["picker", "populated"] {
             let rows = capture.screen(label)["rows"].strings();
             assert!(
                 rows.windows(2)
-                    .any(|pair| pair[0] == overline && pair[1].trim_end() == "  Select model"),
+                    .any(|pair| pair[0] == top && pair[1].trim_end() == "  Select model"),
                 "{renderer} {label}: /model picker rule"
             );
         }

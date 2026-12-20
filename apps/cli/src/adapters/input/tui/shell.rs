@@ -1088,7 +1088,7 @@ impl Shell<'_> {
         let (_, frame) = self.frame(None, width, height);
         let panel = frame.panel.is_some();
         let Some((rows, limit)) = frame.scroll_bounds(width, height) else {
-            let Some(full) = self.conversation.list_rows(width) else {
+            let Some(full) = self.conversation.list_rows(width, self.composer.classic) else {
                 return false;
             };
             let limit = full.len().saturating_sub(height);
@@ -1805,14 +1805,18 @@ impl Shell<'_> {
                 (Some(rows), cursor, None)
             }
             None => (
-                self.conversation.panel_rows(width, height, &mut plan),
+                self.conversation
+                    .panel_rows(width, height, self.composer.classic, &mut plan),
                 self.conversation.panel_cursor(width, height),
                 self.conversation.panel_inverse(width),
             ),
         };
-        let list = self
-            .list_start
-            .and_then(|start| Some((start, self.conversation.list_rows(width)?)));
+        let list = self.list_start.and_then(|start| {
+            Some((
+                start,
+                self.conversation.list_rows(width, self.composer.classic)?,
+            ))
+        });
         let (mut panel, panel_cursor, panel_inverse) = match list {
             Some((start, rows)) => {
                 let start = start.min(rows.len().saturating_sub(height));
