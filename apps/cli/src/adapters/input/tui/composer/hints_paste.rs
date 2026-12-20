@@ -63,6 +63,19 @@ impl Composer {
         self.update_hints(lines, now);
     }
 
+    /// Counts one more paste and gives its number: an image pasted into the question dialog's
+    /// Other input takes it (fixtures/terminal/question-attachments-120x40.json, after-composer).
+    pub(in super::super) fn next_paste(&mut self) -> usize {
+        self.pastes += 1;
+        self.pastes
+    }
+
+    /// Counts the pastes up to `number`, the last one a closed question dialog numbered
+    /// (question-attachments-120x40.json, after-dialog).
+    pub(in super::super) fn pasted_up_to(&mut self, number: usize) {
+        self.pastes = self.pastes.max(number);
+    }
+
     /// The notice of the image paste key when the clipboard has no image and no text, naming
     /// the key as bound, for 1000 ms (chunk-7efwbsvy.js; fixtures/terminal/image-paste-120x40.json,
     /// empty).
@@ -202,13 +215,20 @@ impl Composer {
         focused: &[Context],
         key: Decoded,
         at: Instant,
-    ) -> Resolved {
+    ) -> Resolved<'_> {
         self.expire(at);
         // A wake posted a timeout while the next key was already queued.
         if self.chords.deadline().is_none() && self.chords.waiting_at(at) {
             self.key_notice = None;
         }
-        let table = self.bindings.as_deref().unwrap_or(keybindings::table());
+        let table = match (&self.bindings, &mut self.keybindings) {
+            (Some(table), _) => table.as_slice(),
+            (None, Some(file)) => {
+                file.refresh(std::time::SystemTime::now());
+                file.bindings()
+            }
+            (None, None) => keybindings::table(),
+        };
         self.chords.press(table, focused, key, at)
     }
 

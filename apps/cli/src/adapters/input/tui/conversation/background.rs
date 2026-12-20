@@ -185,7 +185,8 @@ pub(super) struct Agents {
     pub(super) managed: bool,
     focus: Option<usize>,
     view: Option<String>,
-    stopped: Vec<tools::Background>,
+    /// Each stopped row keeps the duration it showed at the stop, even while a Turn continues.
+    stopped: Vec<(tools::Background, Duration)>,
     pub(super) finished: Vec<tools::Background>,
     // Failed agents remain selectable after their notification Turn. Freeze their
     // displayed duration when the notification arrives.
@@ -198,6 +199,8 @@ pub(super) struct Agents {
     known: Vec<AgentTask>,
     /// What `subagentStatusLine` printed for a row, by Task id.
     decorations: HashMap<String, String>,
+    /// Each running agent's own stop handle, by Task id: a Turn holds Actions while it runs.
+    cancels: HashMap<String, tools::Cancel>,
 }
 
 impl Default for Agents {
@@ -218,6 +221,7 @@ impl Default for Agents {
             deferred: None,
             known: Vec::new(),
             decorations: HashMap::new(),
+            cancels: HashMap::new(),
         }
     }
 }
@@ -296,7 +300,7 @@ impl Agents {
                 self.view.as_ref() == Some(&task.task.id)
                     || self.failed_elapsed.contains_key(&task.task.id)
             }))
-            .chain(&self.stopped)
+            .chain(self.stopped.iter().map(|(task, _)| task))
             // Empty content hides a row from both drawing and selection (Mg).
             .filter(|task| {
                 !self
@@ -375,14 +379,22 @@ impl Agents {
                 ));
                 continue;
             }
-            let elapsed = duration(task.shell.started.elapsed());
             let status = match &agent.end {
-                Some(Ok(report)) => format!("{elapsed} · ↑ {} tokens", report.tokens),
+                Some(Ok(report)) => {
+                    let elapsed = duration(task.shell.started.elapsed());
+                    format!("{elapsed} · ↑ {} tokens", report.tokens)
+                }
                 Some(Err(_)) if self.failed_elapsed.contains_key(&task.task.id) => {
                     format!("failed · {}", duration(self.failed_elapsed[&task.task.id]))
                 }
-                _ if self.stopped.contains(task) => format!("stopped · {elapsed}"),
-                _ => elapsed,
+                _ => match self
+                    .stopped
+                    .iter()
+                    .find(|(row, _)| row.task.id == task.task.id)
+                {
+                    Some((_, elapsed)) => format!("stopped · {}", duration(*elapsed)),
+                    None => duration(task.shell.started.elapsed()),
+                },
             };
             let left = format!("{} {icon} {kind}  {title}", pointer(index + 1));
             let pad = width.saturating_sub(wrap::cells(&left) + wrap::cells(&status) + 2);
@@ -443,21 +455,37 @@ impl Conversation {
     }
 
     pub(in super::super) fn stop_agents(&mut self, transcript: &mut Vec<Entry>) -> bool {
-        if self.agents.active.is_empty() || self.busy() {
+        !self.busy() && self.stop_agents_by_chord(transcript)
+    }
+
+    /// The stop chord's stop, also while a Turn runs
+    /// (fixtures/terminal/background-controls-120x40.json, busy-agent-*). That Turn holds Actions,
+    /// so each agent is stopped through its own handle, and its worker leaves Actions, with no
+    /// notification, once the Turn lets go.
+    pub(in super::super) fn stop_agents_by_chord(&mut self, transcript: &mut Vec<Entry>) -> bool {
+        if self.agents.active.is_empty() {
             return false;
         }
         let Some((shared, _)) = &self.actions else {
             return false;
         };
-        let Ok(mut actions) = shared.try_lock() else {
-            return false;
-        };
+        let mut actions = shared.try_lock().ok();
         for agent in self.agents.active.drain(..) {
-            if let Some(task) = actions.agents.stop(&agent.task.id) {
-                if let Some(known) = self.agents.known.iter_mut().find(|t| t.id == task.task.id) {
+            let id = agent.task.id.clone();
+            let task = match &mut actions {
+                Some(actions) => actions.agents.stop(&id),
+                None => self.agents.cancels.get(&id).map(|cancel| {
+                    cancel.stop();
+                    agent
+                }),
+            };
+            self.agents.cancels.remove(&id);
+            if let Some(task) = task {
+                if let Some(known) = self.agents.known.iter_mut().find(|t| t.id == id) {
                     known.status = "killed";
                 }
-                self.agents.stopped.push(task);
+                let elapsed = task.shell.started.elapsed();
+                self.agents.stopped.push((task, elapsed));
             }
         }
         self.agents.focus = None;
@@ -602,6 +630,7 @@ impl Conversation {
                 });
             }
             self.agents.active.push(task);
+            self.agents.cancels.insert(id.clone(), cancel.clone());
             let parent = Arc::downgrade(shared);
             let send = self.agents.send.clone();
             let outgoing = outgoing.clone();
@@ -700,7 +729,8 @@ impl Conversation {
                     parent
                         .lock()
                         .unwrap_or_else(|p| p.into_inner())
-                        .finish_agent(&id, end);
+                        // A stopped agent ends with no notification, as when its stop removed it.
+                        .finish_agent(&id, end.filter(|_| !cancel.is_cancelled()));
                 }
             });
         }
@@ -748,6 +778,10 @@ impl Conversation {
                     .active
                     .retain(|task| actions.agents.active().any(|a| a.task.id == task.task.id));
                 changed = count != self.agents.active.len();
+                let active = &self.agents.active;
+                self.agents
+                    .cancels
+                    .retain(|id, _| active.iter().any(|a| &a.task.id == id));
                 if changed {
                     // A stop removes a Task without queuing a notification.
                     for task in &mut self.agents.known {

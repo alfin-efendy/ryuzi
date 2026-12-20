@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/74
 type: story
 title: "Clean invisible characters on Enter and hold prompts for review"
-status: ready-for-agent
+status: done
 blocked_by: [43]
 covers: [R78]
 areas: [composer/prompt-cleaning]

@@ -16,7 +16,7 @@ use super::composer::{self, Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
 use super::joined::Joined;
-use super::keybindings::{Context, Resolved};
+use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key};
 use super::menu::Menu;
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
@@ -94,6 +94,7 @@ pub(super) struct Shell<'a> {
     pub(super) info: Option<String>,
     /// How many rows the fullscreen transcript is scrolled up from its bottom.
     pub(super) scroll: usize,
+    pub(super) anchor: Option<view::ScrollAnchor>,
     pub(super) panel_scroll: usize,
     pub(super) list_start: Option<usize>,
     pub(super) boot: &'a mut Boot,
@@ -137,6 +138,11 @@ impl Reader {
 }
 
 pub(super) type Queue = std::collections::VecDeque<Effect>;
+
+enum Bound {
+    Input(Input),
+    Command(String),
+}
 
 /// What running a key's action did.
 enum Ran {
@@ -318,8 +324,13 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let read = self.composer.key_read.take().unwrap_or(now);
-        let mut input = match self.bind(input, read, now) {
-            Ok(input) => input,
+        let mut input = match self.bind(input, read, now, width, height) {
+            Ok(Bound::Input(input)) => input,
+            Ok(Bound::Command(name)) => {
+                self.composer.has_session_store = self.session_data.is_some();
+                let effects = self.composer.bound_command(&name);
+                return self.composer_effects(effects, false, false, now);
+            }
             Err(effects) => return effects,
         };
         if self.composer.searching() && self.export.is_none() && !self.conversation.modal() {
@@ -545,17 +556,27 @@ impl Shell<'_> {
             }
             _ => {}
         }
-        let mut effects = Vec::new();
         let send_now = input == Input::Key(Key::SendNow);
         if send_now {
             input = Input::Key(Key::Enter);
         }
         let ctrl_c = input == Input::Key(Key::CtrlC);
         self.composer.has_session_store = self.session_data.is_some();
-        for effect in self
+        let commands = self
             .composer
-            .handle_read(input, read, now, view::text_width(width), height)
-        {
+            .handle_read(input, read, now, view::text_width(width), height);
+        self.composer_effects(commands, ctrl_c, send_now, now)
+    }
+
+    fn composer_effects(
+        &mut self,
+        commands: Vec<Effect>,
+        ctrl_c: bool,
+        send_now: bool,
+        now: Instant,
+    ) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        for effect in commands {
             // Queued commands separate batches by their position. Remember
             // that position for commands which run immediately as well.
             if matches!(
@@ -566,6 +587,7 @@ impl Shell<'_> {
                     | Effect::Permissions { .. }
                     | Effect::AddDirectory { .. }
                     | Effect::TerminalSetup(_)
+                    | Effect::Keybindings(_)
                     | Effect::Focus(_)
                     | Effect::Switch(..)
                     | Effect::Transcript(_)
@@ -693,7 +715,8 @@ impl Shell<'_> {
     }
 
     /// Shared dialogs take Confirmation ahead of panel fallbacks. The composer
-    /// and Transcript regain their contexts as soon as the dialog closes.
+    /// and Transcript regain their contexts as soon as the dialog closes. Both fullscreen views
+    /// also use Scroll.
     fn focused_contexts(&self) -> Vec<Context> {
         let mut focused = vec![Context::Global];
         if self.dismissal().is_some() {
@@ -714,34 +737,64 @@ impl Shell<'_> {
         {
             focused.push(Context::Transcript);
         }
+        if !self.composer.classic
+            && (focused.contains(&Context::Chat) || focused.contains(&Context::Transcript))
+        {
+            focused.push(Context::Scroll);
+        }
         focused
     }
 
     /// Reads `input` through the key action table (keybindings.rs) before any handler: runs the
     /// effect of the action the focused contexts bind the key to, and returns the input the
-    /// handlers get, or else the shell's effects. A key whose action has no effect here goes on to
-    /// its own handler, as in the reference (chunk-b91r404j.js); a key that starts, ends or
-    /// completes a chord goes no further (fixtures/terminal/key-chords-120x40.json). A paste ends
-    /// a waiting chord.
-    fn bind(&mut self, input: Input, read: Instant, now: Instant) -> Result<Input, Vec<Effect>> {
+    /// handlers get or the command the key is bound to, or else the shell's effects. A key whose
+    /// action has no effect here goes on to its own handler, as in the reference
+    /// (chunk-b91r404j.js); a key that starts, ends or completes a chord goes no further
+    /// (fixtures/terminal/key-chords-120x40.json). A paste ends a waiting chord.
+    fn bind(
+        &mut self,
+        input: Input,
+        read: Instant,
+        now: Instant,
+        width: usize,
+        height: usize,
+    ) -> Result<Bound, Vec<Effect>> {
         let Input::Key(key) = input else {
             self.composer.cancel_chord();
-            return Ok(input);
+            return Ok(Bound::Input(input));
         };
         let Some(decoded) = key.decoded() else {
-            return Ok(input);
+            return Ok(Bound::Input(input));
         };
         // A key with no key of its own reaches no handler.
         let pass = |key: Key| match key {
             Key::Other(_) => Err(Vec::new()),
-            key => Ok(Input::Key(key.unbound())),
+            key => Ok(Bound::Input(Input::Key(key.unbound()))),
         };
         let focused = self.focused_contexts();
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
         }
+        // The question dialog's Other input takes the image paste key and, with images, the
+        // Attachments keys (chunk-mj5w9p1s.js `svt`; question-attachments-120x40.json). The key
+        // reads only an image there: without one it does nothing.
+        if let Some(action) = self.conversation.question_action(decoded) {
+            match action {
+                "chat:imagePaste" => {
+                    if let clipboard::Clipboard::Image(bytes) = clipboard::read() {
+                        let number = self.composer.next_paste();
+                        let image = clipboard::image(&bytes);
+                        self.conversation.paste_question_image(number, image);
+                    }
+                }
+                action => self.conversation.question_attachments(action),
+            }
+            return Err(Vec::new());
+        }
+        // The dialog is read first: the resolved binding borrows the composer's table.
+        let dialog = self.dismissal();
         let resolved = self.composer.bind(&focused, decoded, read);
-        if let Some(dialog) = self.dismissal() {
+        if let Some(dialog) = dialog {
             let action = match resolved {
                 Resolved::Action { action, .. } => Action::from_binding(action),
                 Resolved::Unbound if key == Key::Esc => return Err(Vec::new()),
@@ -753,7 +806,7 @@ impl Shell<'_> {
                     return self
                         .cancellation
                         .resolve(dialog, action, read)
-                        .map(Input::Key)
+                        .map(|key| Bound::Input(Input::Key(key)))
                         .ok_or_else(Vec::new);
                 }
                 None => {}
@@ -762,12 +815,26 @@ impl Shell<'_> {
         match resolved {
             Resolved::Started | Resolved::Cancelled => Err(Vec::new()),
             Resolved::Unbound => pass(key),
+            // Page keys and wheel events also serve panels and keep their existing route.
+            Resolved::Action { action, .. }
+                if focused.contains(&Context::Scroll)
+                    && action.starts_with("scroll:")
+                    && !Input::Key(key).paging() =>
+            {
+                let action = action.to_owned();
+                self.scroll_transcript(&action, width, height);
+                Err(Vec::new())
+            }
             Resolved::Action { action, chord } => {
-                match self.run_action(action, key, chord, read, now) {
+                if let Some(command) = action.strip_prefix("command:") {
+                    return Ok(Bound::Command(command.to_owned()));
+                }
+                let action = action.to_owned();
+                match self.run_action(&action, key, chord, read, now) {
                     Ran::Done => Err(Vec::new()),
                     Ran::Effect(effect) => Err(vec![effect]),
                     Ran::Key(bound) => pass(bound),
-                    Ran::Input(input) => Ok(input),
+                    Ran::Input(input) => Ok(Bound::Input(input)),
                     Ran::Nothing if chord => Err(Vec::new()),
                     Ran::Nothing => pass(key),
                 }
@@ -880,8 +947,8 @@ impl Shell<'_> {
             // With no background agent running, a notice for 2 s; a running shell is none and
             // keeps running (chunk-7efwbsvy.js, fixtures/terminal/key-chords-120x40.json and
             // kill-agents-120x40.json). Otherwise the first chord asks for another press, and a
-            // second one inside its window stops the agents as Ctrl+C does (F12 R7). While a Turn
-            // runs, the chord does nothing.
+            // second one inside its window stops the agents as Ctrl+C does (F12 R7). A running
+            // Turn changes nothing of this and keeps running (background-controls-120x40.json).
             "chat:killAgents" => {
                 if !self.conversation.agents_running() {
                     self.composer.post_key_notice(
@@ -889,9 +956,8 @@ impl Shell<'_> {
                         now,
                         std::time::Duration::from_secs(2),
                     );
-                } else if !self.conversation.busy() && self.composer.confirm_kill_agents(read, now)
-                {
-                    self.conversation.stop_agents(&mut self.transcript);
+                } else if self.composer.confirm_kill_agents(read, now) {
+                    self.conversation.stop_agents_by_chord(&mut self.transcript);
                 }
                 return Ran::Done;
             }
@@ -1381,6 +1447,40 @@ impl Shell<'_> {
         format!("Reloaded skills: {count} {noun} available ({changes}).")
     }
 
+    fn scroll_transcript(&mut self, action: &str, width: usize, height: usize) {
+        let (_, frame) = self.frame(None, width, height);
+        let Some((rows, limit)) = frame.scroll_bounds(width, height) else {
+            return;
+        };
+        let offset = limit - frame.scroll_start(limit);
+        // A full page keeps one row of overlap (transcript-keys-120x40.json).
+        let full = rows.saturating_sub(1);
+        let offset = match action {
+            "scroll:top" => limit,
+            "scroll:bottom" => 0,
+            "scroll:lineUp" => offset.saturating_add(1).min(limit),
+            "scroll:lineDown" => offset.saturating_sub(1),
+            "scroll:halfPageUp" => offset.saturating_add(rows / 2).min(limit),
+            "scroll:halfPageDown" => offset.saturating_sub(rows / 2),
+            "scroll:fullPageUp" => offset.saturating_add(full).min(limit),
+            "scroll:fullPageDown" => offset.saturating_sub(full),
+            _ => offset,
+        };
+        self.set_scroll(offset, limit);
+    }
+
+    fn set_scroll(&mut self, offset: usize, limit: usize) {
+        let entries = self
+            .anchor
+            .filter(|_| self.scroll > 0)
+            .map_or(self.transcript.len(), |anchor| anchor.entries);
+        self.scroll = offset;
+        self.anchor = (offset > 0 && !self.conversation.detailed()).then_some(view::ScrollAnchor {
+            first: limit - offset,
+            entries,
+        });
+    }
+
     /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
     /// than its top; Ctrl+End goes back to its bottom (fixtures/terminal/reply-rendering-120x40.json,
     /// reply-rendering-80x24.json and three-prompts-120x40.json).
@@ -1404,13 +1504,13 @@ impl Shell<'_> {
             self.list_start = key.scroll(first, height, limit);
             return true;
         };
-        let offset = if panel {
-            &mut self.panel_scroll
+        let start = frame.scroll_start(limit);
+        let offset = limit - key.scroll(start, rows, limit).unwrap_or(limit);
+        if panel {
+            self.panel_scroll = offset;
         } else {
-            &mut self.scroll
-        };
-        let start = limit.saturating_sub(*offset);
-        *offset = limit - key.scroll(start, rows, limit).unwrap_or(limit);
+            self.set_scroll(offset, limit);
+        }
         true
     }
 
@@ -1827,6 +1927,8 @@ impl Shell<'_> {
         let mut first = picked;
         let terminal_settings = settings::terminal_settings(&self.workspace);
         // Shell::run starts only after the Workspace trust dialog has been accepted.
+        self.composer.keybindings =
+            profile::data_dir().map(|dir| Profile::open(dir.join("keybindings.json")));
         self.status_line = terminal_settings.status_line.map(StatusLine::new);
         self.subagent_line = terminal_settings
             .subagent_status_line
@@ -1867,6 +1969,21 @@ impl Shell<'_> {
                             let _ = profile::record_backslash_return();
                         }
                         Effect::Exit => return Ok(self.exit(width)),
+                        Effect::Keybindings(line) => {
+                            let result = match &mut self.composer.keybindings {
+                                Some(file) => file.edit(|path| editor::open(console, path)),
+                                None => {
+                                    vec!["Couldn't open keybindings.json: no profile directory"
+                                        .into()]
+                                }
+                            };
+                            self.transcript.push(Entry::Submitted { line, result });
+                            self.scroll = 0;
+                            drawing.invalidate()?;
+                        }
+                        // A queued Ctrl+C retained across the editor handoff is no
+                        // longer a cancel when rebound to chat:externalEditor.
+                        Effect::EditDraft if console.before_cutoff() => continue,
                         Effect::EditDraft if self.conversation.edit_other(console) => {
                             drawing.invalidate()?
                         }
@@ -2240,7 +2357,12 @@ impl Shell<'_> {
                 }
             }
         }
-        let mut group = self.conversation.group(Instant::now(), width);
+        let mut group = if self.composer.classic {
+            self.conversation
+                .classic_group(Instant::now(), width, self.transcript.last())
+        } else {
+            self.conversation.group(Instant::now(), width)
+        };
         let mut placeholder = self.conversation.placeholder();
         let mut queued = false;
         for effect in &self.queue {
@@ -2402,7 +2524,7 @@ impl Shell<'_> {
             transcript: if agent.is_some() {
                 &[]
             } else {
-                &self.transcript
+                &self.transcript[..self.drawn_entries()]
             },
             draft: shown.draft.clone(),
             menu: shown.menu.clone(),
@@ -2427,6 +2549,9 @@ impl Shell<'_> {
             verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose
                 && !self.conversation.preferences.focus,
             scroll: shown.scroll,
+            anchor: self
+                .anchor
+                .filter(|_| self.scroll > 0 && shown.panel.is_none() && !shown.detailed),
             group: shown.group.clone(),
             colours: shown.colours,
             bar: shown.bar.clone(),
@@ -2434,6 +2559,15 @@ impl Shell<'_> {
             panel_styles: shown.panel_styles.clone(),
         };
         (shown, frame)
+    }
+
+    /// How many transcript entries are drawn: all but a group that the running call joins, which
+    /// that call's rows stand for until the group ends (fixtures/terminal/grouped-bash-120x40.json,
+    /// m4-active). The classic renderer prints the group once it ended.
+    fn drawn_entries(&self) -> usize {
+        let open =
+            self.conversation.folding() && matches!(self.transcript.last(), Some(Entry::Group(_)));
+        self.transcript.len() - usize::from(open)
     }
 
     /// `footer` under the notice of a prefilled draft, on the row below the draft's lower rule
@@ -2595,11 +2729,14 @@ impl Shell<'_> {
                 } else {
                     Vec::new()
                 };
+                let entry_count = self.drawn_entries();
                 let entries = match (was_detailed, frame.detailed) {
                     (false, true) => &self.transcript[..drawing.printed],
                     (true, true) => &[][..],
-                    (true, false) => &self.transcript[..],
-                    (false, false) => &self.transcript[drawing.printed..],
+                    (true, false) => &self.transcript[..entry_count],
+                    (false, false) => {
+                        &self.transcript[drawing.printed.min(entry_count)..entry_count]
+                    }
                 };
                 printed.extend(
                     entries
@@ -2649,7 +2786,7 @@ impl Shell<'_> {
                     }
                 }
                 self.announcement_layout = layout;
-                drawing.printed = self.transcript.len();
+                drawing.printed = entry_count;
             }
             Screen::Reader(writer) => {
                 let numbered = self.conversation.numbered_panel();

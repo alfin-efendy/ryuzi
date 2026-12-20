@@ -12,6 +12,7 @@ use ratatui::widgets::Widget;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::draft::{self, Draft};
+use super::grouped;
 use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
@@ -769,8 +770,8 @@ pub enum Entry {
     /// a background command's end (fixtures/terminal/composer-shell-background-120x40.json, the
     /// row of the command's end).
     Wrapped(String),
-    /// Consecutive Grep and Glob calls in a Turn.
-    Searches(usize),
+    /// Consecutive calls of a Turn that ran, folded into one row ([`grouped`]).
+    Group(Vec<grouped::Folded>),
     /// Rows drawn as they are, with no blank row between them.
     Rows(Vec<String>),
     /// A successful tool call followed by its result. The outcome determines the bullet colour.
@@ -934,8 +935,7 @@ impl Entry {
                 }
                 rows
             }
-            Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
-            Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
+            Entry::Group(members) => grouped::rows(members, width, verbose, classic),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
                 rows.iter()
                     .flat_map(|row| expand_result_row(row.as_str(), width))
@@ -966,9 +966,19 @@ impl Entry {
                     echo.chain(result_rows(result, width)).collect()
                 }
             }
-            Entry::Answered { row, result } => std::iter::once(row.clone())
-                .chain(result_rows(result, width))
-                .collect(),
+            Entry::Answered { row, result } => {
+                // The images an answer sent follow it, each chip with its own marker
+                // (fixtures/terminal/question-attachments-120x40.json, keep2).
+                let text = result.iter().take_while(|line| !image_chip(line)).count();
+                std::iter::once(row.clone())
+                    .chain(result_rows(&result[..text], width))
+                    .chain(
+                        result[text..]
+                            .chunks(1)
+                            .flat_map(|chip| result_rows(chip, width)),
+                    )
+                    .collect()
+            }
             Entry::Shell { line, result } => line
                 .split('\n')
                 .flat_map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)))
@@ -1017,6 +1027,14 @@ fn expand_result_row(row: &str, width: usize) -> Vec<String> {
         .collect()
 }
 
+/// Whether `line` is an image's chip, `[Image #N]`.
+fn image_chip(line: &str) -> bool {
+    (line
+        .strip_prefix("[Image #")
+        .and_then(|rest| rest.strip_suffix(']')))
+    .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// The rows of a `result` under the row it belongs to, the first after '⎿', a space and a
 /// no-break space, the others five cells in, each wrapping in a column that starts
 /// [`RESULT_INDENT`] cells in and ends at the right edge.
@@ -1052,6 +1070,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
             }
         }
         Entry::Tool { .. }
+        | Entry::Group(_)
         | Entry::Row(_)
         | Entry::Wrapped(_)
         | Entry::Rows(_)
@@ -1078,12 +1097,11 @@ pub fn export(
             Entry::Notice(text) => Entry::Notice(redact(text)),
             Entry::Refusal(text) => Entry::Refusal(redact(text)),
             Entry::Pasted(text) => Entry::Pasted(redact(text)),
-            Entry::Tool { .. } => {
+            Entry::Tool { .. } | Entry::Group(_) => {
                 Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
             }
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
-            Entry::Searches(_) => entry.clone(),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
                 Entry::Rows(rows.iter().map(|row| redact(row)).collect())
             }
@@ -1230,6 +1248,13 @@ fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String>
     bulleted(markdown::marked(text, column, max_prose.unwrap_or(column), false, false).0)
 }
 
+/// The first visible row and number of entries when the reader left the bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ScrollAnchor {
+    pub first: usize,
+    pub entries: usize,
+}
+
 /// What the composer shows: the Workspace, a message under the header, the transcript, the
 /// draft, the open list, the notice on the right and the hint on the left of the footer row; and
 /// the conversation's parts: the Active Model's label on header row 2, the notice under the
@@ -1270,6 +1295,7 @@ pub struct Frame<'a> {
     pub focus: bool,
     /// How many rows the transcript is scrolled up from its bottom.
     pub scroll: usize,
+    pub(super) anchor: Option<ScrollAnchor>,
     /// The running Turn's thinking group, drawn after the transcript.
     pub group: Option<Vec<String>>,
     /// The theme's colours, their level and whether struck text is drawn struck through.
@@ -1395,7 +1421,7 @@ impl Frame<'_> {
         // lower rule and its own footer.
         let bottom = match (&self.panel, self.detailed) {
             (Some(panel), _) => Some(panel.clone()),
-            (None, true) => Some(vec![rule(width), DETAILED_FOOTER.to_owned()]),
+            (None, true) => Some(vec![String::new(), rule(width), DETAILED_FOOTER.to_owned()]),
             (None, false) => None,
         };
         if let Some(bottom) = bottom {
@@ -1502,16 +1528,8 @@ impl Frame<'_> {
         // row there. Scrolled up, the view keeps the last prompt above it on its first row and
         // says how to go back down on its last.
         let bottom = above.len().saturating_sub(room);
-        let scroll = self.scroll.min(bottom);
-        let skipped = bottom - scroll;
-        let tip = self.tip.as_deref().filter(|_| self.spinner.is_some());
-        let above_tip = top.checked_sub(3 + usize::from(tip.is_some()));
-        if let (Some(spinner), Some(row)) = (&self.spinner, above_tip) {
-            put(row, spinner, Role::Plain);
-        }
-        if let (Some(tip), Some(row)) = (tip, top.checked_sub(3)) {
-            put(row, tip, Role::Plain);
-        }
+        let skipped = self.scroll_start(bottom);
+        let scroll = bottom - skipped;
         let end = list
             .as_ref()
             .map_or(room, |(from, _)| from.saturating_sub(1).min(room));
@@ -1520,8 +1538,17 @@ impl Frame<'_> {
         for (row, text) in (0..end).zip(&above[skipped..]).skip(usize::from(clipped)) {
             put(row, text, above_roles[skipped + row]);
         }
+        let tip = self.tip.as_deref().filter(|_| self.spinner.is_some());
+        let above_tip = top.checked_sub(3 + usize::from(tip.is_some()));
+        if let (0, Some(spinner), Some(row)) = (scroll, &self.spinner, above_tip) {
+            put(row, spinner, Role::Plain);
+        }
+        if let (0, Some(tip), Some(row)) = (scroll, tip, top.checked_sub(3)) {
+            put(row, tip, Role::Plain);
+        }
         if let (true, Some(last)) = (scroll > 0, end.checked_sub(1)) {
-            if let Some(&prompt) = prompts.iter().rev().find(|&&at| at < skipped) {
+            // Pin the prompt even when its only row was clipped at row zero.
+            if let Some(&prompt) = prompts.iter().rev().find(|&&at| at <= skipped) {
                 put(
                     0,
                     &overlay("", 0, &above[prompt], width),
@@ -1529,11 +1556,30 @@ impl Frame<'_> {
                 );
             }
             // The hint clears one cell on each side of it.
+            // Each run of replies below the held view is one new message (chunk-95501bc6.js
+            // `pP`): another entry between two replies starts a new run.
+            let new = self.anchor.map_or(0, |anchor| {
+                let mut after_reply = false;
+                let mut runs = 0;
+                for entry in self.transcript.iter().skip(anchor.entries) {
+                    let reply = matches!(entry, Entry::Reply { .. });
+                    runs += usize::from(reply && !after_reply);
+                    after_reply = reply;
+                }
+                runs
+            });
+            let hint = match new {
+                0 => SCROLLED.to_owned(),
+                1 => "1 new message (ctrl+End) ↓".to_owned(),
+                n => format!("{n} new messages (ctrl+End) ↓"),
+            };
+            // Both labels start at column 47 at 120 columns, even though the
+            // new-message label has one fewer cell.
             let column = width.saturating_sub(wrap::cells(SCROLLED)) / 2;
             let under = above.get(skipped + last).map_or("", String::as_str);
             put(
                 last,
-                &overlay(under, column, &format!(" {SCROLLED} "), width),
+                &overlay(under, column, &format!(" {hint} "), width),
                 Role::Plain,
             );
         }
@@ -1869,6 +1915,12 @@ impl Frame<'_> {
             above.push(String::new());
             above.extend(group.iter().cloned());
         }
+        // At the bottom the spinner and its preceding gap take two rows, and its tip row one
+        // more. Paging moves them out of view, so the hint can overlay the full viewport.
+        if !self.detailed && self.panel.is_none() && self.spinner.is_some() {
+            above.extend([String::new(), String::new()]);
+            above.extend(self.tip.as_ref().map(|_| String::new()));
+        }
         roles.resize(above.len(), Role::Plain);
         marks.resize(above.len(), Vec::new());
         (above, prompts, entry_ends, roles, marks)
@@ -1924,13 +1976,16 @@ impl Frame<'_> {
         let lower = height
             .saturating_sub(footer.len() + self.status_height(shown, footer.len(), height) + 1);
         let top = lower.checked_sub(shown)?;
-        Some((
-            top,
-            top.saturating_sub(
-                2 + usize::from(self.spinner.is_some())
-                    + usize::from(self.spinner.is_some() && self.tip.is_some()),
-            ),
-        ))
+        Some((top, top.saturating_sub(2)))
+    }
+
+    /// Once new entries arrive, measuring from the bottom would move the text
+    /// under the reader. All three autoScrollEnabled cases keep the same top.
+    pub(super) fn scroll_start(&self, limit: usize) -> usize {
+        match self.anchor {
+            Some(anchor) if self.transcript.len() > anchor.entries => anchor.first.min(limit),
+            _ => limit.saturating_sub(self.scroll),
+        }
     }
 
     /// How many rows the transcript area of a screen `width` x `height` has, and how far it can
@@ -1940,7 +1995,7 @@ impl Frame<'_> {
             return (panel.len() > height).then(|| (height, panel.len() - height));
         }
         let room = if self.detailed {
-            height.saturating_sub(2)
+            height.saturating_sub(3)
         } else {
             self.room(width, height)?.1
         };
@@ -2109,24 +2164,32 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             .iter()
             .enumerate()
             .rev()
-            .filter(|(_, entry)| {
-                matches!(
-                    entry,
+            .flat_map(|(index, entry)| {
+                let count = match entry {
+                    Entry::Group(members) => members.len(),
                     Entry::Submitted { .. }
-                        | Entry::Reply { .. }
-                        | Entry::Tool { .. }
-                        | Entry::Agent { .. }
-                )
+                    | Entry::Reply { .. }
+                    | Entry::Tool { .. }
+                    | Entry::Agent { .. } => 1,
+                    _ => 0,
+                };
+                (0..count).rev().map(move |offset| (index, offset))
             })
             .collect::<Vec<_>>();
         let hidden = messages.len().saturating_sub(30);
-        let start = if hidden > 0 && !frame.show_all {
-            messages[29].0
+        let (start, offset) = if hidden > 0 && !frame.show_all {
+            messages[29]
         } else {
-            0
+            (0, 0)
         };
+        let mut transcript = std::borrow::Cow::Borrowed(&frame.transcript[start..]);
+        if offset > 0 {
+            if let Entry::Group(members) = &mut transcript.to_mut()[0] {
+                members.drain(..offset);
+            }
+        }
         let capped = Frame {
-            transcript: &frame.transcript[start..],
+            transcript: &transcript,
             ..frame.clone()
         };
         // The classic renderer's hidden characters are not measured: no markers there.
@@ -3538,6 +3601,127 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn paging_pins_the_prompt_even_when_it_lands_exactly_on_row_zero() {
+        // scroll-hint-cells-120x40.json, pgup-2: the third page puts the prompt
+        // itself at the top. A numbered reply makes both visible boundaries explicit.
+        let transcript = [
+            Entry::Submitted {
+                line: "Show the tall reply.".into(),
+                result: Vec::new(),
+            },
+            Entry::Rows((1..=84).map(|n| format!("line {n}")).collect()),
+        ];
+        let mut frame = Frame {
+            transcript: &transcript,
+            draft: DraftView::new(&draft(""), 120),
+            ..Default::default()
+        };
+        assert_eq!(frame.scroll_bounds(120, 40), Some((35, 57)));
+        for (scroll, first, last) in [(17, 35, 67), (34, 18, 50), (51, 1, 33)] {
+            frame.scroll = scroll;
+            let rows = drawn(&frame, 120, 40).0;
+            assert_eq!(rows[0], "❯ Show the tall reply.");
+            assert_eq!(rows[2], format!("line {first}"));
+            assert_eq!(rows[34], format!("line {last:<42}{SCROLLED}"));
+        }
+        frame.scroll = usize::MAX;
+        let rows = drawn(&frame, 120, 40).0;
+        assert_eq!(rows[0], "");
+        assert_eq!(rows[6], "❯ Show the tall reply.");
+        assert_eq!(rows[8], "line 1");
+        frame.scroll = 0;
+        let rows = drawn(&frame, 120, 40).0;
+        assert_eq!(rows[0], "line 50");
+        assert_eq!(rows[34], "line 84");
+    }
+
+    #[test]
+    fn the_hint_counts_the_runs_of_new_replies_below_a_held_view() {
+        // transcript-keys-120x40.json, tick2, records a count of one. The plural form and the
+        // count of each run of replies are read from the reference's source
+        // (chunk-95501bc6.js `Ig` and `pP`).
+        let mut transcript = vec![
+            Entry::Submitted {
+                line: "Show the tall reply.".into(),
+                result: Vec::new(),
+            },
+            Entry::Rows((1..=84).map(|n| format!("line {n}")).collect()),
+        ];
+        for (new, hint) in [
+            (vec![Entry::Row("✻ Done".into())], SCROLLED),
+            (
+                vec![Entry::reply("One.".into())],
+                "1 new message (ctrl+End) ↓",
+            ),
+            (
+                vec![
+                    Entry::reply("One.".into()),
+                    Entry::reply("Two.".into()),
+                    Entry::Rows(vec!["  ⎿  Read 1 line".into()]),
+                    Entry::reply("Three.".into()),
+                ],
+                "2 new messages (ctrl+End) ↓",
+            ),
+        ] {
+            transcript.truncate(2);
+            transcript.extend(new);
+            let frame = Frame {
+                transcript: &transcript,
+                draft: DraftView::new(&draft(""), 120),
+                scroll: 17,
+                anchor: Some(ScrollAnchor {
+                    first: 40,
+                    entries: 2,
+                }),
+                ..Default::default()
+            };
+            let rows = drawn(&frame, 120, 40).0;
+            assert_eq!(rows[2], "line 35");
+            assert_eq!(rows[34], format!("line {:<42}{hint}", 67));
+        }
+    }
+
+    #[test]
+    fn the_tip_row_scrolls_with_its_spinner_and_the_gap_above_it() {
+        // transcript-keys-120x40.json, stream: at the bottom a blank row separates the
+        // transcript from the spinner, and paged up neither shows. spinner-settings-120x40.json
+        // puts the tip row under the spinner; the reference draws both in one box under the
+        // spinner row's top margin (chunk-7efwbsvy.js `TXt`), so the tip scrolls with them.
+        let transcript = [
+            Entry::Submitted {
+                line: "Show the tall reply.".into(),
+                result: Vec::new(),
+            },
+            Entry::Rows((1..=84).map(|n| format!("line {n}")).collect()),
+        ];
+        let spinner = "✻ Working… (31s)";
+        let tip = "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude";
+        let mut frame = Frame {
+            transcript: &transcript,
+            draft: DraftView::new(&draft(""), 120),
+            spinner: Some(spinner.into()),
+            tip: Some(tip.into()),
+            ..Default::default()
+        };
+        let rows = drawn(&frame, 120, 40).0;
+        assert_eq!(rows[0], "line 53");
+        assert_eq!(rows[31], "line 84");
+        assert_eq!(rows[32], "");
+        assert_eq!(rows[33], spinner);
+        assert_eq!(rows[34], tip);
+        frame.scroll = 17;
+        let rows = drawn(&frame, 120, 40).0;
+        assert_eq!(rows[0], "❯ Show the tall reply.");
+        assert_eq!(rows[2], "line 38");
+        assert_eq!(rows[34], format!("line {:<42}{SCROLLED}", 70));
+        assert!(
+            rows.iter()
+                .all(|row| !row.contains("Working") && !row.contains("Tip:")),
+            "{rows:#?}"
+        );
+    }
+
+    #[test]
     fn a_panel_leaves_the_top_row_blank_when_only_one_row_of_an_entry_fits() {
         // fixtures/discovery/scrolled-transcript-top-row-80x24.json, observed.rowZero:
         // count the visible rows of the entry, including any blank rows inside it.
@@ -3766,6 +3950,29 @@ pub(super) mod tests {
         );
         assert_eq!(row(17), "  suggestion and the arguments both run long");
         assert_eq!(row(18), "");
+    }
+
+    #[test]
+    fn detailed_classic_cap_counts_calls_in_a_group() {
+        let member = grouped::Folded {
+            kind: grouped::Kind::Read,
+            path: None,
+            failed: false,
+            detail: Some(("● Bash(cat x)".into(), vec!["x".into()])),
+        };
+        let mut transcript = vec![Entry::reply("old".into()), Entry::Group(vec![member; 2])];
+        transcript.extend((0..29).map(|i| Entry::reply(format!("reply-{i}"))));
+        let frame = Frame {
+            detailed: true,
+            verbose: true,
+            transcript: &transcript,
+            ..Default::default()
+        };
+        let rows = classic_frame(120, 100, &frame);
+        assert!(rows
+            .iter()
+            .any(|r| r.contains("ctrl+e to show 2 previous messages")));
+        assert_eq!(rows.iter().filter(|r| r.contains("Bash(cat x)")).count(), 1);
     }
 
     #[test]

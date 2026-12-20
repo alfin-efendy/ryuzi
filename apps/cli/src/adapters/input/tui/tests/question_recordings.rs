@@ -378,3 +378,83 @@ fn question_digits() {
         assert_eq!(journal::history(&saved.records.lock().unwrap()), expected);
     }
 }
+
+/// The question dialog's Other input takes the Attachments keys through the key table
+/// (chunk-z0vtgbmd.js, the Attachments bindings; tests/fixtures/terminal/question-attachments-120x40.json):
+/// Down selects the last image, Right wraps, Tab does nothing, Delete removes the selected image,
+/// Up leaves the selection, Backspace with empty text removes the last image, and Esc while an
+/// image is selected declines the dialog without a request.
+#[test]
+fn question_attachments_keys_go_through_the_key_table() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/terminal/question-attachments-120x40.json"
+    ))
+    .unwrap();
+    let case = serde_json::json!({
+        "scriptedReplies": [
+            {"toolUse": {"id": "toolu_q", "name": "AskUserQuestion", "input": fixture["questions"]["color"]}},
+            {"text": "DONE"}
+        ],
+        "observed": {"launches": [{"steps": [{"label": "dialog"}]}]}
+    });
+    let image = |name: &str| crate::domain::action::Image {
+        media_type: "image/png".into(),
+        data: fixture["images"][name]["pngBase64"]
+            .as_str()
+            .unwrap()
+            .into(),
+    };
+    let step = |case: &str, label: &str| {
+        let steps = fixture["expected"]["cases"][case]["steps"]
+            .as_array()
+            .unwrap();
+        steps.iter().find(|s| s["label"] == label).unwrap().clone()
+    };
+    let row = |case: &str, label: &str, row: usize| {
+        step(case, label)["dialog"][row.to_string()]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let chip = |shell: &Shell| -> Vec<(usize, usize)> {
+        shell
+            .inverse()
+            .into_iter()
+            .filter(|(r, _)| *r == 35)
+            .collect()
+    };
+    let cells = |first: usize| (first..first + 10).map(|c| (35, c)).collect::<Vec<_>>();
+    let mut boot = Boot::default();
+    let (mut shell, provider, _saved) = start(&mut boot, &case);
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    shell.conversation.paste_question_image(1, image("first"));
+    shell.conversation.paste_question_image(2, image("second"));
+    assert_eq!(shell.screen()[35], row("tab", "paste-2", 35));
+    shell.key(Key::Down);
+    assert_eq!(shell.screen()[35], row("tab", "select", 35));
+    assert_eq!(chip(&shell), cells(16));
+    shell.key(Key::Right);
+    assert_eq!(chip(&shell), cells(5), "next wraps");
+    shell.key(Key::Tab);
+    assert_eq!(shell.screen()[35], row("tab", "tab", 35));
+    assert_eq!(chip(&shell), cells(5), "Tab does nothing");
+    shell.key(Key::Delete);
+    assert_eq!(shell.screen()[35], row("revisit", "bs-first", 35));
+    assert_eq!(chip(&shell), cells(5));
+    shell.key(Key::Up);
+    assert_eq!(shell.screen()[35], row("revisit", "up-exit", 35));
+    assert!(chip(&shell).is_empty());
+    shell.key(Key::Backspace);
+    assert_eq!(shell.screen()[34], row("one", "bs-direct", 34));
+    assert_eq!(shell.screen()[35], row("one", "bs-direct", 35));
+    shell.conversation.paste_question_image(3, image("second"));
+    shell.key(Key::Down);
+    shell.key(Key::Esc);
+    let declined = step("esc", "esc")["transcript"][0]
+        .as_str()
+        .unwrap()
+        .replace("Claude", "Ryuzi");
+    assert!(shell.screen().contains(&declined));
+    assert_eq!(provider.requests().len(), 1);
+}

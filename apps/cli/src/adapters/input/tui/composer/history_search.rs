@@ -313,14 +313,34 @@ impl Composer {
     }
 
     /// Keeps `before`, the draft before an edit at `now`, as an undo step, unless the last step
-    /// was kept less than [`UNDO_STEP`] ago or holds the same text.
-    pub(super) fn keep_undo(&mut self, before: Draft, now: Instant) {
-        if self
-            .undo_kept
-            .is_some_and(|kept| now.saturating_duration_since(kept) < UNDO_STEP)
+    /// was kept less than [`UNDO_STEP`] ago and the edit is no step of its `own`, or the last step
+    /// holds the same text.
+    pub(super) fn keep_undo(&mut self, before: Draft, now: Instant, own: bool) {
+        self.take_pending_undo(now);
+        if !own
+            && self
+                .undo_kept
+                .is_some_and(|kept| now.saturating_duration_since(kept) < UNDO_STEP)
         {
+            if self.vim.is_some() {
+                self.undo_pending = Some((now + UNDO_STEP, before));
+            }
             return;
         }
+        self.push_undo(before, now);
+    }
+
+    /// FIe cancels a pending step on the next edit or undo. If its timer already elapsed,
+    /// keep it first. Only these operations observe the stack, so no timer wake is needed.
+    fn take_pending_undo(&mut self, now: Instant) {
+        if let Some((due, before)) = self.undo_pending.take() {
+            if now >= due {
+                self.push_undo(before, due);
+            }
+        }
+    }
+
+    fn push_undo(&mut self, before: Draft, now: Instant) {
         self.undo_kept = Some(now);
         if self
             .undo
@@ -338,15 +358,18 @@ impl Composer {
     pub(super) fn forget_undo(&mut self) {
         self.undo.clear();
         self.undo_kept = None;
+        self.undo_pending = None;
     }
 
     /// Ctrl+_: the draft as it was before the last undo step. There is nothing to redo.
     pub(in super::super) fn undo(&mut self, now: Instant) {
+        self.take_pending_undo(now);
         let Some(previous) = self.undo.pop() else {
             return;
         };
         let lines = self.draft.lines();
         self.draft = previous;
+        self.vim_rest_after_undo();
         self.edited_by_key(lines, now);
     }
 

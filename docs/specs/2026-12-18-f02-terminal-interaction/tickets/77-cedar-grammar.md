@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/77
 type: story
 title: "Highlight Cedar policy blocks with an original grammar"
-status: ready-for-agent
+status: done
 blocked_by: [67]
 covers: [R4]
 areas: [highlight/registry]

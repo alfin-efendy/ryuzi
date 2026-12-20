@@ -1,0 +1,347 @@
+//! Consecutive tool calls that ran, folded into the grouped tool row (f02-terminal-interaction
+//! R79; tests/fixtures/terminal/grouped-bash-120x40.json): searches, reads, listings and shell
+//! commands are counted in one row, and a Bash call is counted by what its command does
+//! ([`crate::domain::permission::command_class`]).
+
+use std::collections::BTreeSet;
+
+use super::view::Entry;
+
+/// What a folded call counts as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Search,
+    Read,
+    List,
+    /// A shell command that does none of the others.
+    Command,
+}
+
+/// One call of a group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Folded {
+    pub kind: Kind,
+    /// The file a Read call read: once one is named, the group counts its files by name and no
+    /// longer its Bash reads (chunk-xghz0rbr.js, `readFilePaths` before `readOperationCount`).
+    pub path: Option<String>,
+    pub failed: bool,
+    /// The call's row and result in the detailed transcript.
+    pub detail: Option<(String, Vec<String>)>,
+}
+
+/// The kind of a Bash call with `command`: a listing before a search before a read
+/// (chunk-xghz0rbr.js, the group's counters), a plain shell command otherwise.
+pub fn bash_kind(command: Option<&str>) -> Kind {
+    let class = command
+        .map(crate::domain::permission::command_class)
+        .unwrap_or_default();
+    if class.list {
+        Kind::List
+    } else if class.search {
+        Kind::Search
+    } else if class.read {
+        Kind::Read
+    } else {
+        Kind::Command
+    }
+}
+
+/// The group's one row: its searches, reads, listings and shell commands in that order, the first
+/// word capitalised, and how many failed ('Searched for 2 patterns, read 1 file, listed 1
+/// directory'; 'Read 1 file · 1 failed').
+pub fn summary(members: &[Folded]) -> String {
+    counted(members, None)
+}
+
+fn counted(members: &[Folded], active: Option<&Folded>) -> String {
+    let calls = || members.iter().chain(active);
+    let count = |kind: Kind| calls().filter(|m| m.kind == kind).count();
+    let files: BTreeSet<&str> = calls()
+        .filter(|m| m.kind == Kind::Read)
+        .filter_map(|m| m.path.as_deref())
+        .collect();
+    let reads = match files.len() {
+        0 => count(Kind::Read),
+        named => named,
+    };
+    let plural = |n: usize, one: &str, many: &str| match n {
+        1 => format!("1 {one}"),
+        n => format!("{n} {many}"),
+    };
+    let mut parts = Vec::new();
+    let searches = count(Kind::Search);
+    if searches > 0 {
+        parts.push(format!(
+            "{} for {}",
+            if active.is_some() {
+                "searching"
+            } else {
+                "searched"
+            },
+            plural(searches, "pattern", "patterns")
+        ));
+    }
+    if reads > 0 {
+        let verb = if active.is_some() { "reading" } else { "read" };
+        parts.push(format!("{verb} {}", plural(reads, "file", "files")));
+    }
+    let lists = count(Kind::List);
+    if lists > 0 {
+        parts.push(format!(
+            "{} {}",
+            if active.is_some() {
+                "listing"
+            } else {
+                "listed"
+            },
+            plural(lists, "directory", "directories")
+        ));
+    }
+    let commands = count(Kind::Command);
+    if commands > 0 {
+        parts.push(format!(
+            "ran {}",
+            plural(commands, "shell command", "shell commands")
+        ));
+    }
+    let text = parts.join(", ");
+    let mut chars = text.chars();
+    let mut row = match chars.next() {
+        Some(first) => format!("  {}{}", first.to_uppercase(), chars.as_str()),
+        None => "  ".to_owned(),
+    };
+    // An active group counts no failures (chunk-d6s07s7y.js, dR: `!M&&Wd>0`).
+    let failed = members.iter().filter(|m| m.failed).count();
+    if failed > 0 && active.is_none() {
+        row.push_str(&format!(" · {failed} failed"));
+    }
+    row
+}
+
+/// The classic frame holds completed runs above the active one until the group is printed.
+/// A plain command ends a run and shows its own result (classic c3 and c4).
+pub fn classic_active(prior: &[Folded], call: &Folded, width: usize, blink: &str) -> Vec<String> {
+    let split = if call.kind == Kind::Command {
+        prior.len()
+    } else {
+        prior
+            .iter()
+            .rposition(|m| m.kind == Kind::Command)
+            .map_or(0, |i| i + 1)
+    };
+    let mut shown = rows(&prior[..split], width, false, true);
+    if !shown.is_empty() {
+        shown.push(String::new());
+    }
+    if call.kind == Kind::Command {
+        shown.extend(rows(std::slice::from_ref(call), width, false, true));
+    } else {
+        let title = counted(&prior[split..], Some(call));
+        shown.push(format!("{blink}{}… (ctrl+o to expand)", title.trim_start()));
+    }
+    shown
+}
+
+/// The group's rows. The fullscreen renderer draws its one row. The detailed transcript draws each
+/// call's row and result, a blank row between them (calls without a result share a row). The
+/// classic renderer draws a shell command that does none of the others as its own call, and each
+/// run of the others as one row with '(ctrl+o to expand)' after it.
+pub fn rows(members: &[Folded], width: usize, verbose: bool, classic: bool) -> Vec<String> {
+    if !verbose && !classic {
+        return vec![summary(members)];
+    }
+    let mut parts: Vec<Vec<String>> = Vec::new();
+    let mut run: Vec<Folded> = Vec::new();
+    let flush = |run: &mut Vec<Folded>, parts: &mut Vec<Vec<String>>| {
+        if !run.is_empty() {
+            let row = summary(run);
+            parts.push(vec![match verbose {
+                true => row,
+                false => format!("{row} (ctrl+o to expand)"),
+            }]);
+            run.clear();
+        }
+    };
+    for member in members {
+        let own = match (&member.detail, verbose) {
+            (Some(detail), true) => Some(detail),
+            (Some(detail), false) if member.kind == Kind::Command && !member.failed => Some(detail),
+            (None, false) if member.kind == Kind::Command => {
+                flush(&mut run, &mut parts);
+                parts.push(vec![summary(std::slice::from_ref(member))]);
+                continue;
+            }
+            _ => None,
+        };
+        let Some((title, result)) = own else {
+            run.push(member.clone());
+            continue;
+        };
+        flush(&mut run, &mut parts);
+        let call = Entry::Tool {
+            summary: summary(std::slice::from_ref(member)),
+            title: title.clone(),
+            result: result.clone(),
+            loaded: Vec::new(),
+        };
+        parts.push(call.transcript_rows(width, verbose, classic));
+    }
+    flush(&mut run, &mut parts);
+    parts.join(&String::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bash_kind, classic_active, rows, summary, Folded, Kind};
+
+    fn call(kind: Kind) -> Folded {
+        Folded {
+            kind,
+            path: None,
+            failed: false,
+            detail: None,
+        }
+    }
+
+    fn bash(command: &str, result: &[&str]) -> Folded {
+        Folded {
+            kind: bash_kind(Some(command)),
+            path: None,
+            failed: false,
+            detail: Some((
+                format!("● Bash({command})"),
+                result.iter().map(|row| (*row).to_owned()).collect(),
+            )),
+        }
+    }
+
+    fn read(path: &str) -> Folded {
+        Folded {
+            path: Some(path.to_owned()),
+            detail: Some((format!("● Read({path})"), vec!["Read 3 lines".to_owned()])),
+            ..call(Kind::Read)
+        }
+    }
+
+    /// grouped-bash-120x40.json, singles, mixed and boundaries: the collapsed rows.
+    #[test]
+    fn the_group_counts_each_kind_in_the_recorded_order() {
+        assert_eq!(summary(&[bash("cat sample.txt", &[])]), "  Read 1 file");
+        assert_eq!(
+            summary(&[bash("grep needle sample.txt", &[])]),
+            "  Searched for 1 pattern"
+        );
+        assert_eq!(summary(&[bash("ls", &[])]), "  Listed 1 directory");
+        assert_eq!(
+            summary(&[bash("printf hello", &[])]),
+            "  Ran 1 shell command"
+        );
+        assert_eq!(
+            summary(&[bash("cat sample.txt | grep needle", &[])]),
+            "  Searched for 1 pattern"
+        );
+        assert_eq!(
+            summary(&[bash("cat sample.txt && mkdir made", &[])]),
+            "  Ran 1 shell command"
+        );
+        let failed = Folded {
+            failed: true,
+            ..bash("cat missing.txt", &[])
+        };
+        assert_eq!(
+            summary(std::slice::from_ref(&failed)),
+            "  Read 1 file · 1 failed"
+        );
+        let mixed = [
+            bash("cat sample.txt", &[]),
+            read("sample.txt"),
+            call(Kind::Search),
+            bash("grep needle sample.txt", &[]),
+            bash("ls", &[]),
+        ];
+        assert_eq!(
+            summary(&mixed),
+            "  Searched for 2 patterns, read 1 file, listed 1 directory"
+        );
+        let ran = [
+            bash("cat sample.txt", &[]),
+            bash("printf hello", &[]),
+            bash("head -1 sample.txt", &[]),
+        ];
+        assert_eq!(summary(&ran), "  Read 2 files, ran 1 shell command");
+        let failing = [
+            failed,
+            read("sample.txt"),
+            bash("grep needle sample.txt", &[]),
+        ];
+        assert_eq!(
+            summary(&failing),
+            "  Searched for 1 pattern, read 1 file · 1 failed"
+        );
+        assert_eq!(
+            summary(&[call(Kind::Search), call(Kind::Search), call(Kind::Search)]),
+            "  Searched for 3 patterns"
+        );
+        assert_eq!(
+            summary(&[call(Kind::List), call(Kind::List)]),
+            "  Listed 2 directories"
+        );
+    }
+
+    /// An active group counts no failures: the reference adds them only once the group is done
+    /// (chunk-d6s07s7y.js, dR: `!M&&Wd>0`).
+    #[test]
+    fn the_classic_active_run_shows_no_failures() {
+        let failed = Folded {
+            failed: true,
+            ..bash("cat missing.txt", &[])
+        };
+        assert_eq!(
+            classic_active(&[failed], &bash("grep needle sample.txt", &[]), 120, "● "),
+            ["● Searching for 1 pattern, reading 1 file… (ctrl+o to expand)"]
+        );
+    }
+
+    /// grouped-bash-120x40.json, classic c4-done and c4-detail: a plain shell command breaks the
+    /// classic group into its own call; the detailed transcript shows every call.
+    #[test]
+    fn the_classic_group_splits_at_a_plain_shell_command() {
+        let members = [
+            bash("cat sample.txt", &["alpha"]),
+            bash("printf hello", &["hello"]),
+            read("sample.txt"),
+            bash("ls", &["sample.txt"]),
+        ];
+        assert_eq!(
+            rows(&members, 120, false, true),
+            [
+                "  Read 1 file (ctrl+o to expand)",
+                "",
+                "● Bash(printf hello)",
+                "  ⎿ \u{a0}hello",
+                "",
+                "  Read 1 file, listed 1 directory (ctrl+o to expand)",
+            ]
+        );
+        assert_eq!(
+            rows(&members, 120, false, false),
+            ["  Read 1 file, listed 1 directory, ran 1 shell command"]
+        );
+        assert_eq!(
+            rows(&members, 120, true, false),
+            [
+                "● Bash(cat sample.txt)",
+                "  ⎿ \u{a0}alpha",
+                "",
+                "● Bash(printf hello)",
+                "  ⎿ \u{a0}hello",
+                "",
+                "● Read(sample.txt)",
+                "  ⎿ \u{a0}Read 3 lines",
+                "",
+                "● Bash(ls)",
+                "  ⎿ \u{a0}sample.txt",
+            ]
+        );
+    }
+}

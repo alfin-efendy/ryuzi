@@ -85,6 +85,64 @@ pub fn wait_for_within(label: &str, text: &str, timeout_ms: u64) -> Step {
     ))
 }
 
+/// Waits until a run of consecutive `rows` (screen row, text) of a screen `height` rows tall is
+/// visible as those whole rows ([`rows_text`]), then lets the output settle: the wait for the
+/// frame a comparison reads when a step redraws more than one row, or a list settles after the
+/// prompt.
+pub fn wait_for_rows(label: &str, rows: &[(usize, String)], height: usize) -> Step {
+    wait_for(label, &rows_text(rows, height))
+}
+
+/// `step` without the wait for quiet output after it, its label followed by ` input`, then the
+/// wait for `rows` ([`wait_for_rows`]) under the step's own label: the snapshot of a key or text
+/// step taken when the rows its check reads are drawn.
+pub fn drawn_rows(step: Step, rows: &[(usize, String)], height: usize) -> [Step; 2] {
+    let label = step.label();
+    let input = format!("{label} input");
+    let action = Step(step.0.replacen(&quote(&label), &quote(&input), 1));
+    [quick(action), wait_for_rows(&label, rows, height)]
+}
+
+impl Step {
+    /// The step's label.
+    pub fn label(&self) -> String {
+        Json::parse(&self.0)["label"].str().to_owned()
+    }
+}
+
+/// The text a wait matches for the run of consecutive `rows` with the most rows that are not
+/// blank, then the most rows (the first of equal runs): their texts without trailing spaces, one a
+/// line, between the line ends the screen has around them.
+pub fn rows_text(rows: &[(usize, String)], height: usize) -> String {
+    let mut sorted: Vec<&(usize, String)> = rows.iter().collect();
+    sorted.sort_by_key(|(at, _)| *at);
+    let mut runs: Vec<Vec<&(usize, String)>> = Vec::new();
+    for entry in sorted {
+        match runs.last_mut() {
+            Some(run) if run.last().unwrap().0 + 1 == entry.0 => run.push(entry),
+            _ => runs.push(vec![entry]),
+        }
+    }
+    // Blank rows match anywhere on the screen, so the run with the most text is waited for.
+    let filled = |run: &Vec<&(usize, String)>| {
+        let texts = run.iter().filter(|(_, text)| !text.trim().is_empty());
+        (texts.count(), run.len())
+    };
+    let most = runs.iter().map(filled).max().expect("a row to wait for");
+    let run = runs.iter().find(|run| filled(run) == most).unwrap();
+    let texts: Vec<&str> = run
+        .iter()
+        .map(|(_, text)| text.trim_end_matches(' '))
+        .collect();
+    let before = if run[0].0 > 0 { "\n" } else { "" };
+    let after = if run.last().unwrap().0 + 1 < height {
+        "\n"
+    } else {
+        ""
+    };
+    format!("{before}{}{after}", texts.join("\n"))
+}
+
 /// Waits until `text` is no longer visible, then lets the output settle.
 pub fn wait_gone(label: &str, text: &str) -> Step {
     Step(format!(
@@ -223,8 +281,10 @@ pub const CONSENT_QUIET_MS: u64 = 300;
 const EXIT_WINDOW_MS: i64 = 800;
 /// The label of the first pair [`exit_by_ctrl_c_twice`] writes.
 const EXIT_PAIR: &str = "ctrl-c-twice";
-/// The label of the wait after it.
-const EXIT_FIRST: &str = "exit-first";
+/// The label of the second press of [`exit_after_first_ctrl_c`].
+const EXIT_SECOND: &str = "ctrl-c-2";
+/// The label of the wait after either pair.
+pub const EXIT_FIRST: &str = "exit-first";
 
 /// A launch's last steps: Ctrl+C twice, 300 ms apart, and the wait for the program to exit,
 /// whose snapshot is labelled `exit`.
@@ -240,15 +300,53 @@ pub fn exit_by_ctrl_c_twice() -> [Step; 4] {
 /// pair is written once more after the first wait, and the launch fails only when the first pair,
 /// written within the window, did not end the program ([`Capture::assert_exit_pair`]).
 pub fn exit_by_ctrl_c_twice_apart(gap_ms: u64) -> [Step; 4] {
+    let [first, again, exit] = exit_waits(None);
     [
         keys_apart(EXIT_PAIR, &["Ctrl+C", "Ctrl+C"], gap_ms),
+        first,
+        again,
+        exit,
+    ]
+}
+
+/// A launch's last steps after a first Ctrl+C written by the step labelled `first`, such as one
+/// whose snapshot shows the hint it draws: the second press, labelled `ctrl-c-2`, then the waits
+/// of [`exit_by_ctrl_c_twice`]. A pair whose two presses the harness wrote further apart than the
+/// exit window, as a wait between them can under load, is written once more; the launch fails when
+/// a pair written within the window did not end the program ([`exit_pair_failure`]).
+pub fn exit_after_first_ctrl_c(first: &str) -> [Step; 4] {
+    let [wait, again, exit] = exit_waits(Some(first));
+    [keys(EXIT_SECOND, &["Ctrl+C"]), wait, again, exit]
+}
+
+/// The wait for the exit after a pair, the pair written again and the required wait for the exit.
+/// The first wait names the step of the pair's first press when the pair has two steps.
+fn exit_waits(first: Option<&str>) -> [Step; 3] {
+    let first = first.map_or(String::new(), |label| {
+        format!(r#", "firstPress": {}"#, quote(label))
+    });
+    [
         Step(format!(
-            r#"{{"label": {}, "waitExit": true, "timeoutMs": 15000}}"#,
+            r#"{{"label": {}, "waitExit": true, "timeoutMs": 15000{first}}}"#,
             quote(EXIT_FIRST)
         )),
         quick(keys_apart("ctrl-c-twice-again", &["Ctrl+C", "Ctrl+C"], 300)),
         wait_exit("exit"),
     ]
+}
+
+/// Why a launch fails whose program did or did not exit (`exited`) by the first wait after a
+/// Ctrl+C pair the harness wrote at `times` (milliseconds from start): a pair written within the
+/// exit window that did not end the program, whatever the pair written after it did. `None` when
+/// the pair ended the program or was written further apart than the window.
+pub fn exit_pair_failure(exited: bool, times: &[i64]) -> Option<String> {
+    let gap = times[times.len() - 1] - times[0];
+    (!exited && gap <= EXIT_WINDOW_MS).then(|| {
+        format!(
+            "the program did not exit on Ctrl+C twice written {gap} ms apart, within the \
+             {EXIT_WINDOW_MS} ms window"
+        )
+    })
 }
 
 /// The tests' mock model listing: each recorded Model and the effort its recording shows.
@@ -972,8 +1070,13 @@ impl Capture {
         self.record(label)["outcome"]["matched"].bool()
     }
 
-    /// After [`exit_by_ctrl_c_twice`]: the first pair ended the program, or the harness wrote its
-    /// two presses further apart than the exit window.
+    /// The screen text required by a wait step.
+    pub fn wait_text(&self, label: &str) -> &str {
+        self.record(label)["action"]["waitFor"].str()
+    }
+
+    /// After [`exit_by_ctrl_c_twice`] or [`exit_after_first_ctrl_c`]: the first pair ended the
+    /// program, or the harness wrote its two presses further apart than the exit window.
     fn assert_exit_pair(&self) {
         let Some(first) = self
             .records
@@ -982,17 +1085,25 @@ impl Capture {
         else {
             return;
         };
-        if first["outcome"]["matched"].bool() {
-            return;
+        let times = self.exit_pair_times();
+        if let Some(failure) = exit_pair_failure(first["outcome"]["matched"].bool(), &times) {
+            panic!("{failure}; {}", self.last_writes());
         }
-        let times = self.input_times(EXIT_PAIR);
-        let gap = times[times.len() - 1] - times[0];
-        assert!(
-            gap > EXIT_WINDOW_MS,
-            "the program did not exit on Ctrl+C twice written {gap} ms apart, within the \
-             {EXIT_WINDOW_MS} ms window; {}",
-            self.last_writes()
-        );
+    }
+
+    /// The harness times of the two presses of the pair before the first wait for the exit.
+    pub fn exit_pair_times(&self) -> Vec<i64> {
+        let first = self.record(EXIT_FIRST);
+        match first["action"].get("firstPress") {
+            Some(label) => vec![
+                self.input_times(label.str())[0],
+                *self
+                    .input_times(EXIT_SECOND)
+                    .last()
+                    .expect("the second press"),
+            ],
+            None => self.input_times(EXIT_PAIR),
+        }
     }
 
     /// The last input writes with their harness times, the last output's time and how the
