@@ -490,6 +490,7 @@
   "coverage": [
     "All Transcript scroll bindings of g8 and the keyboard paging and end bindings of Scroll. The one-row reply at 8 before consent lands at 0 and is blank.",
     "The three autoScrollEnabled variants produced identical boundaries and hints. Each tick releases one held SSE text reply. No within-block delay control in the stock mock.",
-    "Wheel bindings of g8 belong to ticket 50, selection to 27. No classic renderer or Windows Terminal claim."
+    "Wheel bindings of g8 belong to ticket 50, selection to 27. No classic renderer or Windows Terminal claim.",
+    "Source only, not recorded: the hint's count of new messages above one. Ig in chunk-95501bc6.js shows '{n} new message(s)', and pP counts each run of assistant messages with text, which another message ends. Unmeasured: the hint when only entries without reply text arrive."
   ]
 }

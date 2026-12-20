@@ -1280,15 +1280,22 @@ impl Frame<'_> {
                 );
             }
             // The hint clears one cell on each side of it.
-            let hint = if self.anchor.is_some_and(|anchor| {
-                self.transcript
-                    .iter()
-                    .skip(anchor.entries)
-                    .any(|entry| matches!(entry, Entry::Reply(_)))
-            }) {
-                "1 new message (ctrl+End) ↓"
-            } else {
-                SCROLLED
+            // Each run of replies below the held view is one new message (chunk-95501bc6.js
+            // `pP`): another entry between two replies starts a new run.
+            let new = self.anchor.map_or(0, |anchor| {
+                let mut after_reply = false;
+                let mut runs = 0;
+                for entry in self.transcript.iter().skip(anchor.entries) {
+                    let reply = matches!(entry, Entry::Reply(_));
+                    runs += usize::from(reply && !after_reply);
+                    after_reply = reply;
+                }
+                runs
+            });
+            let hint = match new {
+                0 => SCROLLED.to_owned(),
+                1 => "1 new message (ctrl+End) ↓".to_owned(),
+                n => format!("{n} new messages (ctrl+End) ↓"),
             };
             // Both labels start at column 47 at 120 columns, even though the
             // new-message label has one fewer cell.
@@ -2824,6 +2831,52 @@ pub(super) mod tests {
         let rows = drawn(&frame, 120, 40).0;
         assert_eq!(rows[0], "line 50");
         assert_eq!(rows[34], "line 84");
+    }
+
+    #[test]
+    fn the_hint_counts_the_runs_of_new_replies_below_a_held_view() {
+        // transcript-keys-120x40.json, tick2, records a count of one. The plural form and the
+        // count of each run of replies are read from the reference's source
+        // (chunk-95501bc6.js `Ig` and `pP`).
+        let mut transcript = vec![
+            Entry::Submitted {
+                line: "Show the tall reply.".into(),
+                result: Vec::new(),
+            },
+            Entry::Rows((1..=84).map(|n| format!("line {n}")).collect()),
+        ];
+        for (new, hint) in [
+            (vec![Entry::Row("✻ Done".into())], SCROLLED),
+            (
+                vec![Entry::Reply("One.".into())],
+                "1 new message (ctrl+End) ↓",
+            ),
+            (
+                vec![
+                    Entry::Reply("One.".into()),
+                    Entry::Reply("Two.".into()),
+                    Entry::Rows(vec!["  ⎿  Read 1 line".into()]),
+                    Entry::Reply("Three.".into()),
+                ],
+                "2 new messages (ctrl+End) ↓",
+            ),
+        ] {
+            transcript.truncate(2);
+            transcript.extend(new);
+            let frame = Frame {
+                transcript: &transcript,
+                draft: DraftView::new(&draft(""), 120),
+                scroll: 17,
+                anchor: Some(ScrollAnchor {
+                    first: 40,
+                    entries: 2,
+                }),
+                ..Default::default()
+            };
+            let rows = drawn(&frame, 120, 40).0;
+            assert_eq!(rows[2], "line 35");
+            assert_eq!(rows[34], format!("line {:<42}{hint}", 67));
+        }
     }
 
     #[test]
