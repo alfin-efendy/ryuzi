@@ -15,6 +15,7 @@ use super::composer::{Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
 use super::joined::Joined;
+use super::keybindings::{Context, Resolved};
 use super::keys::{Input, Key};
 use super::menu::Menu;
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
@@ -94,6 +95,16 @@ pub(super) struct Shell<'a> {
 }
 
 pub(super) type Queue = std::collections::VecDeque<Effect>;
+
+/// What running a key's action did.
+enum Ran {
+    /// Its effect ran; the key goes no further.
+    Done,
+    /// The handler of this key is the action's effect.
+    Key(Key),
+    /// The action has no effect here.
+    Nothing,
+}
 
 /// A queued command separates batches. Never send through it.
 pub(super) fn waiting_prompts(queue: &Queue) -> Vec<draft::Draft> {
@@ -204,7 +215,9 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
-        let mut input = input;
+        let Some(mut input) = self.bind(input, now) else {
+            return Vec::new();
+        };
         let panel = self.export.is_some() || self.conversation.panel_open();
         if input == Input::Key(Key::CtrlC) {
             if let Some(offer) = self.conversation.fullscreen_offer() {
@@ -385,6 +398,9 @@ impl Shell<'_> {
             // Esc before any reply content withdraws the Turn and gives its prompt back to the
             // composer.
             Input::Key(Key::Esc) if self.conversation.busy() => {
+                if !self.composer.draft().is_empty() {
+                    self.conversation.keep_prompt_on_stop();
+                }
                 if let Some((prompt, invocation)) = self.conversation.withdraw(&mut self.transcript)
                 {
                     self.composer
@@ -510,6 +526,116 @@ impl Shell<'_> {
         }
         self.drain_queue(now);
         effects
+    }
+
+    /// The contexts whose bindings a key is read against: Global always; Chat, with
+    /// Autocomplete while a list is open and Task while a Turn runs, when the composer has the
+    /// keys (no panel, export dialog or detailed transcript stands in its place).
+    fn focused_contexts(&self) -> Vec<Context> {
+        let mut focused = vec![Context::Global];
+        if self.export.is_none() && !self.conversation.modal() {
+            focused.push(Context::Chat);
+            if self.composer.list_open() {
+                focused.push(Context::Autocomplete);
+            }
+            if self.conversation.turn_running() {
+                focused.push(Context::Task);
+            }
+        }
+        focused
+    }
+
+    /// Reads `input` through the key action table (keybindings.rs) before any handler: runs the
+    /// effect of the action the focused contexts bind the key to, and returns the input the
+    /// handlers get, if any. A key whose action has no effect here goes on to its own handler, as
+    /// in the reference (chunk-b91r404j.js); a key that starts, ends or completes a chord goes no
+    /// further (fixtures/terminal/key-chords-120x40.json). A paste ends a waiting chord.
+    fn bind(&mut self, input: Input, now: Instant) -> Option<Input> {
+        // A chord's window is measured between the console's reads of its keys.
+        let read = self.composer.key_read.take().unwrap_or(now);
+        let Input::Key(key) = input else {
+            self.composer.cancel_chord();
+            return Some(input);
+        };
+        let Some(decoded) = key.decoded() else {
+            return Some(input);
+        };
+        // A key with no key of its own reaches no handler.
+        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key.handler()));
+        let focused = self.focused_contexts();
+        if !focused.contains(&Context::Chat) {
+            self.composer.cancel_chord();
+        }
+        match self.composer.bind(&focused, decoded, read) {
+            Resolved::Started | Resolved::Cancelled => None,
+            Resolved::Unbound => pass(key),
+            Resolved::Action { action, chord } => match self.run_action(action, chord, now) {
+                Ran::Done => None,
+                Ran::Key(bound) => pass(bound),
+                Ran::Nothing if chord => None,
+                Ran::Nothing => pass(key),
+            },
+        }
+    }
+
+    /// The effect of `action`: the handler of the key it is run as, or its own.
+    fn run_action(&mut self, action: &str, chord: bool, now: Instant) -> Ran {
+        Ran::Key(match action {
+            // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
+            // with a draft waiting, the Turn keeps its prompt and shows its interruption row
+            // (fixtures/terminal/ctrlc-during-turn-120x40.json). Otherwise, and as the second
+            // press after one that armed the exit (a dialog's), the double press.
+            "app:interrupt"
+                if self.conversation.turn_running()
+                    && self.export.is_none()
+                    && !self.conversation.modal()
+                    && !self.composer.exit_armed(now) =>
+            {
+                Key::Esc
+            }
+            "app:interrupt" => Key::CtrlC,
+            "app:exit" => Key::CtrlD,
+            "app:toggleTranscript" => Key::CtrlO,
+            "chat:cancel" => Key::Esc,
+            "autocomplete:dismiss" => {
+                self.composer.dismiss_list(now);
+                return Ran::Done;
+            }
+            "chat:cycleMode" => Key::BackTab,
+            "chat:submit" => Key::Enter,
+            // With text to submit, keep Ctrl+Enter's existing draft handler.
+            "chat:sendNow" if !chord && !self.composer.draft().is_empty() => Key::Enter,
+            "chat:sendNow" => Key::SendNow,
+            "chat:newline" => Key::Newline,
+            "chat:externalEditor" => Key::CtrlG,
+            "history:previous" | "autocomplete:previous" => Key::Up,
+            "history:next" | "autocomplete:next" => Key::Down,
+            "autocomplete:accept" => Key::Tab,
+            "task:background" => Key::CtrlB,
+            // The picker /model opens (fixtures/terminal/composer-model-key-120x40.json).
+            "chat:modelPicker" => {
+                if self.queue.is_empty()
+                    && !self.checking_skills()
+                    && !self.conversation.operation_pending()
+                {
+                    self.conversation.open_model_picker_by_key();
+                }
+                return Ran::Done;
+            }
+            // With nothing in the background, a notice for 2 s (chunk-7efwbsvy.js,
+            // fixtures/terminal/key-chords-120x40.json). Stopping background work is not built.
+            "chat:killAgents" => {
+                if !self.conversation.background_work() {
+                    self.composer.post_key_notice(
+                        "No background agents running",
+                        now,
+                        std::time::Duration::from_secs(2),
+                    );
+                }
+                return Ran::Done;
+            }
+            _ => return Ran::Nothing,
+        })
     }
 
     pub(super) fn sync_effort_levels(&mut self) {
@@ -965,7 +1091,7 @@ impl Shell<'_> {
         let (_, frame) = self.frame(None, width, height);
         let panel = frame.panel.is_some();
         let Some((rows, limit)) = frame.scroll_bounds(width, height) else {
-            let Some(full) = self.conversation.list_rows(width) else {
+            let Some(full) = self.conversation.list_rows(width, self.composer.classic) else {
                 return false;
             };
             let limit = full.len().saturating_sub(height);
@@ -999,12 +1125,14 @@ impl Shell<'_> {
     }
 
     pub(super) fn poll(&mut self, now: Instant, input_pending: bool) -> bool {
+        let running = self.conversation.turn_running();
         if let Some(done) = self.conversation.poll_stop(
             now,
             &mut self.transcript,
             &mut self.queue,
             &mut self.composer,
         ) {
+            self.composer.cancel_chord();
             return done;
         }
         let took =
@@ -1021,6 +1149,9 @@ impl Shell<'_> {
             self.scroll = 0;
         }
         self.tick_skills(now);
+        if self.conversation.modal() || running != self.conversation.turn_running() {
+            self.composer.cancel_chord();
+        }
         took
     }
 
@@ -1146,6 +1277,7 @@ impl Shell<'_> {
             }
         }
         let earlier = console.before_prompt().then_some(console.input_frame);
+        self.composer.key_read = Some(console.last_read);
         let at = if input == Input::Key(Key::CtrlC) {
             console.last_read
         } else {
@@ -1244,6 +1376,9 @@ impl Shell<'_> {
         // last: the menu a '/' would open is not drawn for a whole command line, and a
         // permission prompt the Turn opens during the batch takes none of its keys.
         self.conversation.show_waiting_prompt();
+        if self.conversation.modal() || console.take_resize() {
+            self.composer.cancel_chord();
+        }
         if self.export.is_none()
             && (self.conversation.undrawn_prompt() || self.conversation.history_frame().is_some())
         {
@@ -1299,6 +1434,7 @@ impl Shell<'_> {
         match event {
             None => self.composer.expire(now),
             Some(Event::Resize) => {
+                self.composer.cancel_chord();
                 if self.conversation.history_frame().is_some() {
                     drawing.invalidate()?;
                 } else {
@@ -1309,6 +1445,7 @@ impl Shell<'_> {
             Some(Event::Input(input)) => {
                 let escape_for_turn = self.conversation.turn_running()
                     && !self.conversation.modal()
+                    && !self.composer.list_open()
                     && !self.composer.shortcuts
                     && self.export.is_none()
                     && input == Input::Key(Key::Esc);
@@ -1671,14 +1808,18 @@ impl Shell<'_> {
                 (Some(rows), cursor, None)
             }
             None => (
-                self.conversation.panel_rows(width, height, &mut plan),
+                self.conversation
+                    .panel_rows(width, height, self.composer.classic, &mut plan),
                 self.conversation.panel_cursor(width, height),
                 self.conversation.panel_inverse(width),
             ),
         };
-        let list = self
-            .list_start
-            .and_then(|start| Some((start, self.conversation.list_rows(width)?)));
+        let list = self.list_start.and_then(|start| {
+            Some((
+                start,
+                self.conversation.list_rows(width, self.composer.classic)?,
+            ))
+        });
         let (mut panel, panel_cursor, panel_inverse) = match list {
             Some((start, rows)) => {
                 let start = start.min(rows.len().saturating_sub(height));

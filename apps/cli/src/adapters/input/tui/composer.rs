@@ -21,12 +21,14 @@ use std::time::{Duration, Instant};
 pub(super) use editor_helpers::{command_name, editor_command, editor_name, normalize_paste};
 pub use types::{Effect, Paths, Resume, EXIT_WINDOW};
 use types::{
-    ExitKey, Files, List, Look, Reading, CHOICE_COLUMN, COMMAND_FORM, EDITOR_HINT, EFFORT_NOTICE,
-    ESC_WINDOW, INDEX_FAILED, PASTE_BREAKS, PASTE_HINT, PASTE_LIMIT, PASTE_ROWS_KEPT,
+    ExitKey, Files, List, Look, Reading, CHOICE_COLUMN, CHORD_NOTICE, COMMAND_FORM, EDITOR_HINT,
+    EFFORT_NOTICE, ESC_WINDOW, INDEX_FAILED, PASTE_BREAKS, PASTE_HINT, PASTE_LIMIT,
+    PASTE_ROWS_KEPT,
 };
 
 use super::draft::Draft;
-use super::keys::{Input, Key};
+use super::keybindings::{self, Chords, Context, Resolved};
+use super::keys::{Decoded, Input, Key};
 use super::mentions::{self, Token};
 use super::menu::{self, Item, Menu};
 use super::skills::Invocation;
@@ -49,6 +51,12 @@ pub struct Composer {
     editor_hint: Option<Instant>,
     effort_notice: Option<(Instant, String)>,
     bypass_notice: Option<Instant>,
+    /// The chord waiting for its next key.
+    chords: Chords,
+    /// The notice a key posted, such as a chord's timeout, and when it ends.
+    key_notice: Option<(Instant, String)>,
+    /// When the console read the key being handled, for the chord's window.
+    pub(super) key_read: Option<Instant>,
     /// The notice of the text `--prefill` put in the draft, shown until the draft is empty.
     prefilled: Option<String>,
     /// The placeholder of the last long paste, and when it was pasted.

@@ -21,6 +21,9 @@ pub(super) struct State {
     reload: Option<Reload>,
     pub(super) post: Option<String>,
     pub(super) picked_default: Option<bool>,
+    /// The picker was opened by `chat:modelPicker` (Meta+P), not by a typed /model: closing it
+    /// leaves no command result (fixtures/terminal/composer-model-key-120x40.json, run-2).
+    pub(super) by_key: bool,
     #[cfg(test)]
     scripted: Option<Scripted>,
 }
@@ -190,7 +193,14 @@ impl Conversation {
         self.open_models(None);
     }
 
+    /// `chat:modelPicker`: the picker of /model, which Esc closes without a command result.
+    pub(in crate::adapters::input::tui) fn open_model_picker_by_key(&mut self) {
+        self.open_models(None);
+        self.picker.by_key = true;
+    }
+
     pub(in crate::adapters::input::tui) fn open_models(&mut self, provider: Option<&str>) {
+        self.picker.by_key = false;
         self.picker.pending = None;
         self.picker.post = None;
         let mut models = Vec::new();
@@ -476,7 +486,9 @@ impl Conversation {
     pub(super) fn pick_model(&mut self, decision: Decision, transcript: &mut Vec<Entry>) {
         match decision {
             Decision::Changed(action) => {
+                let by_key = self.picker.by_key;
                 self.open_model_picker();
+                self.picker.by_key = by_key;
                 if let Some(Panel::ModelPicker(panel)) = &mut self.panel {
                     panel.combo_changed(action, self.chat.combo_name());
                 }
@@ -496,6 +508,10 @@ impl Conversation {
             _ => {}
         }
         let line = "/model".to_owned();
+        if std::mem::take(&mut self.picker.by_key) && matches!(decision, Decision::Cancel) {
+            self.panel = None;
+            return;
+        }
         self.picker.pending = Some(decision);
         match &self.picker.pending {
             Some(Decision::Cancel) => {

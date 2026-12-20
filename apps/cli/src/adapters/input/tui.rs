@@ -21,6 +21,7 @@ mod fullscreen_offer;
 mod help;
 mod hooks_panel;
 mod joined;
+mod keybindings;
 mod keys;
 mod markdown;
 mod mcp_panel;

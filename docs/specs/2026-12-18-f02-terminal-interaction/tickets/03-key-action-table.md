@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/03
 type: story
 title: "A key runs the action its context binds it to"
-status: ready-for-agent
+status: done
 blocked_by: [02]
 covers: [R57]
 areas: [input/key-action-table]

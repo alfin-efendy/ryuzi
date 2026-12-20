@@ -709,7 +709,8 @@ impl Conversation {
         }
         let (running, saved) = self.stop_turn(Stop::Withdraw, transcript)?;
         // Plan instructions and exits travel with the prompt, before any reply.
-        if running.delivered
+        if running.keep_prompt
+            || running.delivered
             || saved
                 .iter()
                 .any(|m| !tools::plan::is_reminder(m) && !tools::plan::is_exit(m))
@@ -763,6 +764,14 @@ impl Conversation {
             Stop::Replace { interrupted } => self.send_now(queue, interrupted, now, transcript),
         }
         Some(!self.stopping())
+    }
+
+    /// The next stop of the running Turn keeps its prompt, with the interruption row, as
+    /// Esc or Ctrl+C with a draft waiting stops it.
+    pub(in super::super) fn keep_prompt_on_stop(&mut self) {
+        if let Some(running) = &mut self.running {
+            running.keep_prompt = true;
+        }
     }
 
     pub(in super::super) fn stopping(&self) -> bool {
@@ -840,6 +849,7 @@ fn start(
         thinking: None,
         thought: None,
         said: None,
+        keep_prompt: false,
     }
 }
 

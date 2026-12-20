@@ -1,0 +1,195 @@
+{
+  "case": "ctrlc-during-turn-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "cfd27b32-5c53-473e-9284-b1e7233c345f",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, using the alternate screen",
+  "conditions": [
+    "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5. One interactive launch per case with a fresh home, profile, temporary directory and trusted workspace {ws}. The default fullscreen renderer starts in manual mode.",
+    "The harness seeds {profile}\\.claude.json with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved in customApiKeyResponses and hasTrustDialogAccepted true for the workspace. {profile}\\settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The harness inherits no environment variables. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under {home}, TEMP and TMP are {home}\\temp, and CLAUDE_CONFIG_DIR is {profile}. DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. WT_SESSION is set.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} for the loopback mock Provider. HTTPS_PROXY and HTTP_PROXY point to the closed port at http://127.0.0.1:{proxyPort}. NO_PROXY=127.0.0.1,localhost.",
+    "The driver waits up to 90000 ms for the composer, sleeps 1500 ms and records the start snapshot. Keys and text are win32-input-mode records, each key in its own write. A key step does not wait for quiet output; the steps after it are timed sleeps, each followed by a snapshot. The exit sequence is Ctrl+C twice, then a wait for exit of up to 20000 ms.",
+    "The case ran on the host, not in a command sandbox.",
+    "The mock answers the first main request with a text reply held 20000 ms after the request arrived, so the Turn runs with no reply content while the keys are pressed.",
+    "Each case types 'Say hi.', presses Enter, waits for 'esc to interrupt', sleeps 1500 ms and takes running. ctrlc-turn-draft then types 'keep me' and takes draft. Ctrl+C, then screens every 250 ms (every 300 ms once in ctrlc-turn-quick), then in ctrlc-turn-apart and ctrlc-turn-draft a 1500 ms pause, a second Ctrl+C and screens every 250 ms; a wait of 2500 ms for an exit; after."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "expected": {
+    "cases": {
+      "ctrlc-turn-apart": {
+        "steps": [
+          {
+            "after": "running",
+            "rows": {
+              "6": "❯ Say hi.",
+              "34": "· Mustering…",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+            }
+          },
+          {
+            "after": "key-cc1",
+            "keys": "Ctrl+C",
+            "rows": {
+              "6": "",
+              "8": "",
+              "34": "",
+              "37": "❯ Say hi.",
+              "39": "  ⏸ manual mode on"
+            }
+          },
+          {
+            "after": "key-cc2",
+            "keys": "Ctrl+C, 3087 ms after the first",
+            "rows": {
+              "6": "",
+              "8": "",
+              "34": "",
+              "37": "❯",
+              "39": "  Press Ctrl-C again to exit"
+            }
+          },
+          {
+            "after": "after",
+            "rows": {
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "note": "No exit followed the second Ctrl+C."
+          }
+        ],
+        "secondPressMs": 3087,
+        "mainRequests": 1,
+        "note": "The first Ctrl+C before any reply content stops the Turn and gives its prompt back to the empty draft; the spinner and the submitted row go. It does not arm the exit. The second clears the draft and arms it."
+      },
+      "ctrlc-turn-quick": {
+        "steps": [
+          {
+            "after": "running",
+            "rows": {
+              "6": "❯ Say hi.",
+              "34": "✽ Lollygagging…",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · esc to interrupt"
+            }
+          },
+          {
+            "after": "key-cc1",
+            "keys": "Ctrl+C",
+            "rows": {
+              "6": "",
+              "8": "",
+              "34": "",
+              "37": "❯ Say hi.",
+              "39": "  ⏸ manual mode on"
+            }
+          },
+          {
+            "after": "key-cc2",
+            "keys": "Ctrl+C, 366 ms after the first",
+            "rows": {
+              "6": "",
+              "8": "",
+              "34": "",
+              "37": "❯",
+              "39": "  Press Ctrl-C again to exit"
+            }
+          },
+          {
+            "after": "after",
+            "rows": {
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "note": "No exit followed the second Ctrl+C."
+          }
+        ],
+        "secondPressMs": 366,
+        "mainRequests": 1,
+        "note": "A second Ctrl+C within 800 ms of the one that stopped the Turn does not exit: it is a first press."
+      },
+      "ctrlc-turn-draft": {
+        "steps": [
+          {
+            "after": "running",
+            "rows": {
+              "6": "❯ Say hi.",
+              "34": "✽ Spelunking…",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · esc to interrupt"
+            }
+          },
+          {
+            "after": "draft",
+            "keys": "keep me",
+            "rows": {
+              "6": "❯ Say hi.",
+              "34": "✽ Spelunking…",
+              "37": "❯ keep me",
+              "39": "  ⏸ manual mode on"
+            }
+          },
+          {
+            "after": "key-cc1",
+            "keys": "Ctrl+C",
+            "rows": {
+              "6": "❯ Say hi.",
+              "8": "∷ Interrupted · What should {assistantName} do instead?",
+              "34": "",
+              "37": "❯ keep me",
+              "39": "  ⏸ manual mode on"
+            }
+          },
+          {
+            "after": "key-cc2",
+            "keys": "Ctrl+C, 3100 ms after the first",
+            "rows": {
+              "6": "❯ Say hi.",
+              "8": "∷ Interrupted · What should {assistantName} do instead?",
+              "34": "",
+              "37": "❯",
+              "39": "  Press Ctrl-C again to exit"
+            }
+          },
+          {
+            "after": "after",
+            "rows": {
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "note": "No exit followed the second Ctrl+C."
+          }
+        ],
+        "secondPressMs": 3100,
+        "mainRequests": 1,
+        "note": "With a draft typed while the Turn runs, the first Ctrl+C stops the Turn with the interruption row and keeps the draft and the submitted prompt."
+      }
+    }
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code 2.1.337 is the captured product and version.",
+      "profile": "The seeded profile file is .claude.json. CLAUDE_CONFIG_DIR, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL name the comparator. ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL name its Provider.",
+      "model": "claude-opus-5-5 is the launch Model.",
+      "labels": "Opus 5.5 and API Usage Billing on row 2 are comparator labels; no compared row holds them.",
+      "assistant": "{assistantName} stands for the comparator's assistant name in the interruption row."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws directory and {profile} its profile directory. Paths use backslashes.",
+    "{dummyKey} stands for the offline API key, {mockPort} for the loopback Provider port and {proxyPort} for the unused proxy port. WT_SESSION is recorded only as set.",
+    "Only listed rows are compared. Rows and columns count from zero. The after field names the capture step. The drawnCursor pair gives the row and column of the inverse cell. Compare U+00A0 as a space and ignore trailing spaces. {ruleFullWidth} is 120 copies of ─. {padToN} pads with spaces to column N.",
+    "Times are milliseconds after the write of the key the entry names, read from the capture's input log and snapshot times: firstSeenMs and lastSeenMs bound the snapshots that show the text, lastBeforeMs is the last snapshot before it and firstGoneMs the first after it."
+  ],
+  "coverage": "One run of each case. Only a Turn without reply content was interrupted; a Turn with reply content, a tool call, a queued prompt or a permission prompt open was not. The spinner word on row 34 varies between runs. Esc with a draft and Ctrl+C with a queued prompt are built from the source, not recorded. Both keys use the same stop-turn row of KH in chunk-7efwbsvy.js before the queued-prompt and draft rows."
+}
