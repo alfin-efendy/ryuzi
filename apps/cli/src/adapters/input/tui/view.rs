@@ -2064,7 +2064,6 @@ fn inverse_runs(text: &str, cells: &[(usize, usize, usize)], row: usize) -> Stri
     text
 }
 
-/// `text` with the character at cell `column` in inverse video, or an inverse space after it.
 /// `text`, a draft row of the classic renderer, with the cells `marks` (first column, end
 /// column, style) in their styles, misspelled words, and the drawn cursor at `cursor` in inverse
 /// video, as [`inverse_at`] draws it (fixtures/terminal/draft-spelling-120x40.json, classic).
@@ -2083,7 +2082,7 @@ fn marked_row(text: &str, marks: &[(usize, usize, Style)], cursor: Option<usize>
         }
     }
     let marks = &runs;
-    for c in text.chars() {
+    for grapheme in text.graphemes(true) {
         if open.is_some_and(|end| used >= end) {
             out.push_str(OFF);
             open = None;
@@ -2095,12 +2094,12 @@ fn marked_row(text: &str, marks: &[(usize, usize, Style)], cursor: Option<usize>
             }
         }
         if !cursor_drawn && cursor.is_some_and(|column| used >= column) {
-            out.push_str(&format!("\x1b[7m{c}\x1b[27m"));
+            out.push_str(&format!("\x1b[7m{grapheme}\x1b[27m"));
             cursor_drawn = true;
         } else {
-            out.push(c);
+            out.push_str(grapheme);
         }
-        used += draft::cells(c);
+        used += draft::grapheme_cells(grapheme);
     }
     if open.is_some() {
         out.push_str(OFF);
@@ -2125,6 +2124,7 @@ fn sgr(style: Style) -> String {
     codes.iter().map(|code| format!("\x1b[{code}m")).collect()
 }
 
+/// `text` with the character at cell `column` in inverse video, or an inverse space after it.
 fn inverse_at(text: &str, column: usize) -> String {
     let mut used = 0;
     for (at, c) in text.char_indices() {
@@ -2472,6 +2472,24 @@ pub(super) mod tests {
                 .fg(Color::Indexed(5))
                 .add_modifier(Modifier::UNDERLINED)),
             "\x1b[4m\x1b[38;5;5m"
+        );
+    }
+
+    #[test]
+    fn classic_spelling_keeps_the_mark_and_cursor_after_a_joined_emoji() {
+        let text = draft("👩‍💻 teh ");
+        let style = Style::new()
+            .fg(Color::Indexed(5))
+            .add_modifier(Modifier::UNDERLINED);
+        let frame = Frame {
+            draft: DraftView::new(&text, 120).with_misspelled(&text, 120, &[(4, 7)], style),
+            ..Default::default()
+        };
+        let rows = classic_frame(120, 24, &frame);
+        let row = rows.iter().find(|row| row.starts_with('❯')).unwrap();
+        assert_eq!(
+            row,
+            "❯\u{a0}👩‍💻 \x1b[4m\x1b[38;5;5mteh\x1b[24m\x1b[39m \x1b[7m \x1b[27m"
         );
     }
 

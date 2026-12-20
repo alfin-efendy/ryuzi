@@ -150,6 +150,45 @@ fn words_are_asked_for_after_the_draft_settles_and_marked_when_misspelled() {
 }
 
 #[test]
+fn spelling_keeps_answered_words_when_the_checker_stops() {
+    let start = Instant::now();
+    let (mut spelling, wire) = spelling();
+    let text = "teh ";
+    spelling.follow(text, 4, &[], start);
+    let at = start + SETTLE;
+    spelling.follow(text, 4, &[], at);
+    answer(&wire, &["# teh 0", ""]);
+    spelling.follow(text, 4, &[], at);
+    assert_eq!(spelling.misspelled(text, 4, &[]), [(0, 3)]);
+    let text = "teh one two three ";
+    let mut now = at;
+    for end in [8, 12, 18] {
+        spelling.follow(&text[..end], end, &[], now);
+        now += SETTLE;
+        spelling.follow(&text[..end], end, &[], now);
+        now += Duration::from_millis(15000);
+        spelling.follow(&text[..end], end, &[], now);
+    }
+    assert_eq!(spelling.misspelled(text, 18, &[]), [(0, 3)]);
+}
+
+#[test]
+fn spelling_ignores_an_answer_after_the_word_was_corrected() {
+    let start = Instant::now();
+    let (mut spelling, wire) = spelling();
+    spelling.follow("teh ", 4, &[], start);
+    let at = start + SETTLE;
+    spelling.follow("teh ", 4, &[], at);
+    assert_eq!(wire.borrow().sent, ["!\n", "^teh\n"]);
+    spelling.follow("the ", 4, &[], at);
+    answer(&wire, &["# teh 0", ""]);
+    assert!(spelling.follow("the ", 4, &[], at));
+    assert_eq!(spelling.misspelled("the ", 4, &[]), []);
+    spelling.follow("the ", 4, &[], at + SETTLE);
+    assert_eq!(wire.borrow().sent, ["!\n", "^teh\n", "^the\n"]);
+}
+
+#[test]
 fn spell_checking_is_off_unless_enabled() {
     let mut spelling = Spelling::new(&Spellcheck::default());
     let now = Instant::now();

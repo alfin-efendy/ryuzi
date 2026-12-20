@@ -112,12 +112,14 @@ impl Colours {
         self.palette.as_ref().filter(|_| self.level != Level::None)
     }
 
-    /// The theme's error colour, the preset of its base (misspelled words take it by default:
+    /// The theme's error colour, including any override (misspelled words take it by default:
     /// fixtures/terminal/draft-spelling-120x40.json, auto-all and theme-light); none without
     /// colours (nocolor).
     pub fn error(&self) -> Option<Color> {
         let palette = self.panel_palette()?;
-        custom::colour(custom::preset(palette.name, custom::token("error")?))
+        palette
+            .custom_error
+            .or_else(|| custom::colour(custom::preset(palette.name, custom::token("error")?)))
     }
 }
 
@@ -332,6 +334,7 @@ fn custom_palette(theme: &Custom) -> Palette {
             "text" => palette.text = colour,
             "userMessageBackground" => palette.submitted = colour,
             "success" => palette.success = colour,
+            "error" => palette.custom_error = Some(colour),
             "suggestion" => palette.suggestion = colour,
             "permission" if palette.code.is_some() => palette.code = Some(colour),
             "promptBorder" => palette.border = colour,
@@ -436,6 +439,8 @@ pub struct Palette {
     submitted: Color,
     /// A successful tool call's '●' and the picker's check mark.
     success: Color,
+    /// The override of the base theme's error colour for misspelled words.
+    custom_error: Option<Color>,
     /// The picker's highlighted row.
     suggestion: Color,
     /// The composer's rules.
@@ -619,6 +624,7 @@ const DARK: Palette = Palette {
     text: rgb(0xffffff),
     submitted: rgb(0x373737),
     success: rgb(0x4eba65),
+    custom_error: None,
     suggestion: rgb(0xb1b9f9),
     border: rgb(0x888888),
     session: SESSION_TRUE,
@@ -645,6 +651,7 @@ const LIGHT: Palette = Palette {
     text: rgb(0x000000),
     submitted: rgb(0xf0f0f0),
     success: rgb(0x2c7a39),
+    custom_error: None,
     suggestion: rgb(0x5769f7),
     border: rgb(0x8a8a8a),
     session: SESSION_TRUE,
@@ -741,6 +748,7 @@ const DARK_ANSI: Palette = Palette {
     text: Color::Indexed(15),
     submitted: Color::Indexed(8),
     success: Color::Indexed(10),
+    custom_error: None,
     suggestion: Color::Indexed(12),
     border: Color::Indexed(7),
     session: indexed([9, 12, 10, 11, 13, 9, 13, 14]),
@@ -760,6 +768,7 @@ const LIGHT_ANSI: Palette = Palette {
     text: Color::Indexed(0),
     submitted: Color::Indexed(7),
     success: Color::Indexed(2),
+    custom_error: None,
     suggestion: Color::Indexed(4),
     border: Color::Indexed(7),
     session: indexed([1, 4, 2, 3, 5, 9, 13, 6]),
@@ -2262,6 +2271,17 @@ mod tests {
         }
         assert_eq!(palette_256(Color::Indexed(9)), Color::Indexed(9));
         assert_eq!(palette_256(Color::Reset), Color::Reset);
+    }
+
+    #[test]
+    fn spelling_uses_the_custom_error_colour() {
+        let mut mine = Custom::new("Mine", "dark", &[]);
+        mine.set(custom::token("error").unwrap(), "#123456".into());
+        let theme = Theme {
+            level: Level::TrueColour,
+            ..theme("custom:mine", vec![mine])
+        };
+        assert_eq!(theme.colours(None).error(), Some(rgb(0x123456)));
     }
 
     /// The error colour misspelled words take: the dark theme's under `auto` and the light

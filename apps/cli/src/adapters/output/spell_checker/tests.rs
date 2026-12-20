@@ -165,11 +165,11 @@ fn answers_give_verdicts_and_the_next_batch_follows() {
 fn a_checker_that_does_not_answer_within_15000_ms_is_dropped() {
     let start = Instant::now();
     let (mut checker, wire) = ready(start);
-    let just_before = start + RESPONSE_TIMEOUT - Duration::from_millis(1);
+    let just_before = start + Duration::from_millis(14999);
     assert!(!checker.poll(just_before));
     assert_eq!(checker.verdict("teh"), None);
     assert_eq!(wire.borrow().starts, 1);
-    let mut now = start + RESPONSE_TIMEOUT;
+    let mut now = start + Duration::from_millis(15000);
     assert!(checker.poll(now));
     assert_eq!(checker.verdict("teh"), Some(false));
     for (round, word) in ["one", "two"].into_iter().enumerate() {
@@ -178,7 +178,7 @@ fn a_checker_that_does_not_answer_within_15000_ms_is_dropped() {
         write(&wire, &[ASPELL]);
         checker.poll(now);
         assert!(checker.available(), "{word}");
-        now += RESPONSE_TIMEOUT;
+        now += Duration::from_millis(15000);
         checker.poll(now);
     }
     assert!(!checker.available());

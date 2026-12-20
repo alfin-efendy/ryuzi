@@ -199,10 +199,7 @@ impl Spelling {
 
     /// The words of `text` that are checked: none in the paste placeholders `pasted`, given as
     /// character ranges, nor the word at `cursor`.
-    fn checked(&self, text: &str, cursor: usize, pasted: &[(usize, usize)]) -> Vec<Word> {
-        if !self.checker.as_ref().is_some_and(Checker::available) {
-            return Vec::new();
-        }
+    fn checked(text: &str, cursor: usize, pasted: &[(usize, usize)]) -> Vec<Word> {
         let chars: Vec<char> = text.chars().collect();
         words(text)
             .into_iter()
@@ -227,8 +224,12 @@ impl Spelling {
         let Some(checker) = &self.checker else {
             return false;
         };
-        let unchecked: Vec<String> = self
-            .checked(text, cursor, pasted)
+        // An unavailable checker takes no new requests. Its earlier verdicts still apply.
+        if !checker.available() {
+            self.due = None;
+            return false;
+        }
+        let unchecked: Vec<String> = Self::checked(text, cursor, pasted)
             .into_iter()
             .filter(|word| checker.verdict(&word.text).is_none())
             .map(|word| word.text)
@@ -264,7 +265,7 @@ impl Spelling {
         let Some(checker) = &self.checker else {
             return Vec::new();
         };
-        self.checked(text, cursor, pasted)
+        Self::checked(text, cursor, pasted)
             .into_iter()
             .filter(|word| !(word.start..word.end).contains(&cursor))
             .filter(|word| checker.verdict(&word.text) == Some(true))
