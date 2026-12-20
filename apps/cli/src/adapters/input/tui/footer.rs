@@ -10,6 +10,8 @@ use url::Url;
 
 use super::{terminal, view, wrap};
 use crate::adapters::{input::debug, output::settings};
+use crate::application::chat::USER_INTERRUPT;
+use crate::domain::journal::INTERRUPTED;
 use crate::domain::{action::Content, session::Message};
 
 /// The schemes a link may use (`yJa` in chunk-hzjkm5a6.js).
@@ -29,7 +31,7 @@ const SCHEMES: [&str; 13] = [
     "figma",
 ];
 /// The limits of chunk-7efwbsvy.js: badges shown, matches kept and read per entry and scan,
-/// label cells, URL length, characters per text and per scan, texts per scan.
+/// label cells, UTF-16 units per URL, text and scan, and messages per scan.
 const SHOWN: usize = 5;
 const KEPT: usize = SHOWN * 4;
 const CEILING: usize = KEPT * 10;
@@ -38,7 +40,7 @@ const INDICATOR_CELLS: usize = 6;
 const URL_LENGTH: usize = 2048;
 const TEXT_TAIL: usize = 8192;
 const SCAN_TAIL: usize = 65536;
-const TEXTS: usize = 256;
+const MESSAGES: usize = 256;
 
 static FIELD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{([^{}]+)\}").unwrap());
 
@@ -61,9 +63,7 @@ struct Link {
     label: String,
 }
 
-/// `text` without terminal escapes and control characters, trimmed and cut to `cells` cells,
-/// the last of them '…' when it is cut.
-fn clean(text: &str, cells: usize) -> String {
+fn clean(text: &str) -> String {
     static ESCAPE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])").unwrap()
     });
@@ -72,7 +72,28 @@ fn clean(text: &str, cells: usize) -> String {
         .chars()
         .filter(|c| !c.is_control())
         .collect::<String>();
-    let text = text.trim();
+    text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        .to_owned()
+}
+
+/// The indicator also drops format, private and unassigned characters and takes at most
+/// 32 UTF-16 units before the cell limit (pjs).
+fn indicator_text(text: &str) -> String {
+    static HIDDEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{Cf}\p{Co}\p{Cn}]").unwrap());
+    let text = clean(text);
+    let visible = HIDDEN.replace_all(&text, "");
+    let text = visible.trim();
+    let mut units = 0;
+    for (index, ch) in text.char_indices() {
+        units += ch.len_utf16();
+        if units > 32 {
+            return cut(&text[..index], INDICATOR_CELLS);
+        }
+    }
+    cut(text, INDICATOR_CELLS)
+}
+
+fn cut(text: &str, cells: usize) -> String {
     if wrap::cells(text) <= cells {
         return text.to_owned();
     }
@@ -191,24 +212,17 @@ impl Rule {
             Some(template) if !template.is_empty() => fill(template, captures, false),
             _ => captures[0].to_owned(),
         };
-        let label = clean(&label, LABEL_CELLS);
+        let label = cut(&clean(&label), LABEL_CELLS);
         (!label.is_empty()).then_some(Link { url, label })
     }
 }
 
-/// The last `count` characters of `text`.
-fn tail(text: &str, count: usize) -> &str {
-    let skip = text.chars().count().saturating_sub(count);
-    text.char_indices()
-        .nth(skip)
-        .map_or("", |(start, _)| &text[start..])
-}
-
 /// The reply texts and tool results of `messages`, the newest last, as one text (`ant`).
 fn readable(messages: &[Message]) -> String {
-    let texts: Vec<&str> = messages
+    let texts = messages
         .iter()
-        .flat_map(|message| match message {
+        .rev()
+        .map(|message| match message {
             Message::Assistant(text) => vec![text.as_str()],
             Message::AssistantBlocks(blocks) => blocks
                 .iter()
@@ -226,21 +240,30 @@ fn readable(messages: &[Message]) -> String {
                 .collect(),
             _ => Vec::new(),
         })
-        .collect();
-    let mut kept: Vec<&str> = Vec::new();
-    let mut length = 0;
-    for text in texts.iter().rev().take(TEXTS) {
-        if length >= SCAN_TAIL {
-            break;
+        .filter(|blocks| !blocks.is_empty())
+        .take(MESSAGES)
+        .flat_map(|blocks| blocks.into_iter().rev())
+        .filter(|text| !text.is_empty());
+    // Build the suffix backwards. A newline counts only between nonempty texts.
+    let mut kept = Vec::new();
+    for text in texts {
+        if !kept.is_empty() {
+            kept.push(u16::from(b'\n'));
         }
-        let text = tail(text, TEXT_TAIL);
-        if !text.is_empty() {
-            length += text.chars().count() + 1;
-            kept.push(text);
+        let end = (kept.len() + TEXT_TAIL).min(SCAN_TAIL);
+        for ch in text.chars().rev() {
+            kept.extend(ch.encode_utf16(&mut [0; 2]).iter().rev());
+            if kept.len() >= end {
+                kept.truncate(end);
+                break;
+            }
+        }
+        if kept.len() == SCAN_TAIL {
+            break;
         }
     }
     kept.reverse();
-    tail(&kept.join("\n"), SCAN_TAIL).to_owned()
+    String::from_utf16_lossy(&kept)
 }
 
 /// Whether the person wrote `message`: a tool result or an interruption marker is not a
@@ -248,10 +271,17 @@ fn readable(messages: &[Message]) -> String {
 fn prompted(message: &Message) -> bool {
     match message {
         Message::User(_) | Message::ExpandedPrompt { .. } => true,
-        Message::UserBlocks(blocks) => match blocks.first() {
-            Some(Content::Text(text)) => !text.starts_with("[Request interrupted by user"),
-            _ => !blocks.iter().any(|b| matches!(b, Content::ToolResult(_))),
-        },
+        Message::UserBlocks(blocks) => {
+            if blocks.iter().any(|b| matches!(b, Content::ToolResult(_))) {
+                return false;
+            }
+            if let Some(Content::Text(text)) = blocks.first() {
+                // Live markers can have a trailing LF that the journal omits.
+                let text = text.strip_suffix('\n').unwrap_or(text);
+                return text != INTERRUPTED && text != USER_INTERRUPT.trim_end();
+            }
+            true
+        }
         _ => false,
     }
 }
@@ -267,7 +297,7 @@ impl Footer {
     /// The footer of the indicator variable's value and the trusted entries.
     pub fn from(indicator: &str, entries: &[serde_json::Value]) -> Self {
         Self {
-            indicator: clean(indicator, INDICATOR_CELLS),
+            indicator: indicator_text(indicator),
             rules: entries.iter().filter_map(Rule::parse).collect(),
             links: Vec::new(),
         }
@@ -301,6 +331,9 @@ impl Footer {
     /// The matches in `text` go first, the newest first; a shown link they repeat moves up
     /// (`Qve`, `Yve`).
     fn add(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
         let mut found = Vec::new();
         for rule in &self.rules {
             let mut kept = VecDeque::new();
@@ -468,6 +501,166 @@ mod tests {
 
     fn urls(footer: &Footer) -> Vec<&str> {
         footer.links.iter().map(|l| l.url.as_str()).collect()
+    }
+
+    #[test]
+    fn only_links_on_the_pinned_origin_are_shown() {
+        for scheme in [
+            "http",
+            "https",
+            "vscode",
+            "vscode-insiders",
+            "cursor",
+            "windsurf",
+            "zed",
+            "jetbrains",
+            "idea",
+            "slack",
+            "linear",
+            "notion",
+            "figma",
+        ] {
+            let template = format!("{scheme}://{{host}}.test:1234/open");
+            let mut footer =
+                Footer::from("", &[entry(r"open (?<host>\w+)", &template, Value::Null)]);
+            footer.scan(&[reply("open x then open other")]);
+            assert_eq!(urls(&footer), [format!("{scheme}://x.test:1234/open")]);
+        }
+        for template in ["{scheme}://example.test/", "https://example.test:{port}/"] {
+            let mut footer = Footer::from(
+                "",
+                &[entry(
+                    r"(?<scheme>https) (?<port>443)",
+                    template,
+                    Value::Null,
+                )],
+            );
+            footer.scan(&[reply("https 443")]);
+            assert!(urls(&footer).is_empty());
+        }
+    }
+
+    #[test]
+    fn the_last_twenty_of_the_first_two_hundred_matches_are_kept_per_entry() {
+        let mut footer = issues();
+        let issue = |n| format!("https://example.test/issue/{n} ");
+        let text = issue(1).repeat(180) + &issue(2) + &issue(3).repeat(18) + &issue(4) + &issue(5);
+        footer.scan(&[reply(&text)]);
+        assert_eq!(labels(&footer), ["Issue 4", "Issue 3", "Issue 2"]);
+    }
+
+    #[test]
+    fn the_scan_counts_messages_before_splitting_blocks() {
+        let mut footer = issues();
+        let mut history = vec![
+            reply("https://example.test/issue/1"),
+            reply("https://example.test/issue/2"),
+            Message::AssistantBlocks(vec![Content::Text("more".into()); 2]),
+        ];
+        history.extend((0..254).map(|_| reply("more")));
+        footer.scan(&history);
+        assert_eq!(labels(&footer), ["Issue 2"]);
+    }
+
+    fn letters() -> Footer {
+        Footer::from(
+            "",
+            &[entry(
+                "(?<letter>[AB])",
+                "https://example.test/{letter}",
+                Value::Null,
+            )],
+        )
+    }
+
+    #[test]
+    fn a_text_contributes_its_last_8192_utf16_units() {
+        let mut footer = letters();
+        footer.scan(&[reply(&format!("ABx{}", "🙂".repeat(4095)))]);
+        assert_eq!(labels(&footer), ["B"]);
+    }
+
+    #[test]
+    fn a_scan_keeps_the_last_65536_utf16_units_including_newlines() {
+        let mut footer = letters();
+        let mut history = vec![reply(&format!("AB{}", "🙂".repeat(4092)))];
+        history.extend((0..7).map(|_| reply(&"x".repeat(8192))));
+        footer.scan(&history);
+        assert_eq!(labels(&footer), ["B"]);
+    }
+
+    #[test]
+    fn the_last_newline_can_complete_the_scan() {
+        let mut footer = Footer::from("", &[entry(r"^\nx", "https://example.test/", json!("B"))]);
+        let mut history = vec![reply("previous")];
+        history.extend((0..8).map(|_| reply(&"x".repeat(8191))));
+        footer.scan(&history);
+        assert_eq!(labels(&footer), ["B"]);
+    }
+
+    #[test]
+    fn an_empty_scan_adds_no_badge() {
+        let mut footer = Footer::from("", &[entry("^$", "https://example.test/", json!("B"))]);
+        footer.scan(&[prompt("Go")]);
+        assert!(labels(&footer).is_empty());
+    }
+
+    #[test]
+    fn a_prompt_that_begins_like_a_marker_starts_a_new_turn() {
+        let mut footer = letters();
+        footer.scan(&[
+            reply("A"),
+            Message::UserBlocks(vec![Content::Text(
+                "[Request interrupted by user] Why?".into(),
+            )]),
+            reply("B"),
+        ]);
+        assert_eq!(labels(&footer), ["B"]);
+    }
+
+    #[test]
+    fn a_tool_result_anywhere_in_the_message_keeps_the_scan_open() {
+        let mut footer = letters();
+        footer.scan(&[
+            reply("A"),
+            Message::UserBlocks(vec![
+                Content::Text("extra".into()),
+                Content::ToolResult(ToolResult {
+                    tool_use_id: "toolu_1".into(),
+                    content: "B".into(),
+                    image: None,
+                    outcome: Outcome::Ran(None),
+                }),
+            ]),
+        ]);
+        assert_eq!(labels(&footer), ["B", "A"]);
+    }
+
+    #[test]
+    fn the_indicator_drops_format_and_private_characters() {
+        let footer = Footer::from("A\u{200e}\u{e000}B", &[]);
+        assert_eq!(footer.mode(), format!("{} · ◆ AB", view::MANUAL_MODE));
+    }
+
+    #[test]
+    fn the_indicator_takes_32_utf16_units_before_counting_cells() {
+        let marks = "\u{301}".repeat(31);
+        let footer = Footer::from(&format!("a{marks}b"), &[]);
+        assert_eq!(footer.mode(), format!("{} · ◆ a{marks}", view::MANUAL_MODE));
+    }
+
+    #[test]
+    fn a_label_trims_bom_and_reserves_a_cell_for_the_ellipsis() {
+        let mut footer = Footer::from(
+            "",
+            &[entry(
+                "A",
+                "https://example.test/",
+                json!(format!("\u{feff} {} ", "界".repeat(15))),
+            )],
+        );
+        footer.scan(&[reply("A")]);
+        assert_eq!(labels(&footer), [format!("{}…", "界".repeat(13))]);
     }
 
     /// chunk-7efwbsvy.js cuts a label with `Ft(label, 28)`: 27 cells and '…' (chunk-sgwgm3b0.js),
