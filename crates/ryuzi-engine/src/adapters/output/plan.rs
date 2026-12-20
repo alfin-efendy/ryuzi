@@ -767,16 +767,23 @@ impl Client {
     }
 }
 
+/// OpenCode's wait: `retry-after-ms`, else `Retry-After` in seconds or as an HTTP date. A finite
+/// number is rounded up and kept between zero and JavaScript's largest exact integer
+/// (OpenCode 2.5.1 `packages/ai/src/route/executor.ts` L56–69).
 pub(super) fn go_wait(response: &http::Response) -> Option<u64> {
+    let millis = |text: &str, scale: f64| {
+        let number = text.trim().parse::<f64>().ok().filter(|n| n.is_finite())?;
+        Some((number * scale).ceil().clamp(0.0, 9_007_199_254_740_991.0) as u64)
+    };
     if let Some(ms) = response
         .header("retry-after-ms")
-        .and_then(|s| s.parse().ok())
+        .and_then(|s| millis(s, 1.0))
     {
         return Some(ms);
     }
     let after = response.header("retry-after")?;
-    if let Ok(seconds) = after.parse::<u64>() {
-        return seconds.checked_mul(1000);
+    if let Some(ms) = millis(after, 1000.0) {
+        return Some(ms);
     }
     let date =
         time::OffsetDateTime::parse(after, &time::format_description::well_known::Rfc2822).ok()?;

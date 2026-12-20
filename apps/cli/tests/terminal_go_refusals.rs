@@ -216,7 +216,20 @@ fn print_go_wait_uses_valid_headers_in_order() {
             "Retry-After: Tue, 01 Jan 2030 00:00:12 GMT\r\n",
             " Retry after 12000 ms.",
         ),
-        ("retry-after-ms: -1\r\nRetry-After: test-header\r\n", ""),
+        (
+            "retry-after-ms: 1500.5\r\nRetry-After: 99\r\n",
+            " Retry after 1501 ms.",
+        ),
+        ("Retry-After: 1.5\r\n", " Retry after 1500 ms."),
+        // As in the reference's executor, a negative wait is no wait rather than invalid.
+        (
+            "retry-after-ms: -1\r\nRetry-After: 7\r\n",
+            " Retry after 0 ms.",
+        ),
+        (
+            "retry-after-ms: invalid\r\nRetry-After: test-header\r\n",
+            "",
+        ),
         ("", ""),
     ] {
         let out = replay(
