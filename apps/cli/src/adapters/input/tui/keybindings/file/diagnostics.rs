@@ -3,7 +3,7 @@
 
 use super::*;
 use regex::Regex;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 // R8t also names contexts with no default keys. The diagnostic lists them in declaration
 // order, not the order in which focused contexts are tried.
@@ -11,7 +11,7 @@ pub(super) const CONTEXTS:&str="Global, Chat, Autocomplete, Confirmation, HeldMe
 const NAMESPACES:&str="app:, strip:, history:, chat:, autocomplete:, confirm:, heldMessage:, permissionPrompt:, tabs:, transcript:, historySearch:, task:, theme:, help:, proactivityMenu:, attachments:, footer:, abovePrompt:, pane:, diff:, feedbackSurvey:, modelPicker:, effortSlider:, select:, plugin:, permission:, settings:, voice:, scroll:, selection:, agents:";
 
 /// The reference's action names (chunk-z0vtgbmd.js `ZLt`), also those without a default key.
-pub(super) const ACTIONS: [&str; 179] = [
+const ACTIONS: [&str; 179] = [
     "app:interrupt",
     "app:exit",
     "app:toggleTodos",
@@ -303,25 +303,15 @@ impl Issues {
     }
 }
 
-/// The issues of blocks of the right shape (chunk-xp3vtj82.js O): property names repeated in a
-/// block (j), each block's context, keys and actions (Pn), a key bound again in a context ($n)
-/// and reserved keys (Ln), the last three over every entry, valid or not.
+/// The loader prepends j's per-block warnings to O's deduplicated list. Only the
+/// latter combines issues across blocks (Pn, $n and Ln).
 pub(super) fn validate(raw: &str, blocks: &[Value], platform: Platform) -> Vec<Diagnostic> {
-    let mut issues = Issues::default();
-    for (key, context, issue) in duplicates(raw) {
-        issues.push(Some(&key), Some(&context), issue);
-    }
-    let known = |name: &str| CONTEXTS.split(", ").any(|c| c == name);
-    let entries = || {
-        blocks.iter().flat_map(|block| {
-            let context = block["context"].as_str().unwrap_or_default();
-            block["bindings"]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .map(move |(key, action)| (context, key.as_str(), action.as_str()))
-        })
+    let mut issues = Issues {
+        list: duplicates(raw),
+        ..Issues::default()
     };
+    let known = |name: &str| CONTEXTS.split(", ").any(|c| c == name);
+    let mut entries = Vec::new();
     for block in blocks {
         let name = block["context"].as_str().unwrap_or_default();
         if !known(name) {
@@ -335,45 +325,52 @@ pub(super) fn validate(raw: &str, blocks: &[Value], platform: Platform) -> Vec<D
         let context = known(name).then_some(name);
         for (key, action) in block["bindings"].as_object().into_iter().flatten() {
             check(&mut issues, context, key, action.as_str());
+            if let Some(pattern) = canonical_pattern(key) {
+                entries.push((name, key, pattern, action.as_str().unwrap_or("null")));
+            }
         }
     }
-    let mut bound: Vec<(&str, &str, &str)> = Vec::new();
-    for (context, key, action) in entries() {
-        let action = action.unwrap_or("null");
-        match bound
-            .iter_mut()
-            .find(|(c, k, _)| *c == context && same_key(k, key))
-        {
-            Some(previous) => {
-                if previous.2 != action {
-                    issues.push(
-                        Some(key),
-                        Some(context),
-                        Diagnostic::warning(
-                            "duplicate",
-                            format!(r#"Duplicate binding "{key}" in {context} context"#),
-                        )
-                        .suggest(format!(
-                            r#"Previously bound to "{}". Only the last binding will be used."#,
-                            previous.2
-                        )),
-                    );
-                }
-                previous.2 = action;
+    let mut bound = HashMap::new();
+    for &(context, key, ref pattern, action) in &entries {
+        if let Some(previous) = bound.insert((context, pattern), action) {
+            if !previous.is_empty() && previous != action {
+                issues.push(
+                    Some(key),
+                    Some(context),
+                    Diagnostic::warning(
+                        "duplicate",
+                        format!(r#"Duplicate binding "{key}" in {context} context"#),
+                    )
+                    .suggest(format!(
+                        r#"Previously bound to "{previous}". Only the last binding will be used."#
+                    )),
+                );
             }
-            None => bound.push((context, key, action)),
         }
     }
     let reserved = reserved(platform);
-    for (context, key, _) in entries() {
-        for found in reserved.iter().filter(|r| same_key(r.key, key)) {
+    for (context, key, pattern, _) in entries {
+        // Ln compares a single parsed press, whose modifier flags are booleans.
+        if pattern.contains(' ') {
+            continue;
+        }
+        let mut parts: Vec<_> = pattern.split('+').collect();
+        parts.dedup();
+        let pattern = parts.join("+");
+        if let Some(found) = reserved.iter().find(|r| r.key == pattern) {
+            // Ln formats the parsed chord. Caps Lock aliases retain their spelling.
+            let label = if found.key == "capslock" {
+                normal(key)
+            } else {
+                pattern
+            };
             issues.push(
-                Some(found.key),
+                Some(&label),
                 Some(context),
                 Diagnostic {
                     kind: "reserved",
                     severity: found.severity,
-                    message: format!(r#""{}" may not work: {}"#, found.key, found.reason),
+                    message: format!(r#""{label}" may not work: {}"#, found.reason),
                     suggestion: None,
                 },
             );
@@ -432,7 +429,8 @@ fn check(issues: &mut Issues, context: Option<&str>, key: &str, action: Option<&
             )
             .suggest(suggestion(action)),
         );
-    } else if action == "voice:pushToTalk" && plain_letter(key) {
+    } else if action == "voice:pushToTalk" && plain_letter(key) && canonical_pattern(key).is_some()
+    {
         issues.push(
             Some(key),
             context,
@@ -452,22 +450,54 @@ fn plain_letter(keys: &str) -> bool {
     first.len() == 1 && first.chars().all(|c| c.is_ascii_alphabetic())
 }
 
-/// Two key patterns name the same keys (chunk-z0vtgbmd.js C8t).
-fn same_key(a: &str, b: &str) -> bool {
-    let (a, b) = (normal(a), normal(b));
-    let strokes = |keys: &str| -> Option<Vec<Stroke>> {
-        let chord: Vec<_> = keys.split(' ').filter_map(Stroke::parse).collect();
-        (chord.len() == keys.split(' ').count()).then_some(chord)
-    };
-    a == b || strokes(&a).is_some_and(|chord| strokes(&b) == Some(chord))
+/// Compare file spellings independently of what the terminal can deliver (C8t).
+/// Y drops patterns where one press contains two non-modifier keys.
+fn canonical_pattern(key: &str) -> Option<String> {
+    let keys = normal(key);
+    let mut chord = Vec::new();
+    for press in keys.split(' ') {
+        let mut modifiers = Vec::new();
+        let mut name = "";
+        let mut has_key = false;
+        for part in press.split('+') {
+            match part {
+                "ctrl" | "control" => modifiers.push("ctrl"),
+                "alt" | "opt" | "option" | "meta" => modifiers.push("alt"),
+                "cmd" | "command" | "super" | "win" => modifiers.push("cmd"),
+                "shift" => modifiers.push("shift"),
+                "" => name = "",
+                _ if has_key => return None,
+                _ => {
+                    has_key = true;
+                    name = match part {
+                        "esc" => "escape",
+                        "return" => "enter",
+                        "del" => "delete",
+                        "↑" => "up",
+                        "↓" => "down",
+                        "←" => "left",
+                        "→" => "right",
+                        "caps" | "caps-lock" | "caps_lock" => "capslock",
+                        _ => part,
+                    };
+                }
+            }
+        }
+        modifiers.sort_unstable();
+        modifiers.push(name);
+        chord.push(modifiers.join("+"));
+    }
+    Some(chord.join(" "))
 }
 
 // Object decoding keeps the last value. Look for repeated property names in the
 // original blocks as well, while the earlier occurrences are still visible.
-fn duplicates(raw: &str) -> Vec<(String, String, Diagnostic)> {
+fn duplicates(raw: &str) -> Vec<Diagnostic> {
     static BLOCK: OnceLock<Regex> = OnceLock::new();
     static KEY: OnceLock<Regex> = OnceLock::new();
-    let block = BLOCK.get_or_init(|| Regex::new(r#""bindings"\s*:\s*\{([^{}]*)\}"#).unwrap());
+    let block = BLOCK.get_or_init(|| {
+        Regex::new(r#""bindings"\s*:\s*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}"#).unwrap()
+    });
     let key = KEY.get_or_init(|| Regex::new(r#""((?:[^"\\]|\\.)*)"\s*:"#).unwrap());
     // The block's context is the one written before its bindings, with no brace between.
     static CONTEXT: OnceLock<Regex> = OnceLock::new();
@@ -491,7 +521,7 @@ fn duplicates(raw: &str) -> Vec<(String, String, Diagnostic)> {
                     "This key appears multiple times in the same context. \
                      JSON uses the last value, earlier values are ignored.",
                 );
-                issues.push((k.to_owned(), context.to_owned(), issue));
+                issues.push(issue);
             }
         }
     }
@@ -499,15 +529,14 @@ fn duplicates(raw: &str) -> Vec<(String, String, Diagnostic)> {
 }
 
 pub(super) fn suggestion(name: &str) -> String {
-    let lower = name.to_ascii_lowercase();
+    // En compares JavaScript string indices (UTF-16 code units).
+    let lower: Vec<_> = name.to_lowercase().encode_utf16().collect();
     let nearest = ACTIONS
         .iter()
-        .filter(|a| a.len().abs_diff(name.len()) <= 2)
+        .filter(|a| a.len().abs_diff(lower.len()) <= 2)
         .map(|a| {
-            (
-                distance(lower.as_bytes(), a.to_ascii_lowercase().as_bytes()),
-                a,
-            )
+            let candidate: Vec<_> = a.to_ascii_lowercase().encode_utf16().collect();
+            (distance(&lower, &candidate), a)
         })
         .min_by_key(|(distance, _)| *distance);
     if let Some((0..=2, action)) = nearest {
@@ -526,7 +555,7 @@ pub(super) fn suggestion(name: &str) -> String {
     }
 }
 
-fn distance(a: &[u8], b: &[u8]) -> usize {
+fn distance(a: &[u16], b: &[u16]) -> usize {
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for (i, x) in a.iter().enumerate() {
         let mut diagonal = row[0];

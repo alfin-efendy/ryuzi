@@ -482,3 +482,111 @@ fn a_repeated_key_names_the_context_written_before_it() {
         )]
     );
 }
+
+#[test]
+fn duplicate_properties_survive_rebinding_in_the_same_context() {
+    let loaded = parse(
+        r#"{"bindings":[
+        {"context":"Chat","bindings":{"ctrl+e":null,"ctrl+e":"chat:stash"}},
+        {"context":"Chat","bindings":{"ctrl+e":"chat:undo","ctrl+e":null}}
+    ]}"#,
+        Platform::Windows,
+    );
+    let messages: Vec<_> = loaded
+        .diagnostics
+        .iter()
+        .map(|d| d.message.as_str())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            r#"Duplicate key "ctrl+e" in Chat bindings"#,
+            r#"Duplicate key "ctrl+e" in Chat bindings"#,
+            r#"Duplicate binding "ctrl+e" in Chat context"#,
+        ]
+    );
+    assert_eq!(action(&loaded, Context::Chat, 'e'), None);
+}
+
+#[test]
+fn aliases_are_checked_even_for_keys_the_terminal_cannot_send() {
+    let loaded = parse(
+        r#"{"bindings":[{"context":"Chat","bindings":{
+        "caps-lock":null,"caps":"chat:undo","del":null,"delete":"chat:stash"
+    }}]}"#,
+        Platform::Windows,
+    );
+    let messages: Vec<_> = loaded
+        .diagnostics
+        .iter()
+        .map(|d| d.message.as_str())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            r#"Duplicate binding "caps" in Chat context"#,
+            r#"Duplicate binding "delete" in Chat context"#,
+            r#""caps-lock" may not work: Caps Lock is not delivered to terminal applications"#,
+            r#""caps" may not work: Caps Lock is not delivered to terminal applications"#,
+        ]
+    );
+}
+
+#[test]
+fn empty_action_is_unknown_but_cannot_shadow_a_binding() {
+    let loaded = parse(
+        r#"{"bindings":[{"context":"Chat","bindings":{"ctrl+e":""}},
+        {"context":"Chat","bindings":{"ctrl+e":"chat:stash"}}]}"#,
+        Platform::Windows,
+    );
+    assert_eq!(loaded.diagnostics.len(), 1);
+    assert_eq!(loaded.diagnostics[0].kind, "invalid_action");
+    assert_eq!(action(&loaded, Context::Chat, 'e'), Some("chat:stash"));
+}
+
+#[test]
+fn ignored_patterns_do_not_trigger_voice_or_duplicate_warnings() {
+    let loaded = parse(
+        r#"{"bindings":[{"context":"Chat","bindings":{"x typo+k":"voice:pushToTalk"}},
+        {"context":"Chat","bindings":{"x typo+k":"chat:undo","ctrl+ k":null}}]}"#,
+        Platform::Windows,
+    );
+    assert_eq!(loaded.diagnostics, []);
+}
+
+#[test]
+fn a_non_ascii_typo_still_suggests_the_nearest_action() {
+    let loaded = parse(
+        r#"{"bindings":[{"context":"Global","bindings":{"q":"app:redr界w"}}]}"#,
+        Platform::Windows,
+    );
+    assert_eq!(
+        loaded.diagnostics[0].suggestion.as_deref(),
+        Some(r#"Did you mean "app:redraw"?"#)
+    );
+}
+
+#[test]
+fn reserved_checks_use_the_parsed_press() {
+    for (key, kind) in [("ctrl+c+", "parse_error"), ("ctrl+ctrl+c", "reserved")] {
+        let file = json!({"bindings":[{"context":"Chat","bindings":{(key):null}}]});
+        let loaded = parse(&file.to_string(), Platform::Windows);
+        assert_eq!(loaded.diagnostics.len(), 1, "{key}");
+        assert_eq!(loaded.diagnostics[0].kind, kind, "{key}");
+    }
+}
+
+#[test]
+fn brace_keys_do_not_hide_repeated_properties() {
+    let loaded = parse(
+        r#"{"bindings":[{"context":"Chat","bindings":{
+        "{":null,"}":null,"ctrl+e":null,"ctrl+e":"chat:stash"
+    }}]}"#,
+        Platform::Windows,
+    );
+    assert_eq!(loaded.diagnostics.len(), 1);
+    assert_eq!(
+        loaded.diagnostics[0].message,
+        r#"Duplicate key "ctrl+e" in Chat bindings"#
+    );
+}
