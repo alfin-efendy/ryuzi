@@ -968,6 +968,8 @@ fn the_header_and_frame_at_narrow_widths() {
         // Below 30 columns the name and version take a row each.
         let mut steps = vec![
             wait_for("composer", &format!("v{VERSION}")),
+            // widths-below-40 and composer-narrow-widths compare the same frame
+            // at 2.5 s and about 11 s, across the timed footer and notice changes.
             sleep("idle", 2500),
             sleep("late", 8500),
         ];
@@ -1566,9 +1568,9 @@ fn editor_names() {
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
             composer(),
-            sleep("idle", 500),
             text("a", "a"),
-            keys("hint", &["Ctrl+J"]),
+            quick(keys("ctrl-j", &["Ctrl+J"])),
+            wait_for("hint", &format!("ctrl+g to edit in {name}")),
         ];
         steps.extend(exit_steps());
         let extra: Vec<(&'static str, String)> = variables
@@ -1603,13 +1605,20 @@ fn paste_threshold_on_short_screens() {
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
         // Below 9 rows the header's first row is scrolled away.
-        let mut steps = vec![wait_for("composer", "❯"), sleep("idle", 2500)];
+        let mut steps = vec![wait_for("composer", "❯")];
         for (index, text) in pastes.iter().enumerate() {
-            steps.extend([
-                paste(&format!("paste-{index}"), text),
-                keys(&format!("clear-{index}"), &["Ctrl+C"]),
-                sleep(&format!("window-{index}"), 1200),
-            ]);
+            steps.push(paste(&format!("paste-{index}"), text));
+            let clear = format!("clear-{index}");
+            let window = format!("window-{index}");
+            // Keep the clear snapshot settled for the rule comparisons below.
+            steps.push(keys(&clear, &["Ctrl+C"]));
+            if rows >= 10 {
+                steps.push(quick(wait_for(&format!("{clear}-hint"), CTRL_C_HINT)));
+                steps.push(wait_gone(&window, CTRL_C_HINT));
+            } else {
+                // No footer to signal the end of the 800 ms exit window.
+                steps.push(sleep(&window, 1200));
+            }
         }
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, (120, rows), &steps);
@@ -1696,10 +1705,10 @@ fn tui_naming_the_running_renderer() {
         probe.write_settings(seeded);
         let mut steps = vec![
             composer(),
-            sleep("idle", 2500),
-            text("typed", "/tui fullscreen"),
-            sleep("pause", 800),
+            quick(text("typed", "/tui fullscreen")),
+            wait_for("pause", "/tui fullscreen"),
             keys("enter", &["Enter"]),
+            // tui-noops compares the same result again two seconds after Enter's snapshot.
             sleep("later", 2000),
         ];
         steps.extend(exit_steps());
@@ -1812,12 +1821,11 @@ fn editor_names_are_trimmed_and_every_ide_key_is_named() {
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
             composer(),
-            sleep("idle", 2500),
             text("a", "a"),
-            keys("ctrl-j", &["Ctrl+J"]),
-            sleep("hint", 400),
-            keys("clear", &["Ctrl+C"]),
-            sleep("cleared", 1200),
+            quick(keys("ctrl-j", &["Ctrl+J"])),
+            wait_for("hint", case["hint"].str()),
+            quick(keys("clear", &["Ctrl+C"])),
+            wait_gone("cleared", "ctrl+g"),
         ];
         steps.extend(exit_steps());
         let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
