@@ -803,6 +803,20 @@ impl Shell<'_> {
         match resolved {
             Resolved::Started | Resolved::Cancelled => Err(Vec::new()),
             Resolved::Unbound => pass(key),
+            Resolved::Action { action, .. }
+                if self.selection.shown() && action.starts_with("selection:extend") =>
+            {
+                let (_, frame) = self.frame(None, width, height);
+                if let Some((rows, limit)) = frame.scroll_bounds(width, height) {
+                    let first = frame.scroll_start(limit);
+                    if let Some(next) = self.selection.extend(action, first, rows, limit) {
+                        if first != next {
+                            self.set_scroll(limit - next, limit);
+                        }
+                    }
+                }
+                Err(Vec::new())
+            }
             // Page keys and wheel events also serve panels and keep their existing route.
             Resolved::Action { action, .. }
                 if focused.contains(&Context::Scroll)
@@ -951,7 +965,6 @@ impl Shell<'_> {
                 self.copy_selection(now);
                 return Ran::Done;
             }
-            action if self.selection.extend(action) => return Ran::Done,
             _ => return Ran::Nothing,
         })
     }

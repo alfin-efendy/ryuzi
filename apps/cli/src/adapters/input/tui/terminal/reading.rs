@@ -628,6 +628,12 @@ impl Console {
             progress::at_exit(),
             title("")
         ));
+        // The fullscreen exit resets the mouse modes a second time on the main screen,
+        // even with reporting disabled (mouse-selection-120x40.json, vars-off).
+        if self.alternate {
+            text.push_str(RESET_MOUSE);
+            text.push_str("\x1b[?1016l");
+        }
         let written = write(&text);
         self.modes.cooked();
         written

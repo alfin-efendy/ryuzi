@@ -22,7 +22,8 @@ const GUTTER: usize = 2;
 
 /// The notice of a copy: `copied 44 chars to clipboard` (chunk-xxmeht65.js `_Ar`).
 pub fn copied(text: &str) -> String {
-    let count = text.chars().count();
+    // chunk-598skg2w.js Yye counts graphemes, including a combining sequence as one.
+    let count = text.graphemes(true).count();
     let noun = if count == 1 { "char" } else { "chars" };
     format!("copied {count} {noun} to clipboard")
 }
@@ -137,6 +138,10 @@ impl Selection {
     /// A motion with the button held, to `cell`.
     pub fn drag(&mut self, cell: Cell) {
         if self.dragging && self.anchor.is_some() && self.clicks == 1 {
+            // A motion report can still be inside the pressed cell (chunk-jejvrp4j.js dx).
+            if self.focus.is_none() && self.anchor == Some(cell) {
+                return;
+            }
             self.focus = Some(cell);
             self.copied = None;
         }
@@ -154,28 +159,58 @@ impl Selection {
         self.shown()
     }
 
-    /// Moves the selection's end as `action` says. `false` with no selection shown.
-    pub fn extend(&mut self, action: &str) -> bool {
+    /// Moves the selection's end and returns the new first visible row. With the anchor in
+    /// view, Up and Down at an edge also scroll one row (chunk-7efwbsvy.js so).
+    pub fn extend(
+        &mut self,
+        action: &str,
+        mut first: usize,
+        rows: usize,
+        limit: usize,
+    ) -> Option<usize> {
         let width = self.screen.0;
-        if self.anchor.is_none() {
-            return false;
-        }
-        let Some(focus) = self.focus.as_mut() else {
-            return false;
-        };
+        let last = first + rows.checked_sub(1)?;
+        let can_scroll = (first..=last).contains(&self.anchor?.row);
+        let focus = self.focus.as_mut()?;
+        let before = *focus;
+        // Horizontal moves cross the row boundary (chunk-jejvrp4j.js moveSelectionFocus).
         match action {
-            "selection:extendLeft" => focus.column = focus.column.saturating_sub(1),
-            "selection:extendRight" => {
-                focus.column = (focus.column + 1).min(width.saturating_sub(1))
+            "selection:extendLeft" if focus.column == 0 && focus.row > first => {
+                focus.row -= 1;
+                focus.column = width.saturating_sub(1);
             }
-            "selection:extendUp" => focus.row = focus.row.saturating_sub(1),
-            "selection:extendDown" => focus.row += 1,
+            "selection:extendLeft" => focus.column = focus.column.saturating_sub(1),
+            "selection:extendRight" if focus.column + 1 >= width && focus.row < last => {
+                focus.row += 1;
+                focus.column = 0;
+            }
+            "selection:extendRight" => {
+                focus.column = (focus.column + 1).min(width.saturating_sub(1));
+            }
+            "selection:extendUp" => {
+                if focus.row == first && can_scroll && first > 0 {
+                    first -= 1;
+                }
+                if focus.row > first {
+                    focus.row -= 1;
+                }
+            }
+            "selection:extendDown" => {
+                if focus.row == last && can_scroll && first < limit {
+                    first += 1;
+                }
+                if focus.row < first + rows - 1 {
+                    focus.row += 1;
+                }
+            }
             "selection:extendLineStart" => focus.column = 0,
             "selection:extendLineEnd" => focus.column = width.saturating_sub(1),
-            _ => return false,
+            _ => return None,
         }
-        self.copied = None;
-        true
+        if *focus != before {
+            self.copied = None;
+        }
+        Some(first)
     }
 
     /// The selected text of `rows`: each row's selected cells without the spaces they end with,
@@ -344,12 +379,18 @@ mod tests {
             copied(&selection.text(&rows)),
             "copied 44 chars to clipboard"
         );
-        assert!(selection.extend("selection:extendLineStart"));
+        assert_eq!(
+            selection.extend("selection:extendLineStart", 0, 35, 0),
+            Some(0)
+        );
         assert_eq!(
             runs(selection.range().unwrap(), &rows, 120),
             [(8, 8, 120), (9, 2, 120)]
         );
-        assert!(selection.extend("selection:extendLineEnd"));
+        assert_eq!(
+            selection.extend("selection:extendLineEnd", 0, 35, 0),
+            Some(0)
+        );
         assert_eq!(
             selection.text(&rows),
             "bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima."

@@ -1434,6 +1434,9 @@ impl Frame<'_> {
             for (index, text) in bottom.iter().enumerate() {
                 put(top + index, text, Role::Plain);
             }
+            if self.panel.is_none() {
+                self.draw_selection(area, buf, &above, skipped, top);
+            }
             if self.panel.is_some() {
                 for &(row, from, to, style) in &self.panel_styles {
                     let Some(y) = (top + row).checked_sub(hidden) else {
@@ -1605,20 +1608,7 @@ impl Frame<'_> {
                 area.width,
             );
         }
-        if let Some(range) = self.selection {
-            for (row, from, to) in selection::runs(range, &above, width) {
-                let Some(y) = row.checked_sub(skipped).filter(|&y| y < end) else {
-                    continue;
-                };
-                for x in from..to.min(width) {
-                    if let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) {
-                        if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
-                            cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
-                        }
-                    }
-                }
-            }
-        }
+        self.draw_selection(area, buf, &above, skipped, end);
         let drawn_rows = skipped_rows..skipped_rows + shown;
         for &(row, column, count, style) in &self.draft.misspelled {
             if !drawn_rows.contains(&row) {
@@ -1991,6 +1981,31 @@ impl Frame<'_> {
         }
     }
 
+    fn draw_selection(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        above: &[String],
+        skipped: usize,
+        shown: usize,
+    ) {
+        let width = usize::from(area.width);
+        if let Some(range) = self.selection {
+            for (row, from, to) in selection::runs(range, above, width) {
+                let Some(y) = row.checked_sub(skipped).filter(|&y| y < shown) else {
+                    continue;
+                };
+                for x in from..to.min(width) {
+                    if let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) {
+                        if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
+                            cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// The transcript's rows, how many of them are above the screen and how many rows the screen
     /// shows of them from its first, on a screen `width` x `height` with the composer: where a
     /// mouse report's cell is in the transcript.
@@ -1999,7 +2014,11 @@ impl Frame<'_> {
         width: usize,
         height: usize,
     ) -> Option<(Vec<String>, usize, usize)> {
-        let (_, room) = self.room(width, height)?;
+        let room = if self.detailed && self.panel.is_none() {
+            height.saturating_sub(3)
+        } else {
+            self.room(width, height)?.1
+        };
         let (above, ..) = self.above(width);
         let skipped = self.scroll_start(above.len().saturating_sub(room));
         Some((above, skipped, room))

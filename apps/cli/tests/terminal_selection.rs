@@ -15,7 +15,6 @@
 mod common;
 
 use std::fs;
-use std::path::PathBuf;
 
 use common::json::Json;
 use common::mock::MockProvider;
@@ -81,6 +80,178 @@ fn mouse_variable_disable_clicks() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn mouse_variables_false_disable_mouse_wins_over_clicks() {
     replay("vars-false-clicks");
+}
+
+/// All launches send clipboard writes to a fresh log, including those without a write.
+fn launch(reply: &str, steps: &[Step], case: Option<&Json>) -> (Capture, Vec<String>) {
+    let probe = Probe::new();
+    let workspace = probe.dir("home/workspace");
+    probe.seed_profile(&[&workspace]);
+    let mock = MockProvider::start(&probe.dir("mock"), reply);
+    let log = probe.dir("clipboard").join("writes.jsonl");
+    fs::write(&log, "").unwrap();
+    let mut extra = vec![
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+        ("CLIPBOARD_STAND_IN_LOG", log.to_string_lossy().into_owned()),
+    ];
+    if let Some(case) = case {
+        if let Json::Bool(copy) = case["copyOnSelect"] {
+            probe.edit_global_state(|members| {
+                members.push(("copyOnSelect".into(), Json::Bool(copy)))
+            });
+        }
+        if let Json::Object(env) = &case["env"] {
+            for (key, value) in env {
+                extra.push((ryuzi_name(key), value.str().to_owned()));
+            }
+        }
+    }
+    let capture = probe.launch_with(&[], &workspace, (120, 40), steps, &extra);
+    assert_eq!(capture.exit_code(), 0);
+    mock.finish();
+    let writes = fs::read_to_string(log)
+        .unwrap()
+        .lines()
+        .map(|line| Json::parse(line)["stdin"].str().to_owned())
+        .collect();
+    (capture, writes)
+}
+
+/// Clear with a click after the last action so that the exit keys cannot copy.
+fn select(reply: &str, actions: Vec<Step>, case: Option<&Json>) -> (Capture, Vec<String>) {
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "Say the words."),
+        quick(keys("submit", &["Enter"])),
+        wait_for("done", " · done "),
+    ];
+    steps.extend(actions);
+    steps.push(raw("clear", "\x1b[<0;35;13M\x1b[<0;35;13m"));
+    steps.extend(exit_by_ctrl_c_twice());
+    launch(reply, &steps, case)
+}
+
+/// Stop after the first release. A clearing click prevents the exit key from copying, so
+/// an early or missing write cannot be masked by a later explicit copy of the same text.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mouse_selection_writes_at_release_before_any_copy_key() {
+    let fixture = common::fixture(FIXTURE);
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        if !matches!(name, "absent" | "true" | "false") {
+            continue;
+        }
+        let mut actions = Vec::new();
+        let mut expected = None;
+        for step in case["steps"].array() {
+            let label = step["label"].str();
+            if label.starts_with("sel-") {
+                actions.push(raw(label, step["input"]["raw"].str()));
+                if label == "sel-release" {
+                    expected = Some(step["writes"].strings());
+                    break;
+                }
+            }
+        }
+        let (capture, writes) = select(fixture["reply"].str(), actions, Some(case));
+        assert!(selection(capture.screen("clear")).is_empty());
+        assert_eq!(writes, expected.expect("recorded release"), "{name}");
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn selection_edge_motion_in_the_pressed_cell_is_still_a_click() {
+    // chunk-jejvrp4j.js dx
+    let (capture, writes) = select(
+        "Alpha bravo",
+        vec![raw("click", "\x1b[<0;9;9M\x1b[<32;9;9M\x1b[<0;9;9m")],
+        None,
+    );
+    assert!(selection(capture.screen("click")).is_empty());
+    assert!(writes.is_empty(), "{writes:?}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn selection_edge_notice_counts_graphemes() {
+    // chunk-xxmeht65.js _Ar counts with chunk-598skg2w.js Yye.
+    let (capture, writes) = select(
+        "Alpha be\u{301}ta",
+        vec![raw("copy", "\x1b[<0;9;9M\x1b[<32;10;9M\x1b[<0;10;9m")],
+        None,
+    );
+    assert_eq!(writes, ["be\u{301}"]);
+    assert_eq!(
+        notice(capture.screen("copy")).as_deref(),
+        Some("copied 2 chars to clipboard · turn off auto-copy in /config")
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn selection_edge_vertical_shift_scrolls_one_row_at_the_top() {
+    // chunk-7efwbsvy.js so scrolls when the anchor is still visible.
+    let (capture, _) = select(
+        &tall_reply(&common::fixture(FIXTURE)),
+        vec![
+            raw("drag", "\x1b[<0;9;5M\x1b[<32;10;1M\x1b[<0;10;1m"),
+            keys("above", &["Shift+Up"]),
+        ],
+        None,
+    );
+    assert_eq!(row(capture.screen("drag"), 30).trim(), "Row58 sierra tango");
+    assert_eq!(
+        row(capture.screen("above"), 30).trim(),
+        "Row57 sierra tango"
+    );
+    assert_eq!(selection(capture.screen("above")).last(), Some(&(5, 2, 9)));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn selection_edge_detailed_transcript_keeps_the_scroll_actions() {
+    // The detailed transcript also has the Scroll context (chunk-7efwbsvy.js).
+    let (capture, writes) = select(
+        "Alpha bravo",
+        vec![
+            quick(keys("open", &["Ctrl+O"])),
+            wait_for("detailed", "Showing detailed transcript"),
+            raw("drag", "\x1b[<0;9;10M\x1b[<32;13;10M\x1b[<0;13;10m"),
+            keys("extend", &["Shift+Left"]),
+            raw("copy", "\x1b[99;9u"),
+            quick(keys("close", &["q"])),
+            wait_gone("composer", "Showing detailed transcript"),
+        ],
+        None,
+    );
+    let reply = (0..35).find(|&at| row(capture.screen("detailed"), at).contains("Alpha bravo"));
+    assert_eq!(reply, Some(9));
+    assert_eq!(selection(capture.screen("extend")), [(9, 8, 12)]);
+    assert_eq!(writes, ["bravo", "brav"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn selection_edge_horizontal_shift_crosses_a_row_boundary() {
+    // chunk-jejvrp4j.js moveSelectionFocus
+    let (capture, _) = select(
+        "Alpha bravo\n\nCharlie",
+        vec![
+            raw("drag", "\x1b[<0;9;9M\x1b[<32;10;9M\x1b[<0;10;9m"),
+            keys("end", &["Shift+End"]),
+            keys("next", &["Shift+Right", "Shift+Right", "Shift+Right"]),
+            keys(
+                "back",
+                &["Shift+Left", "Shift+Left", "Shift+Left", "Shift+Left"],
+            ),
+        ],
+        None,
+    );
+    assert_eq!(selection(capture.screen("next")), [(8, 8, 120), (9, 2, 3)]);
+    assert_eq!(selection(capture.screen("back")), [(8, 8, 119)]);
 }
 
 /// The comparator's variable under Ryuzi's name (ADR 0004).
@@ -185,12 +356,6 @@ fn replay(name: &str) {
         .find(|case| case["name"].str() == name)
         .unwrap_or_else(|| panic!("no case {name}"));
     let notices = &fixture["notices"];
-    let probe = Probe::new();
-    let workspace = probe.dir("home/workspace");
-    probe.seed_profile(&[&workspace]);
-    if let Json::Bool(copy) = case["copyOnSelect"] {
-        probe.edit_global_state(|members| members.push(("copyOnSelect".into(), Json::Bool(copy))));
-    }
     let tall = name.starts_with("vars");
     let reply = if tall {
         tall_reply(&fixture)
@@ -198,19 +363,6 @@ fn replay(name: &str) {
         fixture["reply"].str().to_owned()
     };
     let last_line = reply.lines().last().unwrap().to_owned();
-    let mock = MockProvider::start(&probe.dir("mock"), &reply);
-    let log: PathBuf = probe.dir("clipboard").join("writes.jsonl");
-    let mut extra = vec![
-        ("ANTHROPIC_BASE_URL", mock.base_url()),
-        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
-        ("CLIPBOARD_STAND_IN_LOG", log.to_string_lossy().into_owned()),
-    ];
-    if let Json::Object(env) = &case["env"] {
-        for (key, value) in env {
-            extra.push((ryuzi_name(key), value.str().to_owned()));
-        }
-    }
-
     let mut steps: Vec<Step> = vec![
         wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
         text("prompt", fixture["prompt"].str()),
@@ -268,8 +420,7 @@ fn replay(name: &str) {
         selected = !recorded_selection(step).is_empty();
     }
     steps.extend(exit_by_ctrl_c_twice());
-    let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &extra);
-    assert_eq!(capture.exit_code(), 0, "{name}: the launch did not exit");
+    let (capture, writes) = launch(&reply, &steps, Some(case));
 
     assert_reply_rows(&capture, case, tall);
     assert_eq!(
@@ -281,6 +432,24 @@ fn replay(name: &str) {
         modes(capture.screen("exit")).is_empty(),
         "{name}: mouse modes left set at exit"
     );
+    let changes = capture.mouse_modes();
+    let recorded_changes = case["modes"].strings();
+    if tall {
+        assert_eq!(changes, recorded_changes, "{name}");
+    } else {
+        // The short replies have different idle pauses in the recording and the replay.
+        // Each rewrite must still use the complete sequence, in order.
+        let initial = &recorded_changes[..recorded_modes(case).len()];
+        let sets = changes.partition_point(|mode| mode.starts_with('h'));
+        assert!(sets > 0, "{name}: no mouse modes set");
+        for group in changes[..sets].chunks(initial.len()) {
+            assert_eq!(group, initial, "{name}: mouse mode order");
+        }
+        let reset = recorded_changes.partition_point(|mode| mode.starts_with('h'));
+        if reset < recorded_changes.len() {
+            assert_eq!(changes[sets..], recorded_changes[reset..], "{name}: resets");
+        }
+    }
     for Checked { step, before } in &checked {
         assert_step(&capture, name, step, before.as_ref(), tall, &fixture);
     }
@@ -296,11 +465,6 @@ fn replay(name: &str) {
             "{name}: the notice posted at {posted} showed {shown} ms, recorded {lasts} ms"
         );
     }
-    let writes: Vec<String> = fs::read_to_string(&log)
-        .unwrap_or_default()
-        .lines()
-        .map(|line| Json::parse(line)["stdin"].str().to_owned())
-        .collect();
     let recorded: Vec<String> = case["steps"]
         .array()
         .iter()
@@ -313,7 +477,6 @@ fn replay(name: &str) {
         "{name}: the clipboard writes, in order (recorded {})",
         case["writeCount"].integer()
     );
-    mock.finish();
 }
 
 /// The reply's rows as the recording drew them, with a completion row's verb and time left open.

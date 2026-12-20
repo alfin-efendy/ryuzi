@@ -1032,6 +1032,19 @@ impl Capture {
             .collect()
     }
 
+    /// DEC mouse mode changes in order, including resets of modes never enabled.
+    pub fn mouse_modes(&self) -> Vec<String> {
+        self.events("dec-mode")
+            .into_iter()
+            .filter_map(|(_, detail)| {
+                let mode = detail["mode"].integer();
+                let change = if detail["set"].bool() { 'h' } else { 'l' };
+                matches!(mode, 1000 | 1002 | 1003 | 1005 | 1006 | 1015 | 1016)
+                    .then(|| format!("{change}{mode}"))
+            })
+            .collect()
+    }
+
     /// The terminal title changes (OSC 0 and 2), in order, with their arrival times.
     pub fn titles(&self) -> Vec<(i64, String)> {
         self.events("title")
