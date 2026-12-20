@@ -26,7 +26,10 @@
 //! A fenced code block is drawn as Markdown `Pt` draws it (chunk-8ztk2q1k.js, `case"code"`):
 //! without an info string, its text in the `permission` colour from the first to the last glyph
 //! of each line; with one, in the colours of [`reply_block`], after the info string on a dim row
-//! of its own when no grammar answers to it or highlighting is off.
+//! of its own when no grammar answers to it or highlighting is off. A reply's labelled blocks
+//! share one allowance of highlighting work, in their order ([`Message`]).
+//!
+//! [`reply_block`]: super::highlight::reply::reply_block
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -36,7 +39,7 @@ use regex::Regex;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use super::highlight::reply::{reply_block, Fence};
+use super::highlight::reply::{Fence, Message};
 use super::theme::Level;
 use super::wrap;
 
@@ -120,6 +123,8 @@ pub fn marked_with(
     };
     let mut at = 0;
     let mut fences = 0;
+    // The decorated renderers are not the screen reader's, whose streamed gates stay off.
+    let mut message = Message::new(false);
     while at < lines.len() {
         let line = lines[at];
         at = if blank(line) {
@@ -136,7 +141,7 @@ pub fn marked_with(
                 reply.code(&permission(&code));
             } else {
                 let (theme, level) = (highlighting.theme, highlighting.level);
-                let block = reply_block(Fence(fences), &code, &label, theme, level);
+                let block = message.block(Fence(fences), &code, &label, theme, level);
                 fences += 1;
                 if let Some(label) = block.label {
                     let label = label.chars().map(|c| (c, Some(Mark::Language)));

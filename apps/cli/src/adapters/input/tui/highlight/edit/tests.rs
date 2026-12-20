@@ -779,7 +779,8 @@ fn each_context_and_added_line_is_highlighted_alone() {
 }
 
 /// Edit results use whole lines. A missing final newline makes no backslash note, and a
-/// literal "[line break] " on an added line is code, not a broken-row continuation.
+/// literal "[line break] " on an added line is code, not a broken-row continuation: one call,
+/// with the code `dEt` keeps, its 13 units more than 2,000 (`DJ`).
 #[test]
 fn a_long_addition_without_a_final_newline_is_one_call() {
     let added = format!("[line break] {}", "x".repeat(2001));
@@ -787,7 +788,222 @@ fn a_long_addition_without_a_final_newline_is_one_call() {
     let (called, _) = calls(&hunk, Some("rust"), &[], |_, text| {
         Tokens::Tree(tree(&[(text, None)]))
     });
-    assert_eq!(called, [("rust".to_owned(), format!("{added}\n"))]);
+    let kept = format!("[line break] {}", "x".repeat(2000));
+    assert_eq!(called, [("rust".to_owned(), format!("{kept}\n"))]);
+}
+
+/// chunk-8330a729.js `dEt`, as `Q.buildRows` calls it on each line before it highlights it: up
+/// to 2,000 UTF-16 units (`pBe`) a line is whole; past them it keeps 2,000 and counts the rest.
+/// A line starting `[line break] ` (`DJ`) keeps 13 more. Each `<U+XXXX>` escape (`Y8e`) in the
+/// first 4,096 units and before the cut counts as one unit. The cut leaves out a high surrogate
+/// it would end on, and an escape (`<U+XXXX>` or `\u{XXXX}`) it would split.
+#[test]
+fn a_line_past_two_thousand_units_is_cut() {
+    let a = |n: usize| "a".repeat(n);
+    let escape = "<U+200B>";
+    let cases: Vec<(String, String, usize)> = vec![
+        // Below, at and above the cut.
+        (a(1999), a(1999), 0),
+        (a(2000), a(2000), 0),
+        (a(2001), a(2000), 1),
+        (a(5000), a(2000), 3000),
+        // Units, not bytes or characters.
+        ("é".repeat(2001), "é".repeat(2000), 1),
+        ("😀".repeat(1000), "😀".repeat(1000), 0),
+        ("😀".repeat(1001), "😀".repeat(1000), 2),
+        // The 2,000th unit would be a high surrogate: the cut moves before it.
+        (
+            format!("a{}", "😀".repeat(1000)),
+            format!("a{}", "😀".repeat(999)),
+            2,
+        ),
+        // A marked continuation keeps 13 units more; the marker elsewhere does not.
+        (
+            format!("[line break] {}", a(2000)),
+            format!("[line break] {}", a(2000)),
+            0,
+        ),
+        (
+            format!("[line break] {}", a(2001)),
+            format!("[line break] {}", a(2000)),
+            1,
+        ),
+        (
+            format!("x[line break] {}", a(2000)),
+            format!("x[line break] {}", a(1986)),
+            14,
+        ),
+        // An escape counts as one unit; a lower-case one is no escape.
+        (
+            format!("{escape}{}", a(1999)),
+            format!("{escape}{}", a(1999)),
+            0,
+        ),
+        (
+            format!("{escape}{}", a(2000)),
+            format!("{escape}{}", a(1999)),
+            1,
+        ),
+        (
+            format!("<U+200b>{}", a(1999)),
+            format!("<U+200b>{}", a(1992)),
+            7,
+        ),
+        // An escape at the cut is not counted.
+        (format!("{}{escape}", a(2000)), a(2000), 8),
+        // Only escapes in the first 4,096 units count: 512 of the 600, 2,000 + 512 × 7 units.
+        (
+            format!("{}{}", escape.repeat(600), a(800)),
+            format!("{}{}", escape.repeat(600), a(784)),
+            16,
+        ),
+        // The cut would split an escape: it moves before it.
+        (
+            format!("{}\\u{{200B}}{}", a(1995), "b".repeat(10)),
+            a(1995),
+            18,
+        ),
+        (
+            format!("{}{}{escape}{}", escape.repeat(512), a(1484), a(10)),
+            format!("{}{}", escape.repeat(512), a(1484)),
+            18,
+        ),
+    ];
+    for (line, kept, left_out) in &cases {
+        let units = line.encode_utf16().count();
+        assert_eq!(cut(line), (kept.as_str(), *left_out), "{units} units");
+    }
+}
+
+/// chunk-8330a729.js `G$t`: what a cut line shows after the code it keeps.
+#[test]
+fn the_marker_counts_the_units_left_out() {
+    assert_eq!(omitted(1), " … [+1 chars]");
+    assert_eq!(omitted(3000), " … [+3000 chars]");
+}
+
+/// An Edit result's rows draw each line as `dEt` cuts it, with the marker after the code it
+/// keeps; a line of up to 2,000 units is drawn whole.
+#[test]
+fn a_cut_line_is_drawn_with_its_marker() {
+    let hunk = Hunk {
+        old_start: 1,
+        lines: vec![
+            line(Kind::Context, "fn main() {"),
+            line(Kind::Removed, &"y".repeat(2000)),
+            line(Kind::Added, &"x".repeat(2005)),
+        ],
+    };
+    let drawn = cut_hunks(std::slice::from_ref(&hunk));
+    let expected = Hunk {
+        old_start: 1,
+        lines: vec![
+            line(Kind::Context, "fn main() {"),
+            line(Kind::Removed, &"y".repeat(2000)),
+            line(Kind::Added, &format!("{} … [+5 chars]", "x".repeat(2000))),
+        ],
+    };
+    assert_eq!(drawn, [expected]);
+}
+
+/// The style of the cells covering `column` among a row's runs.
+fn style_at(runs: &[(usize, usize, Style)], column: usize) -> Option<Style> {
+    runs.iter()
+        .find(|(from, to, _)| (*from..*to).contains(&column))
+        .map(|&(_, _, style)| style)
+}
+
+/// A cut line's row ends with its marker after the code: with highlighting on in the theme's
+/// foreground and background (`D(c)`), which a dark or light theme shows as the terminal's own
+/// (`ke`) and an ANSI theme as its foreground, dim on a removed line (`je`); with highlighting off
+/// dim (`Se`). The line's padding follows it. The code before it is highlighted alone. A row of
+/// short code that ends as a marker does is code.
+#[test]
+fn a_cut_lines_marker_takes_the_renderers_style() {
+    let kept = format!("let {}", "x".repeat(1996));
+    let tail = " … [+5 chars]";
+    let rows: Vec<String> = vec![
+        "● Update(lib.rs)".into(),
+        "  ⎿ \u{a0}Added 2 lines, removed 1 line".into(),
+        format!("      1 -{kept}{tail}"),
+        format!("      1 +{kept}{tail}"),
+        format!("      2 +a{tail}"),
+    ];
+    let width = 2100;
+    let (start, end) = (9 + 2000, 9 + 2000 + 13);
+    let dark = runs(&rows, &theme("dark"), Level::TrueColour, true, width);
+    let terminal = Style::new().fg(Color::Reset).bg(Color::Reset);
+    assert_eq!(style_at(&dark[3], start), Some(terminal));
+    assert_eq!(style_at(&dark[3], end - 1), Some(terminal));
+    assert_eq!(
+        style_at(&dark[3], end),
+        Some(on(rgb(0xf8f8f2), rgb(0x022800)))
+    );
+    assert_eq!(
+        style_at(&dark[3], 9),
+        Some(on(rgb(0x66d9ef), rgb(0x022800)))
+    );
+    assert_eq!(style_at(&dark[2], start), Some(terminal));
+    let ansi = runs(&rows, &theme("dark-ansi"), Level::TrueColour, true, width);
+    let foreground = Style::new().fg(Color::Indexed(7)).bg(Color::Reset);
+    assert_eq!(style_at(&ansi[3], start), Some(foreground));
+    assert_eq!(
+        style_at(&ansi[2], start),
+        Some(foreground.add_modifier(Modifier::DIM))
+    );
+    let off = runs(&rows, &theme("dark"), Level::TrueColour, false, width);
+    let dim = Style::new().add_modifier(Modifier::DIM);
+    assert_eq!(style_at(&off[3], start), Some(dim));
+    assert_eq!(style_at(&off[2], start), Some(dim));
+    assert_eq!(
+        style_at(&off[3], end),
+        Some(on(Color::Rgb(255, 255, 255), Color::Rgb(34, 92, 43)))
+    );
+    // Short code ending as a marker does is drawn as code, on the line's background.
+    assert_eq!(
+        style_at(&dark[4], 9 + 2),
+        Some(on(rgb(0xf8f8f2), rgb(0x022800)))
+    );
+}
+
+/// Edit `ge` with the work Registry `dPa` charges: a line of 2,000 units is one run, charged its
+/// length squared, 4,000,000; four such added lines bring the hunk to 16,000,000 and are
+/// highlighted, the fifth passes it and stays plain, a short line after it costs nothing and is
+/// highlighted, and the next hunk starts from nothing.
+#[test]
+fn line_work_adds_up_within_a_hunk_and_starts_again_in_the_next() {
+    let long = format!("let {}", "x".repeat(1996));
+    let mut rows: Vec<String> = vec!["● Update(lib.rs)".into(), "  ⎿ \u{a0}Added 7 lines".into()];
+    rows.extend((1..=5).map(|n| format!("      {n} +{long}")));
+    rows.push("      6 +let a = 1;".into());
+    rows.push("     ...".into());
+    rows.push(format!("      9 +{long}"));
+    let marks = runs(&rows, &theme("dark"), Level::TrueColour, true, 40);
+    let storage = Some(on(rgb(0x66d9ef), rgb(0x022800)));
+    let plain = Some(on(rgb(0xf8f8f2), rgb(0x022800)));
+    let keyword_cells: Vec<Option<Style>> = [2, 3, 4, 5, 6, 7, 9]
+        .iter()
+        .map(|&row| style_at(&marks[row], 9))
+        .collect();
+    assert_eq!(
+        keyword_cells,
+        [storage, storage, storage, storage, plain, storage, storage]
+    );
+}
+
+/// Edit `ge` stops at no count of lines: a hunk of 600 lines highlights each (chunk-nvn26ctv.js
+/// `IJt`, 500, picks a layout after highlighting failed or was skipped).
+#[test]
+fn no_count_of_lines_stops_highlighting() {
+    let hunk = Hunk {
+        old_start: 1,
+        lines: (0..600).map(|_| line(Kind::Context, "fn")).collect(),
+    };
+    let (called, rows) = calls(&hunk, Some("rust"), &[], |_, text| {
+        Tokens::Tree(tree(&[(text, Some("keyword"))]))
+    });
+    assert_eq!(called.len(), 600);
+    assert!(rows.iter().all(|row| !row.syntax.is_empty()));
 }
 
 /// A call that throws, runs out of a bound or loses text leaves its line and every later line of

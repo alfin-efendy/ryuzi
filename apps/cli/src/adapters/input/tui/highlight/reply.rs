@@ -33,6 +33,9 @@
 //!
 //! A block is highlighted once for each grammar and text: the result is kept, so a reply drawn
 //! again at the next frame does not go to the engine again (see [`DRAWN`]).
+//!
+//! A reply message's blocks share one allowance of work ([`Message`], Message `mr`): once it is
+//! spent, later blocks are drawn plain after one dim notice.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -55,15 +58,13 @@ pub(crate) type Row = Vec<(char, Option<Style>)>;
 /// A code block as a reply draws it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Block {
-    // Ticket 67 accounts a message's work by its fences; until then only the tests read these.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fence: Fence,
     /// The info string drawn dim on its own row before the code, when one is.
     pub(crate) label: Option<String>,
-    /// The code's rows, one for each line of its text.
+    /// The code's rows, one for each line of its text, after the dim [`NOTICE`] when the block
+    /// is the first a message's spent allowance leaves plain.
     pub(crate) rows: Vec<Row>,
     /// The work the highlighter charged for the block (Registry `ee`), zero when it did not run.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) spent: usize,
 }
 
@@ -77,23 +78,11 @@ pub(crate) fn reply_block(
     theme: Option<&str>,
     level: Level,
 ) -> Block {
-    let supported = |name: &str| !name.is_empty() && registry::resolve(name).is_some();
-    let on = theme.is_some();
-    let language = if on && supported(label) {
-        label
-    } else if on && supported(leading(label)) {
-        leading(label)
-    } else {
-        "plaintext"
-    };
-    let shown = (!label.is_empty() && !(on && supported(label))).then(|| label.to_owned());
+    let (language, shown) = chosen(label, theme.is_some());
     let plain = |spent| Block {
         fence,
         label: shown.clone(),
-        rows: text
-            .split('\n')
-            .map(|line| line.chars().map(|c| (c, None)).collect())
-            .collect(),
+        rows: plain_rows(text),
         spent,
     };
     let (Some(theme), Some(canonical)) = (theme, registry::resolve(language)) else {
@@ -118,6 +107,140 @@ pub(crate) fn reply_block(
         rows: cells(&pieces),
         spent,
     }
+}
+
+/// The work a message may spend on highlighting (Registry `$Sc`, `H + x × v`).
+pub(crate) const MESSAGE_WORK: i64 = 4_096 + 50_000 * 24;
+
+/// What Message `mr` writes dim before the first block a spent allowance leaves plain (`ur`).
+pub(crate) const NOTICE: &str =
+    "Syntax highlighting stops here. This message has more code than is highlighted at once.";
+
+/// The code blocks of one message, as Message `mr` (chunk-jqy333nh.js) highlights them, in fence
+/// order: the message starts with [`MESSAGE_WORK`], and each block highlighted is charged the
+/// work the highlighter charged for it, also when its result was kept (chunk-tayyysaj.js `fTn`).
+/// Once the work left is zero or below, each later block is drawn plain, with colour the first
+/// of them after the dim [`NOTICE`]. A block of `plaintext` is never charged and never takes the
+/// notice. A fence's block is kept for the message, so the fence asked for again is neither
+/// highlighted nor charged again. With highlighting off there is no message highlighter (Message
+/// `bf`), and no notice.
+pub(crate) struct Message {
+    left: i64,
+    noticed: bool,
+    blocks: HashMap<usize, Block>,
+    /// A screen reader reads the message while it streams (Message `bf`, `Qe()` and `streamed`):
+    /// a block reaches the highlighter only through [`streamed_gates`].
+    streamed: bool,
+}
+
+impl Message {
+    /// A message's highlighter; `streamed` when a screen reader reads a message still streaming.
+    pub(crate) fn new(streamed: bool) -> Self {
+        Message {
+            left: MESSAGE_WORK,
+            noticed: false,
+            blocks: HashMap::new(),
+            streamed,
+        }
+    }
+
+    /// The block `text` of `fence` in this message: as [`reply_block`] draws it while the
+    /// message has work left.
+    pub(crate) fn block(
+        &mut self,
+        fence: Fence,
+        text: &str,
+        label: &str,
+        theme: Option<&str>,
+        level: Level,
+    ) -> Block {
+        self.block_with(fence, text, label, theme, level, reply_block)
+    }
+
+    fn block_with(
+        &mut self,
+        fence: Fence,
+        text: &str,
+        label: &str,
+        theme: Option<&str>,
+        level: Level,
+        highlight: impl FnOnce(Fence, &str, &str, Option<&str>, Level) -> Block,
+    ) -> Block {
+        if theme.is_none() {
+            return highlight(fence, text, label, theme, level);
+        }
+        if let Some(block) = self.blocks.get(&fence.0) {
+            return block.clone();
+        }
+        let (language, shown) = chosen(label, true);
+        let canonical = registry::resolve(language);
+        let plain = |notice: bool| {
+            let mut rows: Vec<Row> = Vec::new();
+            if notice {
+                let dim = Style::new().add_modifier(Modifier::DIM);
+                rows.push(NOTICE.chars().map(|c| (c, Some(dim))).collect());
+            }
+            rows.extend(plain_rows(text));
+            Block {
+                fence,
+                label: shown.clone(),
+                rows,
+                spent: 0,
+            }
+        };
+        if canonical == Some("plaintext") {
+            return plain(false);
+        }
+        let spent = self.left <= 0;
+        let block = if spent {
+            plain(level != Level::None && !self.noticed)
+        } else if self.streamed && !streamed_gates(text, canonical) {
+            plain(false)
+        } else {
+            let block = highlight(fence, text, label, theme, level);
+            self.left -= i64::try_from(block.spent).unwrap_or(i64::MAX);
+            block
+        };
+        self.noticed |= spent;
+        self.blocks.insert(block.fence.0, block.clone());
+        block
+    }
+}
+
+/// Whether a block of a streamed message a screen reader reads reaches the highlighter (Message
+/// `bf`): its text starts with a line end, ends with white space, holds "css`" or a control
+/// character other than a tab or a line end (`Dr`), or its grammar is none, css, less, scss or
+/// stylus (`Br`).
+fn streamed_gates(text: &str, canonical: Option<&str>) -> bool {
+    let space = |c: char| c.is_whitespace() || c == '\u{feff}';
+    let control = |c: char| matches!(c, '\0'..='\u{8}' | '\u{b}'..='\u{1f}' | '\u{7f}'..='\u{9f}');
+    text.starts_with('\n')
+        || text.ends_with(space)
+        || text.contains("css`")
+        || text.contains(control)
+        || matches!(canonical, None | Some("css" | "less" | "scss" | "stylus"))
+}
+
+/// The language Markdown `Pt` asks for with the info string `label`, highlighting `on` or off,
+/// and the info string it draws dim before the code, if any.
+fn chosen(label: &str, on: bool) -> (&str, Option<String>) {
+    let supported = |name: &str| !name.is_empty() && registry::resolve(name).is_some();
+    let language = if on && supported(label) {
+        label
+    } else if on && supported(leading(label)) {
+        leading(label)
+    } else {
+        "plaintext"
+    };
+    let shown = (!label.is_empty() && !(on && supported(label))).then(|| label.to_owned());
+    (language, shown)
+}
+
+/// The rows of `text` with no style.
+fn plain_rows(text: &str) -> Vec<Row> {
+    text.split('\n')
+        .map(|line| line.chars().map(|c| (c, None)).collect())
+        .collect()
 }
 
 /// The leading run of `[\w.+#-]` of `label` (Markdown `Pt`, `/^[\w.+#-]+/`), which may be empty.

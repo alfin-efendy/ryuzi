@@ -88,13 +88,17 @@ pub(in crate::adapters::input::tui) struct Theme {
 /// One line of an Edit result: its kind, its gutter (the line number and a space, one cell in),
 /// its marker and code, the styles of each, the style of the padding after a changed line, the
 /// byte ranges of the code's changed words with their style, and the code's syntax foregrounds by
-/// byte range (none with highlighting off, on a removed line or in code of no grammar).
+/// byte range (none with highlighting off, on a removed line or in code of no grammar). A line
+/// [`cut`] keeps its code, and the units it leaves out are counted after it in the [`omitted`]
+/// marker's style.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::adapters::input::tui) struct Row {
     pub kind: Kind,
     pub gutter: String,
     pub marker: char,
     pub code: String,
+    pub omitted: usize,
+    pub omitted_style: Style,
     pub gutter_style: Style,
     pub marker_style: Style,
     pub code_style: Style,
@@ -105,10 +109,10 @@ pub(in crate::adapters::input::tui) struct Row {
 }
 
 /// The rows of `hunk` in `theme` at colour `level`, `dimmed` or not, with syntax highlighting on
-/// or off. With it on the colours are the Edit renderer's own (`ae`, with a custom theme's tokens
-/// over them, `De`), the 256-colour palette below true colours and at no colour level; with it
-/// off they are the theme's text and diff tokens, none at no colour level. Dimmed rows mark no
-/// changed words.
+/// or off, each line [`cut`] first, as both of the Edit renderers cut it. With it on the colours
+/// are the Edit renderer's own (`ae`, with a custom theme's tokens over them, `De`), the
+/// 256-colour palette below true colours and at no colour level; with it off they are the
+/// theme's text and diff tokens, none at no colour level. Dimmed rows mark no changed words.
 pub(in crate::adapters::input::tui) fn edit_base(
     hunk: &Hunk,
     theme: &Theme,
@@ -142,11 +146,14 @@ pub(in crate::adapters::input::tui) fn edit_base(
             } else {
                 plain(line.kind, theme, level, dimmed)
             };
+            let (code, omitted) = cut(&line.text);
             Row {
                 kind: line.kind,
                 gutter: format!("{number:>width$} ", width = digits + 1),
                 marker,
-                code: line.text.clone(),
+                code: code.to_owned(),
+                omitted,
+                omitted_style: styles.omitted,
                 gutter_style: styles.gutter,
                 marker_style: styles.marker,
                 code_style: styles.code,
@@ -187,6 +194,139 @@ pub(in crate::adapters::input::tui) fn edit_rows(
 
 /// The work of a hunk's lines past which a line of any work stays plain (Registry `I7r`).
 const WORK: usize = 16_000_000;
+
+/// The UTF-16 units of an Edit line drawn before it is cut (chunk-8330a729.js `pBe`).
+const CUT: usize = 2_000;
+
+/// What a broken row's continuation starts with (chunk-8330a729.js `DJ`): a line starting with
+/// it keeps that many units more.
+const CONTINUATION: &str = "[line break] ";
+
+/// The units at a line's start searched for `<U+XXXX>` escapes (chunk-aesextkh.js `h7e`).
+const SEARCHED: usize = 4_096;
+
+/// `line` as the Edit renderer cuts it before highlighting and drawing it (chunk-8330a729.js
+/// `dEt`): the code it keeps and the UTF-16 units it leaves out. A line of up to [`CUT`] units,
+/// [`CONTINUATION`]'s more after it, is whole; each `<U+XXXX>` escape (chunk-sgwgm3b0.js `Y8e`) in
+/// the first [`SEARCHED`] units and before the cut counts as one unit. The cut leaves out a high
+/// surrogate it would end on (chunk-wpg1dt0m.js `oe`) and an escape, `<U+XXXX>` or `\u{XXXX}`, it
+/// would split (chunk-sgwgm3b0.js `rst`).
+pub(in crate::adapters::input::tui) fn cut(line: &str) -> (&str, usize) {
+    let units: Vec<u16> = line.encode_utf16().collect();
+    let mut limit = CUT;
+    if line.starts_with(CONTINUATION) {
+        limit += CONTINUATION.len();
+    }
+    let searched = &units[..units.len().min(SEARCHED)];
+    let mut at = 0;
+    while let Some((start, length)) = next_escape(searched, at, false) {
+        if start >= limit {
+            break;
+        }
+        limit += length - 1;
+        at = start + length;
+    }
+    if units.len() <= limit {
+        return (line, 0);
+    }
+    let end = if (0xd800..=0xdbff).contains(&units[limit - 1]) {
+        limit - 1
+    } else {
+        limit
+    };
+    let window = &units[..units.len().min(limit + 10)];
+    let mut keep = end;
+    let mut at = 0;
+    while let Some((start, length)) = next_escape(window, at, true) {
+        if start < end && start + length > end {
+            keep = start;
+            break;
+        }
+        at = start + length;
+    }
+    let mut seen = 0;
+    let byte = line
+        .char_indices()
+        .find(|&(_, c)| {
+            let reached = seen >= keep;
+            seen += c.len_utf16();
+            reached
+        })
+        .map_or(line.len(), |(byte, _)| byte);
+    (&line[..byte], units.len() - keep)
+}
+
+/// The first escape in `units` from `from` on, its start and length: `<U+` with four to six
+/// upper-case hex digits and `>`, or with `either` also `\u{` with one to six and `}`.
+fn next_escape(units: &[u16], from: usize, either: bool) -> Option<(usize, usize)> {
+    let is = |at: usize, text: &str| {
+        text.encode_utf16()
+            .enumerate()
+            .all(|(offset, unit)| units.get(at + offset) == Some(&unit))
+    };
+    let hex = |unit: &&u16| matches!(**unit, 0x30..=0x39 | 0x41..=0x46);
+    let escape = |at: usize| {
+        let (close, digits) = if is(at, "<U+") {
+            (">", 4..=6)
+        } else if either && is(at, "\\u{") {
+            ("}", 1..=6)
+        } else {
+            return None;
+        };
+        let length = units[at + 3..].iter().take_while(hex).count();
+        (digits.contains(&length) && is(at + 3 + length, close)).then_some(length + 4)
+    };
+    (from..units.len()).find_map(|at| escape(at).map(|length| (at, length)))
+}
+
+/// The marker after a cut line's code (chunk-8330a729.js `G$t`).
+pub(in crate::adapters::input::tui) fn omitted(count: usize) -> String {
+    format!(" … [+{count} chars]")
+}
+
+/// `hunks` as an Edit result's rows draw them: each line [`cut`], the marker of what it leaves
+/// out after it.
+pub(in crate::adapters::input::tui) fn cut_hunks(hunks: &[Hunk]) -> Vec<Hunk> {
+    hunks
+        .iter()
+        .map(|hunk| Hunk {
+            old_start: hunk.old_start,
+            lines: hunk
+                .lines
+                .iter()
+                .map(|line| {
+                    let (code, left_out) = cut(&line.text);
+                    let marker = if left_out > 0 {
+                        omitted(left_out)
+                    } else {
+                        String::new()
+                    };
+                    crate::domain::patch::Line {
+                        kind: line.kind,
+                        text: format!("{code}{marker}"),
+                    }
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// A diff row's code and the units its marker says were left out: code of at least [`CUT`] less
+/// ten units (the shortest [`cut`] keeps) that ends in an [`omitted`] marker is a cut line's;
+/// anything else is code.
+fn kept_and_left_out(text: &str) -> (&str, usize) {
+    let split = || {
+        let open = text.rfind(" … [+")?;
+        let count: usize = text[open + " … [+".len()..]
+            .strip_suffix(" chars]")?
+            .parse()
+            .ok()?;
+        let code = &text[..open];
+        let whole = count > 0 && text[open..] == omitted(count);
+        (whole && code.encode_utf16().count() + 10 >= CUT).then_some((code, count))
+    };
+    split().unwrap_or((text, 0))
+}
 
 /// [`edit_rows`] with the grammar `language` decided, the work of a line given by `cost` (for the
 /// line without its line end) and its scope tree by `tokens` (for the line with it).
@@ -536,14 +676,22 @@ pub(in crate::adapters::input::tui) fn runs(
             let Some(&(old_start, _, _)) = lines.first() else {
                 break;
             };
+            // A cut line's row holds the code it kept and its marker.
+            let left_out: Vec<usize> = lines
+                .iter()
+                .map(|(_, _, text)| kept_and_left_out(text).1)
+                .collect();
             let hunk = Hunk {
                 old_start,
                 lines: lines
                     .into_iter()
-                    .map(|(_, kind, text)| crate::domain::patch::Line { kind, text })
+                    .map(|(_, kind, text)| crate::domain::patch::Line {
+                        kind,
+                        text: kept_and_left_out(&text).0.to_owned(),
+                    })
                     .collect(),
             };
-            let lines = if highlighting {
+            let mut lines = if highlighting {
                 if hint.is_none() {
                     hint = first_line(&hunk).map(str::to_owned);
                 }
@@ -551,6 +699,11 @@ pub(in crate::adapters::input::tui) fn runs(
             } else {
                 edit_base(&hunk, theme, level, false, false)
             };
+            for (row, left_out) in lines.iter_mut().zip(left_out) {
+                if left_out > 0 {
+                    row.omitted = left_out;
+                }
+            }
             for (offset, row) in lines.iter().enumerate() {
                 out[first + offset] = cells(&rows[first + offset], row, width, highlighting);
             }
@@ -620,7 +773,11 @@ fn parse(row: &str) -> Option<(usize, Kind, String)> {
 /// (highlighting-measurements.md, section 8), as a space after a coloured glyph of Ryuzi's does
 /// even when drawn in the terminal's colours.
 fn cells(row: &str, line: &Row, width: usize, highlighting: bool) -> Vec<(usize, usize, Style)> {
-    let drawn = format!("{INDENT}{}{}{}", line.gutter, line.marker, line.code);
+    let tail = match line.omitted {
+        0 => String::new(),
+        count => omitted(count),
+    };
+    let drawn = format!("{INDENT}{}{}{}{tail}", line.gutter, line.marker, line.code);
     if drawn != row {
         return Vec::new();
     }
@@ -671,6 +828,8 @@ fn cells(row: &str, line: &Row, width: usize, highlighting: bool) -> Vec<(usize,
         before = style;
         column += cells;
     }
+    push(column, column + tail.width(), line.omitted_style);
+    column += tail.width();
     if let Some(padding) = line.padding {
         push(column, width.saturating_sub(MARGIN).max(column), padding);
     }
@@ -713,6 +872,7 @@ struct Styles {
     marker: Style,
     code: Style,
     word: Style,
+    omitted: Style,
     padding: Option<Style>,
 }
 
@@ -992,6 +1152,7 @@ fn quantised(r: u8, g: u8, b: u8) -> u8 {
 /// the marker's colour on the line's background, a context gutter dim unless the diff is, the
 /// code in the theme's foreground, which shows as the terminal's own on the default background
 /// (`ke`), a removed line's code dim in an ANSI theme (`je`), and a dimmed diff dim throughout.
+/// A cut line's marker takes the theme's foreground and background on every line (`D(c)`).
 fn highlighted(kind: Kind, theme: &Theme, level: Level, dimmed: bool) -> Styles {
     let mode = mode(theme, level);
     let table = overridden(table(theme.name, mode), &theme.overrides, dimmed);
@@ -1030,6 +1191,7 @@ fn highlighted(kind: Kind, theme: &Theme, level: Level, dimmed: bool) -> Styles 
         marker: shown(decoration, line),
         code: dim(shown(table.foreground, line), ansi_removal),
         word: dim(shown(table.foreground, word), ansi_removal),
+        omitted: dim(shown(table.foreground, table.background), ansi_removal),
         padding: (kind != Kind::Context).then(|| dim(shown(table.foreground, line), ansi_removal)),
     }
 }
@@ -1038,7 +1200,7 @@ fn highlighted(kind: Kind, theme: &Theme, level: Level, dimmed: bool) -> Styles 
 /// marker in the inactive colour and its code in the terminal's; a changed line's text in the
 /// theme's text colour on its diff token. A dimmed diff takes the dimmed tokens and the inactive
 /// colour. Below true colours the colours go to the 256-colour palette; at no colour level there
-/// are none.
+/// are none. A cut line's marker is dim.
 fn plain(kind: Kind, theme: &Theme, level: Level, dimmed: bool) -> Styles {
     let plain = &theme.plain;
     let shown = |style: Style| match level {
@@ -1055,6 +1217,7 @@ fn plain(kind: Kind, theme: &Theme, level: Level, dimmed: bool) -> Styles {
     } else {
         Style::new().fg(plain.text)
     };
+    let omitted = shown(Style::new().add_modifier(Modifier::DIM));
     let (line, word) = match (kind, dimmed) {
         (Kind::Context, _) => {
             let code = if dimmed { plain.inactive } else { Style::new() };
@@ -1063,6 +1226,7 @@ fn plain(kind: Kind, theme: &Theme, level: Level, dimmed: bool) -> Styles {
                 marker: shown(plain.inactive),
                 code: shown(code),
                 word: shown(code),
+                omitted,
                 padding: None,
             };
         }
@@ -1076,6 +1240,7 @@ fn plain(kind: Kind, theme: &Theme, level: Level, dimmed: bool) -> Styles {
         marker: shown(text.bg(line)),
         code: shown(text.bg(line)),
         word: shown(text.bg(word)),
+        omitted,
         padding: Some(shown(text.bg(line))),
     }
 }
@@ -1087,7 +1252,7 @@ fn changed_words(hunk: &Hunk, highlighting: bool) -> Vec<Vec<Range<usize>>> {
     let lines = &hunk.lines;
     let mut words = vec![Vec::new(); lines.len()];
     for (removed, added) in pairs(lines.iter().map(|line| line.kind)) {
-        let (old, new) = (&lines[removed].text, &lines[added].text);
+        let (old, new) = (cut(&lines[removed].text).0, cut(&lines[added].text).0);
         let (old_words, new_words) = if highlighting {
             let (old_words, new_words) = words_highlighted(old, new);
             (graphemes(old, old_words), graphemes(new, new_words))
