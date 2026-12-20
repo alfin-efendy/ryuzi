@@ -436,7 +436,10 @@ mod tests {
         selection.press(cell(15, 8), at, &rows, (120, 40));
         selection.drag(cell(40, 7));
         assert!(selection.release());
-        assert_eq!(selection.extend("selection:extendDown", 10, 20, 30), Some(11));
+        assert_eq!(
+            selection.extend("selection:extendDown", 10, 20, 30),
+            Some(11)
+        );
         assert_eq!(selection.range(), Some((cell(15, 8), cell(30, 119))));
     }
 
@@ -449,9 +452,15 @@ mod tests {
         selection.press(cell(30, 8), at, &rows, (120, 40));
         selection.drag(cell(5, 7));
         assert!(selection.release());
-        assert_eq!(selection.extend("selection:extendLeft", 12, 20, 40), Some(12));
+        assert_eq!(
+            selection.extend("selection:extendLeft", 12, 20, 40),
+            Some(12)
+        );
         assert_eq!(selection.range(), Some((cell(5, 7), cell(30, 8))));
-        assert_eq!(selection.extend("selection:extendRight", 12, 20, 40), Some(12));
+        assert_eq!(
+            selection.extend("selection:extendRight", 12, 20, 40),
+            Some(12)
+        );
         assert_eq!(selection.range(), Some((cell(12, 1), cell(30, 8))));
     }
 
