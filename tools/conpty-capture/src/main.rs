@@ -638,7 +638,14 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    let mut skip_to = None;
     for (i, step) in steps.iter().enumerate() {
+        if let Some(label) = skip_to {
+            if str_field(step, "label") != Some(label) {
+                continue;
+            }
+            skip_to = None;
+        }
         runner.step_index = i;
         match runner.step(step) {
             Ok(record) => {
@@ -647,6 +654,20 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
                     step_failures
                         .push(json!({ "step": i, "reason": "required wait did not match" }));
                     break;
+                }
+                // A driver can inspect the completed snapshot and the application's
+                // files before deciding whether another input should be delivered.
+                if let Some(label) = str_field(step, "onStop") {
+                    runner.steps.flush().map_err(|e| e.to_string())?;
+                    let mut decision = String::new();
+                    std::io::stdin()
+                        .read_line(&mut decision)
+                        .map_err(|e| e.to_string())?;
+                    match decision.trim() {
+                        "continue" => (),
+                        "stop" => skip_to = Some(label),
+                        _ => return Err("missing checkpoint decision".into()),
+                    }
                 }
             }
             Err(e) => {

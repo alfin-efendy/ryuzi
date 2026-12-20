@@ -167,10 +167,13 @@ fn main() -> ExitCode {
                     vec![anthropic, openai, Arc::new(antigravity), Arc::new(OpenCodeGo::new(effort.clone()))];
                 // The engine builds the shell's Chat before the launch dialogs, with no key applied
                 // and no sign-in run: the shell applies the keys the user approves and signs in.
-                let store = enrollment::Revoking::new(Protected::open());
+                let store: Box<dyn CredentialStore> = match adapters::output::catalog::terminal_store(&effort) {
+                    Some(memory) => Box::new(memory),
+                    None => Box::new(enrollment::Revoking::new(Protected::open())),
+                };
                 let chat = assembly::chat(
                     providers,
-                    Box::new(store),
+                    store,
                     Anthropic::fetch_model(|name| env::var(name).ok()),
                 );
                 let models = tui::Models {

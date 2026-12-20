@@ -33,7 +33,7 @@ impl Listing {
 
 // Retain the selected route, never a service URL or account configuration.
 // Decode through the same eligibility checks as a fresh Go catalog.
-fn go_row(m: &go::Model) -> Value {
+pub(super) fn go_row(m: &go::Model) -> Value {
     let api = match m.api {
         go::Api::ChatCompletions => "chat-completions",
         go::Api::Responses => "responses",

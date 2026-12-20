@@ -87,6 +87,15 @@ impl Endpoint {
 
     /// Switches the subscription TLS handshake on, in place.
     pub fn use_subscription_tls(&mut self) {
+        #[cfg(feature = "testing")]
+        if self.host == "opencode.ai" {
+            if let Ok(port) = env::var("RYUZI_TEST_FREE_PORT") {
+                self.host = "127.0.0.1".into();
+                self.port = port.parse().expect("test loopback port");
+                self.scheme = Scheme::Http;
+                return;
+            }
+        }
         self.subscription_tls = true;
     }
 

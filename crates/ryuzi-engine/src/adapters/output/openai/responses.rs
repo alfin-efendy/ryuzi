@@ -64,6 +64,11 @@ pub(in crate::adapters::output) enum Access<'a> {
 }
 
 impl Access<'_> {
+    #[cfg(feature = "testing")]
+    fn terminal_free(self) -> bool {
+        matches!(self, Self::Zen) && std::env::var_os("RYUZI_TEST_FREE_MODELS").is_some()
+    }
+
     fn base_url(self) -> &'static str {
         match self {
             Self::Codex(..) => identity::CODEX_BASE,
@@ -491,6 +496,12 @@ fn transient_codex_error(data: &str, access: Access<'_>, emitted: bool) -> Optio
     if !overloaded && !rate_limited {
         return None;
     }
+    // A synthetic retry status from a successful HTTP exchange must never
+    // count as a final HTTP refusal in the terminal proof.
+    #[cfg(feature = "testing")]
+    if access.terminal_free() && code == "FreeUsageLimitError" {
+        return Some(failed("OpenCode Free stream error (HTTP 200)."));
+    }
     let status = if rate_limited && !overloaded {
         429
     } else {
@@ -602,6 +613,12 @@ pub(in crate::adapters::output) fn answered(
         || answer.is_service_restriction()
     {
         answer.should_retry = Some("false".into());
+    }
+    // Keep the diagnosis and retry decision, but only an error object can
+    // supply the proof's typed refusal. A JSON string alone is just text.
+    #[cfg(feature = "testing")]
+    if access.terminal_free() && !json.is_object() {
+        answer.kind = None;
     }
     TurnError::Answered(Box::new(answer))
 }
