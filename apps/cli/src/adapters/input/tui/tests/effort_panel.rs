@@ -195,12 +195,14 @@ fn ultracode_is_unavailable_and_s_accepts_max() {
 }
 
 #[test]
-fn ctrl_c_closes_the_panel_as_escape_does() {
+fn dialog_cancellation_keeps_effort_until_the_second_press() {
     let mut boot = Boot::default();
     let mut shell = panel(&mut boot, &LEVELS, "medium");
     let steps = &fixture("levels-and-ultracode")["cases"][1]["steps"];
     keys(&mut shell, &steps[0]);
     check(&shell, "medium");
+    shell.key(Key::CtrlC);
+    assert_eq!(shell.screen()[39], "  Press Ctrl-C again to cancel");
     shell.key(Key::CtrlC);
     assert!(!shell
         .screen()

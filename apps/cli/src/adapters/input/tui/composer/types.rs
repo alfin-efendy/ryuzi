@@ -85,6 +85,7 @@ pub enum Effect {
     EditDraft,
     EditPlan,
     Exit,
+    Focus(String),
     /// Switches to this renderer, run by this command.
     Switch(Renderer, String),
     /// `Yes, try it` on the fullscreen offer: the trial of the fullscreen renderer.
@@ -93,6 +94,8 @@ pub enum Effect {
     Transcript(Entry),
     /// Submits this prompt.
     Submit(Draft),
+    /// Runs this command, typed in shell mode.
+    Shell(String),
     Effort {
         level: String,
         line: String,
@@ -118,6 +121,8 @@ pub enum Effect {
         color: String,
     },
     Redraw,
+    /// Ctrl+L and Cmd+K: the whole screen is written again; the draft and the Session stay.
+    ForceRedraw,
     Context {
         line: String,
         all: bool,

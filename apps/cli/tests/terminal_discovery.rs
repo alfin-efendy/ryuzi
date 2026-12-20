@@ -1928,7 +1928,8 @@ fn the_mention_list_in_git_workspaces() {
     let (probe, sub) = subfolder(false);
     let steps = [
         composer(),
-        text("read", "@READ"),
+        text("query-read", "@READ"),
+        wait_for("read", r"..\README.md"),
         keys("read cleared", &["Backspace"; 5]),
         text("leaf", "@leaf"),
         keys("leaf cleared", &["Backspace"; 5]),
@@ -3517,7 +3518,8 @@ fn hidden_hosted_and_color_commands() {
         text("mobile", "/mobile now"),
         keys("mobile enter", &["Enter"]),
         text("radio", "/radio"),
-        keys("radio enter", &["Enter"]),
+        keys("submit radio", &["Enter"]),
+        wait_for("radio enter", "/radio is not available in Ryuzi."),
         text("col", "/col"),
         keys("color tab", &["Tab"]),
         keys("color down", &["Down"]),
@@ -3528,7 +3530,8 @@ fn hidden_hosted_and_color_commands() {
         keys("color chosen", &["Tab"]),
         cleared("color cleared", 14),
         text("mauve", "/color mauve"),
-        keys("mauve enter", &["Enter"]),
+        keys("submit mauve", &["Enter"]),
+        wait_for("mauve enter", "isn't an available color"),
         // Two spaces after the name (evidence ce804774-6b60-4c80-8277-94b3ffea864b, spaces120).
         text("color spaced", "/color  mauve"),
         keys("color spaced enter", &["Enter"]),

@@ -4,9 +4,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::super::combo_builder::Choices;
 use super::super::model_picker::{Decision, Model, Picker, NOT_LOADED};
-use super::super::{Composer, ModelSources, EXIT_WINDOW};
+use super::super::{Composer, ModelSources};
 use super::{Conversation, Entry, Interrupt, ModelRef, Panel, PromptFrame, Switch, SwitchReason};
-use super::{Instant, Key};
 use crate::adapters::output::catalog::cache::{safe_id, Listing};
 use crate::adapters::output::opencode::{self, OpenCodeGo};
 use crate::adapters::output::{catalog, credentials::Protected};
@@ -41,25 +40,6 @@ type Scripted = fn(&str, &Interrupt) -> Option<Vec<String>>;
 impl Conversation {
     pub(in crate::adapters::input::tui) fn script_catalogs(&mut self, script: Scripted) {
         self.picker.scripted = Some(script);
-    }
-}
-
-impl Switch {
-    pub(super) fn key(&mut self, key: Key, read: Instant) -> Key {
-        if key == Key::CtrlD {
-            if self
-                .last_ctrl_d
-                .replace(read)
-                .is_some_and(|first| read < first + EXIT_WINDOW)
-            {
-                return Key::Esc;
-            }
-            self.cancel = Some((key, read + EXIT_WINDOW));
-        } else {
-            self.last_ctrl_d = None;
-            self.cancel = None;
-        }
-        key
     }
 }
 
@@ -692,8 +672,6 @@ impl Conversation {
                     self.panel = Some(Panel::Switch(Switch {
                         drawn: PromptFrame::Pending,
                         reason: SwitchReason::Cache,
-                        cancel: None,
-                        last_ctrl_d: None,
                         target,
                         line,
                         selector: selector.clone(),

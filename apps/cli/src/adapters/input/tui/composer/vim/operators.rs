@@ -7,6 +7,7 @@ use std::ops::Range;
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::objects::{placeholder, scope, snap, OBJECTS};
 use super::{Command, Draft, Mode, Text, Vim, COUNT_CAP};
 
 /// The last text cut or yanked. A linewise register always ends in a newline.
@@ -46,6 +47,8 @@ pub(super) enum Motion {
     Find(char, char),
     Screen(char),
     FirstLine,
+    /// A text object: inner or around, and its key.
+    Object(bool, char),
 }
 
 impl Vim {
@@ -74,6 +77,7 @@ impl Vim {
                 let count = prefix.unwrap_or(1) * suffix.unwrap_or(1);
                 let counted = prefix.is_some() || suffix.is_some();
                 match key {
+                    'i' | 'a' => self.command = Command::OperatorObject(op, count, key == 'i'),
                     'f' | 'F' | 't' | 'T' => self.command = Command::OperatorFind(op, count, key),
                     'g' => self.command = Command::OperatorG(op, count),
                     'G' => self.operate(
@@ -93,6 +97,16 @@ impl Vim {
             Command::OperatorFind(op, count, find) => {
                 self.last_find = Some((find, vec![key]));
                 self.operate(draft, op, Motion::Find(find, key), count, width);
+            }
+            Command::OperatorObject(op, count, inner) => {
+                if OBJECTS.contains(key) {
+                    self.operate(draft, op, Motion::Object(inner, key), count, width);
+                }
+            }
+            Command::Object(inner) => {
+                if OBJECTS.contains(key) {
+                    self.select_object(draft, inner, key);
+                }
             }
             Command::OperatorG(op, count) => match key {
                 'g' => self.operate(draft, op, Motion::FirstLine, count, width),
@@ -117,6 +131,10 @@ impl Vim {
                 if key == 'r' {
                     self.command = Command::Replace(count);
                 } else if self.mode != Mode::Normal {
+                    if let Some(inner) = scope(key) {
+                        self.command = Command::Object(inner);
+                        return true;
+                    }
                     if !"dcyxsXDCSRY~uU><oJ".contains(key) {
                         return false;
                     }
@@ -150,6 +168,9 @@ impl Vim {
     /// oe, ie, ve, Be and We. Logical vertical motions take whole lines.
     /// A screen motion takes the characters between the two offsets.
     fn operate(&mut self, draft: &mut Draft, op: char, motion: Motion, count: usize, width: usize) {
+        if let Motion::Object(inner, key) = motion {
+            return self.object_edit(draft, op, inner, key, count);
+        }
         let text = Text::new(draft.chars());
         let at = draft.cursor();
         let column = || {
@@ -214,6 +235,7 @@ impl Vim {
                 };
                 text.lines_between(at, to, at.min(text.rest(to)))
             }
+            Motion::Object(..) => unreachable!("a text object is edited above"),
             Motion::Key(key) => {
                 let Some(target) = text.motion_target(op, key, count, at) else {
                     return;
@@ -238,6 +260,63 @@ impl Vim {
         if op != 'y' {
             self.record(Action::Operator(op, motion), count);
         }
+    }
+
+    /// Le and In: the operator on the text object `key` around the cursor. A yank of an inner
+    /// pair that opens a line leaves the cursor on the line after it. With no object, only c with
+    /// iw or iW on an empty draft acts: it enters INSERT. The count only decides those two cases.
+    fn object_edit(&mut self, draft: &mut Draft, op: char, inner: bool, key: char, count: usize) {
+        let text = Text::new(draft.chars());
+        let motion = Motion::Object(inner, key);
+        let Some(range) = text.object(key, inner, draft.cursor()) else {
+            if op == 'c' && count == 1 && inner && text.chars.is_empty() && "wW".contains(key) {
+                self.enter_normal();
+                self.mode = Mode::Insert;
+                draft.set_cursor(0);
+                self.record(Action::Operator(op, motion), count);
+            }
+            return;
+        };
+        let start = range.start;
+        let opens_line = inner
+            && count == 1
+            && start > 0
+            && "([{<".contains(text.chars[start - 1])
+            && text.chars.get(start) == Some(&'\n');
+        let from = snap(text.chars, start).start;
+        let to = snap(text.chars, range.end).end;
+        self.edit(draft, op, Target::chars(from..to));
+        if op != 'y' {
+            self.record(Action::Operator(op, motion), count);
+        } else if opens_line {
+            draft.set_cursor(start + 1);
+        }
+    }
+
+    /// An and selectRange: a visual mode selects the text object `key` around the cursor, from
+    /// its start to its last grapheme, and keeps its kind. No object leaves the selection.
+    fn select_object(&mut self, draft: &mut Draft, inner: bool, key: char) {
+        let text = Text::new(draft.chars());
+        let Some(range) = text.object(key, inner, draft.cursor()) else {
+            return;
+        };
+        let start = snap(text.chars, range.start);
+        let mut from = start.start;
+        let mut end = range.end;
+        // A punctuation run can span the touching brackets of adjacent placeholders.
+        // selectRange keeps only the one under the cursor in that case.
+        if let Some(current) = placeholder(text.chars, draft.cursor()) {
+            if start.end == current.start {
+                from = current.start;
+            }
+            if snap(text.chars, end).start == current.end {
+                end = current.end;
+            }
+        }
+        let to = if end > from { text.prev(end) } else { from };
+        self.anchor = from;
+        self.wanted = None;
+        draft.set_cursor(snap(text.chars, to).start);
     }
 
     /// Pe, Oe and St. Save the original range before splicing. Removing

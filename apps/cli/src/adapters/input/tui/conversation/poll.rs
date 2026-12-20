@@ -44,7 +44,8 @@ impl Conversation {
         }
         self.show_waiting_prompt();
         self.refresh_background(now);
-        let mut took = self.poll_catalogs();
+        let mut took = self.poll_user_shell(now, transcript);
+        took |= self.poll_catalogs();
         if self.chat.provider_billing("opencode-go")
             == crate::application::chat::Billing::OpenCodeGo
             && !self.warned_billing.contains(&accounts::GO_WARNING)
@@ -60,18 +61,6 @@ impl Conversation {
         took |= self.poll_agents(transcript);
         if let Some(Panel::Connect(panel)) = &mut self.panel {
             took |= panel.poll();
-        }
-        if let Some(offer) = self.fullscreen_offer() {
-            if offer.cancel_until.is_some_and(|until| until <= now) {
-                offer.cancel_until = None;
-                took = true;
-            }
-        }
-        if let Some(Panel::Switch(switch)) = &mut self.panel {
-            if switch.cancel.is_some_and(|(_, until)| until <= now) {
-                switch.cancel = None;
-                took = true;
-            }
         }
         if let Some(Panel::Accounts(panel)) = &mut self.panel {
             took |= panel.poll();

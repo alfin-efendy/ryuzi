@@ -518,6 +518,10 @@ fn kitty_keys_reach_the_same_handlers_as_legacy_keys() {
                 "\x03",
                 "\x1b[99;5u",
             );
+            if context == "panel" {
+                steps.push(quick(wait_for("help-armed", "Press Ctrl-C again to close")));
+                key(&mut steps, "panel-confirm", "\x03", "\x1b[99;5u");
+            }
             if context == "turn" {
                 steps.push(wait_for("replacement", "esc to interrupt"));
                 steps.push(keys("stop-replacement", &["Escape"]));

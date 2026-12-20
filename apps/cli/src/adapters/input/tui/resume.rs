@@ -1,7 +1,9 @@
 //! Session picker (fixtures/sessions/resume-picker-and-continue-120x40.json).
 //! Listing and previewing take no writer lock. Saving a title locks just that Session.
 
+use super::cancellation::{Action, Cancellation, Dismiss};
 use super::draft::Draft;
+use super::keybindings::{self, Context};
 use super::shell::backend;
 use super::{conversation, process, profile, settings, terminal, view, wrap};
 use super::{
@@ -120,8 +122,7 @@ pub(super) fn choose_masked(
     let mut error = None;
     let mut preview = None;
     let mut scroll: usize = 0;
-    let mut exits = [None, None];
-    let mut pending = None;
+    let mut cancellation = Cancellation::default();
     let mut first = true;
     loop {
         let query = search.draft.text().to_lowercase();
@@ -182,11 +183,22 @@ pub(super) fn choose_masked(
                     .take()
                     .unwrap_or_else(|| "  Enter to save · Esc to cancel".into()),
             ]);
-        } else if let Some((_, hint)) = pending {
-            if let Some(last) = rows.last_mut() {
-                let action = if current.is_some() { "close" } else { "exit" };
-                *last = format!("  Press {hint} again to {action}");
+        }
+        let dialog = if current.is_some() && preview.is_none() {
+            Dismiss::Close
+        } else {
+            Dismiss::Exit
+        };
+        if let Some(hint) = cancellation.hint(dialog) {
+            // The list's guide can wrap onto a second line.
+            if rename.is_none() && preview.is_none() {
+                if let Some(blank) = rows.iter().rposition(String::is_empty) {
+                    rows.truncate(blank + 1);
+                }
+            } else {
+                rows.pop();
             }
+            rows.push(hint.into());
         }
         let cursor = rename
             .as_ref()
@@ -201,19 +213,37 @@ pub(super) fn choose_masked(
             console.first_frame()?;
             first = false;
         }
-        let event = boot.next(console, pending.map(|(until, _)| until))?;
+        let event = boot.next(console, cancellation.deadline())?;
         let now = Instant::now();
-        if pending.is_some_and(|(until, _)| now >= until) {
-            pending = None;
-        }
         let Some(Event::Input(input)) = event else {
+            cancellation.expire(now);
             continue;
         };
         let key = match input {
-            // Only the shell's action table reads a key that has no key of its own.
-            Input::Key(Key::Other(_)) => continue,
-            Input::Key(key) if search.editing => key.search_key(),
-            Input::Key(key) => key.unbound(),
+            Input::Key(key) => {
+                let focused = [Context::Global, Context::Confirmation];
+                let action = key
+                    .decoded()
+                    .and_then(|key| keybindings::lookup(keybindings::table(), &focused, key));
+                match action.and_then(Action::from_binding) {
+                    Some(action @ (Action::Interrupt | Action::Exit)) => {
+                        if cancellation
+                            .resolve(dialog, action, console.last_read)
+                            .is_some()
+                        {
+                            return Ok(None);
+                        }
+                        continue;
+                    }
+                    Some(Action::No) => {
+                        cancellation = Cancellation::default();
+                        Key::Esc
+                    }
+                    _ if matches!(key, Key::Other(_) | Key::Esc) => continue,
+                    _ if search.editing => key.search_key(),
+                    _ => key.unbound(),
+                }
+            }
             Input::Paste(text) => {
                 let line = text.split(['\r', '\n']).next().unwrap_or_default();
                 if let Some(draft) = &mut rename {
@@ -293,18 +323,7 @@ pub(super) fn choose_masked(
                 continue;
             }
         }
-        // E0o delegates Ctrl+C/D to independent double presses (Ke, wJn, Yle).
         match key {
-            Key::CtrlC | Key::CtrlD => {
-                let read = console.last_read;
-                let index = usize::from(key == Key::CtrlD);
-                if exits[index].is_some_and(|until| read < until) {
-                    return Ok(None);
-                }
-                exits[index] = Some(read + super::EXIT_WINDOW);
-                let until = if key == Key::CtrlC { read } else { now } + super::EXIT_WINDOW;
-                pending = Some((until, ["Ctrl-C", "Ctrl-D"][index]));
-            }
             Key::Esc if preview.is_some() => preview = None,
             Key::CtrlA if preview.is_none() => {
                 scope.all = !scope.all;
@@ -756,6 +775,20 @@ mod tests {
             }
         }
         frames
+    }
+
+    #[test]
+    fn dialog_cancellation_in_resume_and_rename() {
+        for prefix in ["", "\x12"] {
+            let frames = picker_keys(&format!("{prefix}\x03\x03"), true);
+            assert_eq!(frames.last().unwrap()[39], "  Press Ctrl-C again to close");
+            assert_eq!(frames.len(), prefix.len() + 2);
+            if !prefix.is_empty() {
+                assert!(frames[2].iter().any(|s| s.contains("New session name")));
+            }
+        }
+        let frames = picker_keys("\x03\x03", false);
+        assert_eq!(frames[1].last().unwrap(), "  Press Ctrl-C again to exit");
     }
 
     #[test]

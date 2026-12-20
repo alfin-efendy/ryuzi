@@ -12,6 +12,7 @@ use ratatui::widgets::Widget;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::draft::{self, Draft};
+use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
 use super::theme::{self, Colours, Role, Span};
@@ -715,6 +716,25 @@ impl DraftView {
         self
     }
 
+    /// The view of a draft in shell mode: '!' in the pointer's place
+    /// (fixtures/terminal/composer-shell-mode-120x40.json, bang-mode), and the rest of the
+    /// history's `suggestion` after a one-row draft, the drawn cursor on its first cell
+    /// (fixtures/terminal/composer-shell-tab-and-silent-120x40.json, ec).
+    pub fn with_shell(mut self, shell: bool, suggestion: Option<String>) -> DraftView {
+        if !shell {
+            return self;
+        }
+        if let Some(first) = self.rows.first_mut() {
+            if let Some(rest) = first.strip_prefix(super::glyphs::glyphs().pointer) {
+                *first = format!("!{rest}");
+            }
+        }
+        if let (Some(rest), [row]) = (suggestion, self.rows.as_mut_slice()) {
+            row.push_str(&rest);
+        }
+        self
+    }
+
     /// The view with a command's argument `hint` one cell after the drawn cursor, at the end of
     /// a one-row draft (fixtures/discovery/filter-and-help.json).
     pub fn with_hint(mut self, hint: Option<String>) -> DraftView {
@@ -745,12 +765,22 @@ pub enum Entry {
     Notice(String),
     /// A row drawn as it is.
     Row(String),
+    /// A row broken at its words when it is wider than the screen, its later rows two cells in:
+    /// a background command's end (fixtures/terminal/composer-shell-background-120x40.json, the
+    /// row of the command's end).
+    Wrapped(String),
     /// Consecutive Grep and Glob calls in a Turn.
     Searches(usize),
     /// Rows drawn as they are, with no blank row between them.
     Rows(Vec<String>),
     /// A successful tool call followed by its result. The outcome determines the bullet colour.
     SuccessfulCall(Vec<String>),
+    FileChange {
+        rows: Vec<String>,
+        path: String,
+        added: usize,
+        removed: usize,
+    },
     Tool {
         summary: String,
         title: String,
@@ -781,6 +811,13 @@ pub enum Entry {
     /// wraps as a notice does, in a column that starts [`RESULT_INDENT`] cells in and ends at the
     /// right edge (fixtures/selection/effort-command-120x40.json rows 14-15 and 27-28).
     Submitted {
+        line: String,
+        result: Vec<String>,
+    },
+    /// A command run in shell mode: '!' and an ordinary space before it, wrapped as a submitted
+    /// line is, and the rows of its result under it as a submitted line's
+    /// (fixtures/terminal/composer-shell-mode-120x40.json, cx-bang and cx-bang-fail).
+    Shell {
         line: String,
         result: Vec<String>,
     },
@@ -885,12 +922,25 @@ impl Entry {
                 rows
             }
             Entry::Row(row) => vec![row.clone()],
+            Entry::Wrapped(row) => {
+                let mut rows = wrap::words(row, width);
+                if rows.len() > 1 {
+                    let rest = rows.split_off(1).join(" ");
+                    rows.extend(
+                        wrap::words(&rest, width.saturating_sub(2))
+                            .into_iter()
+                            .map(|row| format!("  {row}")),
+                    );
+                }
+                rows
+            }
             Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
             Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows) => rows
-                .iter()
-                .flat_map(|row| expand_result_row(row.as_str(), width))
-                .collect(),
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
+                rows.iter()
+                    .flat_map(|row| expand_result_row(row.as_str(), width))
+                    .collect()
+            }
             Entry::ApprovedPlan { text, path } => {
                 super::plan::approved_rows(text, path.as_deref(), width)
             }
@@ -917,6 +967,16 @@ impl Entry {
                 }
             }
             Entry::Answered { row, result } => std::iter::once(row.clone())
+                .chain(result_rows(result, width))
+                .collect(),
+            Entry::Shell { line, result } => line
+                .split('\n')
+                .flat_map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)))
+                .enumerate()
+                .map(|(index, row)| match index {
+                    0 => format!("! {row}"),
+                    _ => format!("  {row}"),
+                })
                 .chain(result_rows(result, width))
                 .collect(),
             Entry::Reply { text, .. } => reply_rows(text, width, MAX_PROSE_WIDTH.get()),
@@ -985,15 +1045,17 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
             roles[..echo].fill(Role::Submitted);
             roles[echo..].fill(Role::Result);
         }
-        Entry::SuccessfulCall(_) => {
+        Entry::SuccessfulCall(_) | Entry::FileChange { .. } => {
             if let Some((first, results)) = roles.split_first_mut() {
                 *first = Role::SuccessfulCall;
                 results.fill(Role::Calls);
             }
         }
-        Entry::Tool { .. } | Entry::Row(_) | Entry::Rows(_) | Entry::Answered { .. } => {
-            roles.fill(Role::Calls)
-        }
+        Entry::Tool { .. }
+        | Entry::Row(_)
+        | Entry::Wrapped(_)
+        | Entry::Rows(_)
+        | Entry::Answered { .. } => roles.fill(Role::Calls),
         _ => {}
     }
     roles
@@ -1020,8 +1082,9 @@ pub fn export(
                 Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
             }
             Entry::Row(row) => Entry::Row(redact(row)),
+            Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
             Entry::Searches(_) => entry.clone(),
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows) => {
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
                 Entry::Rows(rows.iter().map(|row| redact(row)).collect())
             }
             Entry::Agent { row, result, .. } => Entry::Answered {
@@ -1035,6 +1098,10 @@ pub fn export(
             Entry::RejectedPlan { preceding, text } => Entry::RejectedPlan {
                 preceding: preceding.iter().map(|row| redact(row)).collect(),
                 text: redact(text),
+            },
+            Entry::Shell { line, result } => Entry::Shell {
+                line: redact(line),
+                result: result.iter().map(|row| redact(row)).collect(),
             },
             Entry::Submitted { line, result } => Entry::Submitted {
                 line: redact(line),
@@ -1185,6 +1252,8 @@ pub struct Frame<'a> {
     pub startup: Option<String>,
     /// The company announcement under the header, after [`STARTUP`].
     pub announcement: Option<String>,
+    /// The notice under the header that only the detailed transcript shows.
+    pub hidden_notice: Option<String>,
     pub spinner: Option<String>,
     /// The tip row under the spinner row.
     pub tip: Option<String>,
@@ -1198,6 +1267,7 @@ pub struct Frame<'a> {
     pub detailed: bool,
     pub show_all: bool,
     pub verbose: bool,
+    pub focus: bool,
     /// How many rows the transcript is scrolled up from its bottom.
     pub scroll: usize,
     /// The running Turn's thinking group, drawn after the transcript.
@@ -1600,6 +1670,22 @@ impl Frame<'_> {
         Vec<Role>,
         Vec<Vec<Marked>>,
     ) {
+        self.above_with(width, hidden::shown())
+    }
+
+    /// [`Frame::above`], with a reply's hidden characters shown as markers when `reveal`.
+    #[allow(clippy::type_complexity)]
+    fn above_with(
+        &self,
+        width: usize,
+        reveal: bool,
+    ) -> (
+        Vec<String>,
+        Vec<usize>,
+        Vec<usize>,
+        Vec<Role>,
+        Vec<Vec<Marked>>,
+    ) {
         let mut above = vec![String::new()];
         let header = header(width, self.workspace, self.model.as_deref());
         let mut roles: Vec<Role> = std::iter::once(Role::Plain)
@@ -1613,11 +1699,61 @@ impl Frame<'_> {
         above.extend(info_rows(self.info.as_deref(), width));
         above.extend(startup_rows(self.startup.as_deref(), width));
         above.extend(announcement_rows(self.announcement.as_deref(), width));
+        above.extend(hidden_notice_rows(
+            self.hidden_notice.as_deref(),
+            self.detailed,
+            width,
+        ));
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
         let mut agent_label = None;
-        for (index, entry) in self.transcript.iter().enumerate() {
+        let mut entries = self.transcript.iter().enumerate().peekable();
+        let mut hidden = 0;
+        while let Some((index, entry)) = entries.next() {
+            let rendered;
+            let entry = match entry {
+                Entry::FileChange { rows, path, .. } if self.detailed => {
+                    let mut rows = rows.clone();
+                    if let Some((verb, _)) = rows[0].split_once('(') {
+                        rows[0] = format!("{verb}({path})");
+                    }
+                    if let Some((prefix, _)) = rows[1].split_once(" to ") {
+                        rows[1] = format!("{prefix} to {path}");
+                    }
+                    rendered = Entry::SuccessfulCall(rows);
+                    &rendered
+                }
+                Entry::FileChange { added, removed, .. } if self.focus => {
+                    let (mut plus, mut minus) = (*added, *removed);
+                    let mut files = 1;
+                    while let Some((_, Entry::FileChange { added, removed, .. })) = entries.peek() {
+                        plus += added;
+                        minus += removed;
+                        files += 1;
+                        entries.next();
+                    }
+                    hidden += files * 2 - 1;
+                    let noun = if files == 1 { "file" } else { "files" };
+                    let mut summary = format!("  Edited {files} {noun}");
+                    if plus > 0 {
+                        summary.push_str(&format!(" +{plus}"));
+                    }
+                    if minus > 0 {
+                        summary.push_str(&format!(" -{minus}"));
+                    }
+                    rendered = Entry::Row(summary);
+                    &rendered
+                }
+                Entry::Row(row) if hidden > 0 && row.starts_with("✻ Worked for ") => {
+                    let noun = if hidden == 1 { "message" } else { "messages" };
+                    rendered =
+                        Entry::Row(format!("{row} · {hidden} {noun} hidden (/focus to show)"));
+                    hidden = 0;
+                    &rendered
+                }
+                _ => entry,
+            };
             roles.resize(above.len(), Role::Plain);
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
                 continue;
@@ -1659,11 +1795,27 @@ impl Frame<'_> {
                         let padding = width.saturating_sub(1 + wrap::cells(label));
                         above.push(format!("{}{label}", " ".repeat(padding)));
                     }
-                    // A reply's rows with the marks of their cells, two cells in.
+                    // A reply's rows with the marks of their cells, two cells in; with hidden
+                    // characters shown, each as its marker in inverse video.
                     let width = width.saturating_sub(2);
                     let prose = MAX_PROSE_WIDTH.get().unwrap_or(width);
-                    let (rows, row_marks) =
-                        markdown::marked(text, width, prose, self.colours.struck, self.plain_code);
+                    let revealed = reveal.then(|| hidden::reveal(text));
+                    let text = revealed.as_deref().unwrap_or(text);
+                    let code = markdown::Code {
+                        theme: (!self.plain_code).then(|| self.colours.theme_name()),
+                        level: self.colours.level,
+                    };
+                    let (rows, mut row_marks) =
+                        markdown::marked_with(text, width, prose, self.colours.struck, code);
+                    if revealed.is_some() {
+                        for (row, runs) in rows.iter().zip(&mut row_marks) {
+                            runs.extend(
+                                hidden::marker_cells(row)
+                                    .into_iter()
+                                    .map(|(from, to)| (from, to, markdown::Mark::Hidden)),
+                            );
+                        }
+                    }
                     roles.resize(above.len(), Role::Plain);
                     marks.resize(above.len(), Vec::new());
                     for (index, (row, runs)) in
@@ -1692,7 +1844,10 @@ impl Frame<'_> {
                     });
                     roles.resize(above.len(), Role::Plain);
                     roles.extend(entry_roles);
-                    if matches!(entry, Entry::SuccessfulCall(_) | Entry::Rows(_)) {
+                    if matches!(
+                        entry,
+                        Entry::SuccessfulCall(_) | Entry::Rows(_) | Entry::FileChange { .. }
+                    ) {
                         if let Some(header) = rows
                             .iter()
                             .position(|row| super::highlight::edit::result_header(row))
@@ -1818,6 +1973,24 @@ pub(super) fn announcement_rows(announcement: Option<&str>, width: usize) -> Vec
         .collect()
 }
 
+/// A notice that only the detailed transcript shows: there after a blank row, two cells in, and
+/// elsewhere folded into one row that says so (fixtures/terminal/powerup-120x40.json, b-banner).
+fn hidden_notice_rows(notice: Option<&str>, detailed: bool, width: usize) -> Vec<String> {
+    let Some(text) = notice else {
+        return Vec::new();
+    };
+    if !detailed {
+        return vec!["  1 more notice hidden (ctrl+o to expand)".into()];
+    }
+    let mut rows = vec![String::new()];
+    rows.extend(
+        wrap::words(text, width.saturating_sub(2).max(1))
+            .into_iter()
+            .map(|row| format!("  {row}")),
+    );
+    rows
+}
+
 /// The information notice under the header, its text wrapped at spaces two cells in, the first
 /// row after [`INFO`]: 'ℹ Started without --add-dir {folder} · use /add-dir to add a directory'
 /// breaks after 'add a' once it passes the screen's width
@@ -1908,6 +2081,19 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             .skip_while(|row| row.is_empty())
             .cloned()
             .collect();
+        if let Some(guide) = panel.iter().rposition(|row| !row.is_empty()) {
+            let leading = panel.len() - rows.len();
+            if frame.panel_styles.iter().any(|&(row, from, _, style)| {
+                row == guide
+                    && from == 2
+                    && frame
+                        .colours
+                        .panel_palette()
+                        .is_some_and(|p| style == p.secondary)
+            }) {
+                frame.colours.classic_guide(&mut rows[guide - leading]);
+            }
+        }
         if let (Some((1, column, cells)), Some(strip)) = (frame.panel_inverse, rows.get_mut(1)) {
             super::plugin_panel::mark_classic(strip, column, cells);
         }
@@ -1943,7 +2129,8 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             transcript: &frame.transcript[start..],
             ..frame.clone()
         };
-        let (mut rows, ..) = capped.above(width);
+        // The classic renderer's hidden characters are not measured: no markers there.
+        let (mut rows, ..) = capped.above_with(width, false);
         rows.remove(0);
         if hidden > 0 {
             let action = if frame.show_all { "hide" } else { "show" };
@@ -2018,6 +2205,12 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     }
     rows.extend(frame.status_rows.iter().map(super::status_line::classic));
     let left = frame.footer.as_deref().unwrap_or_default();
+    // The agent panel's rows follow the footer's first row and the notice beside or under it
+    // (fixtures/terminal/subagent-status-line-120x40.json `classic`).
+    let (left, panel) = left.split_once('\n').unwrap_or((left, ""));
+    let panel = panel
+        .split_terminator('\n')
+        .map(|row| row.chars().take(width).collect::<String>());
     let left_only = || manual_row(left, width).unwrap_or_else(|| left.to_owned());
     let footer = match &frame.notice {
         Some(notice) => {
@@ -2035,6 +2228,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         None => left_only(),
     };
     rows.push(footer);
+    rows.extend(panel);
     rows
 }
 
@@ -2559,6 +2753,79 @@ pub(super) mod tests {
         );
         assert_eq!(draw(&entries, 80, "dark", rgb, false)[0], word);
         assert_eq!(draw(&[result("xx cd")], 80, "dark", rgb, false)[0], line);
+    }
+
+    #[test]
+    fn an_edit_result_held_as_a_file_change_keeps_its_backgrounds() {
+        use ratatui::style::Color;
+
+        let change = |path: &str, new: &str| Entry::FileChange {
+            rows: vec![
+                format!("● Update({path})"),
+                "  ⎿ \u{a0}Added 1 line, removed 1 line".into(),
+                "      1 -ab cd".into(),
+                format!("      1 +{new}"),
+            ],
+            path: format!("D:\\ws\\{path}"),
+            added: 1,
+            removed: 1,
+        };
+        // The backgrounds of the last '+' row on the screen, at the changed word, the line's end
+        // and past it; none when no '+' row is drawn.
+        let draw = |entries: &[Entry], detailed, focus| {
+            let mut colours = theme::Theme::from_environment(Some("dark".into())).colours(None);
+            colours.level = theme::Level::TrueColour;
+            let frame = Frame {
+                transcript: entries,
+                colours,
+                detailed,
+                focus,
+                draft: DraftView::new(&draft(""), 80),
+                ..Default::default()
+            };
+            let area = Rect::new(0, 0, 80, 40);
+            let mut buf = Buffer::empty(area);
+            (&frame).render(area, &mut buf);
+            (0..40)
+                .rev()
+                .find(|y| buf[(8, *y)].symbol() == "+")
+                .map(|row| [12, 72, 73].map(|x| buf[(x, row)].bg))
+        };
+        let line = Color::Rgb(2, 40, 0);
+        let word = Color::Rgb(4, 71, 0);
+        let entries = [
+            Entry::Row("first".into()),
+            change("a.txt", "ab xy"),
+            change("b.txt", "xx cd"),
+        ];
+        // The normal and the detailed view look the second change up by its place in the
+        // transcript: its own changed line, without a changed word.
+        assert_eq!(
+            draw(&entries, false, false),
+            Some([line, line, Color::Reset])
+        );
+        assert_eq!(
+            draw(&entries, true, false),
+            Some([line, line, Color::Reset])
+        );
+        assert_eq!(
+            draw(&entries[..2], true, false),
+            Some([word, line, Color::Reset])
+        );
+        // A group collapsed in focus view draws no Edit result; a call after it still finds its
+        // own entry.
+        assert_eq!(draw(&entries, false, true), None);
+        let after = [
+            change("a.txt", "ab xy"),
+            change("b.txt", "xx cd"),
+            Entry::SuccessfulCall(vec![
+                "● Update(c.txt)".into(),
+                "  ⎿ \u{a0}Added 1 line, removed 1 line".into(),
+                "      1 -ab cd".into(),
+                "      1 +ab xy".into(),
+            ]),
+        ];
+        assert_eq!(draw(&after, false, true), Some([word, line, Color::Reset]));
     }
 
     #[test]
