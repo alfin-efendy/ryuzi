@@ -281,6 +281,10 @@ pub(super) fn blocks_json(blocks: &[Content]) -> Value {
             }
             block
         }
+        Content::Image(image) => json!({
+            "type": "image",
+            "source": {"type": "base64", "media_type": image.media_type, "data": image.data},
+        }),
     });
     Value::Array(blocks.collect())
 }
@@ -357,6 +361,10 @@ pub(super) fn blocks_from(blocks: &[Value]) -> Option<Vec<Content>> {
                         _ => return None,
                     },
                 }),
+                "image" => Content::Image(Image {
+                    media_type: block["source"].get("media_type")?.as_str()?.to_owned(),
+                    data: block["source"].get("data")?.as_str()?.to_owned(),
+                }),
                 _ => return None,
             })
         })
@@ -401,6 +409,21 @@ mod tests {
         let saved = blocks_json(&blocks);
         assert_eq!(saved[0], old);
         assert_eq!(saved[1]["origin"], json!(["anthropic", "work"]));
+    }
+
+    /// A pasted image is kept as the request carries it, and read back.
+    #[test]
+    fn an_image_block_is_kept_and_read_back() {
+        let image = Content::Image(Image {
+            media_type: "image/png".into(),
+            data: "iVBORw0KGgo=".into(),
+        });
+        let saved = blocks_json(std::slice::from_ref(&image));
+        assert_eq!(
+            saved[0],
+            json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}})
+        );
+        assert_eq!(blocks_from(saved.as_array().unwrap()), Some(vec![image]));
     }
 
     #[test]

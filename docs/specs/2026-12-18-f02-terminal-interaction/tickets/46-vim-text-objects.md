@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/46
 type: story
 title: "Vim operators select inner and surrounding text objects"
-status: ready-for-agent
+status: done
 blocked_by: [45]
 covers: [R50]
 areas: [composer/vim-mode]

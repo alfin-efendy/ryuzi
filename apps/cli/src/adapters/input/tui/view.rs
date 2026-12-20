@@ -7,11 +7,12 @@ use std::path::{Path, PathBuf};
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::widgets::Widget;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::draft::{self, Draft};
+use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
 use super::theme::{self, Colours, Role, Span};
@@ -606,6 +607,8 @@ pub struct DraftView {
     /// The cells a Vim visual mode selects, drawn in inverse video in place of the cursor's, as
     /// their row, first column and cells.
     pub selection: Option<Vec<(usize, usize, usize)>>,
+    /// The cells of misspelled words, as their row, first column, cells and style.
+    pub misspelled: Vec<(usize, usize, usize, Style)>,
 }
 
 impl DraftView {
@@ -631,7 +634,25 @@ impl DraftView {
             name: None,
             agent: None,
             selection: None,
+            misspelled: Vec::new(),
         }
+    }
+
+    /// The view with the characters `ranges` of `draft`, misspelled words, drawn in `style`
+    /// (fixtures/terminal/draft-spelling-120x40.json).
+    pub fn with_misspelled(
+        mut self,
+        draft: &Draft,
+        width: usize,
+        ranges: &[(usize, usize)],
+        style: Style,
+    ) -> DraftView {
+        self.misspelled = ranges
+            .iter()
+            .flat_map(|&(start, end)| draft.cells_of(start, end, text_width(width)))
+            .map(|(row, column, cells)| (row, column + 2, cells, style))
+            .collect();
+        self
     }
 
     /// The view with the characters `start..end` of `draft` selected: their cells drawn in inverse
@@ -694,6 +715,25 @@ impl DraftView {
         self
     }
 
+    /// The view of a draft in shell mode: '!' in the pointer's place
+    /// (fixtures/terminal/composer-shell-mode-120x40.json, bang-mode), and the rest of the
+    /// history's `suggestion` after a one-row draft, the drawn cursor on its first cell
+    /// (fixtures/terminal/composer-shell-tab-and-silent-120x40.json, ec).
+    pub fn with_shell(mut self, shell: bool, suggestion: Option<String>) -> DraftView {
+        if !shell {
+            return self;
+        }
+        if let Some(first) = self.rows.first_mut() {
+            if let Some(rest) = first.strip_prefix(super::glyphs::glyphs().pointer) {
+                *first = format!("!{rest}");
+            }
+        }
+        if let (Some(rest), [row]) = (suggestion, self.rows.as_mut_slice()) {
+            row.push_str(&rest);
+        }
+        self
+    }
+
     /// The view with a command's argument `hint` one cell after the drawn cursor, at the end of
     /// a one-row draft (fixtures/discovery/filter-and-help.json).
     pub fn with_hint(mut self, hint: Option<String>) -> DraftView {
@@ -717,10 +757,17 @@ pub enum Entry {
     ToolError(Vec<String>),
     /// A tool refusal shown directly below the preceding entry.
     Refusal(String),
+    /// The chip of an image a submitted prompt carries, as a result row directly below the
+    /// prompt's entry, one for each image (fixtures/terminal/image-paste-120x40.json).
+    Pasted(String),
     /// A notice, drawn after [`NOTICE`] (fixtures/discovery/unknown-command.json).
     Notice(String),
     /// A row drawn as it is.
     Row(String),
+    /// A row broken at its words when it is wider than the screen, its later rows two cells in:
+    /// a background command's end (fixtures/terminal/composer-shell-background-120x40.json, the
+    /// row of the command's end).
+    Wrapped(String),
     /// Consecutive Grep and Glob calls in a Turn.
     Searches(usize),
     /// Rows drawn as they are, with no blank row between them.
@@ -763,6 +810,13 @@ pub enum Entry {
     /// wraps as a notice does, in a column that starts [`RESULT_INDENT`] cells in and ends at the
     /// right edge (fixtures/selection/effort-command-120x40.json rows 14-15 and 27-28).
     Submitted {
+        line: String,
+        result: Vec<String>,
+    },
+    /// A command run in shell mode: '!' and an ordinary space before it, wrapped as a submitted
+    /// line is, and the rows of its result under it as a submitted line's
+    /// (fixtures/terminal/composer-shell-mode-120x40.json, cx-bang and cx-bang-fail).
+    Shell {
         line: String,
         result: Vec<String>,
     },
@@ -823,7 +877,9 @@ impl Entry {
                 rows
             }
             Entry::ToolError(lines) => result_rows(lines, width).collect(),
-            Entry::Refusal(line) => result_rows(std::slice::from_ref(line), width).collect(),
+            Entry::Refusal(line) | Entry::Pasted(line) => {
+                result_rows(std::slice::from_ref(line), width).collect()
+            }
             Entry::Summary(summary) => summary
                 .lines()
                 .flat_map(|line| wrap::hard(line, width))
@@ -865,6 +921,18 @@ impl Entry {
                 rows
             }
             Entry::Row(row) => vec![row.clone()],
+            Entry::Wrapped(row) => {
+                let mut rows = wrap::words(row, width);
+                if rows.len() > 1 {
+                    let rest = rows.split_off(1).join(" ");
+                    rows.extend(
+                        wrap::words(&rest, width.saturating_sub(2))
+                            .into_iter()
+                            .map(|row| format!("  {row}")),
+                    );
+                }
+                rows
+            }
             Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
             Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
@@ -898,6 +966,16 @@ impl Entry {
                 }
             }
             Entry::Answered { row, result } => std::iter::once(row.clone())
+                .chain(result_rows(result, width))
+                .collect(),
+            Entry::Shell { line, result } => line
+                .split('\n')
+                .flat_map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)))
+                .enumerate()
+                .map(|(index, row)| match index {
+                    0 => format!("! {row}"),
+                    _ => format!("  {row}"),
+                })
                 .chain(result_rows(result, width))
                 .collect(),
             Entry::Reply { text, .. } => reply_rows(text, width, MAX_PROSE_WIDTH.get()),
@@ -972,9 +1050,11 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
                 results.fill(Role::Calls);
             }
         }
-        Entry::Tool { .. } | Entry::Row(_) | Entry::Rows(_) | Entry::Answered { .. } => {
-            roles.fill(Role::Calls)
-        }
+        Entry::Tool { .. }
+        | Entry::Row(_)
+        | Entry::Wrapped(_)
+        | Entry::Rows(_)
+        | Entry::Answered { .. } => roles.fill(Role::Calls),
         _ => {}
     }
     roles
@@ -996,10 +1076,12 @@ pub fn export(
             Entry::Summary(_) | Entry::ToolError(_) => continue,
             Entry::Notice(text) => Entry::Notice(redact(text)),
             Entry::Refusal(text) => Entry::Refusal(redact(text)),
+            Entry::Pasted(text) => Entry::Pasted(redact(text)),
             Entry::Tool { .. } => {
                 Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
             }
             Entry::Row(row) => Entry::Row(redact(row)),
+            Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
             Entry::Searches(_) => entry.clone(),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
                 Entry::Rows(rows.iter().map(|row| redact(row)).collect())
@@ -1015,6 +1097,10 @@ pub fn export(
             Entry::RejectedPlan { preceding, text } => Entry::RejectedPlan {
                 preceding: preceding.iter().map(|row| redact(row)).collect(),
                 text: redact(text),
+            },
+            Entry::Shell { line, result } => Entry::Shell {
+                line: redact(line),
+                result: result.iter().map(|row| redact(row)).collect(),
             },
             Entry::Submitted { line, result } => Entry::Submitted {
                 line: redact(line),
@@ -1165,6 +1251,8 @@ pub struct Frame<'a> {
     pub startup: Option<String>,
     /// The company announcement under the header, after [`STARTUP`].
     pub announcement: Option<String>,
+    /// The notice under the header that only the detailed transcript shows.
+    pub hidden_notice: Option<String>,
     pub spinner: Option<String>,
     /// The tip row under the spinner row.
     pub tip: Option<String>,
@@ -1481,6 +1569,20 @@ impl Frame<'_> {
                 area.width,
             );
         }
+        let drawn_rows = skipped_rows..skipped_rows + shown;
+        for &(row, column, count, style) in &self.draft.misspelled {
+            if !drawn_rows.contains(&row) {
+                continue;
+            }
+            for x in column..column + count {
+                let at = (u16::try_from(x), u16::try_from(top + row - skipped_rows));
+                if let (Ok(x), Ok(y)) = at {
+                    if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
+                        cell.set_style(style);
+                    }
+                }
+            }
+        }
         if let Some(count) = footer
             .first()
             .and_then(|row| row.strip_prefix(MANUAL_MODE))
@@ -1567,6 +1669,22 @@ impl Frame<'_> {
         Vec<Role>,
         Vec<Vec<Marked>>,
     ) {
+        self.above_with(width, hidden::shown())
+    }
+
+    /// [`Frame::above`], with a reply's hidden characters shown as markers when `reveal`.
+    #[allow(clippy::type_complexity)]
+    fn above_with(
+        &self,
+        width: usize,
+        reveal: bool,
+    ) -> (
+        Vec<String>,
+        Vec<usize>,
+        Vec<usize>,
+        Vec<Role>,
+        Vec<Vec<Marked>>,
+    ) {
         let mut above = vec![String::new()];
         let header = header(width, self.workspace, self.model.as_deref());
         let mut roles: Vec<Role> = std::iter::once(Role::Plain)
@@ -1580,6 +1698,11 @@ impl Frame<'_> {
         above.extend(info_rows(self.info.as_deref(), width));
         above.extend(startup_rows(self.startup.as_deref(), width));
         above.extend(announcement_rows(self.announcement.as_deref(), width));
+        above.extend(hidden_notice_rows(
+            self.hidden_notice.as_deref(),
+            self.detailed,
+            width,
+        ));
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
@@ -1634,7 +1757,10 @@ impl Frame<'_> {
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
                 continue;
             }
-            if !matches!(entry, Entry::ToolError(_) | Entry::Refusal(_)) {
+            if !matches!(
+                entry,
+                Entry::ToolError(_) | Entry::Refusal(_) | Entry::Pasted(_)
+            ) {
                 above.push(agent_label.take().unwrap_or_default());
             }
             if let Entry::Submitted { .. } = entry {
@@ -1668,11 +1794,27 @@ impl Frame<'_> {
                         let padding = width.saturating_sub(1 + wrap::cells(label));
                         above.push(format!("{}{label}", " ".repeat(padding)));
                     }
-                    // A reply's rows with the marks of their cells, two cells in.
+                    // A reply's rows with the marks of their cells, two cells in; with hidden
+                    // characters shown, each as its marker in inverse video.
                     let width = width.saturating_sub(2);
                     let prose = MAX_PROSE_WIDTH.get().unwrap_or(width);
-                    let (rows, row_marks) =
-                        markdown::marked(text, width, prose, self.colours.struck, self.plain_code);
+                    let revealed = reveal.then(|| hidden::reveal(text));
+                    let text = revealed.as_deref().unwrap_or(text);
+                    let code = markdown::Code {
+                        theme: (!self.plain_code).then(|| self.colours.theme_name()),
+                        level: self.colours.level,
+                    };
+                    let (rows, mut row_marks) =
+                        markdown::marked_with(text, width, prose, self.colours.struck, code);
+                    if revealed.is_some() {
+                        for (row, runs) in rows.iter().zip(&mut row_marks) {
+                            runs.extend(
+                                hidden::marker_cells(row)
+                                    .into_iter()
+                                    .map(|(from, to)| (from, to, markdown::Mark::Hidden)),
+                            );
+                        }
+                    }
                     roles.resize(above.len(), Role::Plain);
                     marks.resize(above.len(), Vec::new());
                     for (index, (row, runs)) in
@@ -1830,6 +1972,24 @@ pub(super) fn announcement_rows(announcement: Option<&str>, width: usize) -> Vec
         .collect()
 }
 
+/// A notice that only the detailed transcript shows: there after a blank row, two cells in, and
+/// elsewhere folded into one row that says so (fixtures/terminal/powerup-120x40.json, b-banner).
+fn hidden_notice_rows(notice: Option<&str>, detailed: bool, width: usize) -> Vec<String> {
+    let Some(text) = notice else {
+        return Vec::new();
+    };
+    if !detailed {
+        return vec!["  1 more notice hidden (ctrl+o to expand)".into()];
+    }
+    let mut rows = vec![String::new()];
+    rows.extend(
+        wrap::words(text, width.saturating_sub(2).max(1))
+            .into_iter()
+            .map(|row| format!("  {row}")),
+    );
+    rows
+}
+
 /// The information notice under the header, its text wrapped at spaces two cells in, the first
 /// row after [`INFO`]: 'ℹ Started without --add-dir {folder} · use /add-dir to add a directory'
 /// breaks after 'add a' once it passes the screen's width
@@ -1920,6 +2080,19 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             .skip_while(|row| row.is_empty())
             .cloned()
             .collect();
+        if let Some(guide) = panel.iter().rposition(|row| !row.is_empty()) {
+            let leading = panel.len() - rows.len();
+            if frame.panel_styles.iter().any(|&(row, from, _, style)| {
+                row == guide
+                    && from == 2
+                    && frame
+                        .colours
+                        .panel_palette()
+                        .is_some_and(|p| style == p.secondary)
+            }) {
+                frame.colours.classic_guide(&mut rows[guide - leading]);
+            }
+        }
         if let (Some((1, column, cells)), Some(strip)) = (frame.panel_inverse, rows.get_mut(1)) {
             super::plugin_panel::mark_classic(strip, column, cells);
         }
@@ -1955,7 +2128,8 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             transcript: &frame.transcript[start..],
             ..frame.clone()
         };
-        let (mut rows, ..) = capped.above(width);
+        // The classic renderer's hidden characters are not measured: no markers there.
+        let (mut rows, ..) = capped.above_with(width, false);
         rows.remove(0);
         if hidden > 0 {
             let action = if frame.show_all { "hide" } else { "show" };
@@ -2001,8 +2175,20 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     rows.push(frame.draft.upper_rule(width, None));
     let (cursor_row, cursor_column) = frame.draft.cursor;
     for (index, text) in frame.draft.rows.iter().enumerate() {
+        let misspelled: Vec<_> = frame
+            .draft
+            .misspelled
+            .iter()
+            .filter(|cell| cell.0 == index)
+            .map(|&(_, column, count, style)| (column, column + count, style))
+            .collect();
         rows.push(match &frame.draft.selection {
             Some(cells) => inverse_runs(text, cells, index),
+            None if !misspelled.is_empty() => marked_row(
+                text,
+                &misspelled,
+                (index == cursor_row).then_some(cursor_column),
+            ),
             None if index == cursor_row => inverse_at(text, cursor_column),
             None => text.clone(),
         });
@@ -2018,6 +2204,12 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     }
     rows.extend(frame.status_rows.iter().map(super::status_line::classic));
     let left = frame.footer.as_deref().unwrap_or_default();
+    // The agent panel's rows follow the footer's first row and the notice beside or under it
+    // (fixtures/terminal/subagent-status-line-120x40.json `classic`).
+    let (left, panel) = left.split_once('\n').unwrap_or((left, ""));
+    let panel = panel
+        .split_terminator('\n')
+        .map(|row| row.chars().take(width).collect::<String>());
     let left_only = || manual_row(left, width).unwrap_or_else(|| left.to_owned());
     let footer = match &frame.notice {
         Some(notice) => {
@@ -2035,6 +2227,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         None => left_only(),
     };
     rows.push(footer);
+    rows.extend(panel);
     rows
 }
 
@@ -2072,6 +2265,66 @@ fn inverse_runs(text: &str, cells: &[(usize, usize, usize)], row: usize) -> Stri
         );
     }
     text
+}
+
+/// `text`, a draft row of the classic renderer, with the cells `marks` (first column, end
+/// column, style) in their styles, misspelled words, and the drawn cursor at `cursor` in inverse
+/// video, as [`inverse_at`] draws it (fixtures/terminal/draft-spelling-120x40.json, classic).
+fn marked_row(text: &str, marks: &[(usize, usize, Style)], cursor: Option<usize>) -> String {
+    const OFF: &str = "\x1b[24m\x1b[39m";
+    let mut out = String::new();
+    let mut used = 0;
+    let mut open: Option<usize> = None;
+    let mut cursor_drawn = false;
+    // A word's cells come one grapheme at a time: one run for each word.
+    let mut runs: Vec<(usize, usize, Style)> = Vec::new();
+    for &(from, to, style) in marks {
+        match runs.last_mut() {
+            Some(last) if last.1 == from && last.2 == style => last.1 = to,
+            _ => runs.push((from, to, style)),
+        }
+    }
+    let marks = &runs;
+    for grapheme in text.graphemes(true) {
+        if open.is_some_and(|end| used >= end) {
+            out.push_str(OFF);
+            open = None;
+        }
+        if open.is_none() {
+            if let Some(&(_, end, style)) = marks.iter().find(|mark| mark.0 == used) {
+                out.push_str(&sgr(style));
+                open = Some(end);
+            }
+        }
+        if !cursor_drawn && cursor.is_some_and(|column| used >= column) {
+            out.push_str(&format!("\x1b[7m{grapheme}\x1b[27m"));
+            cursor_drawn = true;
+        } else {
+            out.push_str(grapheme);
+        }
+        used += draft::grapheme_cells(grapheme);
+    }
+    if open.is_some() {
+        out.push_str(OFF);
+    }
+    if !cursor_drawn && cursor.is_some() {
+        out.push_str("\x1b[7m \x1b[27m");
+    }
+    out
+}
+
+/// The SGR sequence of `style`'s underline and foreground colour.
+fn sgr(style: Style) -> String {
+    let mut codes = Vec::new();
+    if style.add_modifier.contains(Modifier::UNDERLINED) {
+        codes.push("4".to_owned());
+    }
+    match style.fg {
+        Some(Color::Rgb(r, g, b)) => codes.push(format!("38;2;{r};{g};{b}")),
+        Some(Color::Indexed(index)) => codes.push(format!("38;5;{index}")),
+        _ => {}
+    }
+    codes.iter().map(|code| format!("\x1b[{code}m")).collect()
 }
 
 /// `text` with the character at cell `column` in inverse video, or an inverse space after it.
@@ -2379,6 +2632,68 @@ pub(super) mod tests {
         let mut draft = Draft::default();
         draft.insert(text);
         draft
+    }
+
+    /// fixtures/terminal/draft-spelling-120x40.json, auto-all and classic: the cells of a
+    /// misspelled word are underlined in its colour in both renderers, the drawn cursor stays
+    /// inverse beside them.
+    #[test]
+    fn misspelled_words_are_underlined_in_their_colour() {
+        let style = Style::new()
+            .fg(Color::Rgb(255, 107, 128))
+            .add_modifier(Modifier::UNDERLINED);
+        let text = draft("the teh ");
+        let frame = Frame {
+            draft: DraftView::new(&text, 120).with_misspelled(&text, 120, &[(4, 7)], style),
+            ..Default::default()
+        };
+        let area = Rect::new(0, 0, 120, 24);
+        let mut buf = Buffer::empty(area);
+        (&frame).render(area, &mut buf);
+        let row = (0..24).find(|y| buf[(0, *y)].symbol() == "❯").unwrap();
+        let styled = |x: u16| {
+            let cell = &buf[(x, row)];
+            (cell.fg, cell.modifier.contains(Modifier::UNDERLINED))
+        };
+        assert_eq!(styled(5), (Color::Reset, false));
+        for x in 6..9 {
+            assert_eq!(styled(x), (Color::Rgb(255, 107, 128), true), "{x}");
+        }
+        assert_eq!(styled(9), (Color::Reset, false));
+        assert!(buf[(10, row)].modifier.contains(Modifier::REVERSED));
+        let classic = classic_frame(120, 24, &frame);
+        let row = classic
+            .iter()
+            .find(|row| row.starts_with('❯'))
+            .expect("a draft row");
+        assert_eq!(
+            row,
+            "❯\u{a0}the \x1b[4m\x1b[38;2;255;107;128mteh\x1b[24m\x1b[39m \x1b[7m \x1b[27m"
+        );
+        assert_eq!(
+            sgr(Style::new()
+                .fg(Color::Indexed(5))
+                .add_modifier(Modifier::UNDERLINED)),
+            "\x1b[4m\x1b[38;5;5m"
+        );
+    }
+
+    #[test]
+    fn classic_spelling_keeps_the_mark_and_cursor_after_a_joined_emoji() {
+        let text = draft("👩‍💻 teh ");
+        let style = Style::new()
+            .fg(Color::Indexed(5))
+            .add_modifier(Modifier::UNDERLINED);
+        let frame = Frame {
+            draft: DraftView::new(&text, 120).with_misspelled(&text, 120, &[(4, 7)], style),
+            ..Default::default()
+        };
+        let rows = classic_frame(120, 24, &frame);
+        let row = rows.iter().find(|row| row.starts_with('❯')).unwrap();
+        assert_eq!(
+            row,
+            "❯\u{a0}👩‍💻 \x1b[4m\x1b[38;5;5mteh\x1b[24m\x1b[39m \x1b[7m \x1b[27m"
+        );
     }
 
     #[test]

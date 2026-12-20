@@ -765,6 +765,27 @@ pub(super) struct Call {
     pub(super) failed: bool,
 }
 
+impl Call {
+    /// The call's tool and what it acts on, as the screen-reader mode names them.
+    pub(super) fn reader_name(&self) -> String {
+        let target = [
+            &self.command,
+            &self.file,
+            &self.read_path,
+            &self.pattern,
+            &self.web_target,
+            &self.description,
+        ]
+        .into_iter()
+        .flatten()
+        .next();
+        match target {
+            Some(target) => format!("{} ({target})", self.tool),
+            None => self.tool.clone(),
+        }
+    }
+}
+
 /// The interruption a call that did not end in a result leaves.
 pub(super) const INTERRUPTION: &str = "Interrupted · What should Ryuzi do instead?";
 

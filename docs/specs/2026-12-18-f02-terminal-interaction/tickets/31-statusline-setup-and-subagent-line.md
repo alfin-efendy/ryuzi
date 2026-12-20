@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/31
 type: story
 title: "subagentStatusLine draws a line for each background agent"
-status: ready-for-agent
+status: done
 blocked_by: [30]
 covers: [R29]
 areas: [statusline/subagent]

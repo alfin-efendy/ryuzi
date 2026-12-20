@@ -74,6 +74,7 @@ mod menu_recordings;
 mod model_picker;
 mod panel;
 mod permission_recordings;
+mod powerup;
 mod project_mcp;
 mod question_recordings;
 mod session_recordings;
@@ -473,6 +474,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         composer: Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None),
         conversation,
         export: None,
+        cancellation: Default::default(),
         skills: None,
         housekeeping: None,
         queue: Default::default(),
@@ -484,6 +486,11 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         boot,
         status: None,
         status_line: None,
+        reader: None,
+        caret: super::reader::Caret::Drawn,
+        subagent_line: None,
+        images: Default::default(),
+        spelling: super::spelling::Spelling::new(&Default::default()),
     }
 }
 
@@ -8957,9 +8964,15 @@ fn question_ctrl_c() {
         for _ in 0..focus {
             shell.key(Key::Down);
         }
-        assert!(shell.key(Key::CtrlC).is_empty());
+        let before = shell.screen();
+        for _ in 0..2 {
+            assert!(shell.key(Key::CtrlC).is_empty());
+            assert_eq!(shell.screen(), before);
+            assert!(shell.conversation.turn_running());
+        }
+        shell.key(Key::Esc);
         assert!(!shell.conversation.modal());
-        assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+        assert!(shell.key(Key::CtrlC).is_empty());
     }
 }
 
@@ -9038,19 +9051,49 @@ fn accounts_interrupt_goes_back_and_arms_exit() {
 }
 
 #[test]
-fn interrupt_panels_and_expire_the_exit_window() {
-    for command in [
-        "/cost",
-        "/status",
-        "/login",
-        "/login openai default",
-        "/model",
-        "/help",
-        "/plugins",
-        "/rewind",
-        "/permissions",
-        "/export",
+fn dialog_cancellation_restores_the_guide_or_dismisses_only_the_panel() {
+    for (command, hint) in [
+        ("/cost", "close"),
+        ("/status", "close"),
+        ("/model", "close"),
+        ("/help", "close"),
+        ("/plugins", "close"),
+        ("/rewind", "cancel"),
+        ("/permissions", "close"),
+        ("/export", "cancel"),
     ] {
+        let mut boot = Boot::default();
+        let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
+        let mut shell = shell(&mut boot, conversation);
+        shell.enter(command);
+        let before = shell.screen();
+        let at = Instant::now();
+        let press = |shell: &mut Shell, gap| {
+            let read = at + Duration::from_millis(gap);
+            assert!(shell
+                .input(Input::Key(Key::CtrlC), read, WIDTH, HEIGHT)
+                .is_empty());
+        };
+        press(&mut shell, 0);
+        let armed = format!("  Press Ctrl-C again to {hint}");
+        assert!(shell.screen().contains(&armed), "{command}");
+        assert!(!shell.composer.exit_armed(at));
+        shell.tick(at + Duration::from_millis(800));
+        assert_eq!(shell.screen(), before, "{command}");
+        press(&mut shell, 801);
+        assert!(shell.screen().contains(&armed), "{command}");
+        press(&mut shell, 1600);
+        assert!(
+            !shell.conversation.modal() && shell.export.is_none(),
+            "{command}"
+        );
+        assert!(shell.key(Key::CtrlC).is_empty(), "{command}");
+    }
+}
+
+#[test]
+fn interrupt_panels_and_expire_the_exit_window() {
+    for command in ["/login", "/login openai default"] {
         for delay in [799, 801] {
             let mut boot = Boot::default();
             let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
@@ -9077,6 +9120,56 @@ fn interrupt_panels_and_expire_the_exit_window() {
             assert_eq!(effects == [Effect::Exit], delay < 800, "{command}");
         }
     }
+}
+
+/// As in turn-keys-120x40.json, digits read before a permission prompt belong to the draft.
+#[test]
+fn screen_reader_keeps_early_digits_out_of_the_answer() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
+    shell.reader = Some(shell::Reader::new(
+        reader::Settings::read(true, |_| None).unwrap(),
+    ));
+    shell.enter("Ping it.");
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    shell.key(Key::Char('1'));
+    assert_eq!(shell.composer.draft().text(), "1");
+    shell.conversation.show_waiting_prompt();
+    shell.conversation.drawn();
+    shell.key(Key::Enter);
+    assert!(shell.conversation.asking());
+    shell.key(Key::Esc);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(record.ran().is_empty());
+}
+
+#[test]
+fn screen_reader_waits_for_the_flat_prompt_before_taking_answers() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    let settings = reader::Settings::read(true, |_| Some("600000".into())).unwrap();
+    shell.reader = Some(shell::Reader::new(settings));
+    let writer = reader::Writer::new(settings, Instant::now(), (WIDTH, HEIGHT));
+    let mut drawing: Drawing = Drawing {
+        screen: Screen::Reader(Box::new(writer)),
+        message: None,
+        shown: None,
+        printed: 0,
+    };
+    shell
+        .publish_prompt(|shell| {
+            shell.draw_with(
+                &mut drawing,
+                || Ok((WIDTH, HEIGHT)),
+                |_, _, _| unreachable!(),
+            )?;
+            Ok(Some(1))
+        })
+        .unwrap();
+    assert!(
+        shell.conversation.undrawn_prompt(),
+        "the first frame is still held"
+    );
 }
 
 /// fixtures/authorization/turn-keys-120x40.json, k-early-1 and k-early-paste. Polling
@@ -12844,6 +12937,12 @@ fn waiting_usage_needs_a_frame() {
         assert!(shell.conversation.undrawn_prompt());
         let rows = shell.screen();
         assert!(rows.iter().any(|r| r == "  ←/→ to switch · Esc to close"));
+        if key == Key::CtrlC {
+            shell.key(key);
+            assert!(shell
+                .screen()
+                .contains(&"  Press Ctrl-C again to close".into()));
+        }
         shell.key(key);
         assert!(!shell.conversation.modal());
     }

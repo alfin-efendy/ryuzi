@@ -10,19 +10,38 @@ enum Choice {
     Stay,
 }
 
-#[derive(Default)]
 pub(super) struct Dialog {
     focus: Choice,
     pub confirmed: bool,
+    descriptions: Vec<String>,
 }
 
 impl Dialog {
+    /// The list stays as it was when the dialog opened, even as a command
+    /// finishes (composer-shell-background-120x40.json, exit-2 and wait-exit).
+    pub fn open(shells: &[RunningShell]) -> Self {
+        // two-shells-120x40.json lists shells in launch order here, newest last.
+        let descriptions = shells
+            .iter()
+            .rev()
+            .map(|shell| {
+                let description = shell.description.replace(char::is_control, " ");
+                super::view::cut(&description, 50)
+            })
+            .collect();
+        Self {
+            focus: Choice::default(),
+            confirmed: false,
+            descriptions,
+        }
+    }
+
     /// Returns true to dismiss the dialog and stay in the Session.
     pub fn key(&mut self, key: Key) -> bool {
         match key {
             Key::Up => self.focus = Choice::Exit,
             Key::Down => self.focus = Choice::Stay,
-            Key::Esc | Key::CtrlC => return true,
+            Key::Esc => return true,
             Key::Enter if self.focus == Choice::Stay => return true,
             Key::Char('1') if self.focus == Choice::Exit => self.confirmed = true,
             Key::Enter => self.confirmed = true,
@@ -31,7 +50,7 @@ impl Dialog {
         false
     }
 
-    pub fn rows(&self, width: usize, shells: &[RunningShell]) -> Vec<String> {
+    pub fn rows(&self, width: usize) -> Vec<String> {
         let mut rows = vec![
             String::new(),
             "─".repeat(width),
@@ -39,9 +58,7 @@ impl Dialog {
             "  The following will stop when you exit:".into(),
             String::new(),
         ];
-        // two-shells-120x40.json lists shells in launch order here, newest last.
-        for shell in shells.iter().rev() {
-            let description = shell.description.replace(char::is_control, " ");
+        for description in &self.descriptions {
             rows.push(format!("  shell · {description}"));
         }
         rows.push(String::new());

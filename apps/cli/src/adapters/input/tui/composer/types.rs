@@ -36,6 +36,9 @@ pub(super) const KILL_AGENTS_WINDOW: Duration = Duration::from_secs(3);
 /// What the first stop chord asks (chunk-7efwbsvy.js, `kill-agents-confirm`;
 /// fixtures/terminal/kill-agents-120x40.json).
 pub(super) const KILL_AGENTS_CONFIRM: &str = "Press ctrl+x ctrl+k again to stop background agents";
+/// The notice of the image paste key with nothing to paste shows this long (chunk-7efwbsvy.js,
+/// `timeoutMs:1000`; fixtures/terminal/image-paste-120x40.json, empty: 997 ms).
+pub(super) const NO_IMAGE_NOTICE: Duration = Duration::from_millis(1000);
 /// The paste hint shows this long after a paste becomes a placeholder.
 pub(super) const PASTE_HINT: Duration = Duration::from_secs(8);
 /// A paste longer than this many characters becomes a placeholder.
@@ -91,6 +94,8 @@ pub enum Effect {
     Transcript(Entry),
     /// Submits this prompt.
     Submit(Draft),
+    /// Runs this command, typed in shell mode.
+    Shell(String),
     Effort {
         level: String,
         line: String,
@@ -105,6 +110,7 @@ pub enum Effect {
     Hooks,
     Tasks,
     Mcp,
+    Powerup,
     SkillPanel(Vec<super::super::skill_panel::Skill>),
     Rewind,
     Resume(Resume),

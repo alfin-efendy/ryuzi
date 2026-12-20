@@ -178,6 +178,19 @@ impl Default for Permissions {
 }
 
 impl Permissions {
+    pub(super) fn editing(&self) -> bool {
+        matches!(self.step, Step::AddRule { .. } | Step::AddDirectory(_))
+    }
+
+    pub(super) fn dismissal(&self) -> Option<super::cancellation::Dismiss> {
+        use super::cancellation::Dismiss::*;
+        match self.step {
+            Step::List => Some(Close),
+            Step::Destination { .. } | Step::Delete { .. } | Step::Remove { .. } => Some(Cancel),
+            _ => None,
+        }
+    }
+
     /// The panel as /permissions opens it: on Allow, focus in its search field.
     pub fn new() -> Permissions {
         Permissions {
@@ -457,7 +470,7 @@ impl Permissions {
                 Some(Item::Folder(folder)) => self.step = Step::Remove { folder, focus: 1 },
                 None => {}
             },
-            (_, Key::Esc) => return Some(std::mem::take(&mut self.changes)),
+            (_, Key::Esc | Key::CtrlC) => return Some(std::mem::take(&mut self.changes)),
             _ => {}
         }
         None

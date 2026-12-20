@@ -43,6 +43,34 @@ impl Composer {
         self.paste_hint = Some((self.pastes, now));
     }
 
+    /// Puts the chip of a pasted image, numbered as the next paste, in the draft at the cursor,
+    /// after a space when the last edit put a chip there too; `image` makes the image of that
+    /// number (fixtures/terminal/image-paste-120x40.json, explore and follow).
+    pub(in super::super) fn paste_image(
+        &mut self,
+        now: Instant,
+        image: impl FnOnce(usize) -> PastedImage,
+    ) {
+        self.expire(now);
+        let lines = self.draft.lines();
+        self.pastes += 1;
+        let spaced = std::mem::take(&mut self.follows_chip);
+        self.draft.insert_image(image(self.pastes), spaced);
+        self.follows_chip = true;
+        self.replaced_prompt = None;
+        self.dismissed = false;
+        self.refresh(true, now);
+        self.update_hints(lines, now);
+    }
+
+    /// The notice of the image paste key when the clipboard has no image and no text, naming
+    /// the key as bound, for 1000 ms (chunk-7efwbsvy.js; fixtures/terminal/image-paste-120x40.json,
+    /// empty).
+    pub(in super::super) fn post_no_image(&mut self, now: Instant) {
+        let key = keybindings::shown(keybindings::table(), "chat:imagePaste", Context::Chat);
+        self.post_key_notice(no_image(key.unwrap_or("ctrl+v")), now, NO_IMAGE_NOTICE);
+    }
+
     /// Ends the windows and hints whose time is over, and makes the list again when the index
     /// it waited for has arrived.
     pub fn expire(&mut self, now: Instant) {
@@ -180,7 +208,8 @@ impl Composer {
         if self.chords.deadline().is_none() && self.chords.waiting_at(at) {
             self.key_notice = None;
         }
-        self.chords.press(keybindings::table(), focused, key, at)
+        let table = self.bindings.as_deref().unwrap_or(keybindings::table());
+        self.chords.press(table, focused, key, at)
     }
 
     /// A paste, a resize or a change of input owner ends a waiting chord.
@@ -242,4 +271,33 @@ pub(super) fn prefilled(text: &str) -> String {
         grouped.push(digit);
     }
     format!("⚠ Pre-filled prompt ({grouped} chars) · scroll to review it all before pressing Enter")
+}
+
+/// What the notice row says when the image paste key, bound to `key`, finds nothing to paste.
+fn no_image(key: &str) -> String {
+    format!("no image in clipboard · {key} to paste images")
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::super::super::keybindings::{defaults, shown, Platform};
+    use super::*;
+
+    /// fixtures/terminal/image-paste-120x40.json, empty: on Windows the notice names Alt+V, the
+    /// key the image paste is bound to there.
+    #[test]
+    fn the_notice_names_the_image_paste_key() {
+        let windows = defaults(Platform::Windows);
+        let key = shown(&windows, "chat:imagePaste", Context::Chat);
+        assert_eq!(key, Some("alt+v"));
+        assert_eq!(
+            no_image("alt+v"),
+            "no image in clipboard · alt+v to paste images"
+        );
+        let other = defaults(Platform::Other);
+        assert_eq!(
+            shown(&other, "chat:imagePaste", Context::Chat),
+            Some("ctrl+v")
+        );
+    }
 }
