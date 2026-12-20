@@ -20,8 +20,8 @@ use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     assert_restored, assert_rows, assert_screen, assert_shell_modes, composer_header, fixture_rows,
     forward, header_row, inverse_cells, keys, keys_apart, quick, row, sleep, substitute, text,
-    tree, wait_exit, wait_for, wait_for_within, Probe, Step, COMMAND, DUMMY_KEY, PRODUCT,
-    TEMPORARY, VERSION,
+    tree, wait_exit, wait_for, wait_for_within, wait_gone, Probe, Step, COMMAND, DUMMY_KEY,
+    PRODUCT, TEMPORARY, VERSION,
 };
 
 const TRUST_HEADING: &str = "Accessing workspace:";
@@ -3132,8 +3132,12 @@ fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
             "running",
             "2 lines)\n     (ctrl+b to run in background)",
         )),
-        keys("move", &["Ctrl+B"]),
-        wait_for_within("moved", "● Moved.\n\n✻ Worked for ", 5000),
+        // The first hint can reach ConPTY before progress_drawn publishes the
+        // frame for input. A blink proves the shell has drawn a later frame.
+        quick(wait_for("bullet", "● Waiting forty seconds")),
+        quick(wait_gone("blink", "● Waiting forty seconds")),
+        quick(keys("move", &["Ctrl+B"])),
+        wait_for("moved", "● Moved.\n\n✻ Worked for "),
         keys("focus", &["Down"]),
         keys("detail", &["Enter"]),
         keys_apart("back", &["Esc", "Esc"], 150),
@@ -3144,7 +3148,9 @@ fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
             "ready",
             "2 lines)\n     (ctrl+b to run in background)",
         )),
-        keys("move-again", &["Ctrl+B"]),
+        quick(wait_for("second-bullet", "● Waiting for exit")),
+        quick(wait_gone("second-blink", "● Waiting for exit")),
+        quick(keys("move-again", &["Ctrl+B"])),
         wait_for("second", "● Moved again.\n\n✻ Worked for "),
         keys_apart("refocus", &["Esc", "Down", "Esc"], 150),
         keys_apart("ask", &["Ctrl+C", "Ctrl+C"], 100),
@@ -3896,3 +3902,6 @@ fn command_gutter() {
         assert_eq!(blocks[2]["text"].str(), "GUTTER_NEXT");
     }
 }
+
+#[path = "terminal_shell/detailed.rs"]
+mod detailed;

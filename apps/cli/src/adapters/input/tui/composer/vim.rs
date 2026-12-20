@@ -1,9 +1,14 @@
 //! Vim modes of the draft when `editorMode` is `vim` (spec f02 R50): INSERT, NORMAL, VISUAL and
 //! VISUAL LINE, the keys that move between them, the mode the footer's indicator names, and
 //! INSERT's key-sequence remaps (`vimInsertModeRemaps`), as fixtures/terminal/vim-modes-120x40.json
-//! records them and chunk-d3cxpte3.js (`I4i`, `tt`, `he`, `hn` and `Gt`) defines them. NORMAL and
-//! VISUAL take their other keys and do nothing with them: motions (ticket 44), operators (45),
-//! text objects (46), registers, repeat and undo (47) are not built.
+//! records them and chunk-d3cxpte3.js (`I4i`, `tt`, `he`, `hn` and `Gt`) defines them; and the
+//! motions and finds of NORMAL and the visual modes with their counts, the column `j` and `k`
+//! keep and the last find, as fixtures/terminal/vim-motions-120x40.json records them and
+//! chunk-d3cxpte3.js (`an`, `Qe`, `Ht`, `Jt`, `qt`, `wn`, `En`, `Rn` and `zt`) defines them.
+//! NORMAL and VISUAL take their other keys and do nothing with them: operators (ticket 45), text
+//! objects (46), registers, repeat and undo (47) are not built.
+
+mod motions;
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -15,6 +20,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Composer, Draft, Effect, Key};
 use crate::domain::turn::is_whitespace;
+use motions::{Text, END};
 
 /// How long after a remap's first key its second still completes it (chunk-d3cxpte3.js `Gt`):
 /// gaps of 316 and 901 ms remapped, 1108 and 1314 ms did not.
@@ -49,6 +55,46 @@ pub(super) struct Vim {
     anchor: usize,
     remaps: HashSet<String>,
     pending: Option<Pending>,
+    /// The NORMAL or visual command waiting for its next key.
+    command: Command,
+    /// The column `j`, `k`, `gj` and `gk` aim for.
+    wanted: Option<Wanted>,
+    /// The last f, F, t or T and the grapheme it looked for, which `;` and `,` repeat.
+    last_find: Option<(char, Vec<char>)>,
+}
+
+/// The highest count (chunk-d3cxpte3.js `gt`).
+const COUNT_CAP: usize = 10_000;
+
+/// A command of NORMAL or a visual mode waiting for its next key (chunk-d3cxpte3.js `Qe`, `Jt`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Command {
+    Idle,
+    /// A count being typed.
+    Count(usize),
+    /// f, F, t or T with its count, waiting for the grapheme to find.
+    Find(char, usize),
+    /// g with its count, waiting for j, k or g.
+    G(usize),
+}
+
+/// The column `j`, `k`, `gj` and `gk` aim for, kept while the cursor stays at `offset` in `text`
+/// (chunk-d3cxpte3.js `pe`); `END` past every line's end after `$`.
+#[derive(Debug, Clone)]
+struct Wanted {
+    column: usize,
+    offset: usize,
+    text: Vec<char>,
+}
+
+/// What a NORMAL key leaves to the composer.
+enum Normal {
+    Done,
+    /// The key as without Vim.
+    Composer,
+    /// `k` on the first line and `j` on the last recall the history (chunk-d3cxpte3.js `an`).
+    HistoryUp,
+    HistoryDown,
 }
 
 /// A typed grapheme that starts a remap: when it was typed and where the cursor was after it.
@@ -67,6 +113,9 @@ impl Vim {
             anchor: 0,
             remaps: insert_remaps(settings),
             pending: None,
+            command: Command::Idle,
+            wanted: None,
+            last_find: None,
         }
     }
 
@@ -77,12 +126,278 @@ impl Vim {
         if at > 0 && draft.chars()[at - 1] != '\n' {
             draft.left();
         }
-        self.mode = Mode::Normal;
+        self.enter_normal();
     }
 
-    /// A NORMAL key: i, I, a, A, o and O enter INSERT (chunk-d3cxpte3.js `tt` and `he`), v and V
-    /// a visual mode anchored at the cursor. Any other key does nothing yet.
-    fn normal(&mut self, key: char, draft: &mut Draft) {
+    /// NORMAL with no command waiting and no column kept.
+    fn enter_normal(&mut self) {
+        self.mode = Mode::Normal;
+        self.command = Command::Idle;
+        self.wanted = None;
+    }
+
+    /// A key in NORMAL (chunk-d3cxpte3.js `an`): Esc ends a waiting command; Enter, and Up, Down
+    /// and Left on an empty draft with none waiting, are the composer's; `k` on the first line and
+    /// `j` on the last recall the history; the arrows are `h`, `j`, `k` and `l`, Backspace is a
+    /// motion and a key that a find cannot take ends it.
+    fn normal_key(&mut self, key: Key, draft: &mut Draft, width: usize) -> Normal {
+        let idle = self.command == Command::Idle;
+        let finding = matches!(self.command, Command::Find(..));
+        let text = draft.chars();
+        let at = draft.cursor();
+        let first_line = text.iter().position(|c| *c == '\n').is_none_or(|n| at <= n);
+        let last_line = text.iter().rposition(|c| *c == '\n').is_none_or(|n| at > n);
+        let typed = match key {
+            Key::Esc => {
+                self.command = Command::Idle;
+                return Normal::Done;
+            }
+            Key::Up | Key::Down if idle => return Normal::Composer,
+            Key::Left if idle && text.is_empty() => return Normal::Composer,
+            Key::Char('k') if idle && first_line => return Normal::HistoryUp,
+            Key::Char('j') if idle && last_line => return Normal::HistoryDown,
+            Key::Left => (!finding).then_some('h'),
+            Key::Right => (!finding).then_some('l'),
+            Key::Up => (!finding).then_some('k'),
+            Key::Down => (!finding).then_some('j'),
+            Key::Backspace if !finding && !matches!(self.command, Command::G(_)) => Some('\u{8}'),
+            Key::Backspace | Key::Delete if finding => None,
+            Key::Char(c) => Some(c),
+            // Delete is `x`, an operator (ticket 45).
+            Key::Backspace | Key::Delete | Key::Home | Key::End => return Normal::Done,
+            _ => return Normal::Composer,
+        };
+        if matches!(typed, Some('v' | 'V'))
+            && matches!(self.command, Command::Idle | Command::Count(_))
+        {
+            self.visual(typed == Some('V'), at);
+        } else {
+            self.command(typed, draft, width);
+        }
+        Normal::Done
+    }
+
+    /// A key in VISUAL or VISUAL LINE (chunk-d3cxpte3.js `an`): Esc ends a waiting command, or
+    /// returns to NORMAL with the cursor off a line's end; a Ctrl or Meta key returns to NORMAL;
+    /// the arrows and Enter move as `h`, `j`, `k` and `l` with no command waiting. `false` for a
+    /// key that is the composer's.
+    fn visual_key(&mut self, key: Key, draft: &mut Draft, width: usize) -> bool {
+        let ready = matches!(self.command, Command::Idle | Command::Count(_));
+        let typed = match key {
+            Key::Esc if self.command != Command::Idle => {
+                self.command = Command::Idle;
+                return true;
+            }
+            Key::Esc => {
+                let rest = Text::new(draft.chars()).rest(draft.cursor());
+                draft.set_cursor(rest);
+                self.enter_normal();
+                return true;
+            }
+            // Ctrl+C and Ctrl+D keep their draft and exit keys.
+            Key::CtrlC | Key::CtrlD => return false,
+            // A Ctrl or Meta key leaves a visual mode.
+            Key::CtrlA
+            | Key::CtrlB
+            | Key::CtrlE
+            | Key::CtrlG
+            | Key::CtrlO
+            | Key::CtrlP
+            | Key::CtrlR
+            | Key::CtrlT
+            | Key::CtrlU
+            | Key::CtrlN
+            | Key::CtrlHome
+            | Key::CtrlEnd
+            | Key::Meta(_)
+            | Key::MetaEnter
+            | Key::MetaBackspace => {
+                self.enter_normal();
+                return true;
+            }
+            Key::Left => ready.then_some('h'),
+            Key::Right => ready.then_some('l'),
+            Key::Up => ready.then_some('k'),
+            Key::Down => ready.then_some('j'),
+            Key::Enter => Some(if ready { 'j' } else { '\n' }),
+            Key::Backspace => ready.then_some('\u{8}'),
+            // Delete is `x`, an operator (ticket 45).
+            Key::Delete if self.command == Command::Idle => return true,
+            Key::Delete => None,
+            Key::Char(c) => Some(c),
+            _ => return true,
+        };
+        match typed {
+            Some(kind @ ('v' | 'V')) if ready => {
+                let line = kind == 'V';
+                if line == (self.mode == Mode::VisualLine) {
+                    let text = draft.chars().to_vec();
+                    let at = draft.cursor();
+                    let rest = Text::new(&text).rest(at);
+                    draft.set_cursor(rest);
+                    let wanted = self
+                        .wanted
+                        .take()
+                        .filter(|w| w.offset == at && w.text == text);
+                    self.enter_normal();
+                    self.wanted = wanted.map(|wanted| Wanted {
+                        offset: rest,
+                        ..wanted
+                    });
+                } else {
+                    self.mode = if line { Mode::VisualLine } else { Mode::Visual };
+                    self.command = Command::Idle;
+                }
+            }
+            typed => self.command(typed, draft, width),
+        }
+        true
+    }
+
+    /// VISUAL, or VISUAL LINE for `line`, anchored at `at`, keeping the column.
+    fn visual(&mut self, line: bool, at: usize) {
+        self.anchor = at;
+        self.command = Command::Idle;
+        self.mode = if line { Mode::VisualLine } else { Mode::Visual };
+    }
+
+    /// `typed` after the command waiting for it, in NORMAL or a visual mode (chunk-d3cxpte3.js
+    /// `Qe`, `Ht`, `wn` and `Rn`, and `Jt`, `qt` and `En`). `None` is a key that only ends the
+    /// command. A NORMAL cursor rests off a line's end; a visual one may stand on it.
+    fn command(&mut self, typed: Option<char>, draft: &mut Draft, width: usize) {
+        let visual = self.mode != Mode::Normal;
+        let command = std::mem::replace(&mut self.command, Command::Idle);
+        let chars = draft.chars().to_vec();
+        let text = Text::new(&chars);
+        let at = draft.cursor();
+        let column = match &self.wanted {
+            Some(wanted) if wanted.offset == at && wanted.text == chars => wanted.column,
+            _ => text.column(at),
+        };
+        let kept = |column: usize, offset: usize| {
+            Some(Wanted {
+                column,
+                offset,
+                text: chars.clone(),
+            })
+        };
+        // Where the cursor is set, and the column kept after it: unchanged unless a key names one;
+        // forgotten when the cursor is set.
+        let mut to = None;
+        let mut wanted = None;
+        let (count, counted) = match command {
+            Command::Count(count) => (count, true),
+            _ => (1, false),
+        };
+        match (command, typed) {
+            (Command::Find(kind, count), typed) => {
+                if let Some(c) = typed {
+                    self.last_find = Some((kind, vec![c]));
+                }
+                to = typed.and_then(|c| text.find(kind, &[c], count, at));
+            }
+            (Command::G(count), Some(key @ ('j' | 'k'))) => {
+                let screen = text.screen(&draft.rows(width), key == 'j', count, at, column);
+                let offset = match visual {
+                    true => screen.offset,
+                    false => text.rest(screen.offset),
+                };
+                if visual || offset != at {
+                    to = Some(offset);
+                    wanted = Some(screen.column.and_then(|column| kept(column, offset)));
+                }
+            }
+            (Command::G(count), Some('g')) => {
+                to = Some(if count > 1 { text.line(count) } else { 0 })
+            }
+            (Command::G(_), _) | (_, None) => {}
+            (Command::Idle, Some(digit @ '1'..='9'))
+            | (Command::Count(_), Some(digit @ '0'..='9')) => {
+                let digit = digit.to_digit(10).unwrap_or(0) as usize;
+                let count = if counted { count * 10 + digit } else { digit };
+                self.command = Command::Count(count.min(COUNT_CAP));
+            }
+            (Command::Idle, Some('0')) => to = Some(text.line_start(at)),
+            (_, Some('G')) => {
+                to = Some(if counted {
+                    text.line(count)
+                } else {
+                    text.last_line()
+                })
+            }
+            (_, Some(key @ ('j' | 'k'))) => {
+                let found = text.logical(key == 'j', count, at, column);
+                let offset = match (visual, found) {
+                    (true, found) => found.unwrap_or(at),
+                    (false, Some(found)) => text.rest(found),
+                    (false, None) => at,
+                };
+                if visual || found.is_some() {
+                    to = Some(offset);
+                }
+                wanted = Some(kept(column, offset));
+            }
+            (_, Some('$')) => {
+                let offset = match visual {
+                    true => text.line_end(at),
+                    false => text.last_char(at),
+                };
+                to = Some(offset);
+                wanted = Some(kept(END, offset));
+            }
+            (
+                _,
+                Some(
+                    key @ ('h' | 'l' | ' ' | '\u{8}' | 'w' | 'b' | 'e' | 'W' | 'B' | 'E' | '^'
+                    | '%'),
+                ),
+            ) if !(key == '%' && counted) => {
+                let offset = match (visual, key) {
+                    (true, _) => text.motion(key, at, count),
+                    (false, ' ' | '\u{8}') => text.rest(text.spaced(key, at, count)),
+                    (false, _) => text.rest(text.motion(key, at, count)),
+                };
+                if offset != at || !matches!(key, 'h' | 'l' | ' ' | '\u{8}' | '%') {
+                    to = Some(offset);
+                }
+            }
+            (_, Some(kind @ ('f' | 'F' | 't' | 'T'))) => self.command = Command::Find(kind, count),
+            (_, Some('g')) => self.command = Command::G(count),
+            (_, Some(key @ (';' | ','))) => to = self.repeat_find(key == ',', count, &text, at),
+            (_, Some(key @ ('i' | 'I' | 'a' | 'A' | 'o' | 'O'))) if !visual => {
+                self.insert(key, draft);
+                return;
+            }
+            _ => {}
+        }
+        if let Some(to) = to {
+            draft.set_cursor(to);
+        }
+        match wanted {
+            Some(wanted) => self.wanted = wanted,
+            None if to.is_some() => self.wanted = None,
+            None => {}
+        }
+    }
+
+    /// `;` repeats the last find and `,` repeats it the other way; a `t` or `T` next to its
+    /// grapheme looks for the one after (chunk-d3cxpte3.js `zt`).
+    fn repeat_find(&self, reverse: bool, count: usize, text: &Text, at: usize) -> Option<usize> {
+        let (kind, grapheme) = self.last_find.as_ref()?;
+        let kind = match (reverse, *kind) {
+            (false, kind) => kind,
+            (true, 'f') => 'F',
+            (true, 'F') => 'f',
+            (true, 't') => 'T',
+            (true, _) => 't',
+        };
+        let next_to = matches!(kind, 't' | 'T') && text.find(kind, grapheme, 1, at) == Some(at);
+        let count = if next_to && count == 1 { 2 } else { count };
+        text.find(kind, grapheme, count, at)
+    }
+
+    /// A NORMAL key that enters INSERT: i, I, a, A, o and O (chunk-d3cxpte3.js `tt` and `he`).
+    fn insert(&mut self, key: char, draft: &mut Draft) {
         let text = draft.chars();
         let at = draft.cursor();
         let start = draft.line_start();
@@ -108,18 +423,11 @@ impl Vim {
                 draft.replace(start, start, "\n");
                 draft.set_cursor(start);
             }
-            'v' | 'V' => {
-                self.anchor = at;
-                self.mode = if key == 'v' {
-                    Mode::Visual
-                } else {
-                    Mode::VisualLine
-                };
-                return;
-            }
             _ => return,
         }
         self.mode = Mode::Insert;
+        self.command = Command::Idle;
+        self.wanted = None;
     }
 
     /// The characters before the cursor that `typed` removes when it completes the remap waiting
@@ -138,7 +446,7 @@ impl Vim {
         (self
             .remaps
             .contains(&format!("{}{typed}", pending.grapheme))
-            && now.saturating_duration_since(pending.at) <= REMAP_WINDOW
+            && now < pending.at + REMAP_WINDOW
             && draft.cursor() == pending.after
             && before.ends_with(&pending.grapheme))
         .then(|| pending.grapheme.chars().count())
@@ -228,10 +536,11 @@ impl Composer {
         self.vim.as_ref()?.selection(&self.draft)
     }
 
-    /// `key` as the Vim mode reads it at `now`, or `None` for a key the composer handles as it does
-    /// with Vim off: INSERT's keys but Esc and a completed remap, and in NORMAL Enter, Up, Down,
-    /// Tab and the Ctrl and Meta keys (chunk-d3cxpte3.js `an`). Any key ends a remap's wait.
-    pub(super) fn vim_key(&mut self, key: Key, now: Instant) -> Option<Vec<Effect>> {
+    /// `key` as the Vim mode reads it at `now` on a draft that wraps at `width` cells, or `None`
+    /// for a key the composer handles as it does with Vim off: INSERT's keys but Esc and a
+    /// completed remap, and in NORMAL Enter, Up and Down with no command waiting, Tab and the Ctrl
+    /// and Meta keys (chunk-d3cxpte3.js `an`). Any key ends a remap's wait.
+    pub(super) fn vim_key(&mut self, key: Key, now: Instant, width: usize) -> Option<Vec<Effect>> {
         let vim = self.vim.as_mut()?;
         let pending = vim.pending.take();
         let draft = &mut self.draft;
@@ -244,41 +553,25 @@ impl Composer {
                 vim.leave_insert(draft);
             }
             (Mode::Insert, _) => return None,
-            (Mode::Normal, Key::Esc) => {}
-            (Mode::Normal, Key::Char(c)) => vim.normal(c, draft),
-            (Mode::Normal, Key::Left) if draft.is_empty() => return None,
-            (
-                Mode::Normal,
-                Key::Left | Key::Right | Key::Backspace | Key::Delete | Key::Home | Key::End,
-            ) => {}
-            (Mode::Normal, _) => return None,
-            (Mode::Visual, Key::Char('v')) | (Mode::VisualLine, Key::Char('V')) | (_, Key::Esc) => {
-                vim.mode = Mode::Normal
+            (Mode::Normal, key) => match vim.normal_key(key, draft, width) {
+                Normal::Done => {}
+                Normal::Composer => return None,
+                recall @ (Normal::HistoryUp | Normal::HistoryDown) => {
+                    match recall {
+                        Normal::HistoryUp => self.history_up(),
+                        _ => self.history_down(),
+                    }
+                    // The recalled entry's cursor rests on its last grapheme
+                    // (vim-motions-120x40.json, history k-first).
+                    let rest = Text::new(self.draft.chars()).rest(self.draft.cursor());
+                    self.draft.set_cursor(rest);
+                }
+            },
+            (_, key) => {
+                if !vim.visual_key(key, draft, width) {
+                    return None;
+                }
             }
-            (_, Key::Char('v')) => vim.mode = Mode::Visual,
-            (_, Key::Char('V')) => vim.mode = Mode::VisualLine,
-            // Ctrl+C and Ctrl+D keep their draft and exit keys.
-            (_, Key::CtrlC | Key::CtrlD) => return None,
-            // A Ctrl or Meta key leaves a visual mode.
-            (
-                _,
-                Key::CtrlA
-                | Key::CtrlB
-                | Key::CtrlE
-                | Key::CtrlG
-                | Key::CtrlO
-                | Key::CtrlP
-                | Key::CtrlR
-                | Key::CtrlT
-                | Key::CtrlU
-                | Key::CtrlN
-                | Key::CtrlHome
-                | Key::CtrlEnd
-                | Key::Meta(_)
-                | Key::MetaEnter
-                | Key::MetaBackspace,
-            ) => vim.mode = Mode::Normal,
-            _ => {}
         }
         Some(Vec::new())
     }
@@ -333,6 +626,13 @@ mod tests {
         .unwrap()
     }
 
+    fn motions_fixture() -> Value {
+        serde_json::from_str(include_str!(
+            "../../../../../../../tests/fixtures/terminal/vim-motions-120x40.json"
+        ))
+        .unwrap()
+    }
+
     fn composer_for(settings: &Value) -> Composer {
         let mut composer = Composer::new(
             crate::domain::command::Catalog::new(Vec::new(), Vec::new(), false),
@@ -350,6 +650,9 @@ mod tests {
             "Escape" => Key::Esc,
             "Enter" => Key::Enter,
             "Up" => Key::Up,
+            "Down" => Key::Down,
+            "Left" => Key::Left,
+            "Right" => Key::Right,
             "Backspace" => Key::Backspace,
             "Space" => Key::Char(' '),
             other if other.chars().count() == 1 => Key::Char(other.chars().next().unwrap()),
@@ -361,27 +664,30 @@ mod tests {
         composer.handle(super::super::Input::Key(key), at, WIDTH, ROWS);
     }
 
-    /// Plays `step`'s keys from `at`, with the gaps it recorded between them, and returns the time
-    /// after the last.
+    /// Plays `step`'s keys from `at`, each recorded step of them in turn ('|' between them), with
+    /// the gaps a single step recorded between its keys, and returns the time after the last.
     fn play(composer: &mut Composer, step: &Value, mut at: Instant) -> Instant {
         let Some(keys) = step["keys"].as_str() else {
             return at;
         };
-        if let Some(text) = keys.strip_prefix("text ") {
-            let text: String = serde_json::from_str(text).unwrap();
-            let count = text.chars().count();
-            for (index, c) in text.chars().enumerate() {
-                composer.set_typing(index + 1 < count);
-                press(composer, Key::Char(c), at);
-            }
-            return at;
-        }
         let gaps = step["gapsMs"].as_array().cloned().unwrap_or_default();
-        for (index, name) in keys.split(", ").enumerate() {
-            if index > 0 {
-                at += Duration::from_millis(gaps[index - 1].as_u64().unwrap());
+        for part in keys.split(" | ") {
+            if let Some(text) = part.strip_prefix("text ") {
+                let text: String = serde_json::from_str(text).unwrap();
+                let count = text.chars().count();
+                for (index, c) in text.chars().enumerate() {
+                    composer.set_typing(index + 1 < count);
+                    press(composer, Key::Char(c), at);
+                }
+                continue;
             }
-            press(composer, key_named(name), at);
+            for (index, name) in part.split(", ").enumerate() {
+                if index > 0 {
+                    let gap = gaps.get(index - 1).and_then(Value::as_u64).unwrap_or(40);
+                    at += Duration::from_millis(gap);
+                }
+                press(composer, key_named(name), at);
+            }
         }
         at
     }
@@ -392,12 +698,13 @@ mod tests {
         let mut buffer = Buffer::empty(area);
         let frame = Frame {
             workspace: "w",
-            draft: DraftView::new(composer.draft(), 120).with_selection(
-                composer.draft(),
-                120,
-                composer.vim_selection(),
-            ),
-            footer: Some("  ⏸ manual mode on".into()),
+            draft: DraftView::new(composer.draft(), 120)
+                .with_selection(composer.draft(), 120, composer.vim_selection())
+                .with_history(composer.history_label()),
+            footer: Some(match composer.prefill_notice() {
+                Some(notice) => format!("  {notice}\n  ⏸ manual mode on"),
+                None => "  ⏸ manual mode on".into(),
+            }),
             ..Default::default()
         };
         (&frame).render(area, &mut buffer);
@@ -429,10 +736,18 @@ mod tests {
     /// Replays each step of the recorded `case`: the draft's rows from the rule above it to the
     /// rule below it, the inverse runs among them and the mode.
     fn replay(name: &str) {
-        let fixture = fixture();
+        replay_case(&fixture(), name);
+    }
+
+    /// Replays each step of the recorded `case` of `fixture`, from its prefilled draft if it has
+    /// one.
+    fn replay_case(fixture: &Value, name: &str) {
         let case = &fixture["expected"]["cases"][name];
         let mut composer = composer_for(&case["settings"]);
         let mut at = Instant::now();
+        if let Some(text) = case["prefill"].as_str() {
+            composer.prefill(text, at);
+        }
         for step in case["steps"].as_array().unwrap() {
             let label = step["after"].as_str().unwrap();
             at = play(&mut composer, step, at) + Duration::from_millis(1500);
@@ -578,5 +893,187 @@ mod tests {
             .is_empty());
         assert_eq!(composer.draft().text(), "x");
         assert_eq!(composer_for(&Value::Null).vim_mode(), None);
+    }
+
+    #[test]
+    fn word_and_line_motions_replay_the_recording() {
+        replay_case(&motions_fixture(), "words");
+    }
+
+    #[test]
+    fn j_and_k_keep_their_column_as_recorded() {
+        replay_case(&motions_fixture(), "lines");
+    }
+
+    #[test]
+    fn gj_and_gk_move_by_drawn_row_as_recorded() {
+        replay_case(&motions_fixture(), "wrap");
+    }
+
+    #[test]
+    fn screen_motions_skip_leading_spaces_only_on_continuation_rows() {
+        // chunk-vd2jpngb.js Qt, getPositionFromOffset and getOffsetFromPosition.
+        let mut composer = composer_for(&serde_json::json!({"editorMode": "vim"}));
+        let at = Instant::now();
+        composer.prefill(&format!("{}  abc\n  def", "x".repeat(WIDTH)), at);
+        press(&mut composer, Key::Esc, at);
+        for key in "gglgj".chars() {
+            press(&mut composer, Key::Char(key), at);
+        }
+        // Column one on the continuation is b. The next line keeps its indentation.
+        assert_eq!(composer.draft().cursor(), WIDTH + 3);
+        for key in "gj".chars() {
+            press(&mut composer, Key::Char(key), at);
+        }
+        assert_eq!(composer.draft().cursor(), WIDTH + 7);
+        for key in "2gk".chars() {
+            press(&mut composer, Key::Char(key), at);
+        }
+        assert_eq!(composer.draft().cursor(), 1);
+    }
+
+    #[test]
+    fn finds_and_their_repeats_replay_the_recording() {
+        replay_case(&motions_fixture(), "find");
+    }
+
+    #[test]
+    fn visual_motions_extend_from_the_anchor_as_recorded() {
+        replay_case(&motions_fixture(), "visual");
+    }
+
+    #[test]
+    fn visual_offsets_and_ranges_include_the_undrawn_line_ends() {
+        // The inverse runs alone cannot distinguish $ from the last character, or
+        // horizontal motion in VISUAL LINE. Offsets follow qt and En in chunk-d3cxpte3.js.
+        let fixture = motions_fixture();
+        let case = &fixture["expected"]["cases"]["visual"];
+        let mut composer = composer_for(&case["settings"]);
+        let mut at = Instant::now();
+        composer.prefill(case["prefill"].as_str().unwrap(), at);
+        let offsets = [
+            45, 44, 0, 0, 1, 3, 6, 9, 24, 28, 45, 28, 27, 25, 19, 29, 0, 11, 17, 17, 17, 18, 17,
+            18, 17, 28, 17, 28, 28, 28, 28, 28, 28, 45, 28, 29, 25, 27, 25, 28, 27, 27, 28, 27, 0,
+            0, 25, 29, 45, 29, 25, 0, 3, 3, 3,
+        ];
+        let steps = case["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), offsets.len());
+        for (step, offset) in steps.iter().zip(offsets) {
+            let label = step["after"].as_str().unwrap();
+            at = play(&mut composer, step, at) + Duration::from_millis(1500);
+            assert_eq!(composer.draft().cursor(), offset, "{label}");
+            let range = match step["mode"].as_str().unwrap() {
+                "VISUAL LINE" => Some((
+                    0,
+                    match offset {
+                        0..=24 => 24,
+                        25..=28 => 28,
+                        _ => 45,
+                    },
+                )),
+                "VISUAL" => {
+                    let anchor = if label.starts_with("v2") { 27 } else { 0 };
+                    Some((anchor, (offset + 1).min(45)))
+                }
+                _ => None,
+            };
+            assert_eq!(composer.vim_selection(), range, "{label}");
+        }
+    }
+
+    #[test]
+    fn a_miss_replaces_the_last_find_but_cancelling_and_reversing_do_not() {
+        let fixture = motions_fixture();
+        let case = &fixture["expected"]["cases"]["find"];
+        let mut composer = composer_for(&case["settings"]);
+        let mut at = Instant::now();
+        composer.prefill(case["prefill"].as_str().unwrap(), at);
+        let mut last = None;
+        for step in case["steps"].as_array().unwrap() {
+            let label = step["after"].as_str().unwrap();
+            at = play(&mut composer, step, at) + Duration::from_millis(1500);
+            match label {
+                "f(" | "2f(" | "9f(" | "j-f(" => last = Some(('f', vec!['('])),
+                "F(" | "j-F(" => last = Some(('F', vec!['('])),
+                "t)" => last = Some(('t', vec![')'])),
+                "T(" => last = Some(('T', vec!['('])),
+                "fZ" => last = Some(('f', vec!['Z'])),
+                "f-space" => last = Some(('f', vec![' '])),
+                _ => {}
+            }
+            assert_eq!(composer.vim.as_ref().unwrap().last_find, last, "{label}");
+        }
+    }
+
+    #[test]
+    fn tabs_and_combining_marks_replay_the_recording() {
+        replay_case(&motions_fixture(), "tab");
+    }
+
+    #[test]
+    fn k_and_j_at_the_draft_edges_recall_the_history() {
+        replay_case(&motions_fixture(), "history");
+    }
+
+    #[test]
+    fn visual_line_motions_and_cancelled_commands_replay_the_recording() {
+        replay_case(&motions_fixture(), "vline");
+    }
+
+    #[test]
+    fn counted_visual_motions_and_cancelled_commands_replay_the_recording() {
+        replay_case(&motions_fixture(), "vcount");
+    }
+
+    #[test]
+    fn counted_normal_motions_and_cancelled_commands_replay_the_recording() {
+        replay_case(&motions_fixture(), "ncount");
+    }
+
+    #[test]
+    fn counts_stop_at_ten_thousand() {
+        let mut composer = composer_for(&serde_json::json!({"editorMode": "vim"}));
+        let at = Instant::now();
+        composer.prefill(&"a".repeat(12_000), at);
+        for key in [Key::Esc, Key::Char('0')] {
+            press(&mut composer, key, at);
+        }
+        for key in "99999l".chars() {
+            press(&mut composer, Key::Char(key), at);
+        }
+        assert_eq!(composer.draft().cursor(), 10_000);
+        // A count before % does nothing; one with no bracket on the line does nothing either.
+        for key in "3%%".chars() {
+            press(&mut composer, Key::Char(key), at);
+        }
+        assert_eq!(composer.draft().cursor(), 10_000);
+    }
+
+    #[test]
+    fn esc_ends_a_waiting_command_and_keeps_the_mode() {
+        let mut composer = composer_for(&serde_json::json!({"editorMode": "vim"}));
+        let at = Instant::now();
+        composer.prefill("abc abc\nxyz", at);
+        for key in [Key::Esc, Key::Char('g'), Key::Char('g'), Key::Char('v')] {
+            press(&mut composer, key, at);
+        }
+        for key in [Key::Char('2'), Key::Esc, Key::Char('w')] {
+            press(&mut composer, key, at);
+        }
+        assert_eq!(composer.vim_mode(), Some("VISUAL"));
+        assert_eq!(composer.draft().cursor(), 4);
+        for key in [Key::Char('f'), Key::Esc, Key::Char('a')] {
+            press(&mut composer, key, at);
+        }
+        // a then waits for a text object (ticket 46): the cursor stays.
+        assert_eq!(composer.draft().cursor(), 4);
+        press(&mut composer, Key::Esc, at);
+        assert_eq!(composer.vim_mode(), Some("NORMAL"));
+        // A find's grapheme can be v: v does not start a visual mode then.
+        for key in [Key::Char('0'), Key::Char('f'), Key::Char('v')] {
+            press(&mut composer, key, at);
+        }
+        assert_eq!(composer.vim_mode(), Some("NORMAL"));
+        assert_eq!(composer.draft().cursor(), 0);
     }
 }

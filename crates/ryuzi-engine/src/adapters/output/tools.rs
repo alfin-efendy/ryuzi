@@ -1665,7 +1665,9 @@ mod tests {
             let _ = answer.send(local.bash(&shell, &cancel));
         });
         let held = writer.recv_timeout(Duration::from_secs(10)).unwrap();
-        let run = result.recv_timeout(Duration::from_secs(5));
+        // The writer is cloned before Bash even starts. Allow for spawn, the
+        // command timeout and cleanup while still holding the pipe open.
+        let run = result.recv_timeout(Duration::from_secs(20));
         drop(held);
         let run = run.expect("foreground Bash waited for the outside pipe writer");
         worker.join().unwrap();

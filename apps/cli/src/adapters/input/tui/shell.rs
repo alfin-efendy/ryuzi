@@ -64,6 +64,8 @@ pub(super) const WAIT_FOR_OPERATION: &str = "Wait for the current operation to f
 pub(super) struct Shell<'a> {
     /// Only the first composer frame of the launch posts the startup notice.
     pub(super) first_composer: bool,
+    /// Cell counts from the classic announcement through the composer, until the first Turn.
+    pub(super) announcement_layout: Option<(usize, Vec<usize>)>,
     pub(super) session_data: Option<PathBuf>,
     pub(super) plugin_failures: Arc<[crate::domain::plugin::Failure]>,
     pub(super) plugin_hooks: Vec<settings::hooks::Hook>,
@@ -176,6 +178,7 @@ pub(super) struct Shown {
     panel_cursor: Option<(usize, usize)>,
     panel_inverse: Option<(usize, usize, usize)>,
     detailed: bool,
+    show_all: bool,
     scroll: usize,
     group: Option<Vec<String>>,
     colours: theme::Colours,
@@ -219,7 +222,8 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
-        let Some(mut input) = self.bind(input, now) else {
+        let read = self.composer.key_read.take().unwrap_or(now);
+        let Some(mut input) = self.bind(input, read, now) else {
             return Vec::new();
         };
         if self.composer.searching() && self.export.is_none() && !self.conversation.modal() {
@@ -229,7 +233,7 @@ impl Shell<'_> {
         let panel = self.export.is_some() || self.conversation.panel_open();
         if input == Input::Key(Key::CtrlC) {
             if let Some(offer) = self.conversation.fullscreen_offer() {
-                if !offer.interrupt(now) {
+                if !offer.interrupt(read) {
                     return Vec::new();
                 }
                 input = Input::Key(Key::Esc);
@@ -238,7 +242,7 @@ impl Shell<'_> {
         if input == Input::Key(Key::CtrlC) && !self.conversation.background_exit_open() {
             let modal = panel || self.conversation.detailed();
             let switching = self.conversation.switch_interrupt(now);
-            if self.composer.interrupt(now, modal && !switching) {
+            if self.composer.interrupt(read, modal && !switching) {
                 if switching {
                     input = Input::Key(Key::Esc);
                 } else if self.conversation.ask_background_exit() {
@@ -329,6 +333,7 @@ impl Shell<'_> {
             Input::Key(key)
                 if self.conversation.key(
                     key,
+                    read,
                     (width, height),
                     &mut self.transcript,
                     &mut self.queue,
@@ -389,17 +394,13 @@ impl Shell<'_> {
             Input::Key(Key::Esc | Key::SendNow) if self.conversation.stopping() => {
                 return Vec::new()
             }
+            // Submit the draft through the composer before replacing the running Turn.
+            Input::Key(Key::SendNow) if !self.composer.draft().is_empty() => {}
             Input::Key(key @ (Key::Esc | Key::SendNow))
                 if self.conversation.turn_running()
                     && matches!(self.queue.front(), Some(Effect::Submit(_))) =>
             {
-                self.begin_submission();
-                self.conversation.send_now(
-                    &mut self.queue,
-                    key == Key::Esc,
-                    now,
-                    &mut self.transcript,
-                );
+                self.send_waiting(key == Key::Esc, now);
                 return Vec::new();
             }
             Input::Key(Key::SendNow) => return Vec::new(),
@@ -420,11 +421,15 @@ impl Shell<'_> {
             _ => {}
         }
         let mut effects = Vec::new();
+        let send_now = input == Input::Key(Key::SendNow);
+        if send_now {
+            input = Input::Key(Key::Enter);
+        }
         let ctrl_c = input == Input::Key(Key::CtrlC);
         self.composer.has_session_store = self.session_data.is_some();
         for effect in self
             .composer
-            .handle(input, now, view::text_width(width), height)
+            .handle_read(input, read, now, view::text_width(width), height)
         {
             // Queued commands separate batches by their position. Remember
             // that position for commands which run immediately as well.
@@ -532,8 +537,20 @@ impl Shell<'_> {
                 effect => effects.push(effect),
             }
         }
+        if send_now
+            && self.conversation.turn_running()
+            && matches!(self.queue.front(), Some(Effect::Submit(_)))
+        {
+            self.send_waiting(false, now);
+        }
         self.drain_queue(now);
         effects
+    }
+
+    fn send_waiting(&mut self, interrupted: bool, now: Instant) {
+        self.begin_submission();
+        self.conversation
+            .send_now(&mut self.queue, interrupted, now, &mut self.transcript);
     }
 
     /// The contexts whose bindings a key is read against: Global always; Chat, with
@@ -566,9 +583,7 @@ impl Shell<'_> {
     /// handlers get, if any. A key whose action has no effect here goes on to its own handler, as
     /// in the reference (chunk-b91r404j.js); a key that starts, ends or completes a chord goes no
     /// further (fixtures/terminal/key-chords-120x40.json). A paste ends a waiting chord.
-    fn bind(&mut self, input: Input, now: Instant) -> Option<Input> {
-        // A chord's window is measured between the console's reads of its keys.
-        let read = self.composer.key_read.take().unwrap_or(now);
+    fn bind(&mut self, input: Input, read: Instant, now: Instant) -> Option<Input> {
         let Input::Key(key) = input else {
             self.composer.cancel_chord();
             return Some(input);
@@ -577,7 +592,7 @@ impl Shell<'_> {
             return Some(input);
         };
         // A key with no key of its own reaches no handler.
-        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key.handler()));
+        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key.unbound()));
         let focused = self.focused_contexts();
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
@@ -585,17 +600,26 @@ impl Shell<'_> {
         match self.composer.bind(&focused, decoded, read) {
             Resolved::Started | Resolved::Cancelled => None,
             Resolved::Unbound => pass(key),
-            Resolved::Action { action, chord } => match self.run_action(action, key, chord, now) {
-                Ran::Done => None,
-                Ran::Key(bound) => pass(bound),
-                Ran::Nothing if chord => None,
-                Ran::Nothing => pass(key),
-            },
+            Resolved::Action { action, chord } => {
+                match self.run_action(action, key, chord, read, now) {
+                    Ran::Done => None,
+                    Ran::Key(bound) => pass(bound),
+                    Ran::Nothing if chord => None,
+                    Ran::Nothing => pass(key),
+                }
+            }
         }
     }
 
     /// The effect of `action`, bound to `key`: the handler of the key it is run as, or its own.
-    fn run_action(&mut self, action: &str, key: Key, chord: bool, now: Instant) -> Ran {
+    fn run_action(
+        &mut self,
+        action: &str,
+        key: Key,
+        chord: bool,
+        read: Instant,
+        now: Instant,
+    ) -> Ran {
         Ran::Key(match action {
             // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
             // with a draft waiting, the Turn keeps its prompt and shows its interruption row
@@ -605,7 +629,7 @@ impl Shell<'_> {
                 if self.conversation.turn_running()
                     && self.export.is_none()
                     && !self.conversation.modal()
-                    && !self.composer.exit_armed(now) =>
+                    && !self.composer.exit_armed(read) =>
             {
                 Key::Esc
             }
@@ -615,6 +639,10 @@ impl Shell<'_> {
             // Ctrl+C leaves the detailed transcript as it did (it arms the exit); Esc and q leave
             // it with the draft kept. The reference's cancel keys are inactive on its transcript
             // screen (chunk-7efwbsvy.js), so a running Turn runs on.
+            "transcript:toggleShowAll" if self.composer.classic => {
+                self.conversation.show_all = !self.conversation.show_all;
+                return Ran::Done;
+            }
             "transcript:exit" if key == Key::CtrlC => Key::CtrlC,
             "transcript:exit" => {
                 self.conversation.leave_detailed();
@@ -622,11 +650,11 @@ impl Shell<'_> {
             }
             "chat:cancel" => Key::Esc,
             "autocomplete:dismiss" => {
-                self.composer.dismiss_list(now);
+                self.composer.dismiss_list(read, now);
                 return Ran::Done;
             }
             "chat:cycleMode" => Key::BackTab,
-            "chat:submit" => Key::Enter,
+            "chat:submit" | "chat:queueSubmit" => Key::Enter,
             // With text to submit, keep Ctrl+Enter's existing draft handler.
             "chat:sendNow" if !chord && !self.composer.draft().is_empty() => Key::Enter,
             "chat:sendNow" => Key::SendNow,
@@ -692,7 +720,8 @@ impl Shell<'_> {
                         now,
                         std::time::Duration::from_secs(2),
                     );
-                } else if !self.conversation.busy() && self.composer.confirm_kill_agents(now) {
+                } else if !self.conversation.busy() && self.composer.confirm_kill_agents(read, now)
+                {
                     self.conversation.stop_agents(&mut self.transcript);
                 }
                 return Ran::Done;
@@ -726,12 +755,10 @@ impl Shell<'_> {
 
     pub(super) fn drain_queue(&mut self, now: Instant) {
         while self.can_drain() {
-            if let Some(Effect::Submit(prompt)) = self.queue.front() {
-                let prompt = prompt.clone();
+            if matches!(self.queue.front(), Some(Effect::Submit(_))) {
                 self.begin_submission();
-                self.conversation.submit(prompt, now, &mut self.transcript);
                 self.conversation
-                    .accept_waiting(&mut self.queue, 1, false, &mut self.transcript);
+                    .submit_waiting(&mut self.queue, now, &mut self.transcript);
                 break;
             }
             let Some(effect) = self.queue.pop_front() else {
@@ -1569,7 +1596,10 @@ impl Shell<'_> {
         // Shell::run starts only after the Workspace trust dialog has been accepted.
         self.status_line = terminal_settings.status_line.map(StatusLine::new);
         self.conversation.title_from_rename = terminal_settings.title_from_rename;
-        self.status = Some(terminal::Status::start(terminal_settings.progress_bar)?);
+        self.status = Some(terminal::Status::start(
+            terminal_settings.progress_bar,
+            &self.workspace,
+        )?);
         loop {
             let rewinding = self.conversation.rewind_open();
             let input = if let Some(prompt) = initial_prompt.take() {
@@ -1718,7 +1748,14 @@ impl Shell<'_> {
                     model.as_deref(),
                     self.info.as_deref(),
                     startup.as_deref(),
+                    self.conversation.announcement.as_deref(),
                 );
+                self.announcement_layout = self
+                    .conversation
+                    .announcement
+                    .as_ref()
+                    .filter(|_| self.transcript.is_empty())
+                    .map(|_| (width, Vec::new()));
                 for row in header {
                     text.push_str(&row);
                     text.push_str("\r\n");
@@ -1964,7 +2001,7 @@ impl Shell<'_> {
                         Err(why) => why,
                     };
                     rows.extend(
-                        Entry::Reply(conversation::web_permission_text(text, true).into_owned())
+                        Entry::reply(conversation::web_permission_text(text, true).into_owned())
                             .rows(width),
                     );
                 } else {
@@ -2016,6 +2053,7 @@ impl Shell<'_> {
             panel_cursor,
             panel_inverse,
             detailed: self.conversation.detailed(),
+            show_all: self.conversation.show_all,
             group,
             colours: self.conversation.colours(),
             bar: self.conversation.session_color.clone(),
@@ -2045,6 +2083,7 @@ impl Shell<'_> {
             model: shown.model.clone(),
             info: self.info.clone(),
             startup: shown.startup.clone(),
+            announcement: self.conversation.announcement.clone(),
             spinner: shown.spinner.clone(),
             tip: shown.tip.clone(),
             panel: shown.panel.clone(),
@@ -2052,6 +2091,8 @@ impl Shell<'_> {
             panel_cursor: shown.panel_cursor,
             panel_inverse: shown.panel_inverse,
             detailed: shown.detailed,
+            show_all: shown.show_all,
+            verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose,
             scroll: shown.scroll,
             group: shown.group.clone(),
             colours: shown.colours,
@@ -2191,18 +2232,64 @@ impl Shell<'_> {
             }
             Screen::Classic(drawn) => {
                 // New transcript entries are printed above the frame, a blank row after each.
-                let printed: Vec<String> = self.transcript[drawing.printed..]
-                    .iter()
-                    .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
-                    .flat_map(|entry| {
-                        let mut rows = entry.rows(width);
-                        rows.push(String::new());
-                        rows
-                    })
-                    .collect();
+                let was_detailed = drawing.shown.as_ref().is_some_and(|last| last.detailed);
+                let switching = was_detailed != frame.detailed;
+                let mut printed = if switching {
+                    view::classic_header(
+                        width,
+                        frame.workspace,
+                        frame.message,
+                        frame.model.as_deref(),
+                        frame.info.as_deref(),
+                        frame.startup.as_deref(),
+                        frame.announcement.as_deref(),
+                    )
+                } else {
+                    Vec::new()
+                };
+                let entries = match (was_detailed, frame.detailed) {
+                    (false, true) => &self.transcript[..drawing.printed],
+                    (true, true) => &[][..],
+                    (true, false) => &self.transcript[..],
+                    (false, false) => &self.transcript[drawing.printed..],
+                };
+                printed.extend(
+                    entries
+                        .iter()
+                        .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
+                        .flat_map(|entry| {
+                            let mut rows = entry.transcript_rows(width, frame.verbose, true);
+                            rows.push(String::new());
+                            rows
+                        }),
+                );
+                // The detailed frame replaces even the rows already printed above the draft.
+                if frame.detailed {
+                    *drawn = (*drawn + printed.len()).min(height.saturating_sub(1));
+                    printed.clear();
+                }
                 let rendering = Instant::now();
                 let rows = view::classic_frame(width, height, &frame);
                 rendered = rendering.elapsed();
+                let mut layout = None;
+                if let Some((previous, cells)) = &self.announcement_layout {
+                    let mut notice = view::announcement_rows(frame.announcement.as_deref(), width);
+                    notice.push(String::new());
+                    if *previous != width && !cells.is_empty() {
+                        // Conhost reflows the old rows before we can repaint. Include the
+                        // announcement in this rewrite, above the composer's new frame.
+                        *drawn = cells.iter().map(|n| n.div_ceil(width.max(1)).max(1)).sum();
+                        printed.splice(..0, notice.iter().cloned());
+                    }
+                    if self.transcript.is_empty() {
+                        let cells = notice
+                            .iter()
+                            .chain(&rows)
+                            .map(|row| wrap::cells(row.trim_end()))
+                            .collect();
+                        layout = Some((width, cells));
+                    }
+                }
                 rewrite_inline(drawn, &printed, &rows)?;
                 // Classic has no second layout pass, but the console may
                 // have resized while the inline rows were being written.
@@ -2212,6 +2299,7 @@ impl Shell<'_> {
                         plan.rendered(0, painted.0, painted.1);
                     }
                 }
+                self.announcement_layout = layout;
                 drawing.printed = self.transcript.len();
             }
         }
