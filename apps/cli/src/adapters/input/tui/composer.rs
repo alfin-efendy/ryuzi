@@ -8,6 +8,7 @@
 //! mention-keys-120x40.json and agent-mentions-120x40.json). Submitting a draft that is not a
 //! command, and the commands Ryuzi does not run yet, wait for M2 (ADR 0007).
 
+mod cleaning;
 mod completion;
 mod editor_helpers;
 mod emoji;

@@ -38,6 +38,7 @@ mod permissions;
 mod plan;
 mod plugin_panel;
 mod powerup;
+mod prompt_cleaning;
 mod question;
 mod resume;
 mod rewind;

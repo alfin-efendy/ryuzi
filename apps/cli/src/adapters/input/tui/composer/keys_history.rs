@@ -265,7 +265,7 @@ impl Composer {
                 self.esc = Some(now);
                 self.restart_effort(now);
             }
-            Key::Enter => return self.enter(),
+            Key::Enter => return self.enter(now),
             Key::Newline => draft.insert("\n"),
             Key::CtrlG => return vec![Effect::EditDraft],
             Key::Char(c) => draft.insert(c.encode_utf8(&mut [0; 4])),
@@ -305,7 +305,7 @@ impl Composer {
             Key::Meta('f') => draft.word_right(),
             Key::Meta('d') => draft.delete_word_after(),
             Key::MetaBackspace => draft.delete_word_before(),
-            Key::MetaEnter if draft.before_cursor() == Some('\\') => return self.enter(),
+            Key::MetaEnter if draft.before_cursor() == Some('\\') => return self.enter(now),
             Key::MetaEnter => draft.insert("\n"),
             // meta-p opens the model picker, which waits for the Active Model (ADR 0018). The
             // shell takes Shift+Tab before the composer, for the mode cycle.

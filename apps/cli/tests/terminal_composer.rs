@@ -2418,11 +2418,8 @@ fn vim_operators_back_follow_the_recording() {
 /// fixtures/terminal/hidden-characters-120x40.json: a paste of a zero-width space, a no-break
 /// space and a tab between letters, sent, answered after a `cat` of the same text, with
 /// RYUZI_SHOW_HIDDEN_CHARACTERS unset, 1 and 0. The draft draws no marker in any case; the
-/// reply reveals the zero-width space as an inverse `<U+200B>` only with 1.
-///
-/// Left out, because they follow only from the comparator's cleaning of the prompt on Enter (a
-/// ticket of its own, not R54): the notice row of the `key-send` snapshot, the U+200B missing
-/// from the request, and the echo of the prompt where it differs only by the kept U+200B.
+/// reply reveals the zero-width space as an inverse `<U+200B>` only with 1. Enter removes the
+/// U+200B from the prompt (R78): the `key-send` notice row, the echo and the request show it.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn hidden_characters_follow_the_variable_as_recorded() {
@@ -2496,7 +2493,12 @@ fn hidden_characters_follow_the_variable_as_recorded() {
             "{context}: draft cursor"
         );
         assert_cursor(ready, &draft["cursor"], &context);
-        // The key-send snapshot's notice row comes from the cleaning on Enter: not compared.
+        // Enter removed the U+200B from the prompt and says so on the notice row (R78).
+        assert_eq!(
+            row(capture.screen("send"), 35),
+            recorded["key-send"]["rows"]["35"].str(),
+            "{context}: notice row"
+        );
 
         let shown = capture.screen("reply");
         let answered = &recorded["reply"];
@@ -2518,13 +2520,9 @@ fn hidden_characters_follow_the_variable_as_recorded() {
             "{context}: reply row {}",
             moved(14)
         );
-        // The echo of the prompt: the comparator's draft lost its U+200B on Enter, so a row that
-        // differs only by the kept character, drawn or revealed, is the cleaning's difference.
-        let echo = row(shown, moved(10))
-            .replace("<U+200B>", "")
-            .replace('\u{200b}', "");
+        // The echo of the prompt, which lost its U+200B on Enter.
         assert_eq!(
-            echo,
+            row(shown, moved(10)),
             answered["rows"]["10"].str(),
             "{context}: echo row {}",
             moved(10)
@@ -2553,17 +2551,12 @@ fn hidden_characters_follow_the_variable_as_recorded() {
         assert_eq!(inverse_runs(shown), runs, "{context}: inverse cells");
         assert_cursor(shown, &answered["cursor"], &context);
 
-        // The request: no marker text, the no-break space and the tab's four spaces as recorded.
-        // The comparator's request also lacks the U+200B, removed by its cleaning on Enter; that
-        // difference is not compared here.
+        // The request: no marker text, no U+200B, the no-break space and the tab's four spaces
+        // as recorded.
         let prompts = sent_prompts(&mock);
         let sent = prompts.first().expect("a request");
         assert!(!sent.contains("<U+"), "{context}: request {sent:?}");
-        assert_eq!(
-            sent.replace('\u{200b}', ""),
-            recorded["request"].str(),
-            "{context}: request"
-        );
+        assert_eq!(sent, recorded["request"].str(), "{context}: request");
         assert_eq!(capture.exit_code(), 0, "{context}: exit");
     }
 }
@@ -2577,4 +2570,248 @@ fn assert_cursor(screen: &Json, recorded: &Json, context: &str) {
         recorded["visible"].bool(),
         "{context}: cursor visible"
     );
+}
+
+/// The pre-Enter snapshots of prompt-cleaning-120x40.json whose draft row shows how a character
+/// is drawn, not what Enter removes: the display of a draft's hidden characters is R54's, so
+/// their draft row and drawn cursor are not compared here (bidi: U+202E drawn as U+FFFD; inline:
+/// U+2028 drawn as itself; multi, scripts and joiners: soft hyphen, tags, joiners and selectors
+/// drawn in no cell). After scripts' and joiners' Enter the emptied draft row keeps stale cells
+/// of those drafts' combining marks, selectors and joiners: a plain draft of the scripts text,
+/// never cleaned, leaves them too after Ctrl+C or Enter, so those rows are the renderer's (R54),
+/// not the cleaning's.
+const CLEANING_DISPLAY_ONLY: [&str; 7] = [
+    "bidi-ready",
+    "inline-ready",
+    "multi-ready",
+    "scripts-ready",
+    "scripts-enter",
+    "joiners-ready",
+    "joiners-enter",
+];
+
+/// The cases of prompt-cleaning-120x40.json whose transcript rows show how kept joiners,
+/// selectors and right-to-left text are drawn (R54), not what Enter removes: their echo rows are
+/// not compared, their notice rows and requests are.
+const CLEANING_DISPLAY_ONLY_CASES: [&str; 1] = ["scripts"];
+
+/// Replays one case of prompt-cleaning-120x40.json: the recorded actions, then a wait for the
+/// reply or the notice its snapshot shows when that is new, under the snapshot's label.
+fn replay_cleaning(fixture: &Json, case: &str) -> (Capture, Vec<String>) {
+    let recorded = &fixture["cases"][case];
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let dir = probe.dir("mock");
+    let mut queue = Vec::new();
+    let steps_of = fixture["steps"][case].array();
+    let replies = steps_of.last().unwrap()["replies"].strings();
+    for (at, reply) in replies.iter().enumerate() {
+        let path = dir.join(format!("reply-{at}.sse"));
+        let script = common::mock::text_script(&format!("msg_clean_{at}"), reply);
+        fs::write(&path, script).unwrap();
+        queue.push(path.display().to_string());
+    }
+    let args: Vec<&str> = queue
+        .iter()
+        .flat_map(|path| ["--queue-events", path.as_str()])
+        .collect();
+    let mock = MockProvider::start_with(&dir, &args);
+    let mut steps = vec![composer()];
+    let mut actions: Vec<&Json> = Vec::new();
+    let mut previous: Option<&Json> = None;
+    for step in steps_of {
+        let Some(label) = step.get("snapshot").map(Json::str) else {
+            actions.push(step);
+            continue;
+        };
+        assert!(!actions.is_empty(), "an action before each snapshot");
+        let shown = &recorded[label];
+        let new_row = |test: &dyn Fn(&str) -> bool| {
+            let Json::Object(rows) = &shown["rows"] else {
+                panic!("rows")
+            };
+            rows.iter()
+                .map(|(_, text)| text.str())
+                .find(|text| {
+                    test(text)
+                        && previous.is_none_or(|before| {
+                            let Json::Object(old) = &before["rows"] else {
+                                panic!("rows")
+                            };
+                            !old.iter().any(|(_, row)| row.str() == *text)
+                        })
+                })
+                .map(|text| text.trim().to_owned())
+        };
+        let wait = new_row(&|text| text.starts_with("\u{25cf} R-"))
+            .or_else(|| new_row(&|text| text.contains("invisible character")));
+        let act = match wait {
+            Some(_) => format!("{label}-act"),
+            None => label.to_owned(),
+        };
+        // Each action but the last is named after its place before the snapshot.
+        let last = actions.len() - 1;
+        for (at, action) in actions.drain(..).enumerate() {
+            let named = match at == last {
+                true => act.clone(),
+                false => format!("{label}-before-{at}"),
+            };
+            if let Some(pasted) = action.get("paste") {
+                steps.push(paste(&named, pasted.str()));
+            } else if let Some(typed) = action.get("type") {
+                steps.push(text(&named, typed.str()));
+            } else {
+                let names = action["keys"].strings();
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                steps.push(keys(&named, &names));
+            }
+        }
+        if let Some(wait) = wait {
+            steps.push(wait_for(label, &wait));
+        }
+        previous = Some(shown);
+    }
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let env = vec![
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ("ANTHROPIC_SMALL_FAST_MODEL", "claude-haiku-5-5".into()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &env);
+    let prompts = sent_prompts(&mock)
+        .into_iter()
+        .map(|prompt| mask_paste_ids(&prompt))
+        .collect();
+    (capture, prompts)
+}
+
+/// `text` with the four hex digits of each `<pasted_content id>` written as `<id>`, as the
+/// recording masks them.
+fn mask_paste_ids(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("id=\"") {
+        out.push_str(&rest[..at + 4]);
+        rest = &rest[at + 4..];
+        if rest.len() > 4 && rest.as_bytes()[4] == b'"' {
+            out.push_str("<id>");
+            rest = &rest[4..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Compares each snapshot of a replayed case of prompt-cleaning-120x40.json: the transcript rows
+/// 5 to 34 (recorded rows as they are, the others blank, the masked completion row left out),
+/// the notice row 35 where the recording shows the notice or a list there, no notice where none
+/// was posted yet, and the draft row 37 with its drawn cursor; then the requests.
+fn assert_cleaning_case(fixture: &Json, case: &str) {
+    let recorded = &fixture["cases"][case];
+    let (capture, prompts) = replay_cleaning(fixture, case);
+    let mut noticed = false;
+    for step in fixture["steps"][case].array() {
+        let Some(label) = step.get("snapshot").map(Json::str) else {
+            continue;
+        };
+        let context = format!("{case}, {label}");
+        let screen = capture.screen(label);
+        let shown = &recorded[label];
+        let recorded_row = |at: usize| {
+            shown["rows"]
+                .get(&at.to_string())
+                .map_or(String::new(), |row| row.str().to_owned())
+        };
+        for at in 5..35 {
+            let expected = recorded_row(at);
+            if CLEANING_DISPLAY_ONLY_CASES.contains(&case)
+                || expected.starts_with("\u{273b} {pastVerb}")
+            {
+                continue;
+            }
+            assert_eq!(row(screen, at), expected, "{context}: row {at}");
+        }
+        let notice = recorded_row(35);
+        if notice.contains("invisible character") {
+            noticed = true;
+            assert_eq!(row(screen, 35), notice, "{context}: notice row");
+        } else if !notice.is_empty() && !notice.contains('\u{25d0}') {
+            assert_eq!(row(screen, 35), notice, "{context}: row 35");
+        } else if !noticed {
+            assert!(
+                !row(screen, 35).contains("invisible"),
+                "{context}: no notice: {:?}",
+                row(screen, 35)
+            );
+        }
+        if CLEANING_DISPLAY_ONLY.contains(&label) {
+            continue;
+        }
+        // The space after the prompt is drawn as a no-break space or not, as the comparator
+        // happened to write the row; both shells' rows are compared with a plain space.
+        let plain = |row: String| row.replace('\u{a0}', " ").trim_end().to_owned();
+        assert_eq!(
+            plain(row(screen, 37)),
+            plain(recorded_row(37)),
+            "{context}: draft row"
+        );
+        let drawn = |runs: Vec<(usize, usize, usize)>| -> Vec<(usize, usize, usize)> {
+            runs.into_iter().filter(|run| run.0 == 37).collect()
+        };
+        let runs: Vec<(usize, usize, usize)> = shown["inverse"]
+            .array()
+            .iter()
+            .map(|run| {
+                (
+                    run[0].integer() as usize,
+                    run[1].integer() as usize,
+                    run[2].integer() as usize,
+                )
+            })
+            .collect();
+        assert_eq!(
+            drawn(inverse_runs(screen)),
+            drawn(runs),
+            "{context}: drawn cursor"
+        );
+    }
+    assert_eq!(
+        prompts,
+        recorded["requests"].strings(),
+        "{case}: the requests"
+    );
+    assert_eq!(capture.exit_code(), 0, "{case}: exit");
+}
+
+/// fixtures/terminal/prompt-cleaning-120x40.json, plain, scripts, inline and paste: a clean
+/// prompt is sent with no notice; a cleaned one is sent on the same Enter without its invisible
+/// characters, kept where their script needs them, and the notice counts them.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_cleaning_sends_the_cleaned_prompt_as_recorded() {
+    let fixture = common::fixture("terminal/prompt-cleaning-120x40.json");
+    for case in ["plain", "scripts", "inline", "paste"] {
+        assert_cleaning_case(&fixture, case);
+    }
+}
+
+/// fixtures/terminal/prompt-cleaning-120x40.json, bidi, slash, bang, quit, paste-bidi and
+/// paste-count: the cleaned draft is held with the review notice, the cursor at its end and a
+/// changed paste placeholder, and is sent or run on the next Enter as it then reads.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_cleaning_holds_the_draft_for_review_as_recorded() {
+    let fixture = common::fixture("terminal/prompt-cleaning-120x40.json");
+    for case in ["bidi", "slash", "bang", "quit", "paste-bidi", "paste-count"] {
+        assert_cleaning_case(&fixture, case);
+    }
+}
+
+/// fixtures/terminal/prompt-cleaning-120x40.json, empty: nothing is sent.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_cleaning_sends_nothing_when_nothing_is_left() {
+    let fixture = common::fixture("terminal/prompt-cleaning-120x40.json");
+    assert_cleaning_case(&fixture, "empty");
 }
