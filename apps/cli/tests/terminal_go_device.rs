@@ -382,7 +382,15 @@ fn go_logout_bare_and_panel_remove_the_session_grant_without_fallback() {
             let task =
                 scope.spawn(|| probe.launch_with(&[], &workspace, (120, 40), &steps, &extra));
             let paths = console(&listener, &task);
-            assert_eq!(paths, ["/console/api/v2/config", "/inference/go/v1/models"]);
+            // Reload checks the workspace subscription before config. Logout stays offline.
+            assert_eq!(
+                paths,
+                [
+                    "/zen/go/v1/usage",
+                    "/console/api/v2/config",
+                    "/inference/go/v1/models"
+                ]
+            );
             task.join().unwrap()
         });
         assert_eq!(capture.exit_code(), 0);

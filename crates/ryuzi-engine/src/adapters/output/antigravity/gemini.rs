@@ -8,7 +8,7 @@ use crate::adapters::output::{
 };
 use crate::application::chat::{Credential, Delta, Request};
 use crate::domain::{
-    action::{Content, ToolResult},
+    action::{Content, Image, ToolResult},
     session::Message,
     turn::{reminder, Event, Reply, TurnError},
 };
@@ -161,19 +161,31 @@ fn contents(
                 }
             }
             Message::UserBlocks(blocks) => {
+                let mut parts = Vec::new();
                 for block in blocks {
                     match block {
                         Content::Text(text) => {
                             flush_media(&mut contents, &mut media);
-                            contents.push(user(text));
+                            if parts.is_empty() {
+                                contents.push(user(text));
+                            } else {
+                                // The composer appends source labels after the pasted images.
+                                parts.push(text_part(text));
+                            }
+                        }
+                        Content::Image(image) => {
+                            flush_media(&mut contents, &mut media);
+                            parts.push(image_part(image));
                         }
                         Content::ToolResult(result) => {
+                            flush_user_parts(&mut contents, &mut parts);
                             let part = functions.response(result, &mut media)?;
                             push_result(&mut contents, part);
                         }
                         _ => {}
                     }
                 }
+                flush_user_parts(&mut contents, &mut parts);
             }
         }
     }
@@ -225,7 +237,7 @@ impl<'a> Functions<'a> {
                     }
                     parts.push(part);
                 }
-                Content::ToolResult(_) => {}
+                Content::ToolResult(_) | Content::Image(_) => {}
             }
         }
         parts
@@ -240,7 +252,7 @@ impl<'a> Functions<'a> {
             response["id"] = json!(result.tool_use_id);
         }
         if let Some(image) = &result.image {
-            let part = json!({"inlineData":{"mimeType":image.media_type,"data":image.data}});
+            let part = image_part(image);
             if LEGACY_TOOL_MEDIA.is_match(self.model) {
                 media.push(part);
             } else {
@@ -248,6 +260,16 @@ impl<'a> Functions<'a> {
             }
         }
         Ok(json!({"functionResponse":response}))
+    }
+}
+
+fn image_part(image: &Image) -> Value {
+    json!({"inlineData":{"mimeType":image.media_type,"data":image.data}})
+}
+
+fn flush_user_parts(contents: &mut Vec<Value>, parts: &mut Vec<Value>) {
+    if !parts.is_empty() {
+        contents.push(json!({"role":"user","parts":std::mem::take(parts)}));
     }
 }
 

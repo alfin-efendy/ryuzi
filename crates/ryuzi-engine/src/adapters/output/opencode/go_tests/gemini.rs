@@ -492,3 +492,38 @@ data: {"candidates":[{"content":{"parts":[{"text":"","thoughtSignature":"test-ta
         }]})
     );
 }
+
+#[test]
+fn generate_content_sends_pasted_images_only_in_user_parts() {
+    let (go, worker) = provider(google_with_alternative(), vec![sse(GEMINI)]);
+    let image = Content::Image(crate::domain::action::Image {
+        media_type: "image/png".into(),
+        data: "dGVzdA==".into(),
+    });
+    let mut req = request("g");
+    req.messages = vec![
+        Message::AssistantBlocks(vec![Content::Text("prior".into()), image.clone()]),
+        Message::UserBlocks(vec![image, Content::Text("[Image: source: a.png]".into())]),
+        Message::User("Describe".into()),
+    ];
+    go.stream(
+        &req,
+        &key(),
+        &mut |_| {},
+        &mut |_| {},
+        &Interrupt::default(),
+    )
+    .unwrap();
+    let requests = worker.join().unwrap();
+    assert_eq!(
+        requests[1].body["contents"],
+        json!([
+            {"role":"model","parts":[{"text":"prior"}]},
+            {"role":"user","parts":[
+                {"inlineData":{"mimeType":"image/png","data":"dGVzdA=="}},
+                {"text":"[Image: source: a.png]"}
+            ]},
+            {"role":"user","parts":[{"text":"Describe"}]}
+        ])
+    );
+}
