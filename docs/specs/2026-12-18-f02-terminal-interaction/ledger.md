@@ -82,6 +82,8 @@ Case (f) at AS2 on conhost, 120x40. Run `terminal_theme::edit_results_take_their
 
 Ticket 66 drew the syntax foregrounds of enabled context and added code, so every glyph's foreground matches. The remaining differences are foregrounds on spaces, including gutters and padding. The recorded and drawn foregrounds on blanks can depend on preceding frames. For example, in `off` the shorter replay after only the Rust reply has a default foreground at `edit-rs` row 24 column 5, where the full replay and recording have `#999999`. The test reports raw differences and checks every background and attribute, including dim on the ANSI removal. It checks foregrounds on every glyph and on every space with inverse, underline or strikethrough.
 
+Two full replays showed different blank foregrounds in `dark-ansi` and `off`. The table includes every difference seen in either replay. Some ranges matched in one run.
+
 | Variant | Step | Recorded foreground | Drawn foreground | Cells |
 |---|---|---|---|---|
 | dark, custom | edit-rs | default | #66d9ef | `26[11..12)` |
@@ -92,16 +94,16 @@ Ticket 66 drew the syntax foregrounds of enabled context and added code, so ever
 | dark-ansi | edit-rs | 7 | default | `27[113..120)` |
 | dark-ansi | edit-rs | 10 | 7 | `29[9..13)` |
 | dark-ansi | edit-rs | 14 | 7 | `29[27..28)` |
-| dark-ansi | edit-ts | default | 7 | `26[10..16)`, `30[24..120)` |
-| dark-ansi | edit-ts | 7 | default | `27[10..120)` |
+| dark-ansi | edit-ts | default | 7 | `25[24..26)`, `26[10..16)`, `29[113..120)`, `30[24..120)` |
+| dark-ansi | edit-ts | 7 | default | `27[9..120)` |
 | dark-ansi | edit-ts | default | 10 | `29[5..6)` |
 | dark-ansi | edit-py | 7 | default | `26[8..9)`, `27[10..120)` |
 | dark-ansi | edit-py | default | 10 | `29[5..6)` |
 | dark-ansi | edit-py | default | 7 | `30[17..120)` |
-| off | edit-rs | #999999 | default | `26[5..6)` |
+| off | edit-rs | #999999 | default | `24[5..6)`, `26[5..6)` |
 | off | edit-rs | #ffffff | default | `27[31..113)` |
-| off | edit-rs | default | #999999 | `29[5..6)` |
+| off | edit-rs | default | #999999 | `25[7..9)`, `29[5..6)`, `29[9..13)`, `30[10..13)` |
 | off | edit-ts | default | #999999 | `25[5..6)`, `30[24..120)` |
 | off | edit-ts | #999999 | default | `26[5..6)`, `27[10..120)`, `30[5..6)` |
-| off | edit-py | default | #999999 | `25[5..6)`, `30[17..120)` |
+| off | edit-py | default | #999999 | `25[5..6)`, `26[7..13)`, `29[113..120)`, `30[17..120)` |
 | off | edit-py | #999999 | default | `25[9..13)`, `26[5..6)`, `27[10..120)`, `30[5..6)` |
