@@ -3977,7 +3977,15 @@ fn folder_suggestions_from_the_mention_list() {
                 if step["input"].get("afterDraft").is_some() {
                     steps.push(cleared(&format!("{} cleared", step["label"].str()), 24));
                 }
-                steps.push(replayed(step));
+                // The draft can be drawn before the file index supplies the suggestions.
+                if let Some(query) = step["input"].get("text").filter(|s| s.str().contains('@')) {
+                    let label = step["label"].str();
+                    steps.push(text(&format!("{label}-query"), query.str()));
+                    let folder = if index == 0 { "+ alpine\\" } else { "+ src\\" };
+                    steps.push(wait_for(label, folder));
+                } else {
+                    steps.push(replayed(step));
+                }
             }
             steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
             let capture = probe.launch(workspace, size, &steps);
