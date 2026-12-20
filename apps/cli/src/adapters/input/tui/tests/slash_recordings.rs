@@ -127,7 +127,7 @@ fn press(shell: &mut Shell, input: &Value, history: &mut Vec<String>) {
     }
     shell
         .composer
-        .expire(Instant::now() + Duration::from_secs(2));
+        .idle_until(Instant::now() + Duration::from_secs(2));
 }
 
 // Descriptions start at 23. The two rows of /clear fit on one line and

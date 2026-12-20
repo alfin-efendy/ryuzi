@@ -1156,6 +1156,8 @@ pub struct Frame<'a> {
     /// The information notice under the header, after [`INFO`].
     pub info: Option<String>,
     pub startup: Option<String>,
+    /// The company announcement under the header, after [`STARTUP`].
+    pub announcement: Option<String>,
     pub spinner: Option<String>,
     /// The tip row under the spinner row.
     pub tip: Option<String>,
@@ -1569,6 +1571,7 @@ impl Frame<'_> {
         }
         above.extend(info_rows(self.info.as_deref(), width));
         above.extend(startup_rows(self.startup.as_deref(), width));
+        above.extend(announcement_rows(self.announcement.as_deref(), width));
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
@@ -1758,6 +1761,19 @@ fn startup_rows(startup: Option<&str>, width: usize) -> Vec<String> {
         .collect()
 }
 
+/// The company announcement under the header, each row after [`STARTUP`], its text wrapped at
+/// spaces in the screen's width less those two cells and a word wider than that broken
+/// (fixtures/terminal/company-announcements-120x40.json, wrap launches).
+pub(super) fn announcement_rows(announcement: Option<&str>, width: usize) -> Vec<String> {
+    let Some(text) = announcement else {
+        return Vec::new();
+    };
+    wrap::words(text, width.saturating_sub(2))
+        .into_iter()
+        .map(|row| format!("{STARTUP}{row}"))
+        .collect()
+}
+
 /// The information notice under the header, its text wrapped at spaces two cells in, the first
 /// row after [`INFO`]: 'ℹ Started without --add-dir {folder} · use /add-dir to add a directory'
 /// breaks after 'add a' once it passes the screen's width
@@ -1777,7 +1793,8 @@ fn info_rows(info: Option<&str>, width: usize) -> Vec<String> {
 }
 
 /// The classic renderer's rows printed once above its frame: the header, then the message, if
-/// any, between blank rows, the information notice and the notice under the header.
+/// any, between blank rows, the information notice, the notice under the header and the company
+/// announcement.
 pub fn classic_header(
     width: usize,
     workspace: &str,
@@ -1785,6 +1802,7 @@ pub fn classic_header(
     model: Option<&str>,
     info: Option<&str>,
     startup: Option<&str>,
+    announcement: Option<&str>,
 ) -> Vec<String> {
     let mut rows = header(width, workspace, model);
     rows.push(String::new());
@@ -1802,6 +1820,9 @@ pub fn classic_header(
         rows.extend(startup);
         rows.push(String::new());
     }
+    // The announcement takes the second blank row's place
+    // (fixtures/terminal/company-announcements-120x40.json, ann-one-classic).
+    rows.extend(announcement_rows(announcement, width));
     rows.push(String::new());
     rows
 }
@@ -3403,7 +3424,15 @@ pub(super) mod tests {
             ..Default::default()
         };
         assert_eq!(
-            classic_header(40, frame.workspace, Some(CLASSIC_ON), None, None, None)[3..],
+            classic_header(
+                40,
+                frame.workspace,
+                Some(CLASSIC_ON),
+                None,
+                None,
+                None,
+                None
+            )[3..],
             ["", CLASSIC_ON, "", ""]
         );
         let rows = classic_frame(40, 24, &frame);
