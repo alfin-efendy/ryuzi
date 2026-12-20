@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/32
 type: story
 title: "Connect and remove an OpenCode Go personal key"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R58]
 areas: [access/go-key]
