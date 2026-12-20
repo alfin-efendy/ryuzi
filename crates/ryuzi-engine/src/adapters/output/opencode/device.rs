@@ -132,6 +132,14 @@ fn seconds(data: &Value, name: &str) -> Result<u64, &'static str> {
     data[name].as_u64().filter(|n| *n > 0).ok_or(INVALID)
 }
 
+/// OpenCode sorts organizations with `localeCompare`: letter case decides only between otherwise
+/// equal text, and then lowercase comes first.
+fn collate(a: &str, b: &str) -> std::cmp::Ordering {
+    a.to_lowercase()
+        .cmp(&b.to_lowercase())
+        .then_with(|| b.cmp(a))
+}
+
 fn authorize(
     effort: &catalog::Effort,
     stop: &Interrupt,
@@ -205,7 +213,7 @@ fn authorize(
     let (name, org) = members
         .into_iter()
         .filter(|(_, id)| scoped.is_none_or(|target| target == *id))
-        .min()
+        .min_by(|a, b| collate(a.0, b.0).then_with(|| collate(a.1, b.1)))
         .ok_or(NO_ORG)?;
     let grant = json!({
         "plan_provider":OpenCodeGo::ID, "client_id":identity::CLIENT_ID,
@@ -253,8 +261,10 @@ impl Console<'_> {
         if allowed.is_empty() {
             return Err(NO_GO.into());
         }
-        let mut rows = effort.discover_go(self.stop).map_err(|_| NO_GO)?;
+        // A catalog that fails says so: only a list without a permitted Model means no grant.
+        let rows = effort.discover_go(self.stop);
         self.check()?;
+        let mut rows = rows?;
         rows.retain(|row| allowed.contains(row.id.as_str()));
         if rows.is_empty() {
             return Err(NO_GO.into());

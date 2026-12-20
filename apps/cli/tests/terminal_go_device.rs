@@ -1,13 +1,16 @@
-//! Device authorization in the Login panel, with an isolated Windows user profile.
+//! Device authorization in the Login panel and its grant in print mode, with an isolated Windows
+//! user profile.
 #![cfg(windows)]
 mod common;
 
 use common::shell::{exit_by_ctrl_c_twice, keys, text, tree, wait_for, Capture, Probe};
-use ryuzi_engine::adapters::output::credentials::{Dpapi, Protected};
+use ryuzi_engine::adapters::output::credentials::{Change, Dpapi, Protected};
+use ryuzi_engine::application::chat::Credential;
 use serde_json::json;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
+use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -33,7 +36,7 @@ fn screen(capture: &Capture, label: &str) -> String {
     capture.screen(label)["rows"].strings().join("\n")
 }
 
-fn login(probe: &Probe, suppressed: bool) -> Capture {
+fn workspace(probe: &Probe, suppressed: bool) -> PathBuf {
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
     if suppressed {
@@ -43,6 +46,50 @@ fn login(probe: &Probe, suppressed: bool) -> Capture {
         )
         .unwrap();
     }
+    workspace
+}
+
+/// Answers the synthetic Console and catalog until `task` ends, and returns the paths asked for.
+fn console<T>(listener: &TcpListener, task: &thread::ScopedJoinHandle<'_, T>) -> Vec<String> {
+    let mut paths = vec![];
+    while !task.is_finished() {
+        let (mut socket, _) = match listener.accept() {
+            Ok(pair) => pair,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            Err(e) => panic!("{e}"),
+        };
+        socket.set_nonblocking(false).unwrap();
+        let mut reader = BufReader::new(&socket);
+        let mut head = String::new();
+        while !head.ends_with("\r\n\r\n") {
+            assert_ne!(reader.read_line(&mut head).unwrap(), 0);
+        }
+        let length = head
+            .lines()
+            .find_map(|s| s.strip_prefix("Content-Length: "))
+            .map_or(0, |n| n.parse().unwrap());
+        reader.read_exact(&mut vec![0; length]).unwrap();
+        let path = head.split_whitespace().nth(1).unwrap();
+        paths.push(path.to_string());
+        let reply = match path {
+            "/console/auth/device/code" => json!({"device_code":PRIVATE[0],"user_code":"TEST-CODE","verification_uri_complete":"activate","expires_in":120,"interval":2}),
+            "/console/auth/device/token" => json!({"access_token":PRIVATE[1],"refresh_token":PRIVATE[2],"expires_in":3600,"org_id":PRIVATE[4]}),
+            "/console/api/user" => json!({"id":PRIVATE[5],"email":PRIVATE[3]}),
+            "/console/api/orgs" => json!([{"id":PRIVATE[4],"name":"Workspace"}]),
+            "/console/api/v2/config" => json!({"providers":{"opencode-go":{"models":{"alias":{"modelID":"m1"}}}}}),
+            "/inference/go/v1/models" => json!({"object":"list","data":[{"id":"alias","name":"Wrong model"},{"id":"m1","name":"Allowed model"}]}),
+            _ => panic!("unexpected request"),
+        }.to_string();
+        write!(socket,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}",reply.len()).unwrap();
+    }
+    paths
+}
+
+fn login(probe: &Probe, suppressed: bool) -> Capture {
+    let workspace = workspace(probe, suppressed);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let extra = [
@@ -75,40 +122,7 @@ fn login(probe: &Probe, suppressed: bool) -> Capture {
     steps.extend(exit_by_ctrl_c_twice());
     let capture = thread::scope(|scope| {
         let task = scope.spawn(|| probe.launch_with(&[], &workspace, (120, 40), &steps, &extra));
-        let mut paths = vec![];
-        while !task.is_finished() {
-            let (mut socket, _) = match listener.accept() {
-                Ok(pair) => pair,
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(5));
-                    continue;
-                }
-                Err(e) => panic!("{e}"),
-            };
-            socket.set_nonblocking(false).unwrap();
-            let mut reader = BufReader::new(&socket);
-            let mut head = String::new();
-            while !head.ends_with("\r\n\r\n") {
-                assert_ne!(reader.read_line(&mut head).unwrap(), 0);
-            }
-            let length = head
-                .lines()
-                .find_map(|s| s.strip_prefix("Content-Length: "))
-                .map_or(0, |n| n.parse().unwrap());
-            reader.read_exact(&mut vec![0; length]).unwrap();
-            let path = head.split_whitespace().nth(1).unwrap();
-            paths.push(path.to_string());
-            let reply = match path {
-                "/console/auth/device/code" => json!({"device_code":PRIVATE[0],"user_code":"TEST-CODE","verification_uri_complete":"activate","expires_in":120,"interval":2}),
-                "/console/auth/device/token" => json!({"access_token":PRIVATE[1],"refresh_token":PRIVATE[2],"expires_in":3600,"org_id":PRIVATE[4]}),
-                "/console/api/user" => json!({"id":PRIVATE[5],"email":PRIVATE[3]}),
-                "/console/api/orgs" => json!([{"id":PRIVATE[4],"name":"Workspace"}]),
-                "/console/api/v2/config" => json!({"providers":{"opencode-go":{"models":{"alias":{"modelID":"m1"}}}}}),
-                "/inference/go/v1/models" => json!({"object":"list","data":[{"id":"alias","name":"Wrong model"},{"id":"m1","name":"Allowed model"}]}),
-                _ => panic!("unexpected request"),
-            }.to_string();
-            write!(socket,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}",reply.len()).unwrap();
-        }
+        let paths = console(&listener, &task);
         let capture = task.join().unwrap();
         assert_eq!(
             paths,
@@ -188,4 +202,58 @@ fn go_device_warning_can_be_disabled_in_user_settings() {
     assert!(capture
         .screens()
         .all(|frame| !frame["rows"].strings().join("\n").contains("Extra Usage")));
+}
+
+// A print run is a Session of its own, so a saved OpenCode account warns there as well.
+#[test]
+fn go_device_print_session_warns_once_unless_disabled() {
+    for suppressed in [false, true] {
+        let probe = Probe::new();
+        let workspace = workspace(&probe, suppressed);
+        let grant = json!({
+            "plan_provider":GO, "client_id":"opencode-cli", "access_token":PRIVATE[1],
+            "refresh_token":PRIVATE[2], "expires_at":now() + 3600,
+            "server":"https://opencode.ai/console", "user_id":PRIVATE[5],
+            "org_id":PRIVATE[4], "org_name":"Workspace"
+        });
+        Protected::at(Some(probe.profile.join("credentials.json")), Dpapi)
+            .change(
+                GO,
+                Change::Add("work", &Credential::oauth(grant, None).unwrap(), false),
+            )
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let extra = [(
+            "RYUZI_TEST_GO_PORT",
+            listener.local_addr().unwrap().port().to_string(),
+        )];
+        let output = thread::scope(|scope| {
+            let task = scope.spawn(|| {
+                probe.run_piped_with(
+                    &["-p", "--model", "opencode-go::m1", "Say hello"],
+                    &workspace,
+                    &extra,
+                )
+            });
+            let paths = console(&listener, &task);
+            assert_eq!(paths, ["/console/api/v2/config", "/inference/go/v1/models"]);
+            task.join().unwrap()
+        });
+        probe.assert_no_provider_request();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            stderr.matches("Extra Usage").count(),
+            usize::from(!suppressed),
+            "{stderr}"
+        );
+        assert!(
+            stdout.contains("OpenCode Go inference is unavailable"),
+            "{stdout}"
+        );
+        for shown in [&stdout, &stderr] {
+            assert!(PRIVATE.iter().all(|value| !shown.contains(value)));
+        }
+    }
 }

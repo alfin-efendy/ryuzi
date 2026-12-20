@@ -1966,7 +1966,7 @@ impl Conversation {
 
     pub fn reset_session(&mut self) {
         self.warned_billing
-            .retain(|warning| *warning != connect::GO_WARNING);
+            .retain(|warning| *warning != accounts::GO_WARNING);
         self.session_name = None;
         self.session_color = None;
         self.session_title = None;

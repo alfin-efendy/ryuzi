@@ -47,11 +47,11 @@ impl Conversation {
         let mut took = self.poll_catalogs();
         if self.chat.provider_billing("opencode-go")
             == crate::application::chat::Billing::OpenCodeGo
-            && !self.warned_billing.contains(&connect::GO_WARNING)
+            && !self.warned_billing.contains(&accounts::GO_WARNING)
             && self.effort.show_go_warning()
         {
-            self.warned_billing.push(connect::GO_WARNING);
-            transcript.push(Entry::Notice(connect::GO_WARNING.into()));
+            self.warned_billing.push(accounts::GO_WARNING);
+            transcript.push(Entry::Notice(accounts::GO_WARNING.into()));
             took = true;
         }
         took |= self.poll_agents(transcript);

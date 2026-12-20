@@ -83,6 +83,10 @@ pub fn billing_warnings(
     warnings
 }
 
+/// ADR 0084's warning for an OpenCode account: at login and once per Session it is active,
+/// unless the user settings turn it off.
+pub const GO_WARNING: &str = "OpenCode terms may restrict your account for third-party use of its CLI registration. Extra Usage can incur charges if already enabled.";
+
 fn billing_warning(billing: crate::application::chat::Billing) -> Option<&'static str> {
     use crate::adapters::output::enrollment;
     use crate::application::chat::Billing;

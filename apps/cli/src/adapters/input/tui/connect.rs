@@ -3,7 +3,7 @@ pub mod accounts;
 
 use super::keys::Key;
 use super::wrap;
-use crate::adapters::input::accounts::CLAUDE_ACCESS;
+use crate::adapters::input::accounts::{CLAUDE_ACCESS, GO_WARNING};
 use crate::adapters::output::credentials::label_ok;
 use crate::adapters::output::enrollment::{invalid_answer, Interactive, SignInUpdate};
 use crate::adapters::output::loopback::REQUEST_LIMIT;
@@ -11,7 +11,6 @@ use std::cell::Cell;
 use std::sync::mpsc;
 
 pub(super) const LABEL_TAKEN: &str = "Account already exists. Choose another label.";
-pub(super) const GO_WARNING: &str = "OpenCode terms may restrict your account for third-party use of its CLI registration. Extra Usage can incur charges if already enabled.";
 
 pub(super) enum State {
     NotSignedIn,

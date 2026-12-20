@@ -387,3 +387,52 @@ fn go_device_requires_membership_and_a_usable_grant() {
         assert!(error.contains("OpenCode Go") && !error.contains("test-"));
     }
 }
+
+// OpenCode sorts with `localeCompare`, which ignores letter case before preferring lowercase.
+#[test]
+fn go_device_unscoped_memberships_sort_names_and_ids_ignoring_case() {
+    for (orgs, expected) in [
+        (
+            json!([{"id":"test-c","name":"Beta"},{"id":"test-b","name":"Alpha"},{"id":"test-a","name":"alpha"}]),
+            "test-a",
+        ),
+        (
+            json!([{"id":"test-B","name":"Same"},{"id":"test-a","name":"Same"}]),
+            "test-a",
+        ),
+    ] {
+        let r = run(vec![
+            (200, code()),
+            (200, token()),
+            (200, user()),
+            (200, orgs),
+            (200, config()),
+            (200, catalog()),
+        ]);
+        let (key, _) = r.result.unwrap();
+        assert_eq!(key.authorization.unwrap()["org_id"], expected);
+        assert!(r.requests[4]
+            .head
+            .contains(&format!("x-org-id: {expected}\r\n")));
+    }
+}
+
+#[test]
+fn go_device_reports_a_failed_catalog_as_the_catalog() {
+    for (status, body) in [(503, json!({})), (200, json!({"object":"wrong"}))] {
+        let r = run(vec![
+            (200, code()),
+            (200, token()),
+            (200, user()),
+            (200, memberships()),
+            (200, config()),
+            (status, body),
+        ]);
+        assert_eq!(r.requests.len(), 6);
+        let error = r.result.unwrap_err();
+        assert!(
+            error.contains("OpenCode Go catalog") && !error.contains("grant"),
+            "{error}"
+        );
+    }
+}
