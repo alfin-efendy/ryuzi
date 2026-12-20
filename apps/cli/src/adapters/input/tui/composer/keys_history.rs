@@ -13,6 +13,8 @@ impl Composer {
         let lines = self.draft.lines();
         let before = self.draft.text();
         let held = std::mem::take(&mut self.typing) && matches!(input, Input::Key(Key::Char(_)));
+        let recall = matches!(input, Input::Key(Key::Up | Key::Down));
+        self.undo_owed.get_or_insert_with(|| self.draft.clone());
         let replacement = self.replaced_prompt.take();
         let (effects, refresh) = match (input, replacement) {
             (Input::Key(Key::Enter), Some(old)) => {
@@ -52,6 +54,21 @@ impl Composer {
                 (Vec::new(), true)
             }
         };
+        // A change is one undo step once the write it was typed in ends; recalling the history
+        // keeps none. A submit forgets the steps and brings the stashed draft back.
+        if !(refresh && held) {
+            let owed = self.undo_owed.take();
+            if let Some(owed) = owed.filter(|owed| !recall && owed.text() != self.draft.text()) {
+                self.keep_undo(owed, now);
+            }
+        }
+        if effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Submit(_)))
+        {
+            self.forget_undo();
+            self.restore_stash(now);
+        }
         if refresh && held {
             self.owed.get_or_insert(before);
         } else if refresh {
@@ -71,6 +88,7 @@ impl Composer {
                 Effect::History(text) if self.history.last() == Some(text) => false,
                 Effect::History(text) => {
                     self.history.push(text.clone());
+                    self.history_at.push(now);
                     true
                 }
                 _ => true,
@@ -189,7 +207,18 @@ impl Composer {
             Key::CtrlG => return vec![Effect::EditDraft],
             Key::Char(c) => draft.insert(c.encode_utf8(&mut [0; 4])),
             Key::CtrlA => draft.move_to_line_start(),
-            Key::CtrlU => draft.replace_before_cursor(draft.line_start(), ""),
+            Key::CtrlU => {
+                let start = draft.line_start();
+                if start < draft.cursor() {
+                    draft.replace_before_cursor(start, "");
+                    // The deletion hint replaces the restore notice (composer-stash-replacement).
+                    self.post_key_notice(
+                        "ctrl+y to paste deleted text",
+                        now,
+                        Duration::from_secs(5),
+                    );
+                }
+            }
             Key::Backspace => draft.backspace(),
             Key::Delete => draft.delete(),
             Key::Left => draft.left(),

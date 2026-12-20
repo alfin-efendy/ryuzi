@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/30
 type: story
 title: "The status line runs its command and draws its output"
-status: ready-for-agent
+status: done
 blocked_by: [11]
 covers: [R27]
 areas: [statusline/command]

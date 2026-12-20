@@ -708,6 +708,10 @@ pub struct TurnHooks {
 }
 
 impl TurnHooks {
+    pub fn prompt_id(&self) -> &str {
+        &self.prompt_id
+    }
+
     /// Runs the UserPromptSubmit hooks of `prompt` in `mode`: the context the prompt carries,
     /// the SessionStart output first when the Session still owes it, or the reason a hook that
     /// blocked gives.

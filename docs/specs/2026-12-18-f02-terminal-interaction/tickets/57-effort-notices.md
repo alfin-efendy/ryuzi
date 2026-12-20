@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/57
 type: story
 title: "The effort indicator returns after a key notice expires"
-status: ready-for-agent
+status: done
 blocked_by: [03]
 covers: [R77]
 areas: [screen/effort-notices]
