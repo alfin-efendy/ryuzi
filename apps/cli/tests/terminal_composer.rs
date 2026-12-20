@@ -1322,10 +1322,9 @@ fn decoding_steps(case: &Json, draft: &str) -> Vec<Step> {
 }
 
 /// Compares the draft rows and the drawn cursor of a recorded case with the screen, and the hint
-/// rows the key changed: the Esc hint on row 35 and the exit hints on row 39. With `glyph` false
-/// the prompt glyph is left out of the draft rows: the reference draws '>' without WT_SESSION.
-fn assert_decoded(screen: &Json, case: &Json, glyph: bool, context: &str) {
-    assert_draft_rows(screen, case, glyph, context);
+/// rows the key changed: the Esc hint on row 35 and the exit hints on row 39.
+fn assert_decoded(screen: &Json, case: &Json, context: &str) {
+    assert_draft_rows(screen, case, context);
     let cursor = &case["drawnCursor"];
     assert_drawn_cursor(
         screen,
@@ -1348,24 +1347,22 @@ fn assert_decoded(screen: &Json, case: &Json, glyph: bool, context: &str) {
     }
 }
 
-/// The draft rows of a recorded case, as [`assert_decoded`] compares them.
-fn assert_draft_rows(screen: &Json, case: &Json, glyph: bool, context: &str) {
+/// The draft rows of a recorded case, as [`assert_decoded`] compares them: the prompt is '❯', or
+/// '>' without a Unicode marker such as WT_SESSION, and the no-break space after it the
+/// recording writes as a space.
+fn assert_draft_rows(screen: &Json, case: &Json, context: &str) {
     let Json::Object(draft) = &case["draftRows"] else {
         panic!("{context}: no draft rows")
     };
     for (index, text) in draft {
         let want = match text.str() {
-            "❯" => "❯\u{a0}".to_owned(),
-            text => text.replacen("❯ ", "❯\u{a0}", 1),
+            prompt @ ("❯" | ">") => format!("{prompt}\u{a0}"),
+            text => match text.split_once(' ') {
+                Some((prompt @ ("❯" | ">"), rest)) => format!("{prompt}\u{a0}{rest}"),
+                _ => text.to_owned(),
+            },
         };
         let shown = row(screen, index.parse().unwrap());
-        let (want, shown) = match glyph {
-            true => (want, shown),
-            false => (
-                want.chars().skip(2).collect(),
-                shown.chars().skip(2).collect(),
-            ),
-        };
         assert_eq!(shown, want, "{context}: draft row {index}");
     }
 }
@@ -1409,12 +1406,7 @@ fn encoded_keys_edit_the_draft_as_recorded() {
         for case in launch["cases"].array() {
             let label = case["label"].str();
             let context = format!("{name}: {label} ({})", case["decoded"].to_text());
-            assert_decoded(
-                capture.screen(&format!("key-{label}")),
-                case,
-                true,
-                &context,
-            );
+            assert_decoded(capture.screen(&format!("key-{label}")), case, &context);
         }
         assert_eq!(capture.exit_code(), 0, "{name}");
     }
@@ -1454,7 +1446,7 @@ fn encoded_esc_and_ctrl_c_cancel_as_recorded() {
         let label = case["label"].str();
         let context = format!("cancel: {label} ({})", case["decoded"].to_text());
         let screen = capture.screen(&format!("key-{label}"));
-        assert_decoded(screen, case, true, &context);
+        assert_decoded(screen, case, &context);
         let shown = screen["rows"].strings().join("\n");
         assert!(!shown.contains("Estimated cost:"), "{context}: {shown}");
     }
@@ -1468,19 +1460,11 @@ fn encoded_esc_and_ctrl_c_cancel_as_recorded() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn altgr_text_follows_the_variable_as_recorded() {
     let fixture = common::fixture("terminal/key-decoding-120x40.json");
-    for (name, extra, glyph) in [
-        ("altgr-unset", vec![], true),
-        (
-            "altgr-1",
-            vec![("RYUZI_ALTGR_AS_TEXT", "1".to_owned())],
-            true,
-        ),
-        (
-            "altgr-0",
-            vec![("RYUZI_ALTGR_AS_TEXT", "0".to_owned())],
-            true,
-        ),
-        ("altgr-no-wt", vec![("WT_SESSION", String::new())], false),
+    for (name, extra) in [
+        ("altgr-unset", vec![]),
+        ("altgr-1", vec![("RYUZI_ALTGR_AS_TEXT", "1".to_owned())]),
+        ("altgr-0", vec![("RYUZI_ALTGR_AS_TEXT", "0".to_owned())]),
+        ("altgr-no-wt", vec![("WT_SESSION", String::new())]),
     ] {
         let launch = decoding_launch(&fixture, name);
         let demo = launch
@@ -1502,7 +1486,7 @@ fn altgr_text_follows_the_variable_as_recorded() {
             let label = case["label"].str();
             let context = format!("{name}: {label} ({})", case["decoded"].to_text());
             let screen = capture.screen(&format!("key-{label}"));
-            assert_decoded(screen, case, glyph, &context);
+            assert_decoded(screen, case, &context);
         }
         assert_eq!(capture.exit_code(), 0, "{name}");
     }
@@ -1536,7 +1520,7 @@ fn encoded_shift_tab_cycles_the_mode_as_recorded() {
         let screen = capture.screen(label);
         let mode = case["modeRow"].str().replace(" · ← for agents", "");
         assert_eq!(row(screen, 39), mode, "backtab: {label}");
-        assert_decoded(screen, case, true, &format!("backtab: {label}"));
+        assert_decoded(screen, case, &format!("backtab: {label}"));
     }
     assert_eq!(capture.exit_code(), 0);
 }

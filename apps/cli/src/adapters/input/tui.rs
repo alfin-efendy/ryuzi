@@ -18,6 +18,7 @@ mod editor;
 mod effort_panel;
 mod export;
 mod fullscreen_offer;
+mod glyphs;
 mod help;
 mod hooks_panel;
 mod joined;

@@ -1889,7 +1889,8 @@ impl Shell<'_> {
                 agent_hint = Some(format!("Message @{kind}…"));
                 let prompt = conversation::web_permission_text(&child.prompt, true);
                 let mut rows = vec!["› From main".into()];
-                rows.extend(wrap::hard(&format!("❯ {prompt}"), width));
+                let pointer = super::glyphs::glyphs().pointer;
+                rows.extend(wrap::hard(&format!("{pointer} {prompt}"), width));
                 if let Some(end) = &child.end {
                     spinner = None;
                     rows.push(String::new());
