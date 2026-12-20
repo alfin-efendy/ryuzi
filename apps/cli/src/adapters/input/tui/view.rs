@@ -3152,11 +3152,7 @@ pub(super) mod tests {
             let rows = classic_frame(120, 100, &frame);
             let spare = 120 - (title.len() + 2);
             let left = spare / 2;
-            let marker = format!(
-                "{} {title} {}",
-                "─".repeat(left),
-                "─".repeat(spare - left)
-            );
+            let marker = format!("{} {title} {}", "─".repeat(left), "─".repeat(spare - left));
             assert!(rows.contains(&marker), "{rows:#?}");
         }
     }

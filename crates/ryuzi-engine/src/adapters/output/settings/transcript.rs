@@ -179,9 +179,15 @@ fn clock_settings_ignore_global_state() {
     use serde_json::json;
     let global = json!({"timeFormat":"24-hour","timeZone":"UTC"});
     let only_global = preferences(&[], &global);
-    assert_eq!((only_global.format.as_str(), only_global.zone.as_str()), ("", ""));
+    assert_eq!(
+        (only_global.format.as_str(), only_global.zone.as_str()),
+        ("", "")
+    );
     let both = preferences(
-        &[json!({"timeFormat":"%H:%M"}), json!({"timeZone":"Asia/Jakarta"})],
+        &[
+            json!({"timeFormat":"%H:%M"}),
+            json!({"timeZone":"Asia/Jakarta"}),
+        ],
         &global,
     );
     assert_eq!(
