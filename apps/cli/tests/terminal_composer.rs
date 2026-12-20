@@ -1558,7 +1558,7 @@ fn vim_footer(text: &str) -> String {
 fn vim_keys(label: &str, step: &Json, gap_ms: Option<u64>) -> Step {
     let pressed = step["keys"].str();
     if let Some(typed) = pressed.strip_prefix("text ") {
-        return text(label, &Json::parse(typed).str().to_owned());
+        return text(label, Json::parse(typed).str());
     }
     let names: Vec<&str> = pressed.split(", ").collect();
     match gap_ms {
@@ -1671,7 +1671,7 @@ fn vim_modes_on_three_lines_follow_the_recording() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn jj_remaps_to_esc_within_its_window() {
     replay_vim_case("remap-jj", 1500, |gap| match gap {
-        800..=1000 => 600,
+        800..=999 => 600,
         1000..=1200 => 1400,
         gap => gap,
     });
