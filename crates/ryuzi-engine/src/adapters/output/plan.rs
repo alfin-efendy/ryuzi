@@ -589,9 +589,10 @@ impl Client {
         let data = Self::response_json(response).unwrap_or_default();
         if matches!(status, 401 | 403) {
             // A refused key must replace even the reading already on screen.
+            let mut cleared = Ok(());
             if let Err(error) = fs::remove_file(&self.path) {
                 if error.kind() != std::io::ErrorKind::NotFound {
-                    let _ = self.save(&json!({}));
+                    cleared = self.save(&json!({}));
                 }
             }
             let reason = match status {
@@ -601,7 +602,11 @@ impl Client {
                 }
                 _ => "Access refused.",
             };
-            return Ok(account.refused(format!("OpenCode Go HTTP {status}. {reason}")));
+            let mut reason = format!("OpenCode Go HTTP {status}. {reason}");
+            if let Err(error) = cleared {
+                reason += &format!(" {error}");
+            }
+            return Ok(account.refused(reason));
         }
         if status == 429 {
             self.stale(UNAVAILABLE.into())?;

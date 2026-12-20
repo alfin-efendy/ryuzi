@@ -409,7 +409,7 @@ pub(crate) fn usage_with(
         if row.method == "oauth" {
             return Err(format!("Direct redemption is unavailable. No credit was spent. To review available resets for {label}, append --open or visit https://chatgpt.com/settings/usage and confirm the account and workspace."));
         }
-        if row.method != "plan" {
+        if !has_usage(p, row.method) {
             return Err(
                 "API key accounts do not expose subscription quota or reset credits.".into(),
             );
@@ -688,4 +688,33 @@ fn codex_usage_only_falls_back_in_text_and_preserves_failure_status() {
     expected[0]["windows"] = json!([]);
     assert_eq!(json(), (expected, 1));
     server.join().unwrap();
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn go_key_reset_credit_names_the_codex_requirement() {
+    use crate::adapters::output::{credentials::Dpapi, profile::tests::Scratch};
+
+    let scratch = Scratch::new("usage-go-credit");
+    let mut store = Protected::at(Some(scratch.0.join("credentials.json")), Dpapi);
+    store
+        .change(
+            "opencode-go",
+            Change::Add("home", &Credential::api_key("test-go-key-0001"), false),
+        )
+        .unwrap();
+    let args: Vec<_> = ["reset-credit", "opencode-go", "--account", "home"]
+        .map(String::from)
+        .into();
+    let refusal = usage_with(
+        &args,
+        &store,
+        |_, _, _| unreachable!(),
+        |_, _| None,
+        |_, _| unreachable!(),
+    );
+    assert_eq!(
+        refusal.unwrap_err(),
+        "Reset credits require a Codex subscription."
+    );
 }

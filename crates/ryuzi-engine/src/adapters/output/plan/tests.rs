@@ -1024,3 +1024,35 @@ fn an_offer_expires_by_its_own_time_and_a_burned_offer_stays_burned() {
     assert_eq!(client.redeem(token, true).unwrap_err(), CHANGED);
     assert_eq!(server.join().unwrap().len(), 3);
 }
+
+#[test]
+fn go_refusal_reports_a_reading_it_cannot_clear() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let scratch = Scratch::new("go-refusal");
+    let mut client = Client::new("opencode-go", &key(), scratch.0.clone()).unwrap();
+    client.endpoint =
+        Endpoint::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    // A folder in place of the reading can be neither removed nor rewritten.
+    fs::create_dir_all(client.path.join("held")).unwrap();
+    let server = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut input = BufReader::new(&socket);
+        let mut request = String::new();
+        while !request.ends_with("\r\n\r\n") {
+            assert_ne!(input.read_line(&mut request).unwrap(), 0);
+        }
+        write!(socket, "HTTP/1.1 401 response\r\nContent-Length: 0\r\n\r\n").unwrap();
+    });
+    let account = client
+        .quota(AccountUsage::new("opencode-go", "home", false))
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(
+        render_account_usage(&account, false),
+        [
+            "OpenCode Go subscription · home",
+            "unavailable",
+            "OpenCode Go HTTP 401. Invalid key. Use /connect. Cannot save subscription usage.",
+        ]
+    );
+}
