@@ -60,7 +60,7 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R59 | unmeasured | gap: no Go catalog is listed or reloaded | f04-provider-access-and-models/33 |
 | R60 | unmeasured | gap: no Go request or streamed reply is recorded for any API | f04-provider-access-and-models/44 |
 | R61 | unmeasured | gap: no Go refusal is shown or checked for redaction | f04-provider-access-and-models/44 |
-| R62 | unmeasured | gap: neither usage surface reads Go meters | f04-provider-access-and-models/42 |
+| R62 | partial | `apps/cli/tests/terminal_go_usage.rs::go_usage_requests_only_selected_keys_once; apps/cli/tests/terminal_go_usage.rs::go_usage_tab_shows_saved_windows_until_refresh_and_clears_on_refusal; apps/cli/tests/terminal_go_usage.rs::go_usage_json_filters_by_label_revision_and_expiry; apps/cli/tests/terminal_go_usage.rs::go_usage_bad_meter_keeps_only_the_same_revision_stale; apps/cli/tests/terminal_go_usage.rs::go_usage_refusals_forget_reading_and_keep_key` (personal keys, offline DPAPI, loopback and terminal replay) gap: signed-in OpenCode account meters remain open | f04-provider-access-and-models/42 |
 | R63 | unmeasured | gap: no conditional Go replay or failure report is proven | f04-provider-access-and-models/43 |
 | R64 | unmeasured | gap: no device login or organization selection is proven | f04-provider-access-and-models/34 |
 | R65 | unmeasured | gap: no locked rotation of a Go token pair is proven | f04-provider-access-and-models/35 |

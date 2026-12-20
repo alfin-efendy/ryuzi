@@ -2752,8 +2752,11 @@ mod tests {
     #[test]
     fn plan_usage_skips_api_keys_and_orders_accounts_by_label() {
         let api = account("key", "api_key");
-        assert!(subscriptions(vec![api.clone()]).is_empty());
-        let accounts = subscriptions(vec![account("work", "plan"), api, account("Home", "plan")]);
+        assert!(subscriptions("openai", vec![api.clone()]).is_empty());
+        let accounts = subscriptions(
+            "openai",
+            vec![account("work", "plan"), api, account("Home", "plan")],
+        );
         assert_eq!(accounts.len(), 2);
         assert_eq!(accounts[0].label, "Home");
         assert_eq!(accounts[1].label, "work");

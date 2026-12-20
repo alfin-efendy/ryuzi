@@ -1,10 +1,11 @@
-//! Subscription usage. Only Protected::plan_key supplies the ephemeral access credential.
+//! Subscription usage with a plan grant or a saved OpenCode Go personal key.
 //! No discovery, refresh or retry here, especially after a potentially successful POST.
 use super::{
     anthropic::identity as claude,
     history,
     http::{self, Endpoint},
     openai::identity::{self as openai, CONSUME, CREDITS},
+    opencode::identity as opencode,
     profile,
 };
 use crate::application::{
@@ -32,6 +33,13 @@ const CHANGED: &str = "Missing or changed reset credit. Refresh usage and confir
 const UNAVAILABLE: &str = "Subscription usage unavailable.";
 
 fn now() -> u64 {
+    #[cfg(feature = "testing")]
+    if let Some(now) = std::env::var("RYUZI_TEST_PLAN_NOW")
+        .ok()
+        .and_then(|s| s.parse().ok())
+    {
+        return now;
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -373,6 +381,7 @@ pub(super) fn codex_test_usage(base: &str, key: &Credential) {
 impl Client {
     fn new(provider: &str, key: &Credential, root: PathBuf) -> Result<Self, String> {
         let origin = match provider {
+            "opencode-go" if key.method() == "api_key" => &opencode::go_usage_origin(),
             "openai" => openai::PLAN_BASE,
             "anthropic" => claude::DEFAULT_BASE_URL,
             "antigravity" => super::antigravity::identity::BASE_URL,
@@ -420,6 +429,10 @@ impl Client {
             http::discovery(&self.endpoint, path, &headers, None, Some(&self.interrupt)).ok()?
         };
         let status = response.status;
+        Some((status, Self::response_json(response)?))
+    }
+
+    fn response_json(response: http::Response) -> Option<Value> {
         let mut bytes = Vec::new();
         response
             .body()
@@ -433,7 +446,7 @@ impl Client {
         if !data.is_object() {
             return None;
         }
-        Some((status, data))
+        Some(data)
     }
 
     fn request(&self, path: &str, body: Option<Value>) -> Option<Value> {
@@ -555,7 +568,66 @@ impl Client {
 
     fn quota(&self, account: AccountUsage) -> Result<AccountUsage, String> {
         let _guard = self.lock()?;
+        if account.provider == "opencode-go" {
+            return self.go_usage(account);
+        }
         self.refresh(account, true)
+    }
+
+    fn go_usage(&self, account: AccountUsage) -> Result<AccountUsage, String> {
+        let Ok(response) = http::discovery(
+            &self.endpoint,
+            opencode::GO_USAGE_PATH,
+            &opencode::go_usage_headers(&self.bearer),
+            None,
+            Some(&self.interrupt),
+        ) else {
+            return Err(self.stale(UNAVAILABLE.into())?);
+        };
+        let status = response.status;
+        let wait = (status == 429).then(|| go_wait(&response)).flatten();
+        let data = Self::response_json(response).unwrap_or_default();
+        if matches!(status, 401 | 403) {
+            // A refused key must replace even the reading already on screen.
+            if let Err(error) = fs::remove_file(&self.path) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    let _ = self.save(&json!({}));
+                }
+            }
+            let reason = match status {
+                401 => "Invalid key. Use /connect.",
+                403 if data["error"]["type"] == "EntitlementError" => {
+                    "OpenCode Go subscription required."
+                }
+                _ => "Access refused.",
+            };
+            return Ok(account.refused(format!("OpenCode Go HTTP {status}. {reason}")));
+        }
+        if status == 429 {
+            self.stale(UNAVAILABLE.into())?;
+            let mut reason = "OpenCode Go HTTP 429. Rate limit reached.".to_string();
+            let error = &data["error"];
+            if error["type"] == "GoUsageLimitError" {
+                reason.push_str(" GoUsageLimitError");
+                if let Some(name @ ("rolling" | "weekly" | "monthly")) = error["limitName"].as_str()
+                {
+                    reason += &format!(" ({name})");
+                }
+            }
+            if let Some(wait) = wait {
+                reason += &format!(" Retry after {wait} ms.");
+            }
+            let row = usage::load(&self.path).unwrap_or_default();
+            return Ok(account.with_row(&row).refused(reason));
+        }
+        let Some(row) = usage::parse_go(&data).filter(|_| status == 200) else {
+            return Err(self.stale(UNAVAILABLE.into())?);
+        };
+        if self.interrupt.is_set() {
+            return Err("Cancelled.".into());
+        }
+        self.save(&row)?;
+        Ok(account.with_row(&row))
     }
 
     fn stale(&self, error: String) -> Result<String, String> {
@@ -691,6 +763,23 @@ impl Client {
         };
         Ok(format!("{message}{report}"))
     }
+}
+
+fn go_wait(response: &http::Response) -> Option<u64> {
+    if let Some(ms) = response
+        .header("retry-after-ms")
+        .and_then(|s| s.parse().ok())
+    {
+        return Some(ms);
+    }
+    let after = response.header("retry-after")?;
+    if let Ok(seconds) = after.parse::<u64>() {
+        return seconds.checked_mul(1000);
+    }
+    let date =
+        time::OffsetDateTime::parse(after, &time::format_description::well_known::Rfc2822).ok()?;
+    let until: u64 = date.unix_timestamp().try_into().ok()?;
+    until.saturating_sub(now()).checked_mul(1000)
 }
 
 fn count(data: &Value) -> Option<u64> {

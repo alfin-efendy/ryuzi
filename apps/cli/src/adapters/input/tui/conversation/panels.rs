@@ -327,7 +327,8 @@ impl Conversation {
         let store = Protected::open();
         let mut plans = Vec::new();
         for (provider, _) in chat.providers() {
-            let accounts = accounts::subscriptions(store.accounts(&provider).unwrap_or_default());
+            let accounts =
+                accounts::subscriptions(&provider, store.accounts(&provider).unwrap_or_default());
             if accounts.is_empty() {
                 continue;
             }
@@ -341,7 +342,7 @@ impl Conversation {
                 let saved = store
                     .by_id(&provider, &account.id)
                     .ok()
-                    .filter(Credential::is_plan);
+                    .filter(|key| accounts::has_usage(&provider, key.method()));
                 let usage = AccountUsage::new(
                     &provider,
                     &account.label,

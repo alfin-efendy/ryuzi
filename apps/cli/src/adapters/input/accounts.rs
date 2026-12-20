@@ -318,10 +318,26 @@ fn check_provider(provider: &str) -> Result<(), String> {
     }
 }
 
-pub(super) fn subscriptions(mut accounts: Vec<Account>) -> Vec<Account> {
-    accounts.retain(|account| account.method == "plan");
+pub(super) fn subscriptions(provider: &str, mut accounts: Vec<Account>) -> Vec<Account> {
+    accounts.retain(|account| has_usage(provider, account.method));
     accounts.sort_by(|a, b| a.label.cmp(&b.label));
     accounts
+}
+
+pub(super) fn has_usage(provider: &str, method: &str) -> bool {
+    method == "plan" || (provider == "opencode-go" && method == "api_key")
+}
+
+pub(super) fn usage_key(
+    store: &Protected,
+    provider: &str,
+    saved: &Credential,
+    stop: &Interrupt,
+) -> Result<Credential, String> {
+    if provider == "opencode-go" && saved.method() == "api_key" {
+        return Ok(saved.clone());
+    }
+    store.plan_key(provider, saved, stop)
 }
 
 pub(super) fn codex_key(
@@ -414,8 +430,8 @@ pub(crate) fn usage_with(
     let mut selected = Vec::new();
     match words {
         [] => {
-            for provider in ["anthropic", "openai", "antigravity"] {
-                let rows = subscriptions(store.accounts(provider).map_err(|e| e.0)?);
+            for provider in ["anthropic", "openai", "antigravity", "opencode-go"] {
+                let rows = subscriptions(provider, store.accounts(provider).map_err(|e| e.0)?);
                 selected.extend(rows.into_iter().map(|row| (provider, row)));
             }
         }
@@ -437,7 +453,7 @@ pub(crate) fn usage_with(
     for (p, account) in selected {
         let mut usage = AccountUsage::new(p, &account.label, account.default);
         match store.by_id(p, &account.id) {
-            Ok(saved) if account.method != "plan" => {
+            Ok(saved) if !has_usage(p, account.method) => {
                 success = true;
                 if !json {
                     reports.push(crate::adapters::output::quota::report(
@@ -449,12 +465,11 @@ pub(crate) fn usage_with(
                 }
             }
             Ok(saved) => {
-                match store
-                    .plan_key(p, &saved, stop)
+                match usage_key(store, p, &saved, stop)
                     .and_then(|key| fetch(usage.clone(), &key, stop))
                 {
                     Ok(fresh) => {
-                        success = true;
+                        success |= !fresh.is_failed();
                         usage = fresh;
                     }
                     Err(_) => {
