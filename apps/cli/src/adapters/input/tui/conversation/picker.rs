@@ -39,17 +39,18 @@ impl Conversation {
 }
 
 impl Switch {
-    pub(super) fn key(&mut self, key: Key) -> Key {
+    pub(super) fn key(&mut self, key: Key, read: Instant) -> Key {
         if key == Key::CtrlD {
-            let now = Instant::now();
             if self
-                .cancel
-                .is_some_and(|(first, until)| first == key && now < until)
+                .last_ctrl_d
+                .replace(read)
+                .is_some_and(|first| read < first + EXIT_WINDOW)
             {
                 return Key::Esc;
             }
-            self.cancel = Some((key, now + EXIT_WINDOW));
+            self.cancel = Some((key, read + EXIT_WINDOW));
         } else {
+            self.last_ctrl_d = None;
             self.cancel = None;
         }
         key
@@ -551,6 +552,7 @@ impl Conversation {
                         drawn: PromptFrame::Pending,
                         reason: SwitchReason::Cache,
                         cancel: None,
+                        last_ctrl_d: None,
                         target,
                         line,
                         selector: selector.clone(),

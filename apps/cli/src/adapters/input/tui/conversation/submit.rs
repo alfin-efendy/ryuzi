@@ -136,6 +136,7 @@ impl Conversation {
                     index: self.prompts,
                 });
                 self.prompts += 1;
+                self.usage.prompt_id = hooks.as_ref().map(|turn| turn.prompt_id().to_owned());
                 let attached = mentioned.attached.clone();
                 self.snapshot_shells();
                 let mode = self.mode();
@@ -150,6 +151,7 @@ impl Conversation {
                     now,
                 );
                 running.invocation = invocation;
+                running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
                 self.running = Some(running);
                 mentioned.rows
             }
@@ -273,7 +275,7 @@ impl Conversation {
         });
         self.prompts += 1;
         let mode = self.mode();
-        self.running = Some(start(
+        let mut running = start(
             &mut self.turns,
             outgoing,
             self.fallback.as_ref(),
@@ -282,7 +284,9 @@ impl Conversation {
             Vec::new(),
             hooks,
             now,
-        ));
+        );
+        running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
+        self.running = Some(running);
         true
     }
 
@@ -475,7 +479,7 @@ impl Conversation {
             );
         }
         running.collapse_call(transcript);
-        running.end_block(transcript);
+        running.end_block(transcript, self.chat.model_id(), &self.preferences);
         // A streamed prefix can follow earlier, already recorded replies.
         let mut partial = running.reply.as_str();
         for message in &saved {
@@ -842,6 +846,8 @@ fn start(
         started: now,
         #[cfg(test)]
         fixed_now: None,
+        look: super::spinner::Look::default(),
+        redrawn: now,
         received: 0,
         block: String::new(),
         reply: String::new(),

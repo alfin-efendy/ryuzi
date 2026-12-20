@@ -460,6 +460,7 @@ fn saved(saved: &Saved) -> Vec<String> {
 fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
     Shell {
         first_composer: true,
+        announcement_layout: None,
         session_data: None,
         plugin_failures: Arc::default(),
         plugin_hooks: Vec::new(),
@@ -483,6 +484,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         list_start: None,
         boot,
         status: None,
+        status_line: None,
     }
 }
 
@@ -633,6 +635,30 @@ fn result(line: &str, result: &str) -> Entry {
 /// Header row 2 with the Active Model's label.
 fn model_row(label: &str) -> String {
     format!("{} {label}", view::LOGO[1])
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, visual: through the shell's key table, Enter in
+/// VISUAL moves as j and the arrows as h j k l; no prompt is sent.
+#[test]
+fn vim_visual_keys_reach_the_draft_through_the_shell() {
+    let provider = anthropic().shared();
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
+    let mut shell = shell(&mut boot, conversation);
+    shell.composer.set_vim(&serde_json::Map::new());
+    shell.composer.prefill(
+        "alpha beta (gamma) delta\ntwo\nthree words here",
+        Instant::now(),
+    );
+    for key in [Key::Esc, Key::Char('g'), Key::Char('g'), Key::Char('v')] {
+        shell.key(key);
+    }
+    for key in [Key::Right, Key::Down, Key::Up, Key::Enter] {
+        assert!(shell.key(key).is_empty(), "{key:?}");
+        assert_eq!(shell.composer.vim_mode(), Some("VISUAL"), "{key:?}");
+    }
+    assert_eq!(shell.composer.draft().cursor(), 26);
+    assert!(provider.requests().is_empty());
 }
 
 #[test]
@@ -1217,7 +1243,7 @@ fn an_empty_text_block_draws_no_reply_row() {
         !shell
             .transcript
             .iter()
-            .any(|entry| matches!(entry, Entry::Reply(_))),
+            .any(|entry| matches!(entry, Entry::Reply { .. })),
         "{:#?}",
         shell.transcript
     );
@@ -1274,6 +1300,34 @@ fn the_spinner_shows_the_elapsed_seconds_after_16_seconds_without_reply_text() {
         release.send(()).unwrap();
     }
     shell.wait(|shell| !shell.conversation.busy());
+}
+
+/// The comparator draws the /btw tip under the spinner row once a redraw of the Turn's rows
+/// finds the Turn older than 30 s, and not before (fixtures/terminal/turn-spinner-row-120x40.json,
+/// tipRule).
+#[test]
+fn the_tip_row_shows_once_the_turn_is_redrawn_after_30_seconds() {
+    let (anthropic, release) = anthropic().gated(&["Hi."]);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
+    shell.login_recording("anthropic");
+    shell.key(Key::Char('H'));
+    let start = Instant::now();
+    shell.input(Input::Key(Key::Enter), start, WIDTH, HEIGHT);
+    let at = |ms| start + Duration::from_millis(ms);
+    assert_eq!(shell.conversation.tip(), None);
+    shell.conversation.turn_redrawn(at(30_000));
+    assert_eq!(shell.conversation.tip(), None);
+    shell.conversation.turn_redrawn(at(30_600));
+    assert_eq!(
+        shell.conversation.tip().as_deref(),
+        Some("  ⎿ \u{a0}Tip: Use /btw to ask a side question without interrupting Ryuzi")
+    );
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(shell.conversation.tip(), None);
 }
 
 /// The comparator writes a minute or more as minutes and rounded seconds on its spinner and
@@ -1652,7 +1706,7 @@ fn a_reply_streams_into_the_spinner_and_is_drawn_once_its_block_ends() {
     let replies = shell
         .transcript
         .iter()
-        .filter(|entry| matches!(entry, Entry::Reply(_)))
+        .filter(|entry| matches!(entry, Entry::Reply { .. }))
         .count();
     assert_eq!(replies, 1);
     assert_eq!(anthropic.requests().len(), 1);
@@ -1803,7 +1857,7 @@ fn clipboard_and_file_share_the_same_redacted_transcript() {
     let token = format!("xoxb-{}", "a".repeat(24));
     shell
         .transcript
-        .push(Entry::Reply(format!("Before\t{token} after.")));
+        .push(Entry::reply(format!("Before\t{token} after.")));
     shell.export_to(&target, false).unwrap();
     let mut clipboard = String::new();
     shell.export_clipboard("/export".into(), |text| {
@@ -1974,7 +2028,7 @@ fn export_masks_header_values_with_or_without_json_whitespace() {
 /// (fixtures/terminal/reply-wrap-and-markdown.json). Terminal controls are not drawn.
 #[test]
 fn export_draws_a_tab_as_the_screen_does_and_drops_terminal_controls() {
-    let entries = [Entry::Reply("Name\tValue\x07\nBefore\x1bAfter".into())];
+    let entries = [Entry::reply("Name\tValue\x07\nBefore\x1bAfter".into())];
     let exported = view::export("workspace", None, &entries, &Default::default());
     assert!(exported.contains("● Name    Value"), "{exported:?}");
     assert!(exported.contains("  BeforeAfter"), "{exported:?}");
@@ -2891,9 +2945,14 @@ fn three_prompts_keep_the_newest_rows_in_view_and_page_up_through_them() {
         assert_eq!(shell.scroll, 3);
         let up = shell.screen();
         if detailed {
-            // Row zero moves from a paragraph gap to the gap before the stamp.
+            // Row zero moves from a paragraph gap to the gap before the reply's stamp row
+            // (R23, ticket 24), which ends one cell before the right edge.
             assert_eq!(bottom[0..2], ["", "  Reply two, paragraph 2."]);
-            assert_eq!(up[0..3], ["", "", "● Reply two, paragraph 1."]);
+            assert_eq!(up[0], "");
+            let stamp = up[1].trim_start();
+            assert!(stamp.ends_with(" anthropic-default"), "{:?}", up[1]);
+            assert_eq!(up[1].chars().count(), WIDTH - 1, "{:?}", up[1]);
+            assert_eq!(up[2], "● Reply two, paragraph 1.");
             assert_eq!(up[3..37], bottom[..34]);
         } else {
             assert_ne!(up[0], bottom[0]);
@@ -3927,7 +3986,8 @@ fn plain_escape_detailed_reply_continues() {
     shell.wait(|s| !s.conversation.busy());
     assert!(shell
         .transcript
-        .contains(&Entry::Reply("first last".into())));
+        .iter()
+        .any(|e| matches!(e, Entry::Reply{text,..} if text=="first last")));
 }
 
 #[test]
@@ -4326,7 +4386,10 @@ fn esc_keeps_only_received_text_and_marks_interruption() {
     deliver(&mut shell, &release);
     shell.key(Key::Esc);
     assert!(!shell.conversation.busy());
-    assert!(shell.transcript.contains(&Entry::Reply("Alpha\n".into())));
+    assert!(shell
+        .transcript
+        .iter()
+        .any(|e| matches!(e, Entry::Reply{text,..} if text=="Alpha\n")));
     assert!(matches!(shell.transcript.last(),Some(Entry::Row(row)) if row.contains("Interrupted")));
     drop(release);
 }
@@ -12455,7 +12518,7 @@ fn clear_and_resume_read_the_new_sessions_prose_width() {
     let dir = scratch.0.join(".ryuzi");
     std::fs::create_dir(&dir).unwrap();
     let file = dir.join("settings.json");
-    let reply = Entry::Reply("word ".repeat(11));
+    let reply = Entry::reply("word ".repeat(11));
     std::fs::write(&file, r#"{"maxProseWidth":40}"#).unwrap();
     assert!(shell.clear("/clear".into()));
     assert_eq!(reply.rows(120).len(), 2);

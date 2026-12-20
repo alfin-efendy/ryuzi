@@ -6,6 +6,7 @@
 //! settings of all three: `enabledPlugins`, and the marketplaces the user declares.
 
 pub mod hooks;
+pub mod transcript;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -722,6 +723,31 @@ pub fn model_pricing() -> Value {
         .unwrap_or_default()
 }
 
+/// Hour-long prompt caching for the main conversation and for other requests,
+/// each resolved independently in Model selection order.
+pub(super) fn prompt_cache_hours(workspace: &Path) -> (Option<bool>, Option<bool>) {
+    let files = [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ];
+    let values: Vec<Value> = files
+        .into_iter()
+        .flatten()
+        .filter_map(|file| serde_json::from_slice(&fs::read(file).ok()?).ok())
+        .collect();
+    let hour = |key: &str| {
+        values
+            .iter()
+            .find_map(|settings| match settings[key].as_str()? {
+                "1h" => Some(true),
+                "5m" => Some(false),
+                _ => None,
+            })
+    };
+    (hour("promptCacheTtl"), hour("subagentPromptCacheTtl"))
+}
+
 /// Automatic compaction uses the same settings precedence as Model selection.
 pub fn auto_compact(workspace: Option<&Path>) -> crate::application::chat::AutoCompact {
     let files = [
@@ -767,6 +793,355 @@ pub fn auto_compact(workspace: Option<&Path>) -> crate::application::chat::AutoC
     }
 }
 
+/// The spinner's settings `spinnerVerbs` and `spinnerTipsEnabled`, each from the first of the
+/// `--settings` source, the project settings file of `workspace` and the user settings file that
+/// sets it (ADR 0004, ADR 0005). A missing, unreadable or invalid file sets nothing.
+pub fn spinner_settings(workspace: Option<&Path>) -> Map<String, Value> {
+    let mut sources = vec![flag_settings().cloned()];
+    sources.extend(
+        [
+            workspace.map(|root| root.join(PROJECT_FILE)),
+            user_settings_file(),
+        ]
+        .iter()
+        .map(|file| read_settings(file.as_deref())),
+    );
+    spinner_settings_in(&sources)
+}
+
+fn spinner_settings_in(sources: &[Option<Value>]) -> Map<String, Value> {
+    let mut found = Map::new();
+    for settings in sources.iter().flatten() {
+        for key in ["spinnerVerbs", "spinnerTipsEnabled"] {
+            if let Some(value) = settings.get(key) {
+                found.entry(key).or_insert_with(|| value.clone());
+            }
+        }
+    }
+    found
+}
+
+fn read_settings(file: Option<&Path>) -> Option<Value> {
+    serde_json::from_slice::<Value>(&fs::read(file?).ok()?)
+        .ok()
+        .filter(Value::is_object)
+}
+
+/// The settings of the `--settings` option, for the keys the shell reads from it.
+static FLAG_SETTINGS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+
+/// Keeps the settings the shell was launched with in `--settings`, a file or an inline JSON
+/// object, as the `--settings` source of the spinner's settings. The first call wins.
+pub fn set_flag_settings(input: &str) {
+    if let Some(value) = flag_settings_value(input) {
+        let _ = FLAG_SETTINGS.set(value);
+    }
+}
+
+fn flag_settings() -> Option<&'static Value> {
+    FLAG_SETTINGS.get()
+}
+
+fn flag_settings_value(input: &str) -> Option<Value> {
+    let text = match input.trim_start().starts_with('{') {
+        true => input.to_owned(),
+        false => fs::read_to_string(input).ok()?,
+    };
+    serde_json::from_str::<Value>(&text)
+        .ok()
+        .filter(Value::is_object)
+}
+
+/// Whether `input`, the value of `--settings`, a file or an inline JSON object, sets only the
+/// spinner's settings, which the shell reads from it.
+pub fn spinner_only_settings(input: &str) -> bool {
+    flag_settings_value(input).is_some_and(|value| {
+        value.as_object().is_some_and(|members| {
+            !members.is_empty()
+                && members.keys().all(|key| {
+                    matches!(
+                        key.as_str(),
+                        "spinnerVerbs" | "spinnerTipsEnabled" | "spinnerTipsOverride"
+                    )
+                })
+        })
+    })
+}
+
+/// Where a `spinnerTipsOverride` comes from. Managed settings, `--settings` and the user
+/// settings file are trusted: their tips may be objects, name a `tipsFile`, set the label and
+/// exclude the default tips. A project gives plain string tips only (chunk-mqqrx2q5.js).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TipSource {
+    Managed,
+    Flag,
+    User,
+    Project,
+}
+
+impl TipSource {
+    fn trusted(self) -> bool {
+        self != TipSource::Project
+    }
+}
+
+/// A custom spinner tip of `spinnerTipsOverride`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomTip {
+    /// `custom-tip-<n>` for a string tip, `org-tip:<id>` for an object, `org-tip:file:<n>` for
+    /// a string of the tips file.
+    pub id: String,
+    pub text: String,
+    pub label: String,
+    pub cooldown: u64,
+    pub priority: i64,
+}
+
+/// The custom spinner tips of every source, trusted ones first.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SpinnerTips {
+    pub tips: Vec<CustomTip>,
+    /// How many of `tips` come from trusted sources.
+    pub trusted: usize,
+    /// A trusted source sets `excludeDefault` true and some trusted source names tips or a tips
+    /// file: only the custom tips are picked, and the tip row shows the picked tip only.
+    pub exclusive: bool,
+}
+
+const TIP_LABEL: &str = "Tip";
+const TIP_LABEL_MAX: usize = 40;
+const TIP_TEXT_MAX: usize = 500;
+const TIPS_MAX: usize = 200;
+const TIPS_FILE_MAX: u64 = 262_144;
+
+/// The custom spinner tips of the settings: managed settings (none are read yet: f09-settings-
+/// and-policy builds that source), `--settings`, the user settings file and the project
+/// settings file of `workspace`.
+pub fn spinner_tips(workspace: Option<&Path>) -> SpinnerTips {
+    let sources = [
+        (TipSource::Managed, None),
+        (TipSource::Flag, flag_settings().cloned()),
+        (
+            TipSource::User,
+            read_settings(user_settings_file().as_deref()),
+        ),
+        (
+            TipSource::Project,
+            read_settings(workspace.map(|root| root.join(PROJECT_FILE)).as_deref()),
+        ),
+    ];
+    spinner_tips_in(&sources, profile::home_dir().as_deref())
+}
+
+/// The custom tips of `sources`, each the whole settings of one source, in the order managed,
+/// `--settings`, user, project; `~/` in a `tipsFile` is under `home`. The label, `tipsFile` and
+/// `excludeDefault` come from the first trusted source that sets them; the tips file's tips
+/// follow the inline tips of the source that names it (chunk-mqqrx2q5.js, `ie`, `EEt`).
+pub fn spinner_tips_in(sources: &[(TipSource, Option<Value>)], home: Option<&Path>) -> SpinnerTips {
+    let overrides: Vec<(TipSource, &Value)> = sources
+        .iter()
+        .filter_map(|(source, settings)| {
+            let tips = settings.as_ref()?.get("spinnerTipsOverride")?;
+            tips.is_object().then_some((*source, tips))
+        })
+        .collect();
+    let trusted = || overrides.iter().filter(|(source, _)| source.trusted());
+    let first = |key: &str| trusted().find_map(|(_, tips)| tips.get(key));
+    let label = first("label").map_or_else(|| TIP_LABEL.to_owned(), tip_label);
+    let named = trusted().find(|(_, tips)| tips.get("tipsFile").is_some_and(truthy));
+    let file_tips = named
+        .and_then(|(_, tips)| tips["tipsFile"].as_str())
+        .and_then(|path| tips_file_path(path, home))
+        .map(|path| read_tips_file(&path))
+        .unwrap_or_default();
+    let mut found = SpinnerTips {
+        exclusive: first("excludeDefault") == Some(&Value::Bool(true))
+            && trusted().any(|(_, tips)| {
+                tips.get("tipsFile").is_some_and(truthy)
+                    || tips["tips"].as_array().is_some_and(|tips| !tips.is_empty())
+            }),
+        ..SpinnerTips::default()
+    };
+    let mut counter = 0;
+    for (source, tips) in trusted() {
+        for tip in tips["tips"].as_array().into_iter().flatten() {
+            let fallback = format!("custom-tip-{counter}");
+            counter += 1;
+            custom_tip(tip, fallback, &label, &mut found.tips);
+        }
+        if named.is_some_and(|(named, _)| named == source) {
+            for (index, tip) in file_tips.iter().enumerate() {
+                custom_tip(
+                    tip,
+                    format!("org-tip:file:{index}"),
+                    &label,
+                    &mut found.tips,
+                );
+            }
+        }
+    }
+    found.trusted = found.tips.len();
+    for (source, tips) in &overrides {
+        if source.trusted() {
+            continue;
+        }
+        for tip in tips["tips"].as_array().into_iter().flatten() {
+            let id = format!("custom-tip-{counter}");
+            counter += 1;
+            if let Some(text) = tip.as_str() {
+                add_tip(&mut found.tips, id, text, (0, 0), TIP_LABEL);
+            }
+        }
+    }
+    found
+}
+
+/// Adds a tip unless its text is empty once sanitized or too long, its id is taken or the list
+/// is full; `rank` is its cool-down and priority.
+fn add_tip(tips: &mut Vec<CustomTip>, id: String, text: &str, rank: (u64, i64), label: &str) {
+    let text = sanitized(text);
+    if tips.len() >= TIPS_MAX
+        || text.is_empty()
+        || text.chars().count() > TIP_TEXT_MAX
+        || tips.iter().any(|tip| tip.id == id)
+    {
+        return;
+    }
+    tips.push(CustomTip {
+        id,
+        text,
+        label: label.to_owned(),
+        cooldown: rank.0,
+        priority: rank.1,
+    });
+}
+
+fn truthy(value: &Value) -> bool {
+    !matches!(value, Value::Null | Value::Bool(false))
+        && value.as_str() != Some("")
+        && value.as_f64() != Some(0.0)
+}
+
+/// One entry of a tip list: a string, or an object with `id`, `text`, `cooldownSessions` and
+/// `priority` (chunk-mqqrx2q5.js, `y`).
+fn custom_tip(tip: &Value, fallback: String, label: &str, tips: &mut Vec<CustomTip>) {
+    if let Some(text) = tip.as_str() {
+        return add_tip(tips, fallback, text, (0, 0), label);
+    }
+    let (Some(text), Some(id)) = (tip["text"].as_str(), tip["id"].as_str()) else {
+        return;
+    };
+    if !(1..=64).contains(&id.len())
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return;
+    }
+    let cooldown = tip["cooldownSessions"]
+        .as_f64()
+        .filter(|n| *n >= 0.0 && n.fract() == 0.0)
+        .map_or(0, |n| n.min(1000.0) as u64);
+    let priority = tip["priority"]
+        .as_f64()
+        .map_or(0, |n| n.trunc().clamp(-10.0, 10.0) as i64);
+    add_tip(
+        tips,
+        format!("org-tip:{id}"),
+        text,
+        (cooldown, priority),
+        label,
+    );
+}
+
+/// A tip's text on one line: line breaks and tabs as one space, control and format characters
+/// removed, runs of spaces as one, trimmed.
+fn sanitized(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        let c = match c {
+            '\t' | '\n' | '\r' | '\u{2028}' | '\u{2029}' => ' ',
+            c if c.is_control()
+                || matches!(c, '\u{ad}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{feff}' | '\u{fe00}'..='\u{fe0f}') =>
+            {
+                continue
+            }
+            c => c,
+        };
+        if c == ' ' && out.ends_with(' ') {
+            continue;
+        }
+        out.push(c);
+    }
+    out.trim().to_owned()
+}
+
+/// The label of the tip row: the setting sanitized and cut to 40 characters, or `Tip`.
+fn tip_label(value: &Value) -> String {
+    let label: String = value
+        .as_str()
+        .map(sanitized)
+        .unwrap_or_default()
+        .chars()
+        .take(TIP_LABEL_MAX)
+        .collect();
+    match label.is_empty() {
+        true => TIP_LABEL.to_owned(),
+        false => label,
+    }
+}
+
+/// A `tipsFile` path: absolute, `~` or under `~/`, and not a network path.
+fn tips_file_path(path: &str, home: Option<&Path>) -> Option<PathBuf> {
+    if path.starts_with(r"\\") || path.starts_with("//") {
+        return None;
+    }
+    let path = match path {
+        "~" => home?.to_owned(),
+        _ => match path.strip_prefix("~/") {
+            Some(rest) => home?.join(rest),
+            None => PathBuf::from(path),
+        },
+    };
+    let name = path.to_string_lossy();
+    (path.is_absolute() && !name.starts_with(r"\\") && !name.starts_with("//")).then_some(path)
+}
+
+/// The tips of a tips file, a JSON array of tips or an object whose `tips` is one; read once per
+/// process for each path. A file that is missing, not a regular file, larger than 256 KiB or of
+/// another shape gives none.
+fn read_tips_file(path: &Path) -> Vec<Value> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+
+    static READ: OnceLock<Mutex<HashMap<PathBuf, Vec<Value>>>> = OnceLock::new();
+    let mut read = READ
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    read.entry(path.to_owned())
+        .or_insert_with(|| {
+            let file = || -> Option<Vec<Value>> {
+                let metadata = fs::metadata(path).ok()?;
+                if !metadata.is_file() || metadata.len() > TIPS_FILE_MAX {
+                    return None;
+                }
+                let data: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+                let tips = match &data {
+                    Value::Array(_) => &data,
+                    Value::Object(members) => members.get("tips")?,
+                    _ => return None,
+                };
+                let tips = tips.as_array()?;
+                tips.iter()
+                    .all(|tip| tip.is_string() || tip.is_object())
+                    .then(|| tips.clone())
+            };
+            file().unwrap_or_default()
+        })
+        .clone()
+}
+
 /// `maxProseWidth`, the cells a reply's prose wraps in at most, with the settings precedence of
 /// Model selection: the first file that sets it to an integer of at least 40. Any other value is
 /// ignored, as the comparator parses it with `.int().min(40).optional().catch(void 0)`
@@ -790,9 +1165,35 @@ fn prose_width(value: &Value) -> Option<usize> {
         .then_some(number as usize)
 }
 
-/// The terminal title and progress settings, with the precedence of Model selection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusLine {
+    pub command: String,
+    pub padding: usize,
+    pub refresh: Option<std::time::Duration>,
+    pub hide_vim: bool,
+}
+
+impl StatusLine {
+    fn read(value: &Value) -> Option<Self> {
+        if value["type"] != "command" {
+            return None;
+        }
+        Some(Self {
+            command: value["command"].as_str()?.to_owned(),
+            padding: value["padding"].as_f64().unwrap_or_default() as usize,
+            refresh: value["refreshInterval"]
+                .as_f64()
+                .filter(|seconds| *seconds >= 1.)
+                .and_then(|seconds| std::time::Duration::try_from_secs_f64(seconds).ok()),
+            hide_vim: value["hideVimModeIndicator"] == true,
+        })
+    }
+}
+
+/// The terminal settings, with the precedence of Model selection.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalSettings {
+    pub status_line: Option<StatusLine>,
     /// `terminalTitleFromRename`: whether `/rename` sets the terminal title; true unless false.
     pub title_from_rename: bool,
     /// `terminalProgressBarEnabled`: whether progress sequences are written; true unless false.
@@ -816,6 +1217,13 @@ pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
             .unwrap_or(true)
     };
     TerminalSettings {
+        status_line: if values.iter().find_map(|v| v["disableAllHooks"].as_bool()) == Some(true) {
+            None
+        } else {
+            values
+                .iter()
+                .find_map(|v| StatusLine::read(&v["statusLine"]))
+        },
         title_from_rename: flag("terminalTitleFromRename"),
         progress_bar: flag("terminalProgressBarEnabled"),
     }
@@ -824,6 +1232,8 @@ pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
 /// The draft's editor settings, with the precedence of Model selection.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EditorSettings {
+    /// Only an explicit false disables shortcode suggestions and replacement.
+    pub emoji_disabled: bool,
     /// `editorMode` is `vim` in the first file that sets it to a string: Vim modes are on. Any
     /// other string, `normal` or not, leaves them off (fixtures/terminal/vim-modes-120x40.json,
     /// literal-normal and literal-invalid).
@@ -843,6 +1253,10 @@ pub fn editor_settings(workspace: &Path) -> EditorSettings {
     .filter_map(|file| serde_json::from_slice(&fs::read(file).ok()?).ok())
     .collect();
     EditorSettings {
+        emoji_disabled: values
+            .iter()
+            .find_map(|value| value["emojiCompletionEnabled"].as_bool())
+            == Some(false),
         vim: values
             .iter()
             .find_map(|value| value["editorMode"].as_str())
@@ -853,6 +1267,39 @@ pub fn editor_settings(workspace: &Path) -> EditorSettings {
             .cloned()
             .unwrap_or_default(),
     }
+}
+
+/// The settings files that the notification and announcement settings are read from, with the
+/// precedence of Model selection.
+fn terminal_values(workspace: &Path) -> Vec<Value> {
+    [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|file| serde_json::from_slice(&fs::read(file).ok()?).ok())
+    .collect()
+}
+
+/// `preferredNotifChannel` as written, from the first file that sets it to a string
+/// (fixtures/terminal/notifications-120x40.json).
+pub fn notification_channel(workspace: &Path) -> Option<String> {
+    terminal_values(workspace)
+        .iter()
+        .find_map(|value| value["preferredNotifChannel"].as_str().map(str::to_owned))
+}
+
+/// `companyAnnouncements`, from the first file that sets it to a list: its strings, in order.
+pub fn company_announcements(workspace: &Path) -> Vec<String> {
+    terminal_values(workspace)
+        .iter()
+        .find_map(|value| value["companyAnnouncements"].as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|entry| entry.as_str().map(str::to_owned))
+        .collect()
 }
 
 fn user_settings_file_in(data_dir: &Path) -> PathBuf {
@@ -1380,6 +1827,213 @@ mod tests {
     fn a_blank_file_is_absent() {
         assert_eq!(parse(file(), b""), ProjectSettings::Absent);
         assert_eq!(parse(file(), b" \r\n"), ProjectSettings::Absent);
+    }
+
+    #[test]
+    fn the_spinner_settings_come_from_the_project_file_before_the_user_file() {
+        let scratch = profile::tests::Scratch::new("spinner-settings");
+        let project = scratch.0.join("project.json");
+        let user = scratch.0.join("user.json");
+        fs::write(
+            &project,
+            r#"{"spinnerVerbs": {"mode": "replace", "verbs": ["Zonking"]}, "model": "x"}"#,
+        )
+        .unwrap();
+        fs::write(
+            &user,
+            r#"{"spinnerVerbs": {"mode": "append", "verbs": []}, "spinnerTipsEnabled": false,
+                "spinnerTipsOverride": {"excludeDefault": true}}"#,
+        )
+        .unwrap();
+        let missing = scratch.0.join("missing.json");
+        let read = |file: &Path| read_settings(Some(file));
+        let found = spinner_settings_in(&[read(&missing), read(&project), None, read(&user)]);
+        assert_eq!(
+            Value::Object(found),
+            serde_json::json!({
+                "spinnerVerbs": {"mode": "replace", "verbs": ["Zonking"]},
+                "spinnerTipsEnabled": false,
+            })
+        );
+    }
+
+    fn tips(id: &str, text: &str, label: &str, cooldown: u64, priority: i64) -> CustomTip {
+        CustomTip {
+            id: id.into(),
+            text: text.into(),
+            label: label.into(),
+            cooldown,
+            priority,
+        }
+    }
+
+    /// chunk-mqqrx2q5.js, `ie` and `y`: string tips are `custom-tip-<n>`, counted over every
+    /// inline entry; objects are `org-tip:<id>` with their cool-down and priority; the label of
+    /// the first trusted source that sets one; a project gives string tips with the label `Tip`.
+    #[test]
+    fn spinner_tips_are_strings_and_objects_with_the_trusted_label() {
+        let user = serde_json::json!({"spinnerTipsOverride": {
+            "label": "  Hint\n", "excludeDefault": true,
+            "tips": ["A  string\ttip", {"id": "obj", "text": "An object", "cooldownSessions": 2,
+                     "priority": 12.7}, {"id": "bad id", "text": "dropped"}, "  ", "A  string\ttip",
+                     {"id": "x", "text": "y", "cooldownSessions": 1.5, "priority": -3.2}]}});
+        let project = serde_json::json!({"spinnerTipsOverride": {
+            "label": "Project", "excludeDefault": false,
+            "tips": ["From the project", {"id": "proj", "text": "dropped"}]}});
+        let found = spinner_tips_in(
+            &[
+                (TipSource::Managed, None),
+                (TipSource::User, Some(user)),
+                (TipSource::Project, Some(project)),
+            ],
+            None,
+        );
+        assert_eq!(
+            found,
+            SpinnerTips {
+                tips: vec![
+                    tips("custom-tip-0", "A string tip", "Hint", 0, 0),
+                    tips("org-tip:obj", "An object", "Hint", 2, 10),
+                    tips("custom-tip-4", "A string tip", "Hint", 0, 0),
+                    tips("org-tip:x", "y", "Hint", 0, -3),
+                    tips("custom-tip-6", "From the project", "Tip", 0, 0),
+                ],
+                trusted: 4,
+                exclusive: true,
+            }
+        );
+    }
+
+    /// `excludeDefault` counts only from a trusted source that also names tips or a tips file
+    /// (chunk-mqqrx2q5.js, `EEt`).
+    #[test]
+    fn excluding_the_default_tips_needs_custom_tips_of_a_trusted_source() {
+        for (user, project, exclusive) in [
+            (r#"{"excludeDefault": true}"#, r#"{"tips": ["p"]}"#, false),
+            (r#"{"excludeDefault": true, "tips": []}"#, "{}", false),
+            (r#"{"excludeDefault": true, "tips": ["u"]}"#, "{}", true),
+            (
+                r#"{"excludeDefault": true, "tipsFile": "/none.json"}"#,
+                "{}",
+                true,
+            ),
+            (r#"{"tips": ["u"]}"#, r#"{"excludeDefault": true}"#, false),
+        ] {
+            let source = |text: &str| {
+                Some(
+                    serde_json::json!({"spinnerTipsOverride": serde_json::from_str::<Value>(text).unwrap()}),
+                )
+            };
+            let found = spinner_tips_in(
+                &[
+                    (TipSource::User, source(user)),
+                    (TipSource::Project, source(project)),
+                ],
+                None,
+            );
+            assert_eq!(found.exclusive, exclusive, "{user} {project}");
+        }
+    }
+
+    /// A `tipsFile` is an absolute path or one under `~/`; its tips follow the inline tips of the
+    /// source that names it, a string as `org-tip:file:<n>`. A relative path, a network path, a
+    /// missing file and a file of another shape give none (chunk-mqqrx2q5.js, `te`, `Q`). Built
+    /// from the source: the recordings name the file under `~/` only.
+    #[test]
+    fn a_tips_file_is_read_from_an_absolute_path_or_under_home() {
+        let scratch = profile::tests::Scratch::new("spinner-tips-file");
+        let file = scratch.0.join("tips.json");
+        fs::write(
+            &file,
+            r#"{"tips": ["File string", {"id": "file-tip", "text": "File object", "priority": 3}]}"#,
+        )
+        .unwrap();
+        let array = scratch.0.join("array.json");
+        fs::write(&array, r#"["Array string"]"#).unwrap();
+        let shape = scratch.0.join("shape.json");
+        fs::write(&shape, r#"{"tips": "not a list"}"#).unwrap();
+        let with = |path: &str| {
+            let user =
+                serde_json::json!({"spinnerTipsOverride": {"tips": ["Inline"], "tipsFile": path}});
+            let found = spinner_tips_in(&[(TipSource::User, Some(user))], Some(&scratch.0));
+            found
+                .tips
+                .into_iter()
+                .map(|tip| (tip.id, tip.text, tip.priority))
+                .collect::<Vec<_>>()
+        };
+        let inline = ("custom-tip-0".to_owned(), "Inline".to_owned(), 0);
+        let from_file = vec![
+            inline.clone(),
+            ("org-tip:file:0".into(), "File string".into(), 0),
+            ("org-tip:file-tip".into(), "File object".into(), 3),
+        ];
+        assert_eq!(with(file.to_str().unwrap()), from_file);
+        assert_eq!(with("~/tips.json"), from_file);
+        assert_eq!(
+            with(array.to_str().unwrap()),
+            vec![
+                inline.clone(),
+                ("org-tip:file:0".into(), "Array string".into(), 0)
+            ]
+        );
+        for path in [
+            "tips.json",
+            "./tips.json",
+            r"\\server\share\tips.json",
+            scratch.0.join("missing.json").to_str().unwrap(),
+            shape.to_str().unwrap(),
+        ] {
+            assert_eq!(with(path), vec![inline.clone()], "{path}");
+        }
+    }
+
+    /// The tips file and the label come from managed settings before `--settings` and the user
+    /// file, and never from a project (chunk-mqqrx2q5.js: the trusted sources are
+    /// `policySettings`, `flagSettings` and `userSettings`). Managed settings are not recorded:
+    /// the harness writes no machine-wide file.
+    #[test]
+    fn a_tips_file_of_managed_or_flag_settings_is_read_and_one_of_a_project_is_not() {
+        let scratch = profile::tests::Scratch::new("spinner-tips-sources");
+        let write = |name: &str, text: &str| {
+            let file = scratch.0.join(name);
+            fs::write(&file, format!(r#"[{text:?}]"#)).unwrap();
+            file.to_str().unwrap().to_owned()
+        };
+        let managed = write("managed.json", "Managed file tip");
+        let flag = write("flag.json", "Flag file tip");
+        let project = write("project.json", "Project file tip");
+        let source = |file: &str, label: &str| {
+            Some(serde_json::json!({"spinnerTipsOverride": {"tipsFile": file, "label": label}}))
+        };
+        let read = |sources: &[(TipSource, Option<Value>)]| {
+            spinner_tips_in(sources, None)
+                .tips
+                .into_iter()
+                .map(|tip| (tip.text, tip.label))
+                .collect::<Vec<_>>()
+        };
+        let pair = |text: &str, label: &str| (text.to_owned(), label.to_owned());
+        assert_eq!(
+            read(&[
+                (TipSource::Managed, source(&managed, "Managed")),
+                (TipSource::Flag, source(&flag, "Flag")),
+                (TipSource::Project, source(&project, "Project")),
+            ]),
+            [pair("Managed file tip", "Managed")]
+        );
+        assert_eq!(
+            read(&[
+                (TipSource::Flag, source(&flag, "Flag")),
+                (TipSource::User, None),
+                (TipSource::Project, source(&project, "Project")),
+            ]),
+            [pair("Flag file tip", "Flag")]
+        );
+        assert_eq!(
+            read(&[(TipSource::Project, source(&project, "Project"))]),
+            []
+        );
     }
 
     #[test]
