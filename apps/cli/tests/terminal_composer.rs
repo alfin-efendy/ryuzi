@@ -1799,8 +1799,7 @@ fn history_search_panel_keys_as_recorded() {
 
 /// fixtures/terminal/composer-stash-replacement-120x40.json: Ctrl+S stashes `one`, then `two` in
 /// its place; sending `go` brings `two` back with its notice; Ctrl+S on the empty draft after
-/// Ctrl+U brings nothing back. Row 35 after Ctrl+U shows the comparator's deletion hint, which
-/// Ryuzi does not draw: there only the absence of the stash is compared.
+/// Ctrl+U brings nothing back and leaves the deletion hint on row 35.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn ctrl_s_stashes_the_draft_and_the_next_submit_restores_it() {
@@ -1818,7 +1817,8 @@ fn ctrl_s_stashes_the_draft_and_the_next_submit_restores_it() {
         text("go", "go"),
         keys("go-enter", &["Enter"]),
         wait_for("go-reply", "● GO_REPLY"),
-        keys("ctrl-u", &["Ctrl+U"]),
+        keys("ctrl-u-key", &["Ctrl+U"]),
+        wait_gone("ctrl-u", "❯ two"),
         keys("stash-empty", &["Ctrl+S"]),
     ]);
     steps.extend(common::shell::exit_by_ctrl_c_twice());
@@ -1827,20 +1827,12 @@ fn ctrl_s_stashes_the_draft_and_the_next_submit_restores_it() {
         ("stash-one", &recorded[0]),
         ("stash-two", &recorded[1]),
         ("go-reply", &recorded[2]),
+        ("ctrl-u", &recorded[3]),
+        ("stash-empty", &recorded[4]),
     ] {
         assert_recorded_step(capture.screen(label), step, label);
     }
     assert_eq!(row(capture.screen("go-reply"), 39), DRAFT_FOOTER);
-    for (label, step) in [("ctrl-u", &recorded[3]), ("stash-empty", &recorded[4])] {
-        let screen = capture.screen(label);
-        let want = expand_row(step["rows"]["37"].str());
-        assert_eq!(screen_row(screen, 37), want, "{label}");
-        assert_drawn_cursor(screen, 37, 2, label);
-        assert!(
-            !row(screen, 35).contains("draft stashed"),
-            "{label}: row 35"
-        );
-    }
     assert_eq!(sent_prompts(&mock), ["go"]);
     let history = fixture["expected"]["files"]["history"].strings();
     assert_eq!(history_texts(&probe), history);

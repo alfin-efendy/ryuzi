@@ -200,7 +200,18 @@ impl Composer {
             Key::CtrlG => return vec![Effect::EditDraft],
             Key::Char(c) => draft.insert(c.encode_utf8(&mut [0; 4])),
             Key::CtrlA => draft.move_to_line_start(),
-            Key::CtrlU => draft.replace_before_cursor(draft.line_start(), ""),
+            Key::CtrlU => {
+                let start = draft.line_start();
+                if start < draft.cursor() {
+                    draft.replace_before_cursor(start, "");
+                    // The deletion hint replaces the restore notice (composer-stash-replacement).
+                    self.post_key_notice(
+                        "ctrl+y to paste deleted text",
+                        now,
+                        Duration::from_secs(5),
+                    );
+                }
+            }
             Key::Backspace => draft.backspace(),
             Key::Delete => draft.delete(),
             Key::Left => draft.left(),
