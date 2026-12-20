@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/37
 type: story
 title: "Stream Go Chat Completions, Responses and Messages with a personal key"
-status: ready-for-agent
+status: done
 blocked_by: [33]
 covers: [R60]
 areas: [access/go-stream]
