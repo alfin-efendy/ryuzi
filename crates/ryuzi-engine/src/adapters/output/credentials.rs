@@ -1814,6 +1814,32 @@ pub mod tests {
     }
 
     #[test]
+    fn go_key_protection_failure_preserves_existing_accounts() {
+        let scratch = Scratch::new("go-protection-refused");
+        let file = scratch.0.join(FILE);
+        let mut store = Protected::at(Some(file.clone()), Scrambling);
+        for label in ["home", "work"] {
+            let key = Credential::api_key(format!("test-go-key-{label}"));
+            store
+                .change("opencode-go", Change::Add(label, &key, false))
+                .unwrap();
+        }
+        let before = fs::read(&file).unwrap();
+        let mut refusing = Protected::at(Some(file.clone()), Refusing);
+        let secret = "test-go-key-rejected-by-protector-0001";
+        let key = Credential::api_key(secret);
+        for change in [
+            Change::Add("new", &key, false),
+            Change::Add("work", &key, true),
+        ] {
+            let error = refusing.change("opencode-go", change).unwrap_err();
+            assert_eq!(error.0, "the protector refused");
+            assert_eq!(fs::read(&file).unwrap(), before);
+            assert!(holds_no_part_of(&String::from_utf8_lossy(&before), secret));
+        }
+    }
+
+    #[test]
     fn a_secret_that_cannot_be_protected_is_not_saved() {
         let scratch = Scratch::new("credentials-refused");
         let file = scratch.0.join(FILE);

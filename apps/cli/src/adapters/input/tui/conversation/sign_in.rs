@@ -379,6 +379,106 @@ mod account_actions {
         view.panel(120).unwrap().join("\n")
     }
 
+    fn go_accounts(name: &str) -> (Scratch, Conversation) {
+        use crate::adapters::output::recording::Recording;
+
+        let scratch = Scratch::new(name);
+        let file = scratch.0.join(FILE);
+        let mut store = Protected::at(Some(file.clone()), Scrambling);
+        for (label, secret) in [("home", "test-go-key-home"), ("work", "test-go-key-work")] {
+            store
+                .change(
+                    "opencode-go",
+                    Change::Add(label, &Credential::api_key(secret), false),
+                )
+                .unwrap();
+        }
+        let work = store.named("opencode-go", "work").unwrap();
+        let go = Recording::new("opencode-go", "OpenCode Go", &["sample"], Some("sample")).shared();
+        let mut chat = Chat::new(vec![go], Box::new(store));
+        chat.login("opencode-go").unwrap();
+        chat.select_account("opencode-go", "work", work).unwrap();
+        chat.restore(vec![Message::User("Earlier".into())]);
+        let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
+        view.use_sign_in_file(file);
+        (scratch, view)
+    }
+
+    #[test]
+    fn go_key_blank_and_cancel_keep_both_accounts_and_the_session_choice() {
+        let (scratch, mut view) = go_accounts("go-key-cancel");
+        let file = scratch.0.join(FILE);
+        let before = std::fs::read(&file).unwrap();
+        view.login("opencode-go", "/login opencode-go".into(), &mut vec![]);
+        keys(&mut view, &[Key::Up, Key::Enter]);
+        view.paste("third");
+        keys(&mut view, &[Key::Enter]);
+        view.paste("   ");
+        keys(&mut view, &[Key::Enter]);
+        assert!(rows(&view).contains("OpenCode Go key for third"));
+        view.paste("test-go-key-cancelled");
+        assert!(!rows(&view).contains("cancelled"));
+        keys(&mut view, &[Key::Esc, Key::Esc]);
+        assert!(rows(&view).contains("OpenCode Go accounts"));
+        assert_eq!(std::fs::read(file).unwrap(), before);
+        assert_eq!(view.chat.selected_label("opencode-go"), Some("work"));
+    }
+
+    #[test]
+    fn go_key_removal_clears_the_dependent_model_without_substituting_the_default() {
+        for target in ["panel", "opencode-go", "opencode-go work"] {
+            let (_scratch, mut view) = go_accounts("go-key-removal");
+            assert_eq!(view.chat.active().unwrap().provider, "opencode-go");
+            if target == "panel" {
+                view.login("opencode-go", "/login opencode-go".into(), &mut vec![]);
+                keys(
+                    &mut view,
+                    &[Key::Down, Key::Char('d'), Key::Down, Key::Enter],
+                );
+                assert!(rows(&view).contains("No account in use for OpenCode Go"));
+                keys(&mut view, &[Key::Esc, Key::Esc]);
+            } else {
+                view.logout(target, format!("/logout {target}"), &mut vec![]);
+            }
+            assert!(!view.chat.has_access("opencode-go"), "{target}");
+            assert!(view.chat.active().is_none());
+            assert_eq!(view.chat.history(), &[Message::User("Earlier".into())]);
+            assert!(view.chat.submit("Next").is_err());
+            let store = view.sign_in_store();
+            assert!(store.named("opencode-go", "work").is_err());
+            assert_eq!(
+                store.load("opencode-go").unwrap().unwrap().secret(),
+                "test-go-key-home"
+            );
+        }
+    }
+
+    #[test]
+    fn go_key_logout_with_nothing_in_use_spares_the_saved_default() {
+        let (_scratch, mut view) = go_accounts("go-key-repeat-logout");
+        for _ in 0..2 {
+            view.logout("opencode-go", "/logout opencode-go".into(), &mut vec![]);
+        }
+        assert!(!view.chat.has_access("opencode-go"));
+        assert!(view.sign_in_store().named("opencode-go", "home").is_ok());
+    }
+
+    #[test]
+    fn go_key_logout_of_another_account_keeps_the_session_choice() {
+        let (_scratch, mut view) = go_accounts("go-key-other-account");
+        view.logout(
+            "opencode-go home",
+            "/logout opencode-go home".into(),
+            &mut vec![],
+        );
+        let store = view.sign_in_store();
+        assert!(store.named("opencode-go", "home").is_err());
+        assert!(store.load("opencode-go").unwrap().is_none());
+        assert_eq!(view.chat.active().unwrap().provider, "opencode-go");
+        assert_eq!(view.chat.selected_label("opencode-go"), Some("work"));
+        assert_eq!(view.chat.history(), &[Message::User("Earlier".into())]);
+    }
+
     #[test]
     fn logout_after_panel_sign_in_removes_only_the_selected_account() {
         for (provider, line) in [("", "/logout"), ("openai", "/logout openai")] {

@@ -1,4 +1,4 @@
-//! A keyless Zen request always uses Ryuzi's own identity and the public free catalog.
+//! OpenCode Go accounts are separate from keyless Zen and its public free catalog.
 pub(super) mod identity;
 
 #[cfg(test)]
@@ -238,6 +238,48 @@ pub(super) fn free_answer(
         super::openai::responses::Access::Zen,
         "",
     )
+}
+
+/// A personal Go key establishes local access only. Never offer arbitrary
+/// Model IDs or delegate paid requests to the public Free adapter.
+pub struct OpenCodeGo;
+
+impl OpenCodeGo {
+    pub const ID: &'static str = "opencode-go";
+}
+
+impl Provider for OpenCodeGo {
+    fn id(&self) -> &str {
+        Self::ID
+    }
+
+    fn name(&self) -> &str {
+        "OpenCode Go"
+    }
+
+    fn unread(&self) -> Option<&[String]> {
+        Some(&[])
+    }
+
+    fn connect(&self, _: &Credential) -> Result<Catalog, String> {
+        Ok(Catalog {
+            models: Some(Vec::new()),
+            default: None,
+        })
+    }
+
+    fn stream(
+        &self,
+        _: &Request,
+        _: &Credential,
+        _: &mut dyn FnMut(Delta),
+        _: &mut dyn FnMut(Event),
+        _: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        Err(TurnError::Invalid(
+            "OpenCode Go inference is unavailable in this build.".into(),
+        ))
+    }
 }
 
 pub struct OpenCode;

@@ -14,7 +14,7 @@ use adapters::output::antigravity::Antigravity;
 use adapters::output::assembly as assembly_files;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
-use adapters::output::opencode::OpenCode;
+use adapters::output::opencode::{OpenCode, OpenCodeGo};
 use adapters::output::plugins::{Added, Installed};
 use adapters::output::profile::{self, print_trust, GlobalState};
 use adapters::output::tools::Local;
@@ -158,7 +158,7 @@ fn main() -> ExitCode {
                 let mut antigravity = Antigravity::new();
                 antigravity.effort = effort.clone();
                 let providers: Vec<Arc<dyn Provider>> =
-                    vec![anthropic, openai, Arc::new(antigravity)];
+                    vec![anthropic, openai, Arc::new(antigravity), Arc::new(OpenCodeGo)];
                 // The engine builds the shell's Chat before the launch dialogs, with no key applied
                 // and no sign-in run: the shell applies the keys the user approves and signs in.
                 let store = enrollment::Revoking::new(Protected::open());
@@ -718,8 +718,8 @@ fn environment_key(
     })
 }
 
-/// The chat `auth status` and `auth logout` read: the build's Providers, Anthropic then OpenAI,
-/// over the saved credentials, each with its environment key used without asking, as the
+/// The chat `auth status` and `auth logout` read: the build's Providers over the saved
+/// credentials, with Anthropic and OpenAI environment keys used without asking, as the
 /// comparator's `auth status` reports its key (fixtures/access/auth-status-env-key.json) and as
 /// print mode uses the OpenAI key. Nothing is sent.
 pub(crate) fn access_chat() -> Chat {
@@ -733,7 +733,12 @@ pub(crate) fn access_chat() -> Chat {
         ),
         environment_key(OpenAi::PROVIDER, "OPENAI_API_KEY", openai.credential()),
     ];
-    let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai, Arc::new(Antigravity::new())];
+    let providers: Vec<Arc<dyn Provider>> = vec![
+        anthropic,
+        openai,
+        Arc::new(Antigravity::new()),
+        Arc::new(OpenCodeGo),
+    ];
     // Logging out of a Claude or ChatGPT subscription account revokes it first.
     let store = enrollment::Revoking::new(Protected::open());
     let mut chat = Chat::new(providers, Box::new(store));

@@ -150,13 +150,12 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let words: Vec<_> = args.iter().map(String::as_str).collect();
     if words == ["setup"] {
         let p = prompt(
-            "Provider (anthropic/openai/antigravity/opencode-free)",
+            "Provider (anthropic/openai/antigravity/opencode-free/opencode-go)",
             false,
         )?;
         match p.as_str() {
             "opencode-free" => return Ok("OpenCode Free uses public access. Requests may be refused. Run ryuzi auth models opencode-free to see available free models.\n".into()),
-            "anthropic"|"openai"|"antigravity"=>{},
-            _=>return Err("Unknown provider.".into())
+            _ => check_provider(&p).map_err(|_| "Unknown provider.")?,
         }
         let rows = Protected::open().accounts(&p).map_err(|e| e.0)?;
         if !rows.is_empty() {
@@ -313,7 +312,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
 
 fn check_provider(provider: &str) -> Result<(), String> {
     match provider {
-        "anthropic" | "openai" | "antigravity" => Ok(()),
+        "anthropic" | "openai" | "antigravity" | "opencode-go" => Ok(()),
         "opencode-free" => Err("OpenCode Free does not use a saved account.".into()),
         _ => Err(format!("Unknown provider: {provider}")),
     }

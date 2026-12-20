@@ -1,4 +1,5 @@
 use super::*;
+use crate::adapters::output::opencode::OpenCodeGo;
 
 impl Conversation {
     /// The Provider list for the panel: each Provider's state, saved count and account labels,
@@ -10,6 +11,8 @@ impl Conversation {
         if self.chat.name("opencode-free").is_none() {
             providers.push(("opencode-free".into(), "OpenCode Free".into()));
         }
+        // Keep Free's numbered shortcut both before and after public registration.
+        providers.sort_by_key(|(id, _)| id == OpenCodeGo::ID);
         providers
             .into_iter()
             .map(|(id, name)| {
@@ -466,7 +469,7 @@ impl Conversation {
     pub fn logout(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
         if let Some((p, label)) = provider.split_once(' ') {
             let label = label.trim();
-            let mut store = Protected::open();
+            let mut store = self.sign_in_store();
             let result = store
                 .accounts(p)
                 .map_err(|e| e.0)
@@ -487,6 +490,15 @@ impl Conversation {
                 })
                 .unwrap_or_else(|e| vec![e]);
             transcript.push(Entry::Submitted { line, result });
+            return;
+        }
+        // A second logout must not remove a saved default that was never
+        // selected in place of the disconnected Session account.
+        if provider == OpenCodeGo::ID && !self.chat.has_access(provider) {
+            transcript.push(Entry::Submitted {
+                line,
+                result: vec!["No account in use for OpenCode Go in this Session.".into()],
+            });
             return;
         }
         let removed = if provider.is_empty() {
