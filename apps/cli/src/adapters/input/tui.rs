@@ -21,6 +21,7 @@ mod footer;
 mod fullscreen_offer;
 mod glyphs;
 mod help;
+mod hidden;
 mod highlight;
 mod hooks_panel;
 mod joined;
