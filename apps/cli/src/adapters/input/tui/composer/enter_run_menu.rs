@@ -4,6 +4,17 @@
 use super::*;
 
 impl Composer {
+    /// A Chat command shortcut runs the catalog entry without submitting the user's draft.
+    pub(in super::super) fn bound_command(&mut self, name: &str) -> Vec<Effect> {
+        let Some(command) = self.catalog.find(name).cloned() else {
+            return Vec::new();
+        };
+        let draft = std::mem::take(&mut self.draft);
+        let effects = self.run(&command, name, "", Vec::new()).unwrap_or_default();
+        self.draft = draft;
+        effects
+    }
+
     /// Enter after a backslash replaces it with a newline. Enter on a command runs it; on an
     /// unknown one it adds a notice to the transcript, with the name it most likely meant, and
     /// another with its arguments; on a lone '/' the form of a command. Both clear the draft and
@@ -157,6 +168,8 @@ impl Composer {
             ("memory", _) => Effect::Memory,
             ("powerup", "") => Effect::Powerup,
             ("theme", "") => Effect::Theme,
+            // The dialog takes no arguments and opens with any (chunk-8zjhzam1.js `call`).
+            ("scroll-speed", _) => Effect::ScrollSpeed,
             ("help", "") => Effect::Help(menu::help_commands(&self.catalog), self.classic),
             ("usage", "") => Effect::Usage,
             ("status", "") => Effect::Status,
@@ -255,6 +268,7 @@ impl Composer {
             },
             ("permissions", _) => Effect::Permissions { line: line.clone() },
             ("terminal-setup", _) => Effect::TerminalSetup(line.clone()),
+            ("keybindings", _) => Effect::Keybindings(line.clone()),
             ("add-dir", path) => Effect::AddDirectory {
                 path: path.to_owned(),
                 line: line.clone(),

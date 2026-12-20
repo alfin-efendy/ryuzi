@@ -1310,7 +1310,13 @@ pub struct Frame<'a> {
     /// The first and last cells of the transcript's text selected with the mouse, drawn in
     /// inverse video.
     pub(super) selection: Option<(Cell, Cell)>,
+    /// While /scroll-speed is open: the transcript above the dialog scrolls with `scroll`, and
+    /// with `Some(true)` the dialog's scroll test follows the transcript.
+    pub scroll_test: Option<bool>,
 }
+
+/// The numbered rows of /scroll-speed's scroll test (chunk-95501bc6.js `wR`).
+const SCROLL_TEST_ROWS: usize = 200;
 
 /// What the transcript's last row shows while it is scrolled up, centered with a blank cell on each
 /// side (fixtures/terminal/reply-rendering-120x40.json, reply-rendering-80x24.json).
@@ -1428,18 +1434,19 @@ impl Frame<'_> {
             (None, false) => None,
         };
         if let Some(bottom) = bottom {
-            let (bottom, hidden) = if self.panel.is_some() && self.scroll > 0 {
-                let start = bottom.len().saturating_sub(height + self.scroll);
-                (bottom.into_iter().skip(start).take(height).collect(), start)
-            } else {
-                fitted(bottom, height)
-            };
+            let (bottom, hidden) =
+                if self.panel.is_some() && self.scroll > 0 && self.scroll_test.is_none() {
+                    let start = bottom.len().saturating_sub(height + self.scroll);
+                    (bottom.into_iter().skip(start).take(height).collect(), start)
+                } else {
+                    fitted(bottom, height)
+                };
             if let Some(plan) = &self.plan {
                 plan.rendered(hidden, width, height);
             }
             let top = height.saturating_sub(bottom.len());
             let mut skipped = above.len().saturating_sub(top);
-            if self.panel.is_none() {
+            if self.panel.is_none() || self.scroll_test.is_some() {
                 skipped = skipped.saturating_sub(self.scroll);
             }
             // Above a panel, leave row zero blank if only the last row of an entry fits
@@ -1448,6 +1455,17 @@ impl Frame<'_> {
             let visible = above[skipped..].iter().take(top).enumerate();
             for (row, text) in visible.skip(usize::from(clipped)) {
                 put(row, text, above_roles[skipped + row]);
+            }
+            // Scrolled up under /scroll-speed, the last prompt above the view stays on row zero,
+            // as it does without a dialog (fixtures/terminal/wheel-scroll-120x40.json, feel).
+            if self.scroll_test.is_some() && self.scroll > 0 && top > 0 {
+                if let Some(&prompt) = prompts.iter().rev().find(|&&at| at <= skipped) {
+                    put(
+                        0,
+                        &overlay("", 0, &above[prompt], width),
+                        above_roles[prompt],
+                    );
+                }
             }
             for (index, text) in bottom.iter().enumerate() {
                 put(top + index, text, Role::Plain);
@@ -1926,6 +1944,10 @@ impl Frame<'_> {
             above.push(String::new());
             above.extend(group.iter().cloned());
         }
+        if self.scroll_test == Some(true) && !self.detailed {
+            above.push(String::new());
+            above.extend(super::wheel::ruler(SCROLL_TEST_ROWS));
+        }
         // At the bottom the spinner and its preceding gap take two rows, and its tip row one
         // more. Paging moves them out of view, so the hint can overlay the full viewport.
         if !self.detailed && self.panel.is_none() && self.spinner.is_some() {
@@ -2045,6 +2067,11 @@ impl Frame<'_> {
     /// How many rows the transcript area of a screen `width` x `height` has, and how far it can
     /// scroll up. Panels that fit can handle paging within their own viewport.
     pub fn scroll_bounds(&self, width: usize, height: usize) -> Option<(usize, usize)> {
+        if let (Some(panel), Some(_)) = (&self.panel, self.scroll_test) {
+            let room = height.saturating_sub(panel.len());
+            let (above, ..) = self.above(width);
+            return Some((room, above.len().saturating_sub(room)));
+        }
         if let Some(panel) = &self.panel {
             return (panel.len() > height).then(|| (height, panel.len() - height));
         }

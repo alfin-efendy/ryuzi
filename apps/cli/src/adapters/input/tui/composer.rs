@@ -61,6 +61,7 @@ pub struct Composer {
     bypass_notice: Option<Instant>,
     /// The chord waiting for its next key.
     chords: Chords,
+    pub(super) keybindings: Option<keybindings::file::Profile>,
     pub(super) bindings: Option<Vec<keybindings::Binding>>,
     /// The notice a key posted, such as a chord's timeout, and when it ends.
     key_notice: Option<(Instant, String)>,
@@ -125,6 +126,8 @@ pub struct Composer {
     killed: kill_ring::KillRing,
     /// The history entry shown in place of the draft.
     browsing: Option<Browse>,
+    /// The last key's move to the row above or below, which the next such key continues.
+    vertical: Option<Vertical>,
     /// More characters typed in the same write follow the next key.
     typing: bool,
     /// The draft's text before the characters of the write being typed, whose list is made
@@ -147,6 +150,16 @@ struct Browse {
     entry: String,
     saved: Option<Draft>,
     saved_completion: Option<CompletedPrompt>,
+}
+
+/// A move to the row above or below: the cell column it aimed for, the draft it left and the
+/// width it moved at. The next key's move aims for the same column if the draft is unchanged
+/// (chunk-vd2jpngb.js `En` and `Ur`; fixtures/terminal/multiline-history-keys-120x40.json).
+#[derive(Debug)]
+struct Vertical {
+    column: usize,
+    landed: Draft,
+    width: usize,
 }
 
 /// The contribution selected by Tab, kept until the draft's command token changes.
@@ -2438,5 +2451,95 @@ mod tests {
         composer.expire(start + EDITOR_HINT);
         assert_eq!(composer.notice(), None);
         assert!(composer.prefill_notice().is_some());
+    }
+
+    /// Sends `lines` joined by Ctrl+J, so that they are kept in the history.
+    fn sent(composer: &mut Composer, lines: &[&str], at: Instant) {
+        for (index, line) in lines.iter().enumerate() {
+            if index > 0 {
+                press(composer, Key::Newline, at);
+            }
+            typed(composer, line, at);
+        }
+        press(composer, Key::Enter, at);
+    }
+
+    /// The history of multiline-history-keys-120x40.json and its three-line draft, with the
+    /// cursor at the end of the middle line.
+    fn seeded_with_a_middle_cursor(at: Instant) -> Composer {
+        let mut composer = fresh();
+        sent(&mut composer, &["alpha one"], at);
+        sent(&mut composer, &["bravo top", "bravo bottom row"], at);
+        sent(&mut composer, &["charlie three"], at);
+        for (index, line) in ["first", "the middle line", "third row"].iter().enumerate() {
+            if index > 0 {
+                press(&mut composer, Key::Newline, at);
+            }
+            typed(&mut composer, line, at);
+        }
+        for _ in 0.."third row".len() + 1 {
+            press(&mut composer, Key::Left, at);
+        }
+        assert_eq!(composer.draft().cursor(), 21);
+        composer
+    }
+
+    /// multiline-history-keys-120x40.json, ctrl-up and arrow-up: Ctrl+P and Up move up before
+    /// the top row and recall there; a two-line entry is walked row by row; Ctrl+N and Down
+    /// bring back the newer entries with the cursor at their start, then the kept draft.
+    #[test]
+    fn ctrl_p_and_ctrl_n_move_in_the_draft_before_they_recall_as_up_and_down_do() {
+        const DRAFT: &str = "first
+the middle line
+third row";
+        const BRAVO: &str = "bravo top
+bravo bottom row";
+        let now = Instant::now();
+        for (up, down) in [(Key::CtrlP, Key::CtrlN), (Key::Up, Key::Down)] {
+            let mut composer = seeded_with_a_middle_cursor(now);
+            let mut walk = |key: Key, text: &str, cursor: usize| {
+                let effects = press(&mut composer, key, now);
+                assert!(effects.is_empty(), "{key:?}: {effects:?}");
+                let draft = composer.draft();
+                assert_eq!(
+                    (draft.text().as_str(), draft.cursor()),
+                    (text, cursor),
+                    "{key:?}"
+                );
+            };
+            walk(up, DRAFT, 5);
+            walk(up, "charlie three", 13);
+            walk(up, BRAVO, 26);
+            walk(up, BRAVO, 9);
+            walk(up, "alpha one", 9);
+            walk(up, "alpha one", 9);
+            walk(down, BRAVO, 0);
+            walk(down, BRAVO, 10);
+            walk(down, "charlie three", 0);
+            walk(down, DRAFT, 0);
+            walk(down, DRAFT, 6);
+            walk(down, DRAFT, 22);
+            walk(down, DRAFT, 22);
+        }
+    }
+
+    /// multiline-history-keys-120x40.json, ctrl-down and ctrl-wrap: a vertical move right after
+    /// one that landed keeps the column the first started from; any other key in between, also a
+    /// Ctrl+N on the last row that recalls nothing, drops it.
+    #[test]
+    fn a_vertical_move_keeps_the_column_of_the_one_before_it() {
+        let now = Instant::now();
+        for (up, down) in [(Key::Up, Key::Down), (Key::CtrlP, Key::CtrlN)] {
+            let mut composer = seeded_with_a_middle_cursor(now);
+            press(&mut composer, down, now);
+            assert_eq!(composer.draft().cursor(), 31, "{down:?}");
+            press(&mut composer, up, now);
+            assert_eq!(composer.draft().cursor(), 21, "{up:?} after {down:?}");
+            press(&mut composer, down, now);
+            press(&mut composer, down, now);
+            assert_eq!(composer.draft().cursor(), 31, "{down:?} on the last row");
+            press(&mut composer, up, now);
+            assert_eq!(composer.draft().cursor(), 15, "{up:?} after the edge");
+        }
     }
 }

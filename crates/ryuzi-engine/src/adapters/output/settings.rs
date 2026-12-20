@@ -144,6 +144,63 @@ fn set_syntax_highlighting_disabled_in(file: &Path, disabled: bool) -> io::Resul
     })
 }
 
+/// The value of the variable `name` in the `env` object of the local, project or user settings
+/// file of `workspace`, the first that sets it as a string. The reference applies these values over
+/// its own environment, so one of them wins over the shell's
+/// (fixtures/terminal/wheel-scroll-120x40.json, persisted).
+pub fn settings_variable(workspace: &Path, name: &str) -> Option<String> {
+    [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(|file| variable_in(&file, name))
+}
+
+fn variable_in(file: &Path, name: &str) -> Option<String> {
+    let settings: Value = serde_json::from_slice(&fs::read(file).ok()?).ok()?;
+    Some(settings.get("env")?.get(name)?.as_str()?.to_owned())
+}
+
+/// Sets the variable `name` to `value` in the `env` object of the user settings file, or removes
+/// it, as /scroll-speed's Enter does.
+pub fn set_user_variable(name: &str, value: Option<&str>) -> io::Result<()> {
+    match user_settings_file() {
+        Some(file) => set_variable_in(&file, name, value),
+        None => Ok(()),
+    }
+}
+
+/// As `set_user_variable`, in the settings file `file`. A file the reference reads through its
+/// schema is put in the schema's order first, so that an `env` it did not hold comes last, and
+/// removing the variable leaves the `env` object (fixtures/terminal/wheel-scroll-120x40.json,
+/// save, reset and series).
+fn set_variable_in(file: &Path, name: &str, value: Option<&str>) -> io::Result<()> {
+    change(file, |settings| {
+        if read_through_schema(settings) {
+            *settings = in_schema_order(std::mem::take(settings));
+        }
+        let env = settings
+            .entry("env")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if !env.is_object() {
+            *env = Value::Object(Map::new());
+        }
+        let env = env.as_object_mut().expect("an object");
+        match value {
+            Some(value) => {
+                env.insert(name.into(), value.into());
+            }
+            None => {
+                env.remove(name);
+            }
+        }
+        Ok(true)
+    })
+}
+
 /// A single user settings edit. An empty selector restores the catalog default.
 /// The effort key is independent of the selector (which may be an alias).
 #[derive(Default)]
@@ -1221,6 +1278,9 @@ pub struct TerminalSettings {
     /// `respondToBashCommands`: whether a command run in the composer's shell mode is sent to the
     /// Model at once; true unless false.
     pub respond_to_bash: bool,
+    /// `wheelScrollAccelerationEnabled`: whether the mouse wheel ramps during fast scrolls; true
+    /// unless false.
+    pub wheel_acceleration: bool,
 }
 
 pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
@@ -1257,6 +1317,7 @@ pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
         title_from_rename: flag("terminalTitleFromRename"),
         progress_bar: flag("terminalProgressBarEnabled"),
         respond_to_bash: flag("respondToBashCommands"),
+        wheel_acceleration: flag("wheelScrollAccelerationEnabled"),
     }
 }
 
@@ -2548,6 +2609,51 @@ mod tests {
                 "{}",
                 case["case"]
             );
+        }
+    }
+
+    /// /scroll-speed's Enter writes the variable into `env`, and Enter on auto removes it and keeps
+    /// `env`: a first write appends `env`, a later one finds the file in the schema's order
+    /// (fixtures/terminal/wheel-scroll-120x40.json: save, reset, series absent and envabc).
+    #[test]
+    fn the_scroll_speed_is_saved_and_removed_as_recorded() {
+        let fixture: Value = serde_json::from_str(
+            &fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../tests/fixtures/terminal/wheel-scroll-120x40.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let recorded = |text: &Value| text.as_str().unwrap().replace("{prefix}", "RYUZI_");
+        let variant = |name: &str| {
+            fixture["series"]["variants"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| v["name"] == name)
+                .unwrap()["settingsFile"]
+                .clone()
+        };
+        let scratch = profile::tests::Scratch::new("scroll-speed");
+        let file = scratch.0.join("settings.json");
+        let name = "RYUZI_SCROLL_SPEED";
+        let seeded = "{\n  \"theme\": \"auto\"\n}\n";
+        for (writes, expected) in [
+            (&[Some("5")][..], recorded(&fixture["save"]["settingsFile"])),
+            (
+                &[Some("4"), None],
+                recorded(&fixture["reset"]["settingsFile"]),
+            ),
+            (&[None], recorded(&variant("absent"))),
+            (&[Some("3")], recorded(&variant("envabc"))),
+        ] {
+            fs::write(&file, seeded).unwrap();
+            for value in writes {
+                set_variable_in(&file, name, *value).unwrap();
+                assert_eq!(variable_in(&file, name).as_deref(), *value);
+            }
+            assert_eq!(fs::read_to_string(&file).unwrap(), expected, "{writes:?}");
         }
     }
 

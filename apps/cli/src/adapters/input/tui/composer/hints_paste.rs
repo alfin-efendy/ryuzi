@@ -215,13 +215,20 @@ impl Composer {
         focused: &[Context],
         key: Decoded,
         at: Instant,
-    ) -> Resolved {
+    ) -> Resolved<'_> {
         self.expire(at);
         // A wake posted a timeout while the next key was already queued.
         if self.chords.deadline().is_none() && self.chords.waiting_at(at) {
             self.key_notice = None;
         }
-        let table = self.bindings.as_deref().unwrap_or(keybindings::table());
+        let table = match (&self.bindings, &mut self.keybindings) {
+            (Some(table), _) => table.as_slice(),
+            (None, Some(file)) => {
+                file.refresh(std::time::SystemTime::now());
+                file.bindings()
+            }
+            (None, None) => keybindings::table(),
+        };
         self.chords.press(table, focused, key, at)
     }
 

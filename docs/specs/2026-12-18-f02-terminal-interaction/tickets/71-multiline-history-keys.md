@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/71
 type: task
 title: "Compare Ctrl+P and Ctrl+N with the arrows inside a multiline draft"
-status: ready-for-agent
+status: done
 blocked_by: [32, 69]
 covers: [R41, R44]
 areas: [composer/vertical-keys]

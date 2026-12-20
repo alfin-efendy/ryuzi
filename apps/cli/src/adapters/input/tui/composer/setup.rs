@@ -98,7 +98,7 @@ impl Composer {
     /// Rebuilds the open menu when disk contributions change. Old rows index the old catalog,
     /// so recover the highlighted contribution before replacing either.
     pub fn set_catalog(&mut self, mut catalog: Catalog, now: Instant) {
-        catalog.set_classic(self.classic);
+        catalog.set_terminal(self.classic, super::super::wheel::jetbrains());
         if let Some(description) = &self.terminal_setup {
             catalog.describe("terminal-setup", description);
         }
@@ -239,7 +239,8 @@ impl Composer {
     pub fn set_renderer(&mut self, renderer: Renderer) -> bool {
         let previous = self.classic;
         self.classic = renderer == Renderer::Classic;
-        self.catalog.set_classic(self.classic);
+        self.catalog
+            .set_terminal(self.classic, super::super::wheel::jetbrains());
         self.column = listed_column(&self.catalog);
         self.list = None;
         self.classic != previous

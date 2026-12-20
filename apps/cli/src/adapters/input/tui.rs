@@ -58,6 +58,7 @@ mod terminal_setup;
 mod theme;
 mod tool_hooks;
 mod view;
+mod wheel;
 mod wrap;
 
 use ratatui::text::Line;

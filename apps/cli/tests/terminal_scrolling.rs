@@ -6,10 +6,11 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, fixture_rows, keys, post, quick, row, text, wait_for, wait_gone,
-    wide_cells, Capture, Probe, Step, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, fixture_rows, keys, post, quick, raw, row, sleep, text, wait_for,
+    wait_gone, wide_cells, Capture, Probe, Step, PRODUCT, VERSION,
 };
 use std::fs;
+use std::path::Path;
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
@@ -370,5 +371,650 @@ fn transcript_keys_stream_at_bottom_and_while_scrolled() {
         for label in ["seed", "bottom", "tick1", "away", "up", "tick2", "end"] {
             boundaries(&capture, label, &f["expected"][label]);
         }
+    }
+}
+
+const WHEEL: &str = "terminal/wheel-scroll-120x40.json";
+
+/// The user settings file the recordings start from.
+const SEEDED: &str = "{\n  \"theme\": \"auto\"\n}";
+
+/// The transcript line at the viewport's first row: the first `LineNNN` row's number less its
+/// row (wheel-scroll-120x40.json, conditions).
+fn top(screen: &Json) -> i64 {
+    (0..40)
+        .find_map(|at| {
+            let shown = row(screen, at);
+            let rest = shown.trim_start().trim_start_matches("● ");
+            let number = rest.strip_prefix("Line")?.get(..3)?.parse::<i64>().ok()?;
+            Some(number - at as i64)
+        })
+        .expect("a numbered row")
+}
+
+/// The fixture's text with the reference's names for the variable and the settings file replaced
+/// by the Session's: the file in the profile folder, under the home folder the launch names `~`
+/// as the recordings' harness does ([`wheel_launch`]).
+fn ours(text: &str, settings: &Path) -> String {
+    let profile = settings.parent().unwrap();
+    let home = profile.parent().unwrap();
+    let shown = format!(
+        "~{}{}",
+        std::path::MAIN_SEPARATOR,
+        settings.strip_prefix(home).unwrap().display()
+    );
+    text.replace("{prefix}", "RYUZI_")
+        .replace("{userSettings}", &shown)
+}
+
+/// Compares the rows `expected` lists: `{completion}` stands for a completion row, and a header
+/// row for the launch's own header row.
+fn wheel_rows(capture: &Capture, label: &str, expected: &Json, settings: &Path) {
+    let screen = capture.screen(label);
+    let Json::Object(members) = expected else {
+        panic!("{label}: rows are an object")
+    };
+    for (at, value) in members {
+        let at: usize = at.parse().unwrap();
+        let shown = row(screen, at);
+        if value.str() == "{completion}" {
+            assert!(
+                shown.starts_with("✻ ") && shown.contains(" · done "),
+                "{label} row {at}: {shown}"
+            );
+        } else if value.str().contains("Claude Code v") {
+            assert_eq!(
+                shown,
+                row(capture.screen("ready"), at),
+                "{label} header {at}"
+            );
+        } else {
+            assert_eq!(shown, ours(value.str(), settings), "{label} row {at}");
+        }
+    }
+}
+
+fn numbered_lines(message: &str, last: i64) -> String {
+    let lines = (1..=last)
+        .map(|n| format!("Line{n:03}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    text_script(message, &lines)
+}
+
+/// One launch at 120x40 with `scripts` queued, `variables` set and the user settings file holding
+/// `settings`. As the recordings' harness, the home folder holds the profile folder, so that the
+/// dialog names the settings file under `~` in the recorded number of cells.
+fn wheel_launch(
+    scripts: &[String],
+    variables: &[(&'static str, String)],
+    settings: &str,
+    scenario: impl FnOnce(&mut Vec<Step>),
+) -> (Capture, Probe) {
+    let probe = Probe::new();
+    let workspace = probe.dir("home/workspace");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(settings);
+    let root = probe.dir("mock");
+    let mut args = vec!["--target-model".to_owned(), "claude-opus-5-5".into()];
+    for (i, script) in scripts.iter().enumerate() {
+        let path = root.join(format!("{i}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    scenario(&mut steps);
+    steps.extend(exit_by_ctrl_c_twice());
+    let mut extra = vec![
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+    ];
+    let home = probe.profile.parent().unwrap().display().to_string();
+    extra.extend([("USERPROFILE", home.clone()), ("HOME", home)]);
+    extra.extend(variables.iter().cloned());
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        &workspace,
+        (120, 40),
+        &steps,
+        &extra,
+    );
+    assert_eq!(capture.exit_code(), 0);
+    mock.finish();
+    (capture, probe)
+}
+
+/// The recorded SGR report of one notch up or down.
+fn notch(f: &Json, up: bool) -> String {
+    f["notch"]["sent"][usize::from(!up)].str().to_owned()
+}
+
+fn settings_file(probe: &Probe) -> std::path::PathBuf {
+    probe.profile.join("settings.json")
+}
+
+/// Submits the recordings' prompt and waits for its numbered reply to complete.
+fn baseline(steps: &mut Vec<Step>, prompt: &str) {
+    steps.push(text("baseline-text", prompt));
+    steps.push(quick(keys("baseline-enter", &["Enter"])));
+    steps.push(wait_for("baseline", " · done "));
+}
+
+/// Types /scroll-speed and opens its dialog.
+fn open_dialog(steps: &mut Vec<Step>, label: &str) {
+    steps.push(text(&format!("{label}-type"), "/scroll-speed"));
+    steps.push(quick(keys(&format!("{label}-enter"), &["Enter"])));
+    steps.push(wait_for(label, "Scroll to feel it"));
+}
+
+/// AC1: one SGR wheel report over a scrollable reply moves the transcript three rows, with the
+/// reference's mouse modes set, and one down brings it back to the bottom.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn one_wheel_notch_moves_the_transcript_three_rows() {
+    let f = common::fixture(WHEEL);
+    let n = &f["notch"];
+    let (capture, probe) = wheel_launch(
+        &[numbered_lines("msg_tall", n["lines"][1].integer())],
+        &[],
+        SEEDED,
+        |steps| {
+            baseline(steps, n["prompt"].str());
+            steps.push(quick(raw("up-notch", &notch(&f, true))));
+            steps.push(wait_for("up", "Jump to bottom"));
+            steps.push(quick(raw("down-notch", &notch(&f, false))));
+            steps.push(wait_gone("down", "Jump to bottom"));
+        },
+    );
+    let settings = settings_file(&probe);
+    let mouse: Vec<i64> = capture.screen("baseline")["modes"]["mouse"]
+        .array()
+        .iter()
+        .map(Json::integer)
+        .collect();
+    let recorded: Vec<i64> = n["mouseModes"].array().iter().map(Json::integer).collect();
+    assert_eq!(mouse, recorded);
+    for label in ["baseline", "up", "down"] {
+        assert_eq!(
+            top(capture.screen(label)),
+            n[label]["top"].integer(),
+            "{label}"
+        );
+        wheel_rows(&capture, label, &n[label]["rows"], &settings);
+    }
+}
+
+/// Source only (chunk-h49vmghb.js, fSe and UUs, chunk-7efwbsvy.js, eio).
+/// VS Code 1.92 through 1.104 sends extra reports. Only the first after a pause
+/// moves three times the base. The dialog offers quarter-line stops.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn terminal_wheel_vscode_flood() {
+    let f = common::fixture(WHEEL);
+    let (capture, _) = wheel_launch(
+        &[numbered_lines("msg_tall", 200)],
+        &[
+            ("TERM_PROGRAM", "vscode".into()),
+            ("TERM_PROGRAM_VERSION", "1.104.2".into()),
+            ("RYUZI_SCROLL_SPEED", "2".into()),
+        ],
+        SEEDED,
+        |steps| {
+            baseline(steps, f["notch"]["prompt"].str());
+            steps.push(quick(raw("burst", &notch(&f, true).repeat(3))));
+            steps.push(wait_for("up", "Jump to bottom"));
+            open_dialog(steps, "open");
+            steps.push(quick(keys("reset-key", &["r"])));
+            steps.push(wait_for("reset", "1 line per notch (auto)"));
+            steps.push(quick(keys("left-key", &["Left"])));
+            steps.push(wait_for("left", "0.75 lines per notch"));
+            steps.push(quick(keys("cancel", &["Esc"])));
+            steps.push(wait_for("closed", "Scroll speed unchanged"));
+        },
+    );
+    assert_eq!(
+        top(capture.screen("baseline")) - top(capture.screen("up")),
+        6 + 2 + 2
+    );
+    assert!(row(capture.screen("open"), 31).contains("auto is 1"));
+    assert!(row(capture.screen("reset"), 31).contains("1 line per notch (auto)"));
+    assert!(row(capture.screen("left"), 31).contains("0.75 lines per notch"));
+}
+
+/// Source only (chunk-h49vmghb.js fSe and chunk-apeq4vjx.js scroll-speed).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn terminal_wheel_jetbrains_uses_two_and_omits_scroll_speed() {
+    let f = common::fixture(WHEEL);
+    let (capture, _) = wheel_launch(
+        &[numbered_lines("msg_tall", 200)],
+        &[
+            ("TERMINAL_EMULATOR", "JetBrains-JediTerm".into()),
+            ("RYUZI_SCROLL_SPEED", "5".into()),
+        ],
+        SEEDED,
+        |steps| {
+            baseline(steps, f["notch"]["prompt"].str());
+            steps.push(quick(raw("notch", &notch(&f, true))));
+            steps.push(wait_for("up", "Jump to bottom"));
+            // New notices stay below a held viewport. Return before running the command.
+            steps.push(quick(raw("back", &notch(&f, false))));
+            steps.push(wait_gone("bottom", "Jump to bottom"));
+            steps.push(quick(text("type", "/scroll-speed")));
+            steps.push(wait_for("menu", "/scroll-speed"));
+            steps.push(quick(keys("run", &["Enter"])));
+            steps.push(wait_for("unknown", "Unknown command: /scroll-speed"));
+        },
+    );
+    assert_eq!(
+        top(capture.screen("baseline")) - top(capture.screen("up")),
+        2
+    );
+    assert!(!row(capture.screen("menu"), 35).contains("Adjust mouse wheel"));
+}
+
+/// The speed a recorded variable gives, as this test reads the recordings: a positive number
+/// capped at 20, else 3.
+fn recorded_base(variable: &Json) -> f64 {
+    match variable {
+        Json::String(value) => value
+            .parse::<f64>()
+            .ok()
+            .filter(|speed| *speed > 0.0)
+            .map_or(3.0, |speed| speed.min(20.0)),
+        _ => 3.0,
+    }
+}
+
+/// The rows the reference's decay curve moves for notches written at `times` (ms) in the
+/// directions `dirs` (-1 up), the first after a pause, at the speed `base` (chunk-7efwbsvy.js
+/// `eio`).
+fn decay_curve(base: f64, times: &[i64], dirs: &[i64]) -> i64 {
+    let (mut mult, mut frac, mut moved) = (base, 0.0f64, 0);
+    for (i, (&at, &dir)) in times.iter().zip(dirs).enumerate() {
+        let gap = if i == 0 {
+            f64::INFINITY
+        } else {
+            (at - times[i - 1]) as f64
+        };
+        let same = i > 0 && dirs[i - 1] == dir;
+        let rows = if same && gap < 5.0 {
+            1.0
+        } else {
+            if !same || gap > 500.0 {
+                mult = base.max(2.0);
+                frac = 0.0;
+            } else {
+                let decay = 0.5f64.powf(gap / 150.0);
+                let cap: f64 = if gap >= 80.0 { 3.0 } else { 36.0 };
+                mult = cap.min(1.0 + (mult - 1.0) * decay + 7.0 * decay);
+            }
+            let rows = (mult + frac).floor();
+            frac = mult + frac - rows;
+            rows
+        };
+        moved += dir * rows as i64;
+    }
+    moved
+}
+
+/// AC2 and AC3 at AS2: each recorded variable and acceleration setting moves the transcript by
+/// the recorded rows for single notches, slow bursts and bursts in one write; a fast burst and a
+/// fast direction change move as the decay curve gives for the harness's own write times, within
+/// the one row by which the reference's read times also differed (wheel-scroll-120x40.json,
+/// series). The dialog opens at the variable's speed and closes as recorded.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn wheel_speed_follows_the_variable_and_the_acceleration_setting() {
+    let f = common::fixture(WHEEL);
+    let series = &f["series"];
+    for variant in series["variants"].array() {
+        let name = variant["name"].str();
+        let accel =
+            variant["settings"].get("wheelScrollAccelerationEnabled") != Some(&Json::Bool(false));
+        let seeded = if accel {
+            SEEDED
+        } else {
+            "{\n  \"theme\": \"auto\",\n  \"wheelScrollAccelerationEnabled\": false\n}"
+        };
+        let variables: Vec<(&'static str, String)> = match &variant["env"] {
+            Json::String(value) => vec![("RYUZI_SCROLL_SPEED", value.clone())],
+            _ => Vec::new(),
+        };
+        let (capture, probe) = wheel_launch(
+            &[numbered_lines("msg_tall", series["lines"][1].integer())],
+            &variables,
+            seeded,
+            |steps| {
+                baseline(steps, series["prompt"].str());
+                for step in series["steps"].array() {
+                    let label = step["label"].str();
+                    let gaps = step["gapMs"].array();
+                    for (i, notches) in step["notches"].strings().iter().enumerate() {
+                        let data: String = notches
+                            .split(' ')
+                            .map(|dir| notch(&f, dir == "up"))
+                            .collect();
+                        steps.push(quick(raw(&format!("{label}-n{}", i + 1), &data)));
+                        if let Some(gap) = gaps.get(i) {
+                            steps.push(sleep(&format!("{label}-g{}", i + 1), gap.integer() as u64));
+                        }
+                    }
+                    // The recordings take a step's snapshot 1500 ms after its last notch.
+                    steps.push(sleep(label, 1500));
+                }
+                open_dialog(steps, "open");
+                steps.push(quick(keys("close-key", &[variant["close"].str()])));
+                steps.push(wait_gone("close", "Scroll to feel it"));
+            },
+        );
+        let settings = settings_file(&probe);
+        let mut previous = top(capture.screen("baseline"));
+        assert_eq!(previous, variant["baseline"].integer(), "{name} baseline");
+        for step in series["steps"].array() {
+            let label = step["label"].str();
+            let recorded = &variant["steps"][label];
+            let now = top(capture.screen(label));
+            let delta = now - previous;
+            previous = now;
+            if accel && matches!(label, "s2" | "s4" | "s7") {
+                let mut times = Vec::new();
+                for i in 1..=step["notches"].array().len() {
+                    times.extend(capture.input_times(&format!("{label}-n{i}")));
+                }
+                let dirs: Vec<i64> = recorded["dirs"].array().iter().map(Json::integer).collect();
+                let expected = decay_curve(recorded_base(&variant["env"]), &times, &dirs);
+                assert!(
+                    (delta - expected).abs() <= 1,
+                    "{name} {label}: moved {delta}, the curve gives {expected} for writes at {times:?}"
+                );
+            } else {
+                assert_eq!(delta, recorded["delta"].integer(), "{name} {label}");
+            }
+        }
+        assert_eq!(
+            row(capture.screen("open"), 31),
+            variant["dialogSpeed"].str(),
+            "{name}"
+        );
+        assert_eq!(
+            row(capture.screen("close"), 34),
+            ours(variant["result"].str(), &settings),
+            "{name}"
+        );
+        assert_eq!(
+            fs::read_to_string(&settings).unwrap(),
+            ours(variant["settingsFile"].str(), &settings),
+            "{name}"
+        );
+    }
+}
+
+/// AC2 and AC3: the menu lists /scroll-speed; the dialog and its scroll test match the recording;
+/// Right changes the speed at once, so a notch in the dialog moves the new rows; Enter saves the
+/// speed in the user settings file and the next notch uses it; reopened, the dialog shows it, and
+/// Esc leaves it unchanged (wheel-scroll-120x40.json, dialog and save).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn scroll_speed_saves_the_speed_the_arrows_set() {
+    let f = common::fixture(WHEEL);
+    let (dialog, save) = (&f["dialog"], &f["save"]);
+    let (capture, probe) = wheel_launch(
+        &[numbered_lines("msg_tall", f["notch"]["lines"][1].integer())],
+        &[],
+        SEEDED,
+        |steps| {
+            baseline(steps, f["notch"]["prompt"].str());
+            steps.push(text("menu-type", dialog["typed"].str()));
+            steps.push(wait_for("menu", "Adjust mouse wheel scroll speed"));
+            steps.push(text("menu-full", "eed"));
+            steps.push(quick(keys("open-enter", &["Enter"])));
+            steps.push(wait_for("open", "Scroll to feel it"));
+            steps.push(quick(keys("right1-key", &["Right"])));
+            steps.push(wait_for("right1", "Speed: 4 lines"));
+            steps.push(quick(keys("right2-key", &["Right"])));
+            steps.push(wait_for("right2", "Speed: 5 lines"));
+            steps.push(quick(raw("feel-notch", &notch(&f, true))));
+            steps.push(wait_for("feel", "❯ Number the lines."));
+            steps.push(quick(raw("feel2-notch", &notch(&f, false))));
+            steps.push(wait_gone("feel2", "❯ Number the lines."));
+            steps.push(quick(keys("save-key", &["Enter"])));
+            steps.push(wait_for("save", "Scroll speed set to"));
+            steps.push(quick(raw("after-up-notch", &notch(&f, true))));
+            steps.push(wait_for("after-up", "Jump to bottom"));
+            steps.push(quick(raw("after-down-notch", &notch(&f, false))));
+            steps.push(wait_gone("after-down", "Jump to bottom"));
+            open_dialog(steps, "reopen");
+            steps.push(quick(keys("escape-key", &["Esc"])));
+            steps.push(wait_for("escape", "Scroll speed unchanged"));
+        },
+    );
+    let settings = settings_file(&probe);
+    // The menu's columns are F03's: the row names the command and its description.
+    for (label, rows) in [
+        ("menu", &dialog["menu"]),
+        ("menu-full", &dialog["menuFull"]),
+    ] {
+        let recorded = rows["35"].str();
+        let shown = row(capture.screen(label), 35);
+        let (name, description) = recorded.split_once("   ").unwrap();
+        assert!(
+            shown.starts_with(name) && shown.ends_with(description.trim_start()),
+            "{label}: {shown}"
+        );
+        assert_eq!(row(capture.screen(label), 37), rows["37"].str(), "{label}");
+    }
+    wheel_rows(&capture, "open", &dialog["open"], &settings);
+    assert_eq!(
+        capture.screen("open")["cursor"]["visible"],
+        dialog["cursor"]["visible"]
+    );
+    for label in ["right1", "right2", "feel", "feel2", "reopen", "escape"] {
+        wheel_rows(&capture, label, &save[label], &settings);
+    }
+    for (label, key) in [
+        ("save", "save"),
+        ("after-up", "afterUp"),
+        ("after-down", "afterDown"),
+    ] {
+        assert_eq!(
+            top(capture.screen(label)),
+            save[key]["top"].integer(),
+            "{label}"
+        );
+        if let Some(rows) = save[key].get("rows") {
+            wheel_rows(&capture, label, rows, &settings);
+        }
+    }
+    assert_eq!(
+        fs::read_to_string(&settings).unwrap(),
+        ours(save["settingsFile"].str(), &settings)
+    );
+}
+
+/// AC2 and AC3: Left lowers the speed, Esc puts back the speed the dialog found and the next
+/// notch moves three rows; r resets to auto and Enter removes the saved speed
+/// (wheel-scroll-120x40.json, cancel and reset).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn scroll_speed_escape_keeps_and_r_resets_the_speed() {
+    let f = common::fixture(WHEEL);
+    let lines = f["notch"]["lines"][1].integer();
+    let prompt = f["notch"]["prompt"].str();
+    let cancel = &f["cancel"];
+    let (capture, probe) =
+        wheel_launch(&[numbered_lines("msg_tall", lines)], &[], SEEDED, |steps| {
+            baseline(steps, prompt);
+            open_dialog(steps, "open");
+            steps.push(quick(keys("left1-key", &["Left"])));
+            steps.push(wait_for("left1", "Speed: 2 lines"));
+            steps.push(quick(keys("left2-key", &["Left"])));
+            steps.push(wait_for("left2", "Speed: 1 line "));
+            steps.push(quick(keys("cancel-key", &["Esc"])));
+            steps.push(wait_for("cancel", "Scroll speed unchanged"));
+            steps.push(quick(raw("after-up-notch", &notch(&f, true))));
+            steps.push(wait_for("after-up", "Jump to bottom"));
+        });
+    let settings = settings_file(&probe);
+    wheel_rows(&capture, "left1", &cancel["left1"], &settings);
+    wheel_rows(&capture, "left2", &cancel["left2"], &settings);
+    assert_eq!(
+        top(capture.screen("cancel")),
+        cancel["cancel"]["top"].integer()
+    );
+    wheel_rows(&capture, "cancel", &cancel["cancel"]["rows"], &settings);
+    assert_eq!(
+        top(capture.screen("after-up")),
+        cancel["afterUp"]["top"].integer()
+    );
+    assert_eq!(
+        fs::read_to_string(&settings).unwrap(),
+        cancel["settingsFile"].str()
+    );
+
+    let reset = &f["reset"];
+    let (capture, probe) =
+        wheel_launch(&[numbered_lines("msg_tall", lines)], &[], SEEDED, |steps| {
+            baseline(steps, prompt);
+            open_dialog(steps, "open");
+            steps.push(quick(keys("right1-key", &["Right"])));
+            steps.push(wait_for("right1", "Speed: 4 lines"));
+            steps.push(quick(keys("save1-key", &["Enter"])));
+            steps.push(wait_for("save1", "Scroll speed set to"));
+            open_dialog(steps, "reopen");
+            steps.push(quick(keys("reset-key", &["r"])));
+            steps.push(wait_for("reset", "(auto)"));
+            steps.push(quick(keys("save2-key", &["Enter"])));
+            steps.push(wait_for("save2", "Scroll speed reset to auto"));
+            steps.push(quick(raw("after-up-notch", &notch(&f, true))));
+            steps.push(wait_for("after-up", "Jump to bottom"));
+        });
+    let settings = settings_file(&probe);
+    for label in ["save1", "reopen", "reset"] {
+        wheel_rows(&capture, label, &reset[label], &settings);
+    }
+    assert_eq!(
+        top(capture.screen("save2")),
+        reset["save2"]["top"].integer()
+    );
+    wheel_rows(&capture, "save2", &reset["save2"]["rows"], &settings);
+    assert_eq!(
+        top(capture.screen("after-up")),
+        reset["afterUp"]["top"].integer()
+    );
+    assert_eq!(
+        fs::read_to_string(&settings).unwrap(),
+        ours(reset["settingsFile"].str(), &settings)
+    );
+}
+
+/// AC2: the scroll test stands under the transcript while the dialog is open, in a Session with
+/// three Turns but not with four; notches scroll the transcript and the test together, the last
+/// prompt pinned on row zero; Esc closes the dialog at the bottom, and the variable the dialog
+/// found applies again (wheel-scroll-120x40.json, ruler and turns).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_scroll_test_stands_above_the_dialog_in_a_short_session() {
+    let f = common::fixture(WHEEL);
+    let ruler = &f["ruler"];
+    let variables = [(
+        "RYUZI_SCROLL_SPEED",
+        ruler["env"]["{prefix}SCROLL_SPEED"].str().to_owned(),
+    )];
+    let (capture, probe) = wheel_launch(
+        &[numbered_lines("msg_tall", ruler["lines"][1].integer())],
+        &variables,
+        SEEDED,
+        |steps| {
+            baseline(steps, f["notch"]["prompt"].str());
+            open_dialog(steps, "open");
+            // The recording's notches, 600 ms apart: each a first notch of 20 rows.
+            for i in 1..=11 {
+                steps.push(quick(raw(&format!("up-n{i}"), &notch(&f, true))));
+                steps.push(sleep(&format!("up-g{i}"), 600));
+                if i >= 10 {
+                    steps.push(sleep(&format!("up{i}"), 400));
+                }
+            }
+            steps.push(quick(keys("close-key", &["Esc"])));
+            steps.push(wait_for("close", "Scroll speed unchanged"));
+            steps.push(quick(raw("after-notch", &notch(&f, true))));
+            steps.push(wait_for("after", "Jump to bottom"));
+        },
+    );
+    let settings = settings_file(&probe);
+    for label in ["open", "up10", "up11"] {
+        wheel_rows(&capture, label, &ruler[label], &settings);
+    }
+    for label in ["close", "after"] {
+        assert_eq!(
+            top(capture.screen(label)),
+            ruler[label]["top"].integer(),
+            "{label}"
+        );
+        wheel_rows(&capture, label, &ruler[label]["rows"], &settings);
+    }
+
+    for count in ["3", "4", "5", "6", "7"] {
+        let launch = &f["turns"]["launches"][count];
+        let turns: i64 = count.parse().unwrap();
+        let scripts: Vec<String> = (1..=turns)
+            .map(|k| text_script(&format!("msg_t{k}"), &format!("Reply {k}.")))
+            .collect();
+        let (capture, probe) = wheel_launch(&scripts, &[], SEEDED, |steps| {
+            for k in 1..=turns {
+                steps.push(text(&format!("t{k}-text"), &format!("Prompt {k}.")));
+                steps.push(quick(keys(&format!("t{k}-enter"), &["Enter"])));
+                steps.push(wait_for(&format!("t{k}"), &format!("Reply {k}.")));
+                steps.push(wait_for(&format!("t{k}-done"), " · done "));
+            }
+            open_dialog(steps, "open");
+            steps.push(quick(keys("close-key", &["Esc"])));
+            steps.push(wait_for("close", "Scroll speed unchanged"));
+        });
+        wheel_rows(&capture, "open", &launch["rows"], &settings_file(&probe));
+    }
+}
+
+/// AC3: a speed saved in the user settings file applies at launch, also over the variable
+/// (wheel-scroll-120x40.json, persisted).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_saved_speed_applies_at_launch_over_the_variable() {
+    let f = common::fixture(WHEEL);
+    let saved =
+        "{\n  \"theme\": \"auto\",\n  \"env\": {\n    \"RYUZI_SCROLL_SPEED\": \"5\"\n  }\n}";
+    for name in ["persist", "override"] {
+        let case = &f["persisted"][name];
+        let variables: Vec<(&'static str, String)> = match case["env"].get("{prefix}SCROLL_SPEED") {
+            Some(value) => vec![("RYUZI_SCROLL_SPEED", value.str().to_owned())],
+            None => Vec::new(),
+        };
+        let (capture, _probe) = wheel_launch(
+            &[numbered_lines("msg_tall", f["notch"]["lines"][1].integer())],
+            &variables,
+            saved,
+            |steps| {
+                baseline(steps, f["notch"]["prompt"].str());
+                steps.push(quick(raw("up-notch", &notch(&f, true))));
+                steps.push(wait_for("up", "Jump to bottom"));
+                open_dialog(steps, "open");
+                steps.push(quick(keys("close-key", &["Esc"])));
+                steps.push(wait_for("close", "Scroll speed unchanged"));
+            },
+        );
+        assert_eq!(
+            top(capture.screen("baseline")),
+            case["baseline"].integer(),
+            "{name}"
+        );
+        assert_eq!(top(capture.screen("up")), case["up"].integer(), "{name}");
+        assert_eq!(
+            row(capture.screen("open"), 31),
+            case["dialogSpeed"].str(),
+            "{name}"
+        );
     }
 }

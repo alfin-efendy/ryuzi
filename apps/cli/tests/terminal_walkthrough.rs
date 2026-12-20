@@ -134,10 +134,12 @@ fn manual(mock: &MockProvider) -> Vec<Stage> {
                 quick(raw("long", "Show the release notes.\r")),
                 tick(6),
                 see("“Show the release notes.”, Enter", "Line 120"),
-                // SGR mouse reports, one per notch. The 35-row transcript pages by 17
-                // (terminal/reply-rendering-120x40.json). Row 0 pins the prompt above bottom.
+                // SGR mouse reports, one per notch, in one write: the first notch moves 3 rows
+                // and the two read with it 1 each (terminal/wheel-scroll-120x40.json, s5). The
+                // 35-row transcript pages by 17 (terminal/reply-rendering-120x40.json). Row 0
+                // pins the prompt above bottom.
                 quick(raw("up", &"\x1b[<64;12;8M".repeat(3))),
-                see("Wheel up × 3", "Line 080"),
+                see("Wheel up × 3", "Line 084"),
                 quick(raw("down", &"\x1b[<65;12;8M".repeat(3))),
                 see("Wheel down × 3", "Line 120"),
                 quick(keys("page", &["PageUp"])),
@@ -238,9 +240,9 @@ fn check_screen(frame: &Json, visible: &str, mock: &MockProvider) -> Vec<String>
             expect(!visible.contains(QUESTION), "no permission question");
             expect(bash_ran(mock), "successful Bash result walk-ok");
         }
-        "Line 080" | "Line 072" | "Line 120" => {
+        "Line 084" | "Line 072" | "Line 120" => {
             let shift = match input {
-                "Wheel up × 3" => 9,
+                "Wheel up × 3" => 5,
                 "PageUp" => 17,
                 _ => 0,
             };

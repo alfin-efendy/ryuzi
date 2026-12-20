@@ -78,6 +78,7 @@ impl Conversation {
                 Some(picker.rows(width, height, classic || self.picker.by_key))
             }
             Panel::Effort(panel) => Some(panel.rows(width)),
+            Panel::ScrollSpeed(dialog) => Some(dialog.rows(width, height)),
             Panel::Theme(picker) => Some(
                 picker
                     .rows(width, self.colours().panel_palette(), self.theme.syntax())
