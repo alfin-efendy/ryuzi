@@ -2660,7 +2660,10 @@ fn slash_resume_search_esc_keeps_the_launch_session() {
         text("miss", "zz"),
         keys("clear", &["Esc"]),
         keys("back", &["Esc"]),
-        keys("cancel", &["Esc"]),
+        // The frame compared below: the cancelled command's rows and the composer's footer.
+        quick(keys("cancel-key", &["Esc"])),
+        quick(wait_for("cancelled", "Resume cancelled")),
+        wait_for("cancel", common::shell::DEFAULT_FOOTER),
         post("journal", &url),
         text("next", "Follow up."),
         keys("send", &["Enter"]),
