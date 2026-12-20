@@ -74,9 +74,10 @@ pub fn wait_for_within(label: &str, text: &str, timeout_ms: u64) -> Step {
     ))
 }
 
-/// Waits until the longest run of consecutive `rows` (screen row, text) of a screen `height`
-/// rows tall is visible as those whole rows, then lets the output settle: the wait for the frame a
-/// comparison reads when a step redraws more than one row, or a list settles after the prompt.
+/// Waits until a run of consecutive `rows` (screen row, text) of a screen `height` rows tall is
+/// visible as those whole rows ([`rows_text`]), then lets the output settle: the wait for the
+/// frame a comparison reads when a step redraws more than one row, or a list settles after the
+/// prompt.
 pub fn wait_for_rows(label: &str, rows: &[(usize, String)], height: usize) -> Step {
     wait_for(label, &rows_text(rows, height))
 }
@@ -98,9 +99,9 @@ impl Step {
     }
 }
 
-/// The text a wait matches for the longest run of consecutive `rows` (the first of equal runs):
-/// their texts without trailing spaces, one a line, between the line ends the screen has around
-/// them.
+/// The text a wait matches for the run of consecutive `rows` with the most rows that are not
+/// blank, then the most rows (the first of equal runs): their texts without trailing spaces, one a
+/// line, between the line ends the screen has around them.
 pub fn rows_text(rows: &[(usize, String)], height: usize) -> String {
     let mut sorted: Vec<&(usize, String)> = rows.iter().collect();
     sorted.sort_by_key(|(at, _)| *at);
@@ -111,8 +112,13 @@ pub fn rows_text(rows: &[(usize, String)], height: usize) -> String {
             _ => runs.push(vec![entry]),
         }
     }
-    let longest = runs.iter().map(Vec::len).max().expect("a row to wait for");
-    let run = runs.iter().find(|run| run.len() == longest).unwrap();
+    // Blank rows match anywhere on the screen, so the run with the most text is waited for.
+    let filled = |run: &Vec<&(usize, String)>| {
+        let texts = run.iter().filter(|(_, text)| !text.trim().is_empty());
+        (texts.count(), run.len())
+    };
+    let most = runs.iter().map(filled).max().expect("a row to wait for");
+    let run = runs.iter().find(|run| filled(run) == most).unwrap();
     let texts: Vec<&str> = run
         .iter()
         .map(|(_, text)| text.trim_end_matches(' '))

@@ -4005,12 +4005,19 @@ fn folder_suggestions_from_the_mention_list() {
         for (index, workspace) in [(0, &first), (1, &second)] {
             let launch = &fixture["launches"][index];
             let fixture_steps = launch["steps"].array();
+            // A step's changed rows but the two tied files'.
+            let expected = |step: &Json| {
+                changed(step, (rows - 9, rows - 3), columns, |text| {
+                    (!text.contains("{tiedFile")).then(|| text.to_owned())
+                })
+            };
             let mut steps = vec![composer()];
             for step in fixture_steps {
                 if step["input"].get("afterDraft").is_some() {
                     steps.push(cleared(&format!("{} cleared", step["label"].str()), 24));
                 }
-                steps.push(replayed(step));
+                // The list can settle after the draft, so each step waits for its rows.
+                steps.extend(drawn_rows(replayed(step), &expected(step), rows));
             }
             steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
             let capture = probe.launch(workspace, size, &steps);
@@ -4019,9 +4026,7 @@ fn folder_suggestions_from_the_mention_list() {
                 let label = step["label"].str();
                 let context = format!("{name} {label}");
                 let screen = capture.screen(label);
-                let expected = changed(step, (rows - 9, rows - 3), columns, |text| {
-                    (!text.contains("{tiedFile")).then(|| text.to_owned())
-                });
+                let expected = expected(step);
                 assert_rows(screen, &expected, &context);
                 // The two files the query matches equally well, in either order.
                 let Json::Object(changes) = &step["rowsChanged"] else {
