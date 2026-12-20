@@ -132,11 +132,27 @@ fn seconds(data: &Value, name: &str) -> Result<u64, &'static str> {
     data[name].as_u64().filter(|n| *n > 0).ok_or(INVALID)
 }
 
-/// OpenCode sorts organizations with `localeCompare`: letter case decides only between otherwise
-/// equal text, and then lowercase comes first.
+/// OpenCode sorts organizations with `localeCompare`, the root collation: spaces and punctuation
+/// come before digits and digits before letters. Accents and then letter case decide only between
+/// otherwise equal text, unaccented and lowercase first.
 fn collate(a: &str, b: &str) -> std::cmp::Ordering {
-    a.to_lowercase()
-        .cmp(&b.to_lowercase())
+    let decomposed = |s: &str| -> Vec<char> {
+        icu_normalizer::DecomposingNormalizerBorrowed::new_nfd()
+            .normalize_iter(s.chars())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let class = |c: char| u8::from(c.is_numeric()) + 2 * u8::from(c.is_alphabetic());
+    let base = |s: &[char]| -> Vec<(u8, char)> {
+        s.iter()
+            .filter(|c| !('\u{300}'..='\u{36f}').contains(*c))
+            .map(|&c| (class(c), c))
+            .collect()
+    };
+    let (x, y) = (decomposed(a), decomposed(b));
+    base(&x)
+        .cmp(&base(&y))
+        .then_with(|| x.cmp(&y))
         .then_with(|| b.cmp(a))
 }
 

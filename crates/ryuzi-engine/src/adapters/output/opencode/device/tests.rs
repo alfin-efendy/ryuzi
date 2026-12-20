@@ -388,7 +388,8 @@ fn go_device_requires_membership_and_a_usable_grant() {
     }
 }
 
-// OpenCode sorts with `localeCompare`, which ignores letter case before preferring lowercase.
+// OpenCode sorts with `localeCompare`: punctuation before digits before letters, and accents and
+// then letter case only between otherwise equal names, unaccented and lowercase first.
 #[test]
 fn go_device_unscoped_memberships_sort_names_and_ids_ignoring_case() {
     for (orgs, expected) in [
@@ -399,6 +400,18 @@ fn go_device_unscoped_memberships_sort_names_and_ids_ignoring_case() {
         (
             json!([{"id":"test-B","name":"Same"},{"id":"test-a","name":"Same"}]),
             "test-a",
+        ),
+        (
+            json!([{"id":"test-f","name":"Fred"},{"id":"test-e","name":"Émile"}]),
+            "test-e",
+        ),
+        (
+            json!([{"id":"test-x","name":"Résumé"},{"id":"test-y","name":"Resume"}]),
+            "test-y",
+        ),
+        (
+            json!([{"id":"test-1","name":"1st"},{"id":"test-u","name":"_ops"}]),
+            "test-u",
         ),
     ] {
         let r = run(vec![
