@@ -32,6 +32,9 @@ serde_json.workspace = true
 # Graphemes, for cutting the header's path by whole clusters; already built for ratatui.
 unicode-segmentation.workspace = true
 time = { version = "0.3.53", features = ["parsing"] }
+# IANA `timeZone` names for the transcript clocks, from the bundled database only (ADR 0086): no
+# system zone lookup and no host zoneinfo.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 flate2.workspace = true
 brotli-decompressor = "6.4.2"
 http = "1.6.0"

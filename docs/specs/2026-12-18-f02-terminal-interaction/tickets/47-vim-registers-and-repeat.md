@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/47
 type: story
 title: "Vim puts saved text back and repeats or undoes a change"
-status: ready-for-agent
+status: done
 blocked_by: [07, 46]
 covers: [R50]
 areas: [composer/vim-mode]

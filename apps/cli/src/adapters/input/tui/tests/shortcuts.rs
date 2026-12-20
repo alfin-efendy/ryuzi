@@ -301,9 +301,12 @@ fn dialog_cancellation_follows_confirmation_bindings() {
     let mut table = keybindings::table().to_vec();
     let binding = table
         .iter_mut()
-        .find(|b| b.context == keybindings::Context::Confirmation && b.action == "confirm:no")
+        .find(|b| {
+            b.context == keybindings::Context::Confirmation
+                && b.action.as_deref() == Some("confirm:no")
+        })
         .unwrap();
-    binding.keys = "z";
+    binding.keys = "z".into();
     shell.composer.bindings = Some(table);
     shell.conversation.show_theme();
     shell.key(Key::Esc);

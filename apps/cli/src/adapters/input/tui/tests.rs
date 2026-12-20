@@ -481,6 +481,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         transcript: Vec::new(),
         info: None,
         scroll: 0,
+        anchor: None,
         panel_scroll: 0,
         list_start: None,
         boot,
@@ -2639,6 +2640,64 @@ fn with_pill(row: &str, width: usize) -> String {
     format!("{row:<column$}Jump to bottom (ctrl+End) ↓")
 }
 
+// transcript-keys-120x40.json. The detailed viewport has 37 rows above the footer gap.
+#[test]
+fn transcript_keys_detailed_ranges() {
+    let mut boot = Boot::default();
+    let reply = (1..=120)
+        .map(|n| format!("Line{n:03}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut shell = answering(&mut boot, &[&reply]);
+    shell.prompt("Number the lines.");
+    shell.key(Key::CtrlO);
+    for (key, first, last) in [
+        (Key::Up, 85, ""),
+        (Key::Char('k'), 84, "  Line120"),
+        (Key::CtrlP, 83, "  Line119"),
+        (Key::Down, 84, "  Line120"),
+        (Key::Char('j'), 85, ""),
+        (Key::CtrlN, 86, "✻ "),
+        (Key::CtrlU, 68, "  Line104"),
+        (Key::CtrlB, 32, "  Line068"),
+        (Key::CtrlD, 50, "  Line086"),
+        (Key::Char(' '), 86, "✻ "),
+        (Key::Char('b'), 50, "  Line086"),
+        (Key::Home, 0, "  Line028"),
+        (Key::Up, 0, "  Line028"),
+        (Key::Char('G'), 86, "✻ "),
+        (Key::Char('g'), 0, "  Line028"),
+        (Key::End, 86, "✻ "),
+        (Key::Down, 86, "✻ "),
+    ] {
+        shell.key(key);
+        let rows = shell.screen();
+        if first == 0 {
+            assert_eq!(rows[0], "");
+            assert_eq!(rows[9], "● Line001");
+        } else {
+            assert_eq!(rows[0], format!("  Line{first:03}"), "{key:?}");
+        }
+        if last == "✻ " {
+            assert!(rows[36].starts_with(last));
+        } else {
+            assert_eq!(rows[36], last, "{key:?}");
+        }
+        assert_eq!(rows[37], "");
+    }
+}
+
+#[test]
+fn transcript_keys_scroll_to_header() {
+    let mut boot = Boot::default();
+    let mut shell = answering(&mut boot, &[MARKDOWN]);
+    let header = shell.screen()[1].clone();
+    shell.prompt("Show the release notes.");
+    shell.key(Key::CtrlHome);
+    assert_eq!(shell.screen()[1], header);
+    assert!(shell.screen()[34].contains("Jump to bottom"));
+}
+
 /// The rows of the transcript a fullscreen frame of `width` x `height` shows above the notice
 /// row, as fixtures/terminal/reply-rendering-120x40.json lays them out: a blank row, the header,
 /// a blank row, then each entry after a blank row.
@@ -2892,7 +2951,20 @@ fn three_prompts_keep_the_newest_rows_in_view_and_page_up_through_them() {
         };
         wheel(&mut shell, "\x1b[<64;12;8M\x1b[<0;12;8M");
         assert_eq!(shell.scroll, 3);
-        assert_ne!(shell.screen()[0], bottom[0]);
+        let up = shell.screen();
+        if detailed {
+            // Row zero moves from a paragraph gap to the gap before the reply's stamp row
+            // (R23, ticket 24), which ends one cell before the right edge.
+            assert_eq!(bottom[0..2], ["", "  Reply two, paragraph 2."]);
+            assert_eq!(up[0], "");
+            let stamp = up[1].trim_start();
+            assert!(stamp.ends_with(" anthropic-default"), "{:?}", up[1]);
+            assert_eq!(up[1].chars().count(), WIDTH - 1, "{:?}", up[1]);
+            assert_eq!(up[2], "● Reply two, paragraph 1.");
+            assert_eq!(up[3..37], bottom[..34]);
+        } else {
+            assert_ne!(up[0], bottom[0]);
+        }
         shell.transcript.push(Entry::Row("New output".into()));
         assert_eq!(shell.scroll, 3);
         assert!(!shell.screen().iter().any(|row| row == "New output"));
@@ -4419,7 +4491,8 @@ fn a_draft_typed_during_a_retry_wait_stays_in_the_composer() {
 type Files = Arc<Mutex<Vec<(PathBuf, Vec<u8>)>>>;
 
 /// Commands end at once unless held until cancelled or released. Only `cat rejection.txt`
-/// produces output. The exit code is 3 for commands ending in 'exit 3' and 0 otherwise.
+/// produces output, and `cat missing.txt` an error. The exit code is 3 for commands ending in
+/// 'exit 3', 1 for `cat missing.txt` and 0 otherwise.
 /// A background command is task [`TASK`], which ends when the test says so.
 struct MemoryEffects {
     ran: Arc<Mutex<Vec<String>>>,
@@ -4467,9 +4540,14 @@ impl Effects for MemoryEffects {
         Ok(crate::application::tools::ShellRun {
             output: match command {
                 "cat rejection.txt" => REJECTION.into(),
+                "cat missing.txt" => "cat: missing.txt: No such file or directory\n".into(),
                 _ => String::new(),
             },
-            code: Some(if command.ends_with("exit 3") { 3 } else { 0 }),
+            code: Some(match command {
+                "cat missing.txt" => 1,
+                _ if command.ends_with("exit 3") => 3,
+                _ => 0,
+            }),
             interrupted: cancel.is_cancelled(),
             ..Default::default()
         })
@@ -10043,11 +10121,12 @@ fn a_failed_shell_command_is_counted_in_its_collapsed_row() {
 
 /// fixtures/authorization/bash-process-control-120x40.json, the checks prompt: four replies that
 /// are each one call. The comparator folds them into 'Read 1 file, ran 3 shell commands · 1
-/// failed', which Ryuzi does not build (a clearance record, narrowed.foldedSummaryRow); each call that ran
-/// collapses to its own row when the next call starts, and the blocked sleep, which runs nothing,
-/// leaves its 'Did not run 1 call' rows, so that no call goes without a row.
+/// failed'. The three calls that ran fold into one row, `head … | tr …` counted as a read
+/// (fixtures/terminal/grouped-bash-120x40.json); the blocked sleep, which runs nothing, still
+/// leaves its 'Did not run 1 call' rows instead of joining the group as a failed shell command
+/// (not built: narrowed.foldedSummaryRow in the F08 register).
 #[test]
-fn calls_in_replies_of_their_own_each_keep_a_row() {
+fn calls_in_replies_of_their_own_fold_into_one_row() {
     let mut boot = Boot::default();
     let launch = permission::Launch {
         allow: vec![Rule::parse("Bash").unwrap()],
@@ -10080,20 +10159,156 @@ fn calls_in_replies_of_their_own_each_keep_a_row() {
     let screen = shell.screen();
     assert_eq!(screen[6], "❯ Run the checks.");
     assert_eq!(
-        screen[8..=16],
+        screen[8..=12],
         [
-            "  Ran 1 shell command",
-            "",
-            "  Ran 1 shell command",
-            "",
-            "  Ran 1 shell command",
+            "  Read 1 file, ran 2 shell commands",
             "",
             "  Did not run 1 call",
             "  ⎿ \u{a0}$ sleep 25",
             "",
         ]
     );
-    assert_eq!(screen[17], "● Checks done.");
+    assert_eq!(screen[13], "● Checks done.");
+}
+
+/// fixtures/terminal/grouped-bash-120x40.json, singles and mixed m1 to m3: a Bash call that ran
+/// collapses to what its command does, a read piped to a search counts as a search, a read
+/// followed by an unrelated command as a shell command, and a failed read as a read that failed;
+/// the detailed transcript keeps the command and its result.
+#[test]
+fn a_bash_call_is_counted_by_what_its_command_does() {
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash").unwrap()],
+        ..permission::Launch::default()
+    };
+    for (command, row) in [
+        ("cat sample.txt", "  Read 1 file"),
+        ("grep needle sample.txt", "  Searched for 1 pattern"),
+        ("ls", "  Listed 1 directory"),
+        ("printf hello", "  Ran 1 shell command"),
+        ("cat sample.txt | grep needle", "  Searched for 1 pattern"),
+        ("cat sample.txt && mkdir made", "  Ran 1 shell command"),
+        ("cat missing.txt", "  Read 1 file · 1 failed"),
+    ] {
+        let mut boot = Boot::default();
+        let turns = vec![
+            vec![bash_call("toolu_f0276_s1", command, "Show it")],
+            text("Done."),
+        ];
+        let policy = Policy::new(&launch, &[], true);
+        let (mut shell, record) = tool_shell(&mut boot, turns, policy, None);
+        shell.prompt("Step one.");
+        assert_eq!(record.ran(), [command]);
+        assert_eq!(shell.screen()[8..=10], [row, "", "● Done."], "{command}");
+    }
+}
+
+/// fixtures/terminal/grouped-bash-120x40.json, mixed m4 and boundaries g1 and g2: calls that ran
+/// one after another, each in a reply of its own, fold into one row, a native Read naming the
+/// file the reads count; the detailed transcript shows each call with its result.
+#[test]
+fn consecutive_bash_and_native_calls_fold_into_one_row() {
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash").unwrap()],
+        ..permission::Launch::default()
+    };
+    let sample = r"D:\p\ws\sample.txt";
+    let cases = [
+        (
+            vec![
+                vec![bash_call("m4", "cat sample.txt", "Show the sample")],
+                vec![read_call("m5", sample)],
+                vec![search_call("m6", "Grep", "needle", None)],
+                vec![bash_call("m7", "grep needle sample.txt", "Find the needle")],
+                vec![bash_call("m8", "ls", "List the folder")],
+            ],
+            "  Searched for 2 patterns, read 1 file, listed 1 directory",
+        ),
+        (
+            vec![
+                vec![bash_call("b1", "cat sample.txt", "Show the sample")],
+                vec![bash_call("b2", "printf hello", "Print a word")],
+                vec![bash_call("b3", "head -1 sample.txt", "Show the first line")],
+            ],
+            "  Read 2 files, ran 1 shell command",
+        ),
+        (
+            vec![
+                vec![bash_call("b4", "cat missing.txt", "Show a missing file")],
+                vec![read_call("b5", sample)],
+                vec![bash_call("b6", "grep needle sample.txt", "Find the needle")],
+            ],
+            "  Searched for 1 pattern, read 1 file · 1 failed",
+        ),
+    ];
+    for (calls, row) in cases {
+        let mut boot = Boot::default();
+        let mut turns = calls;
+        turns.push(text("Done."));
+        let policy = Policy::new(&launch, &[], true);
+        let (mut shell, _) = tool_shell_in(
+            &mut boot,
+            turns,
+            policy,
+            None,
+            Places {
+                working: vec![PathBuf::from(r"D:\p\ws")],
+                home: None,
+            },
+            vec![(sample.into(), b"alpha\nneedle one\nbeta\n".to_vec())],
+        );
+        shell.prompt("Mix four.");
+        assert_eq!(shell.screen()[8..=10], [row, "", "● Done."]);
+    }
+}
+
+/// fixtures/terminal/grouped-bash-120x40.json, p2-active and g2-active: while a group's last call
+/// runs, the calls folded before it are not drawn, and a Bash search names no command of its own:
+/// alone it has no row under its title, after a Read it shows the Read's file.
+#[test]
+fn an_active_group_is_drawn_as_its_running_call() {
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash").unwrap()],
+        ..permission::Launch::default()
+    };
+    let sample = r"D:\p\ws\sample.txt";
+    let search = "grep needle sample.txt";
+    for (calls, hint) in [
+        (vec![], ""),
+        (
+            vec![
+                vec![bash_call("b4", "cat missing.txt", "Show a missing file")],
+                vec![read_call("b5", sample)],
+            ],
+            "  ⎿  sample.txt",
+        ),
+    ] {
+        let mut boot = Boot::default();
+        let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut turns = calls;
+        turns.push(vec![bash_call("b6", search, "Find the needle")]);
+        turns.push(text("Done."));
+        let (mut shell, _) = tool_shell_in(
+            &mut boot,
+            turns,
+            Policy::new(&launch, &[], true),
+            Some((search, release.clone())),
+            Places {
+                working: vec![PathBuf::from(r"D:\p\ws")],
+                home: None,
+            },
+            vec![(sample.into(), b"alpha\nneedle one\nbeta\n".to_vec())],
+        );
+        shell.enter("Group two.");
+        shell.wait(|shell| shell.screen()[8].ends_with("Finding the needle"));
+        let screen = shell.screen();
+        assert_eq!(screen[6], "❯ Group two.");
+        assert_blinking(&screen[8], "Finding the needle");
+        assert_eq!(screen[9], hint);
+        release.store(true, std::sync::atomic::Ordering::SeqCst);
+        shell.wait(|shell| !shell.conversation.busy());
+        assert_eq!(shell.screen()[10], "● Done.");
+    }
 }
 
 fn background_calls(count: usize) -> Vec<Content> {
@@ -13331,6 +13546,61 @@ fn an_edit_of_an_unread_file_asks_with_its_diff() {
         ]
     );
     assert_eq!(record.file(path).as_deref(), Some("unread line\n"));
+}
+
+/// An Edit result's rows draw a line past 2,000 UTF-16 units as the comparator's Edit renderer
+/// cuts it (chunk-8330a729.js `dEt` and `G$t`): its first 2,000 units and ' … [+N chars]', under
+/// a rejected update and under a made one.
+#[test]
+#[cfg(windows)]
+fn an_edit_results_long_line_is_cut_with_its_marker() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\existing.txt";
+    let long = "x".repeat(2003);
+    let turns = vec![
+        vec![edit_call("toolu_f02_067001", path, "old line", &long, None)],
+        vec![edit_call("toolu_f02_067002", path, "old line", &long, None)],
+        text("Edited."),
+    ];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    shell.enter("Edit it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    shell.enter("Edit it again.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let rows = |result: &str| {
+        vec![
+            "● Update(existing.txt)".to_owned(),
+            format!("  ⎿ \u{a0}{result}"),
+            "      1 -old line".to_owned(),
+            format!("      1 +{} … [+3 chars]", "x".repeat(2000)),
+        ]
+    };
+    let drawn: Vec<Vec<String>> = shell
+        .transcript
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. }
+                if rows
+                    .first()
+                    .is_some_and(|first| first == "● Update(existing.txt)") =>
+            {
+                Some(rows.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        drawn,
+        [
+            rows("Rejected update to existing.txt"),
+            rows("Added 1 line, removed 1 line")
+        ]
+    );
+    assert_eq!(record.file(path), Some(format!("{long}\n")));
 }
 
 /// The error is measured in authorization/notebook-edit-write-tools-print.json, call 1.

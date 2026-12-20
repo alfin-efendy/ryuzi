@@ -91,11 +91,10 @@
     return text.length <= 256 ? 0 : grammarCost(limiting(core, name), text);
   }
 
-  // Q, V. A named sublanguage is not a choice. An empty array tries all loaded grammars.
-  // xe.core registers cedar before any other grammar, so the reference counts it as loaded.
+  // Q, V. A named sublanguage is not a choice. An empty array tries all loaded grammars,
+  // Cedar among them: the core registers it as it starts (xe.core).
   function allowance(core, name, length) {
-    const names = core.listLanguages();
-    const cap = Math.min(64, names.length + (names.includes("cedar") ? 0 : 1));
+    const cap = Math.min(64, core.listLanguages().length);
     let width = 0;
     for (const {subLanguage} of modes(core, name)) {
       if (!Array.isArray(subLanguage)) continue;

@@ -357,14 +357,15 @@ impl Conversation {
     }
 
     /// background/shell-turn-footer-120x40.json leaves a draft during a Turn
-    /// unmeasured. Keep the mode alone there.
+    /// unmeasured. Keep the mode alone there. Agent rows stay under it
+    /// (terminal/background-controls-120x40.json, busy-agent-*, drafted).
     pub fn shell_footer(&self, empty: bool, width: usize) -> String {
         let mut row = self.footer.mode();
-        if self.busy() && !empty {
-            return row;
-        }
         if let Some(footer) = self.agents.footer(&row, empty, self.busy(), width) {
             return footer;
+        }
+        if self.busy() && !empty {
+            return row;
         }
         let count = self.background_count().unwrap_or(self.footer_shells.len());
         if count > 0 {
@@ -925,6 +926,7 @@ pub(super) fn start(
         thinking: None,
         thought: None,
         said: None,
+        group_hint: None,
         keep_prompt: false,
     }
 }
