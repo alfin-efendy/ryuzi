@@ -48,6 +48,13 @@ fn the_variable_is_read_as_parse_float_reads_it() {
         (Some("Infinity"), 20.0),
         (Some("NaN"), 3.0),
         (Some("."), 3.0),
+        (Some("\u{a0}\u{2028}5"), 5.0),
+        (Some("-Infinity"), 3.0),
+        (Some("+Infinityx"), 20.0),
+        (Some("5.e-1x"), 0.5),
+        (Some("-.5"), 3.0),
+        (Some("1e400"), 20.0),
+        (Some("1e-400"), 3.0),
     ] {
         assert_eq!(speed(value, AUTO), rows, "{value:?}");
     }
@@ -274,6 +281,10 @@ fn high_rate_terminals_have_a_distinct_wheel_default() {
         ("1.104.1-insider", true),
         ("1.105.0", false),
         ("1.99", false),
+        // `_` reads three runs of digits and weighs them 1e6, 1e3 and 1.
+        ("+1.92.0", false),
+        ("1.91.1000", true),
+        ("1.104.1000", false),
     ] {
         let vars = |name: &str| match name {
             "TERM_PROGRAM" => Some("vscode".into()),
@@ -342,4 +353,13 @@ fn three_turns_show_the_scroll_test_and_four_do_not() {
         result: vec!["Scroll speed unchanged".into()],
     });
     assert_eq!(messages(&once), 16);
+    // A grouped tool row holds one use and one result for each call it folds.
+    let call = crate::adapters::input::tui::grouped::Folded {
+        kind: crate::adapters::input::tui::grouped::Kind::Search,
+        path: None,
+        failed: false,
+        detail: None,
+    };
+    once.push(Entry::Group(vec![call.clone(), call]));
+    assert_eq!(messages(&once), 20);
 }

@@ -93,13 +93,26 @@ fn high_rate(var: impl Fn(&str) -> Option<String>) -> bool {
         return false;
     }
     let version = var("TERM_PROGRAM_VERSION").unwrap_or_default();
-    let mut parts = version.split('.');
-    let major = parts.next().and_then(|s| s.parse::<u32>().ok());
-    let minor = parts.next().and_then(|s| s.parse::<u32>().ok());
-    let patch = parts.next().unwrap_or_default();
-    major == Some(1)
-        && matches!(minor, Some(92..=104))
-        && patch.as_bytes().first().is_some_and(u8::is_ascii_digit)
+    version_number(&version).is_some_and(|number| (1_092_000.0..1_105_000.0).contains(&number))
+}
+
+/// A version as `_` in chunk-h49vmghb.js weighs it: the runs of digits that start it, joined by
+/// dots, as major * 1e6 + minor * 1e3 + patch.
+fn version_number(version: &str) -> Option<f64> {
+    let mut rest = version;
+    let mut number = 0.0;
+    for (at, weight) in [1e6, 1e3, 1.0].into_iter().enumerate() {
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
+            return None;
+        }
+        number += rest[..digits].parse::<f64>().ok()? * weight;
+        rest = &rest[digits..];
+        if at < 2 {
+            rest = rest.strip_prefix('.')?;
+        }
+    }
+    Some(number)
 }
 
 /// Notches in the same direction closer than this (ms) move one row each.
@@ -595,7 +608,7 @@ pub(super) fn messages(transcript: &[super::view::Entry]) -> usize {
                 turned = true;
                 1
             }
-            Entry::Searches(calls) => 2 * calls,
+            Entry::Group(calls) => 2 * calls.len(),
             Entry::SuccessfulCall(_)
             | Entry::FileChange { .. }
             | Entry::Tool { .. }
