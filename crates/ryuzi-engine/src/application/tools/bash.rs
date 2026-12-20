@@ -527,6 +527,70 @@ pub fn stop_record(content: &str, ran: bool) -> Option<Value> {
         .then(|| Value::String(format!("Error: {text}")))
 }
 
+/// What a command the user ran in the composer's shell mode ended with: what it printed and its
+/// exit code, the text of its move to the background, an interrupt, or why it could not start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UserCommand {
+    Ran { output: String, code: i32 },
+    Moved(String),
+    Interrupted,
+    Failed(String),
+}
+
+/// What opens the blocks of a command the user ran in shell mode when no request answers it at
+/// once (respondToBashCommands off, an interrupt, a move to the background). The tags are the
+/// comparator's functional markers (fixtures/terminal/composer-shell-tab-and-silent-120x40.json,
+/// silent); the words between them are Ryuzi's own (ADR 0025). The line break joins it to the
+/// command's block.
+pub const LOCAL_CAVEAT: &str = "<local-command-caveat>The user typed the command below in \
+                                Ryuzi's shell mode, and Ryuzi ran it directly: it is no request \
+                                for you to act on. Its output was shown straight to the user. \
+                                It stays here as context for the later messages.\
+                                </local-command-caveat>\n";
+
+/// The block of a command the user ran in shell mode, as the comparator sends it: the command as
+/// typed, then the line break that joins it to its output's block
+/// (fixtures/terminal/composer-shell-mode-120x40.json, cx-bang).
+pub fn shell_input(command: &str) -> String {
+    format!("<bash-input>{command}</bash-input>\n")
+}
+
+/// The block of what a command the user ran in shell mode printed, `&`, `<` and `>` escaped: on
+/// exit code 0 as its standard output, without leading blank lines and trailing whitespace; on
+/// any other code as its standard error, whole (fixtures/terminal/composer-shell-exit-code-120x40
+/// .json, composer-shell-escape-120x40.json). Ryuzi's shell gives one stream.
+pub fn shell_output(output: &str, code: i32) -> String {
+    match code {
+        0 => shell_streams(without_leading_blank_lines(output).trim_end(), ""),
+        _ => shell_streams("", output),
+    }
+}
+
+/// The block of a command the user moved to the background: the move's text as its output
+/// (fixtures/terminal/composer-shell-background-120x40.json, block 3).
+pub fn shell_moved(text: &str) -> String {
+    shell_streams(text, "")
+}
+
+/// The block of a command that could not start: why, as its standard error.
+pub fn shell_failed(why: &str) -> String {
+    format!("<bash-stderr>{}</bash-stderr>", escaped(why))
+}
+
+fn shell_streams(stdout: &str, stderr: &str) -> String {
+    format!(
+        "<bash-stdout>{}</bash-stdout><bash-stderr>{}</bash-stderr>",
+        escaped(stdout),
+        escaped(stderr)
+    )
+}
+
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
 /// The length of `text` in UTF-16 code units, as the comparator's strings count it.
 pub(crate) fn utf16_len(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
@@ -560,6 +624,20 @@ pub(crate) fn utf16_suffix(text: &str, units: usize) -> &str {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_shell_mode_command_sends_a_success_as_stdout_and_a_failure_as_stderr() {
+        assert_eq!(
+            shell_output("\n\nLINE_1\r\nLINE_2\r\n", 0),
+            "<bash-stdout>LINE_1\r\nLINE_2</bash-stdout><bash-stderr></bash-stderr>"
+        );
+        assert_eq!(
+            shell_output("  File \"<string>\" & more\r\n", 1),
+            "<bash-stdout></bash-stdout><bash-stderr>  File \"&lt;string&gt;\" &amp; more\r\n\
+             </bash-stderr>"
+        );
+        assert_eq!(shell_input("echo a"), "<bash-input>echo a</bash-input>\n");
+    }
 
     fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let vars: Vec<(String, String)> = vars

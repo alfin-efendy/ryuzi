@@ -18,6 +18,20 @@ impl Composer {
         }
         let typed = self.draft.text();
         let text = typed.trim();
+        // A shell draft goes to the history with its '!' and runs as a command; the composer
+        // leaves shell mode (fixtures/terminal/composer-shell-mode-120x40.json, cx-bang).
+        if self.shell {
+            if text.is_empty() {
+                return Vec::new();
+            }
+            let command = text.to_owned();
+            self.draft.clear();
+            self.shell = false;
+            return vec![
+                Effect::History(format!("!{command}").as_str().into()),
+                Effect::Shell(command),
+            ];
+        }
         let Some(line) = text.strip_prefix('/').filter(|line| !line.starts_with('/')) else {
             if text.is_empty() {
                 return Vec::new();

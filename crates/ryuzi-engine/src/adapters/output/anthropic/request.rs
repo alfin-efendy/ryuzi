@@ -195,9 +195,15 @@ pub(super) fn wire_messages(
     follow_up: Option<&str>,
 ) -> Vec<Value> {
     let last = messages.len().saturating_sub(1);
+    let typed =
+        |message: &Message| matches!(message, Message::User(_) | Message::ExpandedPrompt { .. });
+    // The reminders open the first prompt's message, or a command the user ran in shell mode
+    // before it; the environment follows the first typed prompt
+    // (fixtures/terminal/composer-shell-mode-120x40.json, cx-bang requests 1 and 3).
     let first_prompt = messages
         .iter()
-        .position(|message| matches!(message, Message::User(_) | Message::ExpandedPrompt { .. }));
+        .position(|message| typed(message) || is_shell_input(message));
+    let first_typed = messages.iter().position(typed);
     let text = |text: &str| json!({"type": "text", "text": text});
     let mut wire: Vec<(&str, Wire)> = Vec::new();
     let mut environment_after = None;
@@ -250,7 +256,12 @@ pub(super) fn wire_messages(
                 )]
             }
             Message::UserBlocks(content) => {
-                vec![("user", Wire::Blocks(content.iter().map(block).collect()))]
+                let mut blocks = match is_shell_input(message) {
+                    true => reminders(),
+                    false => Vec::new(),
+                };
+                blocks.extend(content.iter().map(block));
+                vec![("user", Wire::Blocks(blocks))]
             }
             // A system message keeps its place in the history, as the comparator sends the
             // working directories an answer added (fixtures/authorization/
@@ -276,13 +287,25 @@ pub(super) fn wire_messages(
                 {
                     let mut blocks =
                         std::mem::replace(joined, Wire::Blocks(Vec::new())).into_blocks();
+                    // A shell command's output that another block follows ends with a line
+                    // break (fixtures/terminal/composer-shell-tab-and-silent-120x40.json, silent).
+                    if let Some(Value::String(text)) =
+                        blocks.last_mut().and_then(|last| last.get_mut("text"))
+                    {
+                        if at > 0
+                            && is_shell_input(&messages[at - 1])
+                            && text.ends_with("</bash-stderr>")
+                        {
+                            text.push('\n');
+                        }
+                    }
                     blocks.extend(content.into_blocks());
                     *joined = Wire::Blocks(blocks);
                 }
                 _ => wire.push((role, content)),
             }
         }
-        if Some(at) == first_prompt {
+        if Some(at) == first_typed {
             environment_after = Some(wire.len());
         }
     }
@@ -314,6 +337,16 @@ pub(super) fn wire_messages(
             json!({"role": role, "content": content})
         })
         .collect()
+}
+
+/// Whether `message` holds a command the user ran in the composer's shell mode: its blocks start
+/// with its input or with the caveat before it.
+fn is_shell_input(message: &Message) -> bool {
+    let Message::UserBlocks(content) = message else {
+        return false;
+    };
+    matches!(content.first(), Some(Content::Text(text))
+        if text.starts_with("<bash-input>") || text.starts_with("<local-command-caveat>"))
 }
 
 /// A content block as the Messages API takes it. A tool_result's members follow the
@@ -446,6 +479,16 @@ mod tests {
     use super::*;
     use crate::application::chat::Delta;
     use crate::domain::turn::{Block, Event};
+
+    #[test]
+    fn joining_prompts_preserves_a_literal_shell_tag() {
+        let history = [
+            Message::User("Explain </bash-stderr>".into()),
+            Message::User("Give an example.".into()),
+        ];
+        let wire = wire_messages(&history, &NONE, None);
+        assert_eq!(wire[0]["content"][0]["text"], "Explain </bash-stderr>");
+    }
 
     #[test]
     fn prompts_around_a_removed_thinking_only_reply_join_on_resume() {

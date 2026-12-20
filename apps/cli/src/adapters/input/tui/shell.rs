@@ -11,6 +11,7 @@ use ratatui::Terminal;
 
 use super::boot::{count_offer, Boot};
 use super::building::Housekeeping;
+use super::cancellation::{Action, Cancellation, Dismiss};
 use super::composer::{self, Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
@@ -21,11 +22,12 @@ use super::menu::Menu;
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::spelling::Spelling;
 use super::status_line::StatusLine;
+use super::subagent_line::SubagentLine;
 use super::terminal::{self, Console, Event};
 use super::theme;
 use super::view::{self, DraftView, Entry, Frame};
 use super::{
-    draft, editor, export, fullscreen_offer, help, hooks_panel, plugin_panel, quit, resume,
+    draft, editor, export, fullscreen_offer, help, hooks_panel, plugin_panel, quit, reader, resume,
     skill_panel, terminal_setup, wrap, Ending,
 };
 use crate::adapters::input::cli;
@@ -82,6 +84,7 @@ pub(super) struct Shell<'a> {
     pub(super) skills: Option<Skills>,
     pub(super) conversation: Conversation,
     pub(super) export: Option<export::Dialog>,
+    pub(super) cancellation: Cancellation,
     /// Run at the first submitted prompt, then gone.
     pub(super) housekeeping: Option<Housekeeping>,
     pub(super) queue: Queue,
@@ -97,10 +100,40 @@ pub(super) struct Shell<'a> {
     /// The terminal title and progress state, written once the composer runs.
     pub(super) status: Option<terminal::Status>,
     pub(super) status_line: Option<StatusLine>,
+    /// The screen-reader mode's state, when it is on.
+    pub(super) reader: Option<Reader>,
+    /// Where the decorated renderer shows the caret.
+    pub(super) caret: reader::Caret,
+    pub(super) subagent_line: Option<SubagentLine>,
     /// The images pasted this launch, removed when it ends.
     pub(super) images: clipboard::StoredImages,
     /// Spell checking of the draft, off until the composer runs.
     pub(super) spelling: Spelling,
+}
+
+/// What the screen-reader mode keeps between frames: the digits typed into a numbered prompt,
+/// the permission mode and plan dialog of the last frame, whose change it announces, a key that
+/// ends the startup quiet, and when it can draw again.
+pub(super) struct Reader {
+    settings: reader::Settings,
+    digits: String,
+    mode: Option<Mode>,
+    plan_open: bool,
+    keyed: bool,
+    deadline: Option<Instant>,
+}
+
+impl Reader {
+    pub(super) fn new(settings: reader::Settings) -> Reader {
+        Reader {
+            settings,
+            digits: String::new(),
+            mode: None,
+            plan_open: false,
+            keyed: false,
+            deadline: None,
+        }
+    }
 }
 
 pub(super) type Queue = std::collections::VecDeque<Effect>;
@@ -136,6 +169,8 @@ pub(super) enum Screen<B: Backend> {
     /// Inline on the main screen; the number of rows the frame took when last drawn, with the
     /// cursor on the row below it.
     Classic(usize),
+    /// The screen-reader mode's flat lines on the main screen.
+    Reader(Box<reader::Writer>),
 }
 
 /// A drawn screen: what the composer showed, the message under the header, and how many
@@ -163,7 +198,7 @@ impl<B: Backend> Drawing<B> {
                 let size = terminal.size()?;
                 Ok((usize::from(size.width), usize::from(size.height)))
             }
-            Screen::Classic(_) => size(),
+            Screen::Classic(_) | Screen::Reader(_) => size(),
         }
     }
 }
@@ -190,6 +225,8 @@ pub(super) struct Shown {
     show_all: bool,
     scroll: usize,
     group: Option<Vec<String>>,
+    /// The whole seconds a command typed in shell mode has run, whose row changes with them.
+    shell: Option<u64>,
     colours: theme::Colours,
     bar: Option<String>,
     plain_code: bool,
@@ -231,6 +268,22 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
+        let dialog = self.dismissal();
+        let effects = self.dispatch(before_prompt, input, now, width, height);
+        if dialog != self.dismissal() {
+            self.cancellation = Cancellation::default();
+        }
+        effects
+    }
+
+    fn dispatch(
+        &mut self,
+        before_prompt: Option<u64>,
+        input: Input,
+        now: Instant,
+        width: usize,
+        height: usize,
+    ) -> Vec<Effect> {
         let read = self.composer.key_read.take().unwrap_or(now);
         let mut input = match self.bind(input, read, now) {
             Ok(input) => input,
@@ -241,29 +294,24 @@ impl Shell<'_> {
             return Vec::new();
         }
         let panel = self.export.is_some() || self.conversation.panel_open();
-        if input == Input::Key(Key::CtrlC) {
-            if self.conversation.powerup_open() {
+        if input == Input::Key(Key::CtrlC) && self.conversation.powerup_open() {
+            return Vec::new();
+        }
+        if input == Input::Key(Key::CtrlC)
+            && self.dismissal().is_none()
+            && self.export.is_none()
+            && !self.conversation.local_interrupt()
+        {
+            if before_prompt.is_none() && self.conversation.prompt_owns_interrupt() {
                 return Vec::new();
             }
-            if let Some(offer) = self.conversation.fullscreen_offer() {
-                if !offer.interrupt(read) {
-                    return Vec::new();
-                }
-                input = Input::Key(Key::Esc);
-            }
-        }
-        if input == Input::Key(Key::CtrlC) && !self.conversation.background_exit_open() {
             let modal = panel || self.conversation.detailed();
-            let switching = self.conversation.switch_interrupt(now);
-            if self.composer.interrupt(read, modal && !switching) {
-                if switching {
-                    input = Input::Key(Key::Esc);
-                } else if self.conversation.ask_background_exit() {
+            if self.composer.interrupt(read, modal) {
+                if self.conversation.ask_background_exit() {
                     return Vec::new();
-                } else {
-                    return vec![Effect::Exit];
                 }
-            } else if switching {
+                return vec![Effect::Exit];
+            } else if self.conversation.exit_on_interrupt() {
                 return Vec::new();
             } else if panel {
                 input = Input::Key(Key::Esc);
@@ -281,6 +329,37 @@ impl Shell<'_> {
                 || (before_prompt.is_some() && input == Input::Key(Key::CtrlB)))
         {
             return Vec::new();
+        }
+        if let Some(state) = self.reader.as_mut() {
+            // A key ends the startup quiet. A numbered prompt takes digits on its answer line
+            // and answers with them on Enter; Enter alone does nothing
+            // (fixtures/terminal/screen-reader-120x40.json, ask and answer-1).
+            state.keyed = true;
+            if let (Some(_), Input::Key(key)) = (self.conversation.numbered_panel(), &input) {
+                match *key {
+                    Key::Char(digit) if digit.is_ascii_digit() => {
+                        state.digits.push(digit);
+                        return Vec::new();
+                    }
+                    Key::Backspace => {
+                        state.digits.pop();
+                        return Vec::new();
+                    }
+                    Key::Enter => {
+                        let digits = std::mem::take(&mut state.digits);
+                        match digits
+                            .parse::<u32>()
+                            .ok()
+                            .and_then(|n| char::from_digit(n, 10))
+                        {
+                            Some(digit) if digit != '0' => input = Input::Key(Key::Char(digit)),
+                            _ => return Vec::new(),
+                        }
+                    }
+                    Key::Esc => state.digits.clear(),
+                    _ => {}
+                }
+            }
         }
         if input.paging() {
             let Input::Key(key) = input else {
@@ -506,7 +585,11 @@ impl Shell<'_> {
                     self.begin_submission();
                     self.conversation.submit(prompt, now, &mut self.transcript)
                 }
+                Effect::Shell(command) if self.queue.is_empty() && self.can_drain() => {
+                    self.run_shell(command, now)
+                }
                 Effect::Submit(_)
+                | Effect::Shell(_)
                 | Effect::SubmitCommand(_)
                 | Effect::ReloadSkills(_)
                 | Effect::Effort { .. }
@@ -567,13 +650,20 @@ impl Shell<'_> {
             .send_now(&mut self.queue, interrupted, now, &mut self.transcript);
     }
 
-    /// The contexts whose bindings a key is read against: Global always; Chat, with
-    /// Autocomplete while a list is open and Task while a Turn runs, when the composer has the
-    /// keys (no panel, export dialog or detailed transcript stands in its place); Transcript
-    /// while the detailed transcript has them.
+    fn dismissal(&self) -> Option<Dismiss> {
+        match &self.export {
+            Some(export) => export.dismissal(),
+            None => self.conversation.dialog_action(),
+        }
+    }
+
+    /// Shared dialogs take Confirmation ahead of panel fallbacks. The composer
+    /// and Transcript regain their contexts as soon as the dialog closes.
     fn focused_contexts(&self) -> Vec<Context> {
         let mut focused = vec![Context::Global];
-        if self.export.is_none() && !self.conversation.modal() && self.composer.searching() {
+        if self.dismissal().is_some() {
+            focused.push(Context::Confirmation);
+        } else if self.export.is_none() && !self.conversation.modal() && self.composer.searching() {
             focused.push(Context::HistorySearch);
         } else if self.export.is_none() && !self.conversation.modal() {
             focused.push(Context::Chat);
@@ -615,7 +705,26 @@ impl Shell<'_> {
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
         }
-        match self.composer.bind(&focused, decoded, read) {
+        let resolved = self.composer.bind(&focused, decoded, read);
+        if let Some(dialog) = self.dismissal() {
+            let action = match resolved {
+                Resolved::Action { action, .. } => Action::from_binding(action),
+                Resolved::Unbound if key == Key::Esc => return Err(Vec::new()),
+                _ => None,
+            };
+            match action {
+                Some(Action::Exit) if dialog != Dismiss::Switch => {}
+                Some(action) => {
+                    return self
+                        .cancellation
+                        .resolve(dialog, action, read)
+                        .map(Input::Key)
+                        .ok_or_else(Vec::new);
+                }
+                None => {}
+            }
+        }
+        match resolved {
             Resolved::Started | Resolved::Cancelled => Err(Vec::new()),
             Resolved::Unbound => pass(key),
             Resolved::Action { action, chord } => {
@@ -804,6 +913,15 @@ impl Shell<'_> {
             && !self.checking_skills()
     }
 
+    /// Runs `command`, typed in shell mode, sending its output to the Model at once unless
+    /// respondToBashCommands is false.
+    fn run_shell(&mut self, command: String, now: Instant) {
+        let respond = settings::terminal_settings(&self.workspace).respond_to_bash;
+        self.scroll = 0;
+        self.conversation
+            .run_shell(command, respond, now, &mut self.transcript);
+    }
+
     pub(super) fn drain_queue(&mut self, now: Instant) {
         while self.can_drain() {
             if matches!(self.queue.front(), Some(Effect::Submit(_))) {
@@ -816,6 +934,7 @@ impl Shell<'_> {
                 break;
             };
             match effect {
+                Effect::Shell(command) => self.run_shell(command, now),
                 Effect::Effort { level, line } => {
                     self.conversation.effort(&level, line, &mut self.transcript)
                 }
@@ -901,6 +1020,7 @@ impl Shell<'_> {
             Screen::Classic(drawn) => {
                 rewrite_inline(drawn, &[], &view::classic_frame(width, height, &frame))?;
             }
+            Screen::Reader(_) => {}
         }
         Ok(())
     }
@@ -1267,6 +1387,7 @@ impl Shell<'_> {
     }
 
     pub(super) fn poll(&mut self, now: Instant, input_pending: bool) -> bool {
+        let expired = !input_pending && self.cancellation.expire(now);
         let running = self.conversation.turn_running();
         if let Some(done) = self.conversation.poll_stop(
             now,
@@ -1279,7 +1400,8 @@ impl Shell<'_> {
         }
         let took =
             self.conversation
-                .poll(now, &mut self.transcript, &mut self.queue, input_pending);
+                .poll(now, &mut self.transcript, &mut self.queue, input_pending)
+                || expired;
         if let Some(mut draft) = self.conversation.blocked_draft.take() {
             if !self.composer.draft().is_empty() {
                 draft = draft::Draft::join(&[draft, self.composer.draft().clone()]);
@@ -1288,6 +1410,10 @@ impl Shell<'_> {
         }
         if let Some(prompt) = self.conversation.restored_prompt.take() {
             self.composer.restore_prompt(&prompt);
+            self.scroll = 0;
+        }
+        if let Some(command) = self.conversation.restored_shell.take() {
+            self.composer.restore_shell(&command);
             self.scroll = 0;
         }
         self.tick_skills(now);
@@ -1453,6 +1579,15 @@ impl Shell<'_> {
         publish: impl FnOnce(&mut Self) -> io::Result<Option<u64>>,
     ) -> io::Result<()> {
         if let Some(frame) = publish(self)? {
+            // The reader can have written only the cursor park, or still be holding the
+            // previous frame. Keep routing earlier keys to the composer until the redraw.
+            if self
+                .reader
+                .as_ref()
+                .is_some_and(|state| state.deadline.is_some())
+            {
+                return Ok(());
+            }
             self.conversation.drawn_at(frame);
         }
         Ok(())
@@ -1559,9 +1694,12 @@ impl Shell<'_> {
         }
         let deadline = [
             self.composer.deadline(),
+            self.cancellation.deadline(),
             self.conversation.deadline(Instant::now()),
             self.status.as_ref().and_then(terminal::Status::deadline),
             self.status_line.as_ref().and_then(StatusLine::deadline),
+            self.reader.as_ref().and_then(|reader| reader.deadline),
+            self.subagent_line.as_ref().and_then(SubagentLine::deadline),
             self.spelling.deadline(Instant::now()),
         ]
         .into_iter()
@@ -1655,12 +1793,19 @@ impl Shell<'_> {
         let terminal_settings = settings::terminal_settings(&self.workspace);
         // Shell::run starts only after the Workspace trust dialog has been accepted.
         self.status_line = terminal_settings.status_line.map(StatusLine::new);
+        self.subagent_line = terminal_settings
+            .subagent_status_line
+            .map(SubagentLine::new);
         self.spelling = Spelling::new(&settings::spellcheck());
         self.conversation.title_from_rename = terminal_settings.title_from_rename;
         self.status = Some(terminal::Status::start(
             terminal_settings.progress_bar,
             &self.workspace,
         )?);
+        // The history file's shell commands complete a shell draft
+        // (fixtures/terminal/composer-shell-tab-and-silent-120x40.json, tab).
+        self.composer
+            .set_shell_commands(history::shell_commands(&self.workspace));
         loop {
             let rewinding = self.conversation.rewind_open();
             let input = if let Some(prompt) = initial_prompt.take() {
@@ -1750,6 +1895,7 @@ impl Shell<'_> {
                         // The shell's own effects were taken in `input`.
                         Effect::Transcript(_)
                         | Effect::Submit(_)
+                        | Effect::Shell(_)
                         | Effect::Effort { .. }
                         | Effect::Compact { .. }
                         | Effect::Context { .. }
@@ -1801,6 +1947,23 @@ impl Shell<'_> {
         renderer: Renderer,
         message: Option<&'static str>,
     ) -> io::Result<Drawing> {
+        if let Some(reader) = &self.reader {
+            // The banner is the first line; the frame waits below it for the startup quiet
+            // (fixtures/terminal/screen-reader-120x40.json, firstWritten).
+            console.start_inline()?;
+            terminal::write(&format!(
+                "[?25h{}
+",
+                reader.settings.banner()
+            ))?;
+            let writer = reader::Writer::new(reader.settings, Instant::now(), size()?);
+            return Ok(Drawing {
+                screen: Screen::Reader(Box::new(writer)),
+                message,
+                shown: None,
+                printed: self.transcript.len(),
+            });
+        }
         let screen = match renderer {
             Renderer::Fullscreen => {
                 self.boot.arm();
@@ -2017,14 +2180,52 @@ impl Shell<'_> {
             }
             _ => (panel, panel_cursor, panel_inverse),
         };
-        if let (Some(rows), Some(hint)) = (&mut panel, self.composer.interrupt_hint()) {
-            rows.push(hint.to_owned());
+        let mut panel_styles = match &self.export {
+            Some(_) => Vec::new(),
+            None => self.conversation.panel_styles(width),
+        };
+        if let Some(rows) = &mut panel {
+            let hint = if let Some(dialog) = self.dismissal() {
+                self.cancellation.hint(dialog)
+            } else if self.conversation.background_exit_open() {
+                self.composer.interrupt_hint()
+            } else {
+                if let Some(hint) = self.composer.interrupt_hint() {
+                    rows.push(hint.to_owned());
+                }
+                None
+            };
+            if let (Some(hint), Some(index)) = (hint, rows.iter().rposition(|row| !row.is_empty()))
+            {
+                rows[index] = hint.to_owned();
+                panel_styles.retain(|(row, ..)| *row != index);
+                if let Some(palette) = self.conversation.colours().panel_palette() {
+                    panel_styles.push((index, 2, hint.len(), palette.secondary));
+                }
+            }
         }
         let mut group = self.conversation.group(Instant::now(), width);
         let mut placeholder = self.conversation.placeholder();
         let mut queued = false;
         for effect in &self.queue {
             let line = match effect {
+                // A queued command typed in shell mode is drawn as it will run
+                // (fixtures/terminal/composer-shell-mode-120x40.json, cx-bang-busy).
+                Effect::Shell(command) => {
+                    queued = true;
+                    let rows = group.get_or_insert_default();
+                    if !rows.is_empty() {
+                        rows.push(String::new());
+                    }
+                    rows.extend(
+                        Entry::Shell {
+                            line: command.clone(),
+                            result: Vec::new(),
+                        }
+                        .rows(width),
+                    );
+                    continue;
+                }
                 Effect::Submit(line) => line.echo(),
                 // Show the queued menu command without exposing login arguments
                 // or treating it as a prompt for the model.
@@ -2107,6 +2308,7 @@ impl Shell<'_> {
             size: (width, height),
             transcript: self.transcript.len(),
             draft: DraftView::new(self.composer.draft(), width)
+                .with_shell(self.composer.shell_mode(), self.composer.shell_suggestion())
                 .with_selection(self.composer.draft(), width, self.composer.vim_selection())
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
@@ -2124,6 +2326,12 @@ impl Shell<'_> {
                 self.composer
                     .footer()
                     .map(str::to_owned)
+                    .or_else(|| {
+                        // fixtures/terminal/composer-shell-mode-120x40.json, bang-mode.
+                        self.composer
+                            .shell_mode()
+                            .then(|| "  ! for shell mode".to_owned())
+                    })
                     .or_else(|| self.mode_footer(width, false))
                     .or_else(|| self.interrupt_hint().map(str::to_owned)),
             ),
@@ -2143,13 +2351,11 @@ impl Shell<'_> {
             detailed: self.conversation.detailed(),
             show_all: self.conversation.show_all,
             group,
+            shell: self.conversation.shell_seconds(Instant::now()),
             colours: self.conversation.colours(),
             bar: self.conversation.session_color.clone(),
             plain_code: self.conversation.plain_code(),
-            panel_styles: match &self.export {
-                Some(_) => Vec::new(),
-                None => self.conversation.panel_styles(width),
-            },
+            panel_styles,
         };
         shown.draft.agent = agent.map(|task| {
             conversation::web_permission_text(&task.shell.description, false).into_owned()
@@ -2172,6 +2378,7 @@ impl Shell<'_> {
             info: self.info.clone(),
             startup: shown.startup.clone(),
             announcement: self.conversation.announcement.clone(),
+            hidden_notice: self.conversation.hidden_notice.clone(),
             spinner: shown.spinner.clone(),
             tip: shown.tip.clone(),
             panel: shown.panel.clone(),
@@ -2269,7 +2476,7 @@ impl Shell<'_> {
         self.sync_effort_levels();
         let (width, height) = match drawing.screen {
             Screen::Fullscreen(_) => drawing.size()?,
-            Screen::Classic(_) => size()?,
+            Screen::Classic(_) | Screen::Reader(_) => size()?,
         };
         // A panel replaces the composer. Launch dialogs don't spend its ten seconds.
         if self.export.is_some() || self.conversation.modal() {
@@ -2282,8 +2489,15 @@ impl Shell<'_> {
             line.update(self, (width, height));
             self.status_line = Some(line);
         }
+        if let Some(mut line) = self.subagent_line.take() {
+            line.update(self, width);
+            self.conversation.decorate_agents(line.decorations());
+            self.subagent_line = Some(line);
+        }
         let (mut shown, frame) = self.frame(drawing.message, width, height);
-        if drawing.shown.as_ref() == Some(&shown) {
+        // The flat lines also show what the frame leaves out: the typed digits and the
+        // announcements, which the writer compares itself.
+        if drawing.shown.as_ref() == Some(&shown) && !matches!(drawing.screen, Screen::Reader(_)) {
             return Ok(false);
         }
         let built = started.elapsed();
@@ -2293,11 +2507,18 @@ impl Shell<'_> {
         let writing = Instant::now();
         match &mut drawing.screen {
             Screen::Fullscreen(terminal) => {
+                let caret = self.caret;
+                let dialog = frame.panel.is_some();
                 let drawn = terminal.draw(|area| {
                     let rendering = Instant::now();
                     let rect = area.area();
                     painted = (usize::from(rect.width), usize::from(rect.height));
                     area.render_widget(&frame, rect);
+                    if let reader::Caret::Terminal { on_choices } = caret {
+                        if let Some(at) = terminal_cursor(area.buffer_mut(), dialog, on_choices) {
+                            area.set_cursor_position(at);
+                        }
+                    }
                     rendered = rendering.elapsed();
                 })?;
                 // A menu, small screen or scroll position can hide the group's last row.
@@ -2392,6 +2613,51 @@ impl Shell<'_> {
                 self.announcement_layout = layout;
                 drawing.printed = self.transcript.len();
             }
+            Screen::Reader(writer) => {
+                let numbered = self.conversation.numbered_panel();
+                let draft = self.composer.draft();
+                let before: String = draft.chars()[..draft.cursor()].iter().collect();
+                let digits = self
+                    .reader
+                    .as_ref()
+                    .map_or("", |state| state.digits.as_str());
+                let extra = reader::Extra {
+                    call: self.conversation.reader_call(),
+                    digits,
+                    permission: numbered == Some(true),
+                    draft: (draft.text(), wrap::cells(&before)),
+                };
+                let rendering = Instant::now();
+                let (lines, caret) = reader::lines(&frame, &extra, width);
+                rendered = rendering.elapsed();
+                // Every line of the plan dialog is written, so its choices take keys.
+                if let Some(plan) = &frame.plan {
+                    plan.rendered(0, width, height);
+                }
+                let mode = self.conversation.mode();
+                let plan_open = numbered == Some(false);
+                if let Some(state) = self.reader.as_mut() {
+                    if std::mem::take(&mut state.keyed) {
+                        writer.end_quiet();
+                        let ended = writer.end_announcements(Instant::now());
+                        if !ended.is_empty() {
+                            terminal::write(&ended)?;
+                        }
+                    }
+                    // A new permission mode is announced below the frame; the one a plan's
+                    // approval sets is held there.
+                    if state.mode.is_some_and(|before| before != mode) {
+                        writer.announce(format!("[{}]", mode_name(mode)), state.plan_open);
+                    }
+                    state.mode = Some(mode);
+                    state.plan_open = plan_open;
+                    let render = writer.render(lines, caret, (width, height), Instant::now());
+                    state.deadline = render.until;
+                    if !render.text.is_empty() {
+                        terminal::write(&render.text)?;
+                    }
+                }
+            }
         }
         if self.conversation.history_frame().is_some() {
             shown.size = painted;
@@ -2404,6 +2670,48 @@ impl Shell<'_> {
         });
         Ok(offered)
     }
+}
+
+/// The mode as an announcement names it: the mode row's words without its key hint.
+fn mode_name(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Default => "manual mode on",
+        Mode::AcceptEdits => "accept edits on",
+        Mode::Plan => "plan mode on",
+        Mode::BypassPermissions => "bypass permissions on",
+        Mode::DontAsk => "don't ask on",
+    }
+}
+
+/// Where the terminal's cursor stands in a decorated frame `buffer`: on the draft's drawn cursor
+/// cell, which then loses its inverse video, or with a prompt open on its chosen option's pointer
+/// when `on_choices`, and nowhere otherwise (fixtures/terminal/screen-reader-120x40.json, the
+/// accessibility and native-cursor launches).
+fn terminal_cursor(
+    buffer: &mut ratatui::buffer::Buffer,
+    dialog: bool,
+    on_choices: bool,
+) -> Option<(u16, u16)> {
+    let area = buffer.area;
+    let cells = (area.top()..area.bottom())
+        .rev()
+        .flat_map(|y| (area.left()..area.right()).rev().map(move |x| (x, y)));
+    if dialog {
+        if !on_choices {
+            return None;
+        }
+        return (area.top()..area.bottom()).rev().find_map(|y| {
+            let x = (area.left()..area.right()).find(|x| buffer[(*x, y)].symbol() != " ")?;
+            (buffer[(x, y)].symbol() == "❯").then_some((x, y))
+        });
+    }
+    let reversed = ratatui::style::Modifier::REVERSED;
+    let (x, y) = cells
+        .into_iter()
+        .find(|at| buffer[*at].modifier.contains(reversed))?;
+    let cell = &mut buffer[(x, y)];
+    cell.modifier.remove(reversed);
+    Some((x, y))
 }
 
 /// Rewrites a classic frame of `drawn` rows, which ends above the cursor, as `printed`, rows that

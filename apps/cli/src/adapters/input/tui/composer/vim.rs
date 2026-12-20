@@ -5,10 +5,12 @@
 //! motions and finds of NORMAL and the visual modes with their counts, the column `j` and `k`
 //! keep and the last find, as fixtures/terminal/vim-motions-120x40.json records them and
 //! chunk-d3cxpte3.js (`an`, `Qe`, `Ht`, `Jt`, `qt`, `wn`, `En`, `Rn` and `zt`) defines them.
-//! Operators act on these motions and selections (vim-operators-120x40.json). Text objects (46),
-//! register playback, repeat and NORMAL undo (47) are still pending.
+//! Operators act on these motions and selections (vim-operators-120x40.json), and operators and
+//! the visual modes on text objects (vim-text-objects-120x40.json). Register playback, repeat and
+//! NORMAL undo (47) are still pending.
 
 mod motions;
+mod objects;
 mod operators;
 
 use std::collections::HashSet;
@@ -84,6 +86,10 @@ enum Command {
     Operator(char, Option<usize>, Option<usize>),
     OperatorFind(char, usize, char),
     OperatorG(char, usize),
+    /// d, c or y with its count and scope (inner or not), waiting for a text object.
+    OperatorObject(char, usize, bool),
+    /// A visual mode's scope (inner or not), waiting for a text object.
+    Object(bool),
     Replace(usize),
     Indent(char, usize),
 }
@@ -500,7 +506,9 @@ impl Vim {
             Mode::Visual => {
                 let rest: String = text[high..].iter().collect();
                 let next = rest.graphemes(true).next().map_or(0, |g| g.chars().count());
-                Some((low, high + next))
+                let start = objects::snap(text, low).start;
+                let end = objects::snap(text, high + next).end;
+                Some((start, end))
             }
             Mode::VisualLine => {
                 let start = text[..low]
@@ -1091,8 +1099,11 @@ mod tests {
         for key in [Key::Char('f'), Key::Esc, Key::Char('a')] {
             press(&mut composer, key, at);
         }
-        // a then waits for a text object (ticket 46): the cursor stays.
+        // a then waits for a text object: the cursor stays, and Esc ends the wait before the
+        // mode (vim-text-objects-120x40.json, visual k22 and k23, vcancel k20 to k22).
         assert_eq!(composer.draft().cursor(), 4);
+        press(&mut composer, Key::Esc, at);
+        assert_eq!(composer.vim_mode(), Some("VISUAL"));
         press(&mut composer, Key::Esc, at);
         assert_eq!(composer.vim_mode(), Some("NORMAL"));
         // A find's grapheme can be v: v does not start a visual mode then.
@@ -1395,5 +1406,241 @@ mod tests {
     #[test]
     fn operators_back_replay_the_recording() {
         replay_operator("back");
+    }
+
+    // Each launch in vim-text-objects-120x40.json has its own assertion trail.
+    fn replay_object(name: &str) {
+        let fixture = serde_json::from_str(include_str!(
+            "../../../../../../../tests/fixtures/terminal/vim-text-objects-120x40.json"
+        ))
+        .unwrap();
+        replay_case(&fixture, name);
+    }
+
+    #[test]
+    fn objects_word_replay_the_recording() {
+        replay_object("word");
+    }
+
+    #[test]
+    fn objects_blank_replay_the_recording() {
+        replay_object("blank");
+    }
+
+    #[test]
+    fn objects_bigword_replay_the_recording() {
+        replay_object("bigword");
+    }
+
+    #[test]
+    fn objects_parens_replay_the_recording() {
+        replay_object("parens");
+    }
+
+    #[test]
+    fn objects_brackets_replay_the_recording() {
+        replay_object("brackets");
+    }
+
+    #[test]
+    fn objects_quotes_replay_the_recording() {
+        replay_object("quotes");
+    }
+
+    #[test]
+    fn objects_missing_replay_the_recording() {
+        replay_object("missing");
+    }
+
+    #[test]
+    fn objects_emptydraft_replay_the_recording() {
+        replay_object("emptydraft");
+    }
+
+    #[test]
+    fn objects_nested_replay_the_recording() {
+        replay_object("nested");
+    }
+
+    #[test]
+    fn objects_visual_replay_the_recording() {
+        replay_object("visual");
+    }
+
+    #[test]
+    fn objects_cancel_replay_the_recording() {
+        replay_object("cancel");
+    }
+
+    #[test]
+    fn objects_counts_replay_the_recording() {
+        replay_object("counts");
+    }
+
+    #[test]
+    fn objects_vcancel_replay_the_recording() {
+        replay_object("vcancel");
+    }
+
+    #[test]
+    fn text_objects_edit_the_selected_range() {
+        // (draft, keys, after, cursor, mode, register text) from chunk-d3cxpte3.js `Le` and `Pe`.
+        for (before, keys, after, cursor, mode, register) in [
+            ("one two", "0wdiw", "one ", 3, Mode::Normal, Some("two")),
+            ("one two", "0caw", "two", 0, Mode::Insert, Some("one ")),
+            (
+                "a (b c) d",
+                "0fbyi(",
+                "a (b c) d",
+                3,
+                Mode::Normal,
+                Some("b c"),
+            ),
+            (
+                "a (b c) d",
+                "0fbda(",
+                "a  d",
+                2,
+                Mode::Normal,
+                Some("(b c)"),
+            ),
+            (
+                "x \"y\" z",
+                "0fyci\"",
+                "x \"\" z",
+                3,
+                Mode::Insert,
+                Some("y"),
+            ),
+            // A yank of an inner pair that opens a line, with a count of one only.
+            (
+                "{
+x
+}",
+                "ggyi{",
+                "{
+x
+}",
+                2,
+                Mode::Normal,
+                Some(
+                    "
+x
+",
+                ),
+            ),
+            (
+                "{
+x
+}",
+                "gg2yi{",
+                "{
+x
+}",
+                0,
+                Mode::Normal,
+                Some(
+                    "
+x
+",
+                ),
+            ),
+            // An empty pair keeps the register; a missing one does nothing.
+            ("a()", "0ldi(", "a()", 2, Mode::Normal, None),
+            ("a()", "0lci(", "a()", 2, Mode::Insert, None),
+            ("abc", "0di(", "abc", 0, Mode::Normal, None),
+            // On an empty draft only ciw and ciW with a count of one enter INSERT.
+            ("", "ciw", "", 0, Mode::Insert, None),
+            ("", "ciW", "", 0, Mode::Insert, None),
+            ("", "caw", "", 0, Mode::Normal, None),
+            ("", "2ciw", "", 0, Mode::Normal, None),
+            ("", "ci(", "", 0, Mode::Normal, None),
+        ] {
+            let composer = operated(before, keys);
+            let vim = composer.vim.as_ref().unwrap();
+            assert_eq!(composer.draft().text(), after, "{before:?} {keys}");
+            assert_eq!(composer.draft().cursor(), cursor, "{before:?} {keys}");
+            assert_eq!(vim.mode, mode, "{before:?} {keys}");
+            assert_eq!(
+                vim.register.as_ref().map(|kept| kept.text.as_str()),
+                register,
+                "{before:?} {keys}"
+            );
+            if let Some(kept) = &vim.register {
+                assert!(!kept.linewise, "{before:?} {keys}");
+            }
+        }
+    }
+
+    #[test]
+    fn text_object_edits_keep_placeholders_whole() {
+        // Le snaps both ends before editing or filling the register.
+        let before = "é [Pasted text #1] end";
+        for (keys, after) in [
+            ("0f[diw", "é  end"),
+            ("0f[ci[", "é  end"),
+            ("0f[yi[", before),
+            ("0f[viwd", "é  end"),
+        ] {
+            let composer = operated(before, keys);
+            assert_eq!(composer.draft().text(), after, "{keys}");
+            let register = composer.vim.unwrap().register.unwrap();
+            assert_eq!(register.range, 2..18, "{keys}");
+            assert_eq!(register.text, "[Pasted text #1]", "{keys}");
+        }
+        // He stops around-blanks before a placeholder.
+        assert_eq!(
+            operated(before, "0ldaw").draft().text(),
+            "é[Pasted text #1] end"
+        );
+    }
+
+    #[test]
+    fn visual_text_objects_keep_placeholders_whole() {
+        // selectRange puts the cursor at the start even when the object ends inside.
+        for keys in ["0vi[", "0viw", "0va["] {
+            let composer = operated("[Pasted text #1] end", keys);
+            assert_eq!(composer.draft().cursor(), 0, "{keys}");
+            assert_eq!(composer.vim_selection(), Some((0, 16)), "{keys}");
+        }
+        let adjacent = operated("[Image #1][Image #2]", "0f[viw");
+        assert_eq!(adjacent.vim_selection(), Some((10, 20)));
+    }
+
+    #[test]
+    fn text_object_changes_keep_the_object_and_count_for_repeat() {
+        // chunk-d3cxpte3.js `X`: d and c record the object, its scope and the count; y does not.
+        for (keys, change) in [
+            (
+                "0fb2di(",
+                Some((Action::Operator('d', Motion::Object(true, '(')), 2)),
+            ),
+            (
+                "0fbd3aw",
+                Some((Action::Operator('d', Motion::Object(false, 'w')), 3)),
+            ),
+            ("0fbci\"", None),
+            ("0fbyiB", None),
+            (
+                "0fbca[",
+                Some((Action::Operator('c', Motion::Object(false, '[')), 1)),
+            ),
+        ] {
+            let composer = operated("x [a (b) \"c\"]", keys);
+            let vim = composer.vim.as_ref().unwrap();
+            assert_eq!(
+                vim.change.as_ref().map(|c| (&c.action, c.count)),
+                change.as_ref().map(|(action, count)| (action, *count)),
+                "{keys}"
+            );
+        }
+        let composer = operated("", "ciw");
+        assert_eq!(
+            composer.vim.unwrap().change,
+            Some(Change {
+                action: Action::Operator('c', Motion::Object(true, 'w')),
+                count: 1
+            })
+        );
     }
 }

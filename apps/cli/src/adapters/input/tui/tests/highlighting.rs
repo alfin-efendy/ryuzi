@@ -1,6 +1,17 @@
 //! The highlighter's engine in the shell's Session (R4, ADR 0085): a Session that shows no code
-//! starts none; the shell's thread starts it on its first request and keeps it.
+//! starts none; the shell's thread starts it on its first request and keeps it. A reply's code
+//! blocks in the frame, in the colours case (f) records, and how often they reach the engine.
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier};
+use ratatui::widgets::Widget;
+
+use super::super::draft::Draft;
+use super::super::highlight::reply;
 use super::super::highlight::runtime::{self, Reason, Tokens};
+use super::super::theme::custom::{self, Custom};
+use super::super::theme::{Level, Theme};
+use super::super::view::{DraftView, Entry, Frame};
 use super::*;
 
 /// The Rust block of fixtures/terminal/custom-themes-and-highlighting-120x40.json, case (f).
@@ -55,4 +66,279 @@ fn a_session_without_code_starts_no_engine_and_the_first_rust_request_starts_one
     assert_eq!(runtime::tokenize(RUST, "rust", &["rust"]), first);
     assert_eq!(runtime::starts(), 1);
     assert_eq!(runtime::loads(), ["core", "rust", "lsl"]);
+}
+
+/// A frame at 120x40 whose transcript is `entries`, in the theme `setting` (with the custom
+/// themes `customs`) at true colours, highlighting off when `plain`.
+fn reply_frame(entries: &[Entry], setting: &str, customs: Vec<Custom>, plain: bool) -> Buffer {
+    let theme = Theme::from_environment(Some(setting.to_owned())).with_customs(customs);
+    let mut colours = theme.colours(None);
+    colours.level = Level::TrueColour;
+    let frame = Frame {
+        transcript: entries,
+        colours,
+        plain_code: plain,
+        draft: DraftView::new(&Draft::default(), 120),
+        ..Default::default()
+    };
+    let area = Rect::new(0, 0, 120, 40);
+    let mut buf = Buffer::empty(area);
+    (&frame).render(area, &mut buf);
+    buf
+}
+
+fn buffer_row(buf: &Buffer, y: u16) -> String {
+    (0..120)
+        .map(|x| buf[(x, y)].symbol().to_owned())
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
+}
+
+/// A cell's attributes as the recordings name them, sorted.
+fn cell_attributes(buf: &Buffer, x: u16, y: u16) -> Vec<String> {
+    let cell = &buf[(x, y)];
+    let colour = |side: &str, colour: Color| match colour {
+        Color::Rgb(r, g, b) => Some(format!("{side}=#{r:02x}{g:02x}{b:02x}")),
+        Color::Indexed(index) => Some(format!("{side}={index}")),
+        _ => None,
+    };
+    let mut out: Vec<String> = [colour("fg", cell.fg), colour("bg", cell.bg)]
+        .into_iter()
+        .flatten()
+        .collect();
+    for (modifier, name) in [
+        (Modifier::BOLD, "bold"),
+        (Modifier::DIM, "dim"),
+        (Modifier::ITALIC, "italic"),
+        (Modifier::UNDERLINED, "underline"),
+        (Modifier::REVERSED, "inverse"),
+    ] {
+        if cell.modifier.contains(modifier) {
+            out.push(name.to_owned());
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The recorded attributes of each cell of `row` in `step`, sorted.
+fn recorded_attributes(step: &serde_json::Value, row: usize) -> Vec<Vec<String>> {
+    let mut cells = vec![Vec::new(); 120];
+    for run in step["styles"].as_array().unwrap() {
+        if run[0].as_u64() != Some(row as u64) {
+            continue;
+        }
+        let (from, to) = (run[1].as_u64().unwrap(), run[2].as_u64().unwrap());
+        let mut attributes: Vec<String> = run[3]
+            .as_str()
+            .unwrap()
+            .split(',')
+            .map(String::from)
+            .collect();
+        attributes.sort();
+        cells[from as usize..to as usize].fill(attributes);
+    }
+    cells
+}
+
+/// The cells where the replies Ryuzi draws differ from case (f): spaces the recording shows in
+/// the colour of the glyph before them, which no style of the reply gives them (see
+/// `research/highlighting-measurements.md`, section 8, and the R4 row of the ledger). The
+/// console host leaves such a foreground on a blank cell depending on the frames before it,
+/// which the recording does not compare (`normalizations`); Ryuzi's captures show it too, on
+/// other blanks. Each is (variant, step, recorded row, column, recorded, drawn).
+const SPACE_RESIDUALS: &[(&str, &str, usize, usize, &str, &str)] = &[
+    ("dark", "javascript", 27, 10, "fg=12", ""),
+    ("dark", "javascript", 29, 10, "fg=12", ""),
+    ("dark", "bash", 29, 8, "fg=6", ""),
+    ("dark", "yaml", 25, 7, "fg=6", ""),
+    ("dark", "yaml", 27, 10, "fg=6", ""),
+    ("dark", "toml", 29, 9, "fg=6", ""),
+    ("dark", "html", 25, 7, "fg=12", "fg=8"),
+    ("dark", "html", 26, 9, "fg=12", "fg=8"),
+    ("dark", "html", 28, 8, "fg=12", "fg=8"),
+    ("dark", "go", 22, 9, "fg=12", ""),
+    ("dark", "go", 27, 6, "fg=12", "fg=3"),
+    ("light", "javascript", 27, 10, "fg=4", ""),
+    ("light", "javascript", 29, 10, "fg=4", ""),
+    ("light", "bash", 29, 8, "fg=6", ""),
+    ("light", "yaml", 25, 7, "fg=6", ""),
+    ("light", "yaml", 27, 10, "fg=6", ""),
+    ("light", "toml", 29, 9, "fg=6", ""),
+    ("light", "html", 25, 7, "fg=4", "fg=8"),
+    ("light", "html", 26, 9, "fg=4", "fg=8"),
+    ("light", "html", 28, 8, "fg=4", "fg=8"),
+    ("light", "go", 22, 9, "fg=4", ""),
+    ("light", "go", 27, 6, "fg=4", "fg=3"),
+    ("dark-ansi", "javascript", 27, 10, "fg=12", ""),
+    ("dark-ansi", "javascript", 29, 10, "fg=12", ""),
+    ("dark-ansi", "bash", 29, 8, "fg=6", ""),
+    ("dark-ansi", "yaml", 25, 7, "fg=6", ""),
+    ("dark-ansi", "yaml", 27, 10, "fg=6", ""),
+    ("dark-ansi", "toml", 29, 9, "fg=6", ""),
+    ("dark-ansi", "html", 25, 7, "fg=12", "fg=8"),
+    ("dark-ansi", "html", 26, 9, "fg=12", "fg=8"),
+    ("dark-ansi", "html", 28, 8, "fg=12", "fg=8"),
+    ("dark-ansi", "go", 22, 9, "fg=12", ""),
+    ("dark-ansi", "go", 27, 6, "fg=12", "fg=3"),
+    ("custom", "javascript", 27, 10, "fg=12", ""),
+    ("custom", "javascript", 29, 10, "fg=12", ""),
+    ("custom", "bash", 29, 8, "fg=6", ""),
+    ("custom", "yaml", 25, 7, "fg=6", ""),
+    ("custom", "yaml", 27, 10, "fg=6", ""),
+    ("custom", "toml", 29, 9, "fg=6", ""),
+    ("custom", "html", 25, 7, "fg=12", "fg=8"),
+    ("custom", "html", 26, 9, "fg=12", "fg=8"),
+    ("custom", "html", 28, 8, "fg=12", "fg=8"),
+    ("custom", "go", 22, 9, "fg=12", ""),
+    ("custom", "go", 27, 6, "fg=12", "fg=3"),
+];
+
+/// AC4 at the frame: each reply of case (f) of
+/// fixtures/terminal/custom-themes-and-highlighting-120x40.json, its fenced block and its last
+/// line, under `dark`, `light`, `dark-ansi`, `custom:my-theme` and `dark` with highlighting off,
+/// drawn alone at 120x40 and compared with the latest reply of its step, from the bullet to the
+/// last code row, cell by cell, spaces included. Only [`SPACE_RESIDUALS`] differ.
+#[test]
+fn replies_take_the_colours_case_f_records() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/terminal/custom-themes-and-highlighting-120x40.json"
+    ))
+    .unwrap();
+    let code = &fixture["codeHighlighting"];
+    let mut mine = Custom::new("my-theme", "dark", &[]);
+    for (token, value) in code["customThemeFile"]["overrides"].as_object().unwrap() {
+        let value = value.as_str().unwrap().to_owned();
+        mine.set(custom::token(token).unwrap(), value);
+    }
+    let mut differences = Vec::new();
+    let mut compared = 0;
+    for variant in code["variants"].as_array().unwrap() {
+        let name = variant["variant"].as_str().unwrap();
+        let settings = &variant["userSettings"];
+        let plain = settings["syntaxHighlightingDisabled"] == true;
+        let setting = settings["theme"].as_str().unwrap();
+        let steps = variant["steps"].as_array().unwrap();
+        for (block, step) in code["blocks"].as_array().unwrap().iter().zip(steps) {
+            let language = block["language"].as_str().unwrap();
+            let done = step["input"]["waitFor"].as_str().unwrap();
+            let text = format!(
+                "```{language}\n{}\n```\n\n{done}",
+                block["code"].as_str().unwrap()
+            );
+            let buf = reply_frame(&[Entry::reply(text)], setting, vec![mine.clone()], plain);
+            let recorded = |row: usize| {
+                step["rows"][row.to_string()]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_owned()
+            };
+            let prompt = (0..40)
+                .rev()
+                .find(|&row| recorded(row).starts_with("❯ Show"))
+                .unwrap();
+            let first = prompt + 2;
+            let last = (first..40)
+                .find(|&row| recorded(row) == format!("  {done}"))
+                .unwrap()
+                - 2;
+            let top = (0..40u16)
+                .find(|&y| buffer_row(&buf, y) == recorded(first))
+                .unwrap_or_else(|| panic!("{name} {language}: {:?}", recorded(first)));
+            for row in first..=last {
+                let y = top + (row - first) as u16;
+                assert_eq!(
+                    buffer_row(&buf, y),
+                    recorded(row),
+                    "{name} {language} row {row}"
+                );
+                let wanted = recorded_attributes(step, row);
+                for column in 0..120u16 {
+                    let drawn = cell_attributes(&buf, column, y);
+                    let expected = &wanted[usize::from(column)];
+                    if drawn != *expected {
+                        differences.push((
+                            name.to_owned(),
+                            language.to_owned(),
+                            row,
+                            usize::from(column),
+                            expected.join(","),
+                            drawn.join(","),
+                        ));
+                    }
+                    compared += 1;
+                }
+            }
+        }
+    }
+    let expected: Vec<(String, String, usize, usize, String, String)> = SPACE_RESIDUALS
+        .iter()
+        .map(|&(variant, step, row, column, recorded, drawn)| {
+            let text = |text: &str| text.to_owned();
+            (
+                text(variant),
+                text(step),
+                row,
+                column,
+                text(recorded),
+                text(drawn),
+            )
+        })
+        .collect();
+    assert_eq!(differences, expected, "{differences:#?}");
+    assert!(compared > 5 * 12 * 5 * 120, "{compared}");
+}
+
+/// The Rust block of case (f) in a reply, its fence closed and its last line after it.
+fn rust_reply() -> String {
+    format!("```rust\n{RUST}\n```\n\nDone rust.")
+}
+
+/// A reply drawn again at the next frame does not go to the engine again; a block that streams
+/// in goes to it once for each chunk that changes its text, and not for the chunks after its
+/// code: one call for a reply drawn twice, three for a block streamed in three code chunks and
+/// drawn twice after each chunk. With highlighting off, or no colours, none.
+#[test]
+fn a_reply_drawn_again_or_streamed_goes_to_the_engine_once_for_each_text() {
+    let calls = reply::engine_calls();
+    let whole = [Entry::reply(rust_reply().replace("42", "7"))];
+    let first = reply_frame(&whole, "dark", Vec::new(), false);
+    let again = reply_frame(&whole, "dark", Vec::new(), false);
+    assert_eq!(first, again);
+    assert_eq!(reply::engine_calls() - calls, 1);
+
+    let calls = reply::engine_calls();
+    let lines: Vec<&str> = RUST.split('\n').collect();
+    let chunks = [
+        format!("```rust\n{}", lines[..2].join("\n")),
+        format!("\n{}", lines[2..4].join("\n")),
+        format!("\n{}", lines[4..].join("\n")),
+        "\n```".to_owned(),
+        "\n\nDone rust.".to_owned(),
+    ];
+    let mut streamed = String::new();
+    for chunk in &chunks {
+        streamed.push_str(chunk);
+        let entries = [Entry::reply(streamed.clone())];
+        reply_frame(&entries, "dark", Vec::new(), false);
+        reply_frame(&entries, "dark", Vec::new(), false);
+    }
+    assert_eq!(streamed, rust_reply());
+    assert_eq!(reply::engine_calls() - calls, 3);
+
+    let calls = reply::engine_calls();
+    let other = [Entry::reply(rust_reply().replace("42", "43"))];
+    reply_frame(&other, "dark", Vec::new(), true);
+    let mut colours = Theme::from_environment(Some("dark".into())).colours(None);
+    colours.level = Level::None;
+    let frame = Frame {
+        transcript: &other,
+        colours,
+        draft: DraftView::new(&Draft::default(), 120),
+        ..Default::default()
+    };
+    let area = Rect::new(0, 0, 120, 40);
+    (&frame).render(area, &mut Buffer::empty(area));
+    assert_eq!(reply::engine_calls(), calls);
 }

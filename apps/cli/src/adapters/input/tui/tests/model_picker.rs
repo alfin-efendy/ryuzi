@@ -551,8 +551,10 @@ fn empty_wrap_cancel_choose_and_reopen() {
     }
     assert!(!path.exists());
     assert!(shell.key(Key::CtrlC).is_empty());
+    assert_eq!(shell.screen()[39], "  Press Ctrl-C again to close");
+    assert!(shell.key(Key::CtrlC).is_empty());
     assert!(!shell.conversation.modal());
-    assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+    assert!(shell.key(Key::CtrlC).is_empty());
     let kept = "Kept model as example-model-primary";
     assert_eq!(shell.transcript, [result("/model", kept)]);
     assert!(saved(&saves).is_empty());
@@ -619,6 +621,12 @@ fn switch_control_keys_cancel_then_confirm_session_only() {
     let (mut shell, _, saves) = picker_with_output(&mut boot, 5);
     shell.prompt("Hello");
     open(&mut shell);
+    switch_question(&mut shell);
+    shell.key(Key::CtrlC);
+    shell.key(Key::CtrlD);
+    assert_eq!(shell.screen()[39], "  Press Ctrl-D again to cancel");
+    shell.key(Key::CtrlC);
+    check(&shell, 1, 1, 1, false);
     for (key, hint) in [
         (Key::CtrlC, "  Press Ctrl-C again to cancel"),
         (Key::CtrlD, "  Press Ctrl-D again to cancel"),
