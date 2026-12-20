@@ -1019,9 +1019,6 @@ fn expand_result_row(row: &str, width: usize) -> Vec<String> {
         .collect()
 }
 
-/// The rows of a `result` under the row it belongs to, the first after '⎿', a space and a
-/// no-break space, the others five cells in, each wrapping in a column that starts
-/// [`RESULT_INDENT`] cells in and ends at the right edge.
 /// Whether `line` is an image's chip, `[Image #N]`.
 fn image_chip(line: &str) -> bool {
     (line
@@ -1030,6 +1027,9 @@ fn image_chip(line: &str) -> bool {
     .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// The rows of a `result` under the row it belongs to, the first after '⎿', a space and a
+/// no-break space, the others five cells in, each wrapping in a column that starts
+/// [`RESULT_INDENT`] cells in and ends at the right edge.
 fn result_rows(result: &[String], width: usize) -> impl Iterator<Item = String> + '_ {
     result
         .iter()

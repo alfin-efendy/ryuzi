@@ -25,6 +25,8 @@ struct State {
     /// For multi-select: whether the Other row checkbox is checked.
     other_selected: bool,
     other: String,
+    /// Byte offset of the Other input's cursor on this visit to the page.
+    other_cursor: usize,
     /// The notes of a question in the preview layout (chunk-7efwbsvy.js, `Pde`).
     notes: String,
     /// Whether the notes field has the focus.
@@ -384,6 +386,7 @@ impl Dialog {
         if let Some(state) = self.states.get_mut(page) {
             state.noting = false;
             state.moved = false;
+            state.other_cursor = state.other.len();
         }
         if self.on_review() {
             self.review_focus = 0;
@@ -419,7 +422,8 @@ impl Dialog {
         let item = &self.items[self.page];
         let state = &mut self.states[self.page];
         state.focus = item.options.len();
-        state.other.push_str(&pasted);
+        state.other.insert_str(state.other_cursor, &pasted);
+        state.other_cursor += pasted.len();
         if item.multi_select {
             state.other_selected = true;
         }
@@ -465,6 +469,7 @@ impl Dialog {
             let edited = normalize_paste(&text, false);
             if edited != state.other {
                 state.other = edited;
+                state.other_cursor = state.other.len();
                 state.other_selected = !state.other.is_empty();
             }
         }
@@ -547,6 +552,17 @@ impl Dialog {
         };
         let focus = self.states[self.page].focus;
         let in_other = focus == count;
+        // Leaving Other with Up or Down moves its cursor to that end of the text.
+        // Returning from another option keeps it there (question-attachments-120x40.json,
+        // revisit down-other and none up-text). Leaving image selection above does neither.
+        if in_other && !multi {
+            let state = &mut self.states[self.page];
+            match key {
+                Key::Up => state.other_cursor = 0,
+                Key::Down => state.other_cursor = state.other.len(),
+                _ => {}
+            }
+        }
         match key {
             Key::Down if focus < max_focus => self.states[self.page].focus += 1,
             // question-paging-120x40.json, paging-up-top: Up on option 1 focuses the free-text row.
@@ -564,14 +580,18 @@ impl Dialog {
             }
             Key::Char(c) if in_other => {
                 let state = &mut self.states[self.page];
-                state.other.push(c);
+                state.other.insert(state.other_cursor, c);
+                state.other_cursor += c.len_utf8();
                 if multi {
                     state.other_selected = !state.other.is_empty();
                 }
             }
             Key::Backspace if in_other => {
                 let state = &mut self.states[self.page];
-                state.other.pop();
+                if let Some(c) = state.other[..state.other_cursor].chars().next_back() {
+                    state.other_cursor -= c.len_utf8();
+                    state.other.remove(state.other_cursor);
+                }
                 if multi {
                     state.other_selected = !state.other.is_empty();
                 } else if state.single == Some(count) && state.other.trim().is_empty() {
@@ -780,7 +800,7 @@ impl Dialog {
             let prefix = if item.multi_select { 9 } else { 5 };
             (
                 5 + count * 2 + 2 * usize::from(planning),
-                prefix + wrap::cells(&shown(&state.other)),
+                prefix + wrap::cells(&shown(&state.other[..state.other_cursor])),
             )
         })
     }
@@ -1858,14 +1878,6 @@ mod tests {
                 if let Some((row, col)) = dialog.cursor(120, false) {
                     seen.push([top + row - lead, col, col + 1]);
                 }
-                // Up from the Other input put the reference's text cursor at the text's start,
-                // and it is still there when Down returns; Ryuzi's Other input keeps its cursor
-                // at the end (a gap of R65 that is not about images).
-                if (name, label) == ("revisit", "down-other") {
-                    let start = [top + 9, 5, 6];
-                    cells.retain(|cell| *cell != start);
-                    seen.retain(|cell| cell[0] != top + 9);
-                }
                 if let Some((row, col, len)) = dialog.chip_inverse(false) {
                     seen.push([top + row - lead, col, col + len]);
                 }
@@ -1891,6 +1903,27 @@ mod tests {
             };
             assert_eq!(rx.recv().unwrap(), answer, "{name}");
         }
+    }
+
+    /// After revisit down-other, edits use the displayed cursor (svt's cursorOffset).
+    #[test]
+    fn edits_at_the_returned_other_cursor_keep_the_text_after_it() {
+        let (tx, _rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&sample_items(), tx);
+        dialog.drawn = true;
+        let mut transcript = Vec::new();
+        dialog.paste("Green");
+        for key in [Key::Up, Key::Down, Key::Backspace, Key::Char('é')] {
+            dialog.key(key, (120, 40), &mut transcript);
+        }
+        assert!(dialog.rows(120, None).iter().any(|r| r.ends_with("éGreen")));
+        dialog.key(Key::Backspace, (120, 40), &mut transcript);
+        dialog.paste("Dark ");
+        assert!(dialog
+            .rows(120, None)
+            .iter()
+            .any(|r| r.ends_with("Dark Green")));
+        assert_eq!(dialog.cursor(120, false), Some((9, 10)));
     }
 
     /// A dialog that cannot take an answer yet refuses a removal: the image and the selection

@@ -1386,6 +1386,21 @@ fn attachments(name: &str) {
     }
 }
 
+/// Without images Down moves to Chat and Up returns to the end of the text.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_attachments_none() {
+    attachments("none");
+}
+
+/// Leaving Other with Up and returning with Down keeps the cursor at the start.
+/// Choosing Red on a later visit still sends the remaining image.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_attachments_return_to_other() {
+    attachments("revisit");
+}
+
 /// question-attachments-120x40.json, one: one image selected, the keys of a single image, both
 /// exits, Delete, Backspace with empty text, and an answer of an image alone.
 #[test]
