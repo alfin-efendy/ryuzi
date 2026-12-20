@@ -622,15 +622,20 @@ impl Shell<'_> {
                 }
                 return Ran::Done;
             }
-            // With nothing in the background, a notice for 2 s (chunk-7efwbsvy.js,
-            // fixtures/terminal/key-chords-120x40.json). Stopping background work is not built.
+            // With no background agent running, a notice for 2 s; a running shell is none and
+            // keeps running (chunk-7efwbsvy.js, fixtures/terminal/key-chords-120x40.json and
+            // kill-agents-120x40.json). Otherwise the first chord asks for another press, and a
+            // second one inside its window stops the agents as Ctrl+C does (F12 R7). While a Turn
+            // runs, the chord does nothing.
             "chat:killAgents" => {
-                if !self.conversation.background_work() {
+                if !self.conversation.agents_running() {
                     self.composer.post_key_notice(
                         "No background agents running",
                         now,
                         std::time::Duration::from_secs(2),
                     );
+                } else if !self.conversation.busy() && self.composer.confirm_kill_agents(now) {
+                    self.conversation.stop_agents(&mut self.transcript);
                 }
                 return Ran::Done;
             }
