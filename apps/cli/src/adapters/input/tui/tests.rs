@@ -3752,7 +3752,7 @@ fn unavailable_subscription_login_never_opens_a_key_prompt() {
 }
 
 #[test]
-fn cancelling_catalog_reload_keeps_the_picker_open() {
+fn esc_closes_the_picker_and_discards_a_pending_catalog() {
     let mut boot = Boot::default();
     let mut chat = chat(&[anthropic().shared()]);
     chat.login("anthropic").unwrap();
@@ -3765,12 +3765,16 @@ fn cancelling_catalog_reload_keeps_the_picker_open() {
     });
     let mut shell = shell(&mut boot, conversation);
     shell.enter("/model");
-    let before = shell.screen();
-    shell.key(Key::Char('r'));
     assert!(shell.screen().iter().any(|r| r.contains("Reloading")));
     shell.key(Key::Esc);
-    shell.tick(Instant::now());
-    assert_eq!(shell.screen(), before);
+    assert!(!shell.conversation.modal());
+    shell
+        .conversation
+        .script_catalogs(|_, _| Some(vec!["anthropic::fresh".into()]));
+    shell.enter("/model");
+    assert!(shell.screen().iter().any(|r| r.contains("Reloading")));
+    shell.wait(|s| s.screen().iter().any(|r| r.contains(". fresh")));
+    assert!(!shell.screen().iter().any(|r| r.contains(". late")));
 }
 
 #[test]
