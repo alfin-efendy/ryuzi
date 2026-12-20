@@ -93,6 +93,8 @@ pub enum Effect {
     Transcript(Entry),
     /// Submits this prompt.
     Submit(Draft),
+    /// Runs this command, typed in shell mode.
+    Shell(String),
     Effort {
         level: String,
         line: String,

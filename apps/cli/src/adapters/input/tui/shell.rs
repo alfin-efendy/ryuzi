@@ -21,6 +21,7 @@ use super::menu::Menu;
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::spelling::Spelling;
 use super::status_line::StatusLine;
+use super::subagent_line::SubagentLine;
 use super::terminal::{self, Console, Event};
 use super::theme;
 use super::view::{self, DraftView, Entry, Frame};
@@ -101,6 +102,7 @@ pub(super) struct Shell<'a> {
     pub(super) reader: Option<Reader>,
     /// Where the decorated renderer shows the caret.
     pub(super) caret: reader::Caret,
+    pub(super) subagent_line: Option<SubagentLine>,
     /// The images pasted this launch, removed when it ends.
     pub(super) images: clipboard::StoredImages,
     /// Spell checking of the draft, off until the composer runs.
@@ -219,6 +221,8 @@ pub(super) struct Shown {
     show_all: bool,
     scroll: usize,
     group: Option<Vec<String>>,
+    /// The whole seconds a command typed in shell mode has run, whose row changes with them.
+    shell: Option<u64>,
     colours: theme::Colours,
     bar: Option<String>,
     plain_code: bool,
@@ -565,7 +569,11 @@ impl Shell<'_> {
                     self.begin_submission();
                     self.conversation.submit(prompt, now, &mut self.transcript)
                 }
+                Effect::Shell(command) if self.queue.is_empty() && self.can_drain() => {
+                    self.run_shell(command, now)
+                }
                 Effect::Submit(_)
+                | Effect::Shell(_)
                 | Effect::SubmitCommand(_)
                 | Effect::ReloadSkills(_)
                 | Effect::Effort { .. }
@@ -854,6 +862,15 @@ impl Shell<'_> {
             && !self.checking_skills()
     }
 
+    /// Runs `command`, typed in shell mode, sending its output to the Model at once unless
+    /// respondToBashCommands is false.
+    fn run_shell(&mut self, command: String, now: Instant) {
+        let respond = settings::terminal_settings(&self.workspace).respond_to_bash;
+        self.scroll = 0;
+        self.conversation
+            .run_shell(command, respond, now, &mut self.transcript);
+    }
+
     pub(super) fn drain_queue(&mut self, now: Instant) {
         while self.can_drain() {
             if matches!(self.queue.front(), Some(Effect::Submit(_))) {
@@ -866,6 +883,7 @@ impl Shell<'_> {
                 break;
             };
             match effect {
+                Effect::Shell(command) => self.run_shell(command, now),
                 Effect::Effort { level, line } => {
                     self.conversation.effort(&level, line, &mut self.transcript)
                 }
@@ -1341,6 +1359,10 @@ impl Shell<'_> {
             self.composer.restore_prompt(&prompt);
             self.scroll = 0;
         }
+        if let Some(command) = self.conversation.restored_shell.take() {
+            self.composer.restore_shell(&command);
+            self.scroll = 0;
+        }
         self.tick_skills(now);
         if self.conversation.modal() || running != self.conversation.turn_running() {
             self.composer.cancel_chord();
@@ -1623,6 +1645,7 @@ impl Shell<'_> {
             self.status.as_ref().and_then(terminal::Status::deadline),
             self.status_line.as_ref().and_then(StatusLine::deadline),
             self.reader.as_ref().and_then(|reader| reader.deadline),
+            self.subagent_line.as_ref().and_then(SubagentLine::deadline),
             self.spelling.deadline(Instant::now()),
         ]
         .into_iter()
@@ -1716,12 +1739,19 @@ impl Shell<'_> {
         let terminal_settings = settings::terminal_settings(&self.workspace);
         // Shell::run starts only after the Workspace trust dialog has been accepted.
         self.status_line = terminal_settings.status_line.map(StatusLine::new);
+        self.subagent_line = terminal_settings
+            .subagent_status_line
+            .map(SubagentLine::new);
         self.spelling = Spelling::new(&settings::spellcheck());
         self.conversation.title_from_rename = terminal_settings.title_from_rename;
         self.status = Some(terminal::Status::start(
             terminal_settings.progress_bar,
             &self.workspace,
         )?);
+        // The history file's shell commands complete a shell draft
+        // (fixtures/terminal/composer-shell-tab-and-silent-120x40.json, tab).
+        self.composer
+            .set_shell_commands(history::shell_commands(&self.workspace));
         loop {
             let rewinding = self.conversation.rewind_open();
             let input = if let Some(prompt) = initial_prompt.take() {
@@ -1801,6 +1831,7 @@ impl Shell<'_> {
                         // The shell's own effects were taken in `input`.
                         Effect::Transcript(_)
                         | Effect::Submit(_)
+                        | Effect::Shell(_)
                         | Effect::Effort { .. }
                         | Effect::Compact { .. }
                         | Effect::Context { .. }
@@ -2093,6 +2124,23 @@ impl Shell<'_> {
         let mut queued = false;
         for effect in &self.queue {
             let line = match effect {
+                // A queued command typed in shell mode is drawn as it will run
+                // (fixtures/terminal/composer-shell-mode-120x40.json, cx-bang-busy).
+                Effect::Shell(command) => {
+                    queued = true;
+                    let rows = group.get_or_insert_default();
+                    if !rows.is_empty() {
+                        rows.push(String::new());
+                    }
+                    rows.extend(
+                        Entry::Shell {
+                            line: command.clone(),
+                            result: Vec::new(),
+                        }
+                        .rows(width),
+                    );
+                    continue;
+                }
                 Effect::Submit(line) => line.echo(),
                 // Show the queued menu command without exposing login arguments
                 // or treating it as a prompt for the model.
@@ -2175,6 +2223,7 @@ impl Shell<'_> {
             size: (width, height),
             transcript: self.transcript.len(),
             draft: DraftView::new(self.composer.draft(), width)
+                .with_shell(self.composer.shell_mode(), self.composer.shell_suggestion())
                 .with_selection(self.composer.draft(), width, self.composer.vim_selection())
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
@@ -2192,6 +2241,12 @@ impl Shell<'_> {
                 self.composer
                     .footer()
                     .map(str::to_owned)
+                    .or_else(|| {
+                        // fixtures/terminal/composer-shell-mode-120x40.json, bang-mode.
+                        self.composer
+                            .shell_mode()
+                            .then(|| "  ! for shell mode".to_owned())
+                    })
                     .or_else(|| self.mode_footer(width, false))
                     .or_else(|| self.interrupt_hint().map(str::to_owned)),
             ),
@@ -2211,6 +2266,7 @@ impl Shell<'_> {
             detailed: self.conversation.detailed(),
             show_all: self.conversation.show_all,
             group,
+            shell: self.conversation.shell_seconds(Instant::now()),
             colours: self.conversation.colours(),
             bar: self.conversation.session_color.clone(),
             plain_code: self.conversation.plain_code(),
@@ -2349,6 +2405,11 @@ impl Shell<'_> {
         if let Some(mut line) = self.status_line.take() {
             line.update(self, (width, height));
             self.status_line = Some(line);
+        }
+        if let Some(mut line) = self.subagent_line.take() {
+            line.update(self, width);
+            self.conversation.decorate_agents(line.decorations());
+            self.subagent_line = Some(line);
         }
         let (mut shown, frame) = self.frame(drawing.message, width, height);
         // The flat lines also show what the frame leaves out: the typed digits and the

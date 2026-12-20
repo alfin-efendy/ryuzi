@@ -655,6 +655,7 @@ pub(super) fn session<P: Profile>(
         reader: reader::Settings::read(launch.screen_reader, |name| std::env::var(name).ok())
             .map(Reader::new),
         caret: reader::Caret::read(|name| std::env::var(name).ok()),
+        subagent_line: None,
         images: Default::default(),
         spelling: super::spelling::Spelling::new(&Default::default()),
     };

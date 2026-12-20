@@ -112,6 +112,12 @@ impl Colours {
         self.palette.as_ref().filter(|_| self.level != Level::None)
     }
 
+    /// The name of the theme the colours are of, a custom theme's base and `auto` as the
+    /// terminal shows it, as the reference's `currentTheme` gives it to its reply highlighter.
+    pub fn theme_name(&self) -> &'static str {
+        self.palette.map_or(DEFAULT, |palette| palette.name)
+    }
+
     /// The theme's error colour, including any override (misspelled words take it by default:
     /// fixtures/terminal/draft-spelling-120x40.json, auto-all and theme-light); none without
     /// colours (nocolor).
@@ -1547,6 +1553,7 @@ fn paint_roles(
                         (Mark::Code, Some(code)) => set(from, to, fg(code)),
                         (Mark::Code, None) => {}
                         (Mark::Language, _) => set(from, to, DIM),
+                        (Mark::Syntax(style), _) => set(from, to, style),
                         (Mark::Struck, _) => {
                             set(from, to, Style::new().add_modifier(Modifier::CROSSED_OUT));
                         }
