@@ -1226,3 +1226,231 @@ fn kill_agents_leaves_a_shell_running() {
             .any(|row| row.contains("Background agents stopped")));
     }
 }
+
+fn background_controls() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/terminal/background-controls-120x40.json"
+    ))
+    .unwrap()
+}
+
+/// The prompt and the draft of fixtures/terminal/background-controls-120x40.json, busy-*.
+const HOLD: &str = "Hold the turn.";
+const DRAFT: &str = "keep this draft";
+
+/// A foreground Turn held at the Provider until the returned sender releases it, with the draft
+/// typed under it: after the held agent of kill-agents-120x40.json when `agent`, else alone.
+fn held_turn(
+    boot: &mut Boot,
+    agent: bool,
+) -> (
+    Shell<'_>,
+    ToolRecord,
+    Sender<Vec<Content>>,
+    Option<Sender<Vec<Content>>>,
+) {
+    let fixture = kill_agents();
+    let case = &fixture["cases"]["agent"];
+    let queue = &case["queue"];
+    let model = case["argv"][1].as_str().unwrap();
+    let turns = if agent {
+        vec![
+            vec![tool_call(
+                "toolu_kill_1",
+                "Agent",
+                queue[0]["input"].clone(),
+            )],
+            text(queue[1].as_str().unwrap()),
+            vec![],
+            vec![],
+        ]
+    } else {
+        vec![vec![]]
+    };
+    let mut provider = Recording::new("anthropic", "Anthropic", &[model], Some(model)).turns(turns);
+    let release = provider.hold_prompt(HOLD);
+    let held_agent =
+        agent.then(|| provider.hold_prompt(queue[0]["input"]["prompt"].as_str().unwrap()));
+    let (mut shell, record) = background_shell(boot, provider);
+    let before = if agent {
+        shell.enter(case["steps"][0]["text"].as_str().unwrap());
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+        3
+    } else {
+        0
+    };
+    shell.enter(HOLD);
+    shell.wait(|s| s.conversation.turn_running() && record.provider.requests().len() == before + 1);
+    for c in DRAFT.chars() {
+        shell.key(Key::Char(c));
+    }
+    (shell, record, release, held_agent)
+}
+
+/// The step of a busy trial of fixtures/terminal/background-controls-120x40.json taken after
+/// `label`.
+fn busy_step<'a>(case: &'a Value, label: &str) -> &'a Value {
+    case["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|step| step["after"] == label)
+        .unwrap()
+}
+
+/// fixtures/terminal/background-controls-120x40.json, busy-agent-*: while a foreground Turn
+/// runs, the stop chord asks, stops inside its window and asks again after it, as when idle. The
+/// Turn keeps running and completes when released, and the draft stays.
+#[test]
+fn stop_chord_during_a_turn_with_an_agent() {
+    let fixture = background_controls();
+    for (trial, chords) in [
+        ("once", &["first-k"][..]),
+        ("twice", &["first-k", "second-k"][..]),
+        ("expired", &["first-k", "late-k", "confirm-k"][..]),
+    ] {
+        let case = &fixture["cases"][format!("busy-agent-{trial}")];
+        let sent = |label| busy_step(case, label)["sentAtMs"].as_u64().unwrap();
+        let mut boot = Boot::default();
+        let (mut shell, record, release, _agent) = held_turn(&mut boot, true);
+        let start = Instant::now();
+        for &label in chords {
+            stop_chord(
+                &mut shell,
+                start + Duration::from_millis(sent(label) - sent("first-k")),
+            );
+            let recorded = busy_step(case, label);
+            assert!(recorded["turnRunning"].as_bool().unwrap());
+            let stopped = recorded["rows"].get("17").is_some();
+            let screen = shell.screen();
+            // Where the recording shows the effort indicator again, this shell has none.
+            let notice = kill_row(recorded, 32).replace("◐ medium · /effort", "");
+            assert_eq!(screen[32].trim_end(), notice.trim_end(), "{trial} {label}");
+            assert_eq!(screen[15], "❯ Hold the turn.", "{trial} {label}");
+            if stopped {
+                assert_eq!(screen[17], kill_row(recorded, 17), "{trial} {label}");
+            }
+            assert!(
+                !screen[..30]
+                    .iter()
+                    .any(|row| row.contains("agents stopped"))
+                    || stopped,
+                "{trial} {label}: {screen:#?}"
+            );
+            assert_eq!(
+                screen[39].contains("stopped · "),
+                stopped,
+                "{trial} {label}"
+            );
+            assert_eq!(
+                shell.conversation.agents_running(),
+                !stopped,
+                "{trial} {label}"
+            );
+            assert!(shell.conversation.turn_running(), "{trial} {label}");
+            assert_eq!(shell.composer.draft().text(), DRAFT, "{trial} {label}");
+        }
+        if trial == "once" {
+            let expired = busy_step(case, "first-expired");
+            let after = expired["atMs"].as_u64().unwrap()
+                - busy_step(case, "first-k")["atMs"].as_u64().unwrap();
+            shell.composer.expire(start + Duration::from_millis(after));
+            // The recording shows the effort indicator again, which this shell has none of.
+            assert!(!kill_row(expired, 32).contains("again to stop"));
+            assert_eq!(shell.screen()[32].trim(), "");
+        }
+        release.send(text("TURN_DONE")).unwrap();
+        shell.wait(|s| !s.conversation.busy());
+        let released = busy_step(case, "released");
+        assert!(!released["turnRunning"].as_bool().unwrap());
+        let screen = shell.screen();
+        assert_eq!(screen[15], "❯ Hold the turn.", "{trial}");
+        let stopped = trial != "once";
+        let done = if stopped { 19 } else { 17 };
+        assert_eq!(
+            screen[done],
+            kill_row(released, done),
+            "{trial}: {screen:#?}"
+        );
+        if stopped {
+            assert_eq!(screen[17], kill_row(released, 17), "{trial}");
+        }
+        assert_eq!(shell.composer.draft().text(), DRAFT, "{trial}");
+        shell.wait(|s| s.conversation.agent_count() == usize::from(!stopped));
+        assert_eq!(
+            record.provider.requests()[3].messages.last(),
+            Some(&Message::User(HOLD.into()))
+        );
+    }
+}
+
+/// fixtures/terminal/background-controls-120x40.json, busy-none-*: with no background agent
+/// every chord during a Turn gives the notice, and the Turn and the draft are left alone.
+#[test]
+fn stop_chord_during_a_turn_without_an_agent() {
+    let fixture = background_controls();
+    for (trial, chords) in [
+        ("once", &["first-k"][..]),
+        ("twice", &["first-k", "second-k"][..]),
+        ("expired", &["first-k", "late-k", "confirm-k"][..]),
+    ] {
+        let case = &fixture["cases"][format!("busy-none-{trial}")];
+        let sent = |label| busy_step(case, label)["sentAtMs"].as_u64().unwrap();
+        let mut boot = Boot::default();
+        let (mut shell, record, release, _) = held_turn(&mut boot, false);
+        let start = Instant::now();
+        for &label in chords {
+            stop_chord(
+                &mut shell,
+                start + Duration::from_millis(sent(label) - sent("first-k")),
+            );
+            let screen = shell.screen();
+            assert_eq!(
+                screen[35],
+                kill_row(busy_step(case, label), 35),
+                "{trial} {label}"
+            );
+            assert!(shell.conversation.turn_running(), "{trial} {label}");
+            assert_eq!(shell.composer.draft().text(), DRAFT, "{trial} {label}");
+        }
+        if trial == "once" {
+            let expired = busy_step(case, "first-expired");
+            let after = expired["atMs"].as_u64().unwrap()
+                - busy_step(case, "first-k")["atMs"].as_u64().unwrap();
+            shell.composer.expire(start + Duration::from_millis(after));
+            // The recording shows the effort indicator again, which this shell has none of.
+            assert!(!kill_row(expired, 35).contains("No background agents"));
+            assert_eq!(shell.screen()[35].trim(), "");
+        }
+        release.send(text("TURN_DONE")).unwrap();
+        shell.wait(|s| !s.conversation.busy());
+        assert_eq!(
+            shell.screen()[8],
+            kill_row(busy_step(case, "released"), 8),
+            "{trial}"
+        );
+        assert_eq!(shell.composer.draft().text(), DRAFT, "{trial}");
+        assert_eq!(record.provider.requests().len(), 1, "{trial}");
+    }
+}
+
+/// chunk-7efwbsvy.js `Prt`, by read time while a Turn runs: a chord 3000 ms after the first stops
+/// the agent, and one 3001 ms after it asks again.
+#[test]
+fn stop_chord_window_during_a_turn_holds_the_third_second() {
+    for gap in [3000, 3001] {
+        let mut boot = Boot::default();
+        let (mut shell, _record, _release, _agent) = held_turn(&mut boot, true);
+        let start = Instant::now();
+        stop_chord(&mut shell, start);
+        stop_chord(&mut shell, start + Duration::from_millis(gap));
+        let stopped = gap == 3000;
+        assert_eq!(shell.conversation.agents_running(), !stopped, "{gap}");
+        assert_eq!(
+            shell.screen()[32].contains("again to stop"),
+            !stopped,
+            "{gap}"
+        );
+        assert!(shell.conversation.turn_running(), "{gap}");
+    }
+}

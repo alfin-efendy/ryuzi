@@ -1,0 +1,4734 @@
+{
+  "case": "background-controls-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "0046428b-492d-4ea0-ba3d-a77648134382",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost with WT_SESSION set",
+  "comparator": "Reference build 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Stock f02-70 harness on the host, driver/f02_70_cases.py. Fresh profile and trusted workspace per launch, onboarding complete. Manual mode, theme auto, disableAutoMode disable. Loopback mock Provider, target Model claude-opus-5-5, fallback ok.",
+    "busy: the agent setup of kill-agents-120x40.json cases.agent (one held background agent, its reply 60 s after its request), then a second prompt whose reply the mock holds for 13000 ms after its request arrives. The none trials skip the agent. During the held Turn the draft 'keep this draft' is typed, then the chord is sent as Ctrl+X, 200 ms, Ctrl+K, and a frame is taken 300 ms later.",
+    "busy trials, each a fresh launch: once (one chord, frames at about 1.5 and 3.3 s), twice (a second chord about 1.3 s after the first), expired (a late chord about 3.85 s after the first, then a confirming chord about 1.45 s after the late one). Then wait for TURN_DONE and take a final frame 2.5 s later. Key steps do not wait for quiet output; the harness ends each launch.",
+    "exit: the background shell setup of exit-fullscreen and exit-classic in dialog-cancellation-120x40.json (Bash 'sleep 32' in the background, Bash(*) allowed, reply Done.). Ctrl+C twice opens the exit dialog; 850 ms later one Ctrl+C. Frames are sampled at about 300, 700, 900, 1100, 1332, 1700, 2500 and 4000 ms after its write, then the next input (Ctrl+C or Down) and frames 500 and 1500 ms after it. The replay cases repeat the steps of exit-fullscreen/run-2 (one keys step, Ctrl+C twice 100 ms apart, wait for the dialog).",
+    "sentAtMs, atMs and inputs are ms since launch; elapsedMs is ms since the single Ctrl+C write. chunks are [elapsedMs, raw byte offset, length, content] of every output write from the single Ctrl+C until the harness ended the launch: frame-start is the 16-byte write that opens every frame, hint and guide the frame that draws that guide row, selection a frame that moves the selection. Rows are zero-based and only relevant rows are kept. Leading spaces use {padToN}, the wall clock {time} and the random spinner verb of the completion row {verb}.",
+    "requests lists the main Model requests the mock answered, in arrival order; title requests are left out. turnRunning says whether the frame shows the spinner row of a running Turn."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "cases": {
+    "busy-agent-once": {
+      "launch": "busy-agent-once/run-1",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "queue": [
+        {
+          "tool": "Agent",
+          "input": {
+            "description": "BG task",
+            "prompt": "Say BG_ALPHA.",
+            "subagent_type": "general-purpose",
+            "run_in_background": true
+          }
+        },
+        "BG_LAUNCHED",
+        {
+          "delayMs": 60000,
+          "text": "BG_ALPHA done"
+        },
+        {
+          "delayMs": 13000,
+          "text": "TURN_DONE"
+        },
+        "BG_NOTIF_DONE",
+        "MORE_DONE"
+      ],
+      "requests": [
+        {
+          "seq": 2,
+          "request": "prompt: Run background agent."
+        },
+        {
+          "seq": 3,
+          "request": "tool result: Agent launched"
+        },
+        {
+          "seq": 4,
+          "request": "sub-agent: Say BG_ALPHA."
+        },
+        {
+          "seq": 6,
+          "request": "prompt: Hold the turn."
+        }
+      ],
+      "steps": [
+        {
+          "after": "launched",
+          "atMs": 7118,
+          "turnRunning": false,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        2s"
+          }
+        },
+        {
+          "after": "type-hold",
+          "text": "Hold the turn.",
+          "sentAtMs": 7119,
+          "atMs": 7481,
+          "turnRunning": false,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ Hold the turn.",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        3s"
+          }
+        },
+        {
+          "after": "submit-hold",
+          "keys": [
+            "Enter"
+          ],
+          "sentAtMs": 7483,
+          "atMs": 7545,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        3s"
+          }
+        },
+        {
+          "after": "busy",
+          "atMs": 9057,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        4s"
+          }
+        },
+        {
+          "after": "type-draft",
+          "text": "keep this draft",
+          "sentAtMs": 9061,
+          "atMs": 9061,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        4s"
+          }
+        },
+        {
+          "after": "drafted",
+          "atMs": 9466,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        5s"
+          }
+        },
+        {
+          "after": "first-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 9467,
+          "atMs": 9529,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        5s"
+          }
+        },
+        {
+          "after": "first-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 9736,
+          "atMs": 9797,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        5s"
+          }
+        },
+        {
+          "after": "first",
+          "atMs": 10112,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        5s"
+          }
+        },
+        {
+          "after": "first-mid",
+          "atMs": 11315,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        6s"
+          }
+        },
+        {
+          "after": "first-expired",
+          "atMs": 13133,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        8s"
+          }
+        },
+        {
+          "after": "released",
+          "atMs": 21071,
+          "turnRunning": false,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "17": "● TURN_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                       16s"
+          }
+        },
+        {
+          "after": "final",
+          "atMs": 23581,
+          "turnRunning": false,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "17": "● TURN_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                       19s"
+          }
+        }
+      ],
+      "end": "terminated by the harness"
+    },
+    "busy-agent-twice": {
+      "launch": "busy-agent-twice/run-1",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "queue": [
+        {
+          "tool": "Agent",
+          "input": {
+            "description": "BG task",
+            "prompt": "Say BG_ALPHA.",
+            "subagent_type": "general-purpose",
+            "run_in_background": true
+          }
+        },
+        "BG_LAUNCHED",
+        {
+          "delayMs": 60000,
+          "text": "BG_ALPHA done"
+        },
+        {
+          "delayMs": 13000,
+          "text": "TURN_DONE"
+        },
+        "BG_NOTIF_DONE",
+        "MORE_DONE"
+      ],
+      "requests": [
+        {
+          "seq": 2,
+          "request": "prompt: Run background agent."
+        },
+        {
+          "seq": 3,
+          "request": "tool result: Agent launched"
+        },
+        {
+          "seq": 4,
+          "request": "sub-agent: Say BG_ALPHA."
+        },
+        {
+          "seq": 6,
+          "request": "prompt: Hold the turn."
+        },
+        {
+          "seq": 7,
+          "request": "notification: Background agent \"BG task\" was stopped by the user."
+        }
+      ],
+      "steps": [
+        {
+          "after": "launched",
+          "atMs": 7226,
+          "turnRunning": false,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        2s"
+          }
+        },
+        {
+          "after": "type-hold",
+          "text": "Hold the turn.",
+          "sentAtMs": 7228,
+          "atMs": 7606,
+          "turnRunning": false,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ Hold the turn.",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        3s"
+          }
+        },
+        {
+          "after": "submit-hold",
+          "keys": [
+            "Enter"
+          ],
+          "sentAtMs": 7607,
+          "atMs": 7669,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        3s"
+          }
+        },
+        {
+          "after": "busy",
+          "atMs": 9186,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        4s"
+          }
+        },
+        {
+          "after": "type-draft",
+          "text": "keep this draft",
+          "sentAtMs": 9188,
+          "atMs": 9189,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        4s"
+          }
+        },
+        {
+          "after": "drafted",
+          "atMs": 9595,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        5s"
+          }
+        },
+        {
+          "after": "first-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 9597,
+          "atMs": 9664,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        5s"
+          }
+        },
+        {
+          "after": "first-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 9877,
+          "atMs": 9938,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        5s"
+          }
+        },
+        {
+          "after": "first",
+          "atMs": 10253,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        5s"
+          }
+        },
+        {
+          "after": "between",
+          "atMs": 10869,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        6s"
+          }
+        },
+        {
+          "after": "second-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 10872,
+          "atMs": 10933,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        6s"
+          }
+        },
+        {
+          "after": "second-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 11140,
+          "atMs": 11202,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "17": "∷ Background agents stopped",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                              stopped · 6s"
+          }
+        },
+        {
+          "after": "second",
+          "atMs": 11518,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "17": "∷ Background agents stopped",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                              stopped · 6s"
+          }
+        },
+        {
+          "after": "second-later",
+          "atMs": 13031,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "17": "∷ Background agents stopped",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                              stopped · 6s"
+          }
+        },
+        {
+          "after": "released",
+          "atMs": 21567,
+          "turnRunning": false,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "17": "∷ Background agents stopped",
+            "19": "● TURN_DONE",
+            "21": "✻ {verb} for 16s · done {time}",
+            "23": "❯ Background agent \"BG task\" was stopped by the user.",
+            "25": "● BG_NOTIF_DONE",
+            "27": "✻ {verb} for 0s · done {time}",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                              stopped · 6s"
+          }
+        },
+        {
+          "after": "final",
+          "atMs": 24080,
+          "turnRunning": false,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "17": "∷ Background agents stopped",
+            "19": "● TURN_DONE",
+            "21": "✻ {verb} for 16s · done {time}",
+            "23": "❯ Background agent \"BG task\" was stopped by the user.",
+            "25": "● BG_NOTIF_DONE",
+            "27": "✻ {verb} for 0s · done {time}",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                              stopped · 6s"
+          }
+        }
+      ],
+      "end": "terminated by the harness"
+    },
+    "busy-agent-expired": {
+      "launch": "busy-agent-expired/run-1",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "queue": [
+        {
+          "tool": "Agent",
+          "input": {
+            "description": "BG task",
+            "prompt": "Say BG_ALPHA.",
+            "subagent_type": "general-purpose",
+            "run_in_background": true
+          }
+        },
+        "BG_LAUNCHED",
+        {
+          "delayMs": 60000,
+          "text": "BG_ALPHA done"
+        },
+        {
+          "delayMs": 13000,
+          "text": "TURN_DONE"
+        },
+        "BG_NOTIF_DONE",
+        "MORE_DONE"
+      ],
+      "requests": [
+        {
+          "seq": 2,
+          "request": "prompt: Run background agent."
+        },
+        {
+          "seq": 3,
+          "request": "tool result: Agent launched"
+        },
+        {
+          "seq": 4,
+          "request": "sub-agent: Say BG_ALPHA."
+        },
+        {
+          "seq": 6,
+          "request": "prompt: Hold the turn."
+        },
+        {
+          "seq": 7,
+          "request": "notification: Background agent \"BG task\" was stopped by the user."
+        }
+      ],
+      "steps": [
+        {
+          "after": "launched",
+          "atMs": 7601,
+          "turnRunning": false,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        2s"
+          }
+        },
+        {
+          "after": "type-hold",
+          "text": "Hold the turn.",
+          "sentAtMs": 7603,
+          "atMs": 7983,
+          "turnRunning": false,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ Hold the turn.",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        3s"
+          }
+        },
+        {
+          "after": "submit-hold",
+          "keys": [
+            "Enter"
+          ],
+          "sentAtMs": 7985,
+          "atMs": 8060,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        3s"
+          }
+        },
+        {
+          "after": "busy",
+          "atMs": 9575,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        4s"
+          }
+        },
+        {
+          "after": "type-draft",
+          "text": "keep this draft",
+          "sentAtMs": 9578,
+          "atMs": 9579,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        4s"
+          }
+        },
+        {
+          "after": "drafted",
+          "atMs": 9985,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        5s"
+          }
+        },
+        {
+          "after": "first-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 9987,
+          "atMs": 10048,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        5s"
+          }
+        },
+        {
+          "after": "first-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 10254,
+          "atMs": 10316,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        5s"
+          }
+        },
+        {
+          "after": "first",
+          "atMs": 10618,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        5s"
+          }
+        },
+        {
+          "after": "first-wait",
+          "atMs": 13821,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        8s"
+          }
+        },
+        {
+          "after": "late-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 13828,
+          "atMs": 13900,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        9s"
+          }
+        },
+        {
+          "after": "late-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 14107,
+          "atMs": 14168,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        9s"
+          }
+        },
+        {
+          "after": "late",
+          "atMs": 14484,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        9s"
+          }
+        },
+        {
+          "after": "late-mid",
+          "atMs": 15286,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                       10s"
+          }
+        },
+        {
+          "after": "confirm-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 15289,
+          "atMs": 15350,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                       10s"
+          }
+        },
+        {
+          "after": "confirm-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 15557,
+          "atMs": 15619,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "17": "∷ Background agents stopped",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                             stopped · 10s"
+          }
+        },
+        {
+          "after": "confirm",
+          "atMs": 15936,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "17": "∷ Background agents stopped",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                             stopped · 10s"
+          }
+        },
+        {
+          "after": "confirm-later",
+          "atMs": 17138,
+          "turnRunning": true,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "17": "∷ Background agents stopped",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                             stopped · 10s"
+          }
+        },
+        {
+          "after": "released",
+          "atMs": 21561,
+          "turnRunning": false,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "17": "∷ Background agents stopped",
+            "19": "● TURN_DONE",
+            "21": "✻ {verb} for 16s · done {time}",
+            "23": "❯ Background agent \"BG task\" was stopped by the user.",
+            "25": "● BG_NOTIF_DONE",
+            "27": "✻ {verb} for 0s · done {time}",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                             stopped · 10s"
+          }
+        },
+        {
+          "after": "final",
+          "atMs": 24073,
+          "turnRunning": false,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Hold the turn.",
+            "17": "∷ Background agents stopped",
+            "19": "● TURN_DONE",
+            "21": "✻ {verb} for 16s · done {time}",
+            "23": "❯ Background agent \"BG task\" was stopped by the user.",
+            "25": "● BG_NOTIF_DONE",
+            "27": "✻ {verb} for 0s · done {time}",
+            "32": "{padTo100}◐ medium · /effort",
+            "34": "❯ keep this draft",
+            "36": "  ⏸ manual mode on",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                             stopped · 10s"
+          }
+        }
+      ],
+      "end": "terminated by the harness"
+    },
+    "busy-none-once": {
+      "launch": "busy-none-once/run-1",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "queue": [
+        {
+          "delayMs": 13000,
+          "text": "TURN_DONE"
+        },
+        "BG_NOTIF_DONE",
+        "MORE_DONE"
+      ],
+      "requests": [
+        {
+          "seq": 2,
+          "request": "prompt: Hold the turn."
+        }
+      ],
+      "steps": [
+        {
+          "after": "type-hold",
+          "text": "Hold the turn.",
+          "sentAtMs": 3899,
+          "atMs": 4071,
+          "turnRunning": false,
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ Hold the turn.",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "submit-hold",
+          "keys": [
+            "Enter"
+          ],
+          "sentAtMs": 4073,
+          "atMs": 4134,
+          "turnRunning": false,
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ Hold the turn.",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "busy",
+          "atMs": 5648,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          }
+        },
+        {
+          "after": "type-draft",
+          "text": "keep this draft",
+          "sentAtMs": 5651,
+          "atMs": 5652,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          }
+        },
+        {
+          "after": "drafted",
+          "atMs": 6058,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "first-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 6061,
+          "atMs": 6129,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "first-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 6344,
+          "atMs": 6406,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "first",
+          "atMs": 6721,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "first-mid",
+          "atMs": 7923,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "first-expired",
+          "atMs": 9734,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "released",
+          "atMs": 17671,
+          "turnRunning": false,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "8": "● TURN_DONE",
+            "10": "✻ {verb} for 13s · done {time}",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "final",
+          "atMs": 20197,
+          "turnRunning": false,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "8": "● TURN_DONE",
+            "10": "✻ {verb} for 13s · done {time}",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        }
+      ],
+      "end": "terminated by the harness"
+    },
+    "busy-none-twice": {
+      "launch": "busy-none-twice/run-1",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "queue": [
+        {
+          "delayMs": 13000,
+          "text": "TURN_DONE"
+        },
+        "BG_NOTIF_DONE",
+        "MORE_DONE"
+      ],
+      "requests": [
+        {
+          "seq": 2,
+          "request": "prompt: Hold the turn."
+        }
+      ],
+      "steps": [
+        {
+          "after": "type-hold",
+          "text": "Hold the turn.",
+          "sentAtMs": 3845,
+          "atMs": 4022,
+          "turnRunning": false,
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ Hold the turn.",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "submit-hold",
+          "keys": [
+            "Enter"
+          ],
+          "sentAtMs": 4024,
+          "atMs": 4086,
+          "turnRunning": false,
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ Hold the turn.",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "busy",
+          "atMs": 5600,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          }
+        },
+        {
+          "after": "type-draft",
+          "text": "keep this draft",
+          "sentAtMs": 5604,
+          "atMs": 5604,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          }
+        },
+        {
+          "after": "drafted",
+          "atMs": 6012,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "first-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 6013,
+          "atMs": 6075,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "first-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 6282,
+          "atMs": 6344,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "first",
+          "atMs": 6661,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "between",
+          "atMs": 7263,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "second-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 7266,
+          "atMs": 7327,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "second-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 7532,
+          "atMs": 7594,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "second",
+          "atMs": 7907,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "second-later",
+          "atMs": 9422,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "released",
+          "atMs": 17644,
+          "turnRunning": false,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "8": "● TURN_DONE",
+            "10": "✻ {verb} for 13s · done {time}",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "final",
+          "atMs": 20162,
+          "turnRunning": false,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "8": "● TURN_DONE",
+            "10": "✻ {verb} for 13s · done {time}",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        }
+      ],
+      "end": "terminated by the harness"
+    },
+    "busy-none-expired": {
+      "launch": "busy-none-expired/run-1",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "queue": [
+        {
+          "delayMs": 13000,
+          "text": "TURN_DONE"
+        },
+        "BG_NOTIF_DONE",
+        "MORE_DONE"
+      ],
+      "requests": [
+        {
+          "seq": 2,
+          "request": "prompt: Hold the turn."
+        }
+      ],
+      "steps": [
+        {
+          "after": "type-hold",
+          "text": "Hold the turn.",
+          "sentAtMs": 3812,
+          "atMs": 4001,
+          "turnRunning": false,
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ Hold the turn.",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "submit-hold",
+          "keys": [
+            "Enter"
+          ],
+          "sentAtMs": 4003,
+          "atMs": 4064,
+          "turnRunning": false,
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ Hold the turn.",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "busy",
+          "atMs": 5571,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          }
+        },
+        {
+          "after": "type-draft",
+          "text": "keep this draft",
+          "sentAtMs": 5575,
+          "atMs": 5575,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          }
+        },
+        {
+          "after": "drafted",
+          "atMs": 5981,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "first-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 5983,
+          "atMs": 6059,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "first-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 6264,
+          "atMs": 6326,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "first",
+          "atMs": 6641,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "first-wait",
+          "atMs": 9843,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "late-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 9847,
+          "atMs": 9920,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "late-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 10130,
+          "atMs": 10205,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "late",
+          "atMs": 10519,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "late-mid",
+          "atMs": 11326,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "confirm-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 11328,
+          "atMs": 11389,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "confirm-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 11608,
+          "atMs": 11670,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "confirm",
+          "atMs": 11985,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "confirm-later",
+          "atMs": 13197,
+          "turnRunning": true,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "35": "{padTo90}No background agents running",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "released",
+          "atMs": 17622,
+          "turnRunning": false,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "8": "● TURN_DONE",
+            "10": "✻ {verb} for 13s · done {time}",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "after": "final",
+          "atMs": 20137,
+          "turnRunning": false,
+          "rows": {
+            "6": "❯ Hold the turn.",
+            "8": "● TURN_DONE",
+            "10": "✻ {verb} for 13s · done {time}",
+            "35": "{padTo100}◐ medium · /effort",
+            "37": "❯ keep this draft",
+            "39": "  ⏸ manual mode on"
+          }
+        }
+      ],
+      "end": "terminated by the harness"
+    },
+    "exit-fullscreen-ctrlc-1": {
+      "launch": "exit-fullscreen-ctrlc/run-1",
+      "renderer": "fullscreen",
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "inputs": [
+        [
+          3687,
+          "seed-0",
+          "text"
+        ],
+        [
+          3861,
+          "seed-1",
+          "Enter"
+        ],
+        [
+          7999,
+          "enter-0",
+          "Ctrl+C"
+        ],
+        [
+          8268,
+          "enter-1",
+          "Ctrl+C"
+        ],
+        [
+          9390,
+          "single-key",
+          "Ctrl+C"
+        ],
+        [
+          13523,
+          "next-key",
+          "Ctrl+C"
+        ]
+      ],
+      "singleKeyAtMs": 9390,
+      "next": {
+        "key": "Ctrl+C",
+        "elapsedMs": 4133
+      },
+      "chunks": [
+        [
+          2,
+          3733,
+          16,
+          "frame-start"
+        ],
+        [
+          2,
+          3749,
+          47,
+          "hint"
+        ],
+        [
+          804,
+          3796,
+          16,
+          "frame-start"
+        ],
+        [
+          804,
+          3812,
+          46,
+          "guide"
+        ],
+        [
+          4135,
+          3858,
+          16,
+          "frame-start"
+        ],
+        [
+          4135,
+          3874,
+          47,
+          "hint"
+        ],
+        [
+          4936,
+          3921,
+          16,
+          "frame-start"
+        ],
+        [
+          4936,
+          3937,
+          46,
+          "guide"
+        ],
+        [
+          6255,
+          3983,
+          16,
+          "frame-start"
+        ]
+      ],
+      "frames": {
+        "single-key": {
+          "elapsedMs": 60,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-300": {
+          "elapsedMs": 377,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-700": {
+          "elapsedMs": 786,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-900": {
+          "elapsedMs": 990,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1100": {
+          "elapsedMs": 1196,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1332": {
+          "elapsedMs": 1436,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1700": {
+          "elapsedMs": 1814,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-2500": {
+          "elapsedMs": 2630,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-4000": {
+          "elapsedMs": 4132,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next-key": {
+          "elapsedMs": 4196,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "next": {
+          "elapsedMs": 4700,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "next-later": {
+          "elapsedMs": 5714,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        }
+      },
+      "end": {
+        "elapsedMs": 5746,
+        "exitCode": null,
+        "terminatedByHarness": true
+      }
+    },
+    "exit-fullscreen-ctrlc-2": {
+      "launch": "exit-fullscreen-ctrlc/run-2",
+      "renderer": "fullscreen",
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "inputs": [
+        [
+          3605,
+          "seed-0",
+          "text"
+        ],
+        [
+          3795,
+          "seed-1",
+          "Enter"
+        ],
+        [
+          7959,
+          "enter-0",
+          "Ctrl+C"
+        ],
+        [
+          8230,
+          "enter-1",
+          "Ctrl+C"
+        ],
+        [
+          9368,
+          "single-key",
+          "Ctrl+C"
+        ],
+        [
+          13494,
+          "next-key",
+          "Ctrl+C"
+        ]
+      ],
+      "singleKeyAtMs": 9368,
+      "next": {
+        "key": "Ctrl+C",
+        "elapsedMs": 4126
+      },
+      "chunks": [
+        [
+          2,
+          3457,
+          16,
+          "frame-start"
+        ],
+        [
+          2,
+          3473,
+          47,
+          "hint"
+        ],
+        [
+          804,
+          3520,
+          16,
+          "frame-start"
+        ],
+        [
+          804,
+          3536,
+          46,
+          "guide"
+        ],
+        [
+          4128,
+          3582,
+          16,
+          "frame-start"
+        ],
+        [
+          4128,
+          3598,
+          47,
+          "hint"
+        ],
+        [
+          4930,
+          3645,
+          16,
+          "frame-start"
+        ],
+        [
+          4930,
+          3661,
+          46,
+          "guide"
+        ],
+        [
+          6242,
+          3707,
+          16,
+          "frame-start"
+        ]
+      ],
+      "frames": {
+        "single-key": {
+          "elapsedMs": 63,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-300": {
+          "elapsedMs": 367,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-700": {
+          "elapsedMs": 776,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-900": {
+          "elapsedMs": 982,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1100": {
+          "elapsedMs": 1185,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1332": {
+          "elapsedMs": 1423,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1700": {
+          "elapsedMs": 1802,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-2500": {
+          "elapsedMs": 2610,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-4000": {
+          "elapsedMs": 4124,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next-key": {
+          "elapsedMs": 4188,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "next": {
+          "elapsedMs": 4693,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "next-later": {
+          "elapsedMs": 5705,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        }
+      },
+      "end": {
+        "elapsedMs": 5736,
+        "exitCode": null,
+        "terminatedByHarness": true
+      }
+    },
+    "exit-fullscreen-down-1": {
+      "launch": "exit-fullscreen-down/run-1",
+      "renderer": "fullscreen",
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "inputs": [
+        [
+          3256,
+          "seed-0",
+          "text"
+        ],
+        [
+          3446,
+          "seed-1",
+          "Enter"
+        ],
+        [
+          7957,
+          "enter-0",
+          "Ctrl+C"
+        ],
+        [
+          8238,
+          "enter-1",
+          "Ctrl+C"
+        ],
+        [
+          9360,
+          "single-key",
+          "Ctrl+C"
+        ],
+        [
+          13488,
+          "next-key",
+          "Down"
+        ]
+      ],
+      "singleKeyAtMs": 9360,
+      "next": {
+        "key": "Down",
+        "elapsedMs": 4128
+      },
+      "chunks": [
+        [
+          2,
+          3338,
+          16,
+          "frame-start"
+        ],
+        [
+          2,
+          3354,
+          47,
+          "hint"
+        ],
+        [
+          804,
+          3401,
+          16,
+          "frame-start"
+        ],
+        [
+          804,
+          3417,
+          46,
+          "guide"
+        ],
+        [
+          4131,
+          3463,
+          16,
+          "frame-start"
+        ],
+        [
+          4131,
+          3479,
+          18,
+          "selection"
+        ],
+        [
+          6245,
+          3497,
+          16,
+          "frame-start"
+        ]
+      ],
+      "frames": {
+        "single-key": {
+          "elapsedMs": 61,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-300": {
+          "elapsedMs": 374,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-700": {
+          "elapsedMs": 787,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-900": {
+          "elapsedMs": 991,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1100": {
+          "elapsedMs": 1197,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1332": {
+          "elapsedMs": 1437,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1700": {
+          "elapsedMs": 1815,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-2500": {
+          "elapsedMs": 2625,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-4000": {
+          "elapsedMs": 4127,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next-key": {
+          "elapsedMs": 4190,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            36,
+            "  ❯ 2. Move to background and exit"
+          ],
+          "cursor": {
+            "col": 3,
+            "pendingWrap": false,
+            "row": 36,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next": {
+          "elapsedMs": 4693,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            36,
+            "  ❯ 2. Move to background and exit"
+          ],
+          "cursor": {
+            "col": 3,
+            "pendingWrap": false,
+            "row": 36,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next-later": {
+          "elapsedMs": 5706,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            36,
+            "  ❯ 2. Move to background and exit"
+          ],
+          "cursor": {
+            "col": 3,
+            "pendingWrap": false,
+            "row": 36,
+            "visible": false
+          },
+          "exitHint": false
+        }
+      },
+      "end": {
+        "elapsedMs": 5737,
+        "exitCode": null,
+        "terminatedByHarness": true
+      }
+    },
+    "exit-fullscreen-down-2": {
+      "launch": "exit-fullscreen-down/run-2",
+      "renderer": "fullscreen",
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "inputs": [
+        [
+          3798,
+          "seed-0",
+          "text"
+        ],
+        [
+          3972,
+          "seed-1",
+          "Enter"
+        ],
+        [
+          8096,
+          "enter-0",
+          "Ctrl+C"
+        ],
+        [
+          8361,
+          "enter-1",
+          "Ctrl+C"
+        ],
+        [
+          9486,
+          "single-key",
+          "Ctrl+C"
+        ],
+        [
+          13620,
+          "next-key",
+          "Down"
+        ]
+      ],
+      "singleKeyAtMs": 9486,
+      "next": {
+        "key": "Down",
+        "elapsedMs": 4134
+      },
+      "chunks": [
+        [
+          2,
+          3699,
+          16,
+          "frame-start"
+        ],
+        [
+          2,
+          3715,
+          47,
+          "hint"
+        ],
+        [
+          804,
+          3762,
+          16,
+          "frame-start"
+        ],
+        [
+          804,
+          3778,
+          46,
+          "guide"
+        ],
+        [
+          4138,
+          3824,
+          16,
+          "frame-start"
+        ],
+        [
+          4138,
+          3840,
+          18,
+          "selection"
+        ],
+        [
+          6254,
+          3858,
+          16,
+          "frame-start"
+        ]
+      ],
+      "frames": {
+        "single-key": {
+          "elapsedMs": 63,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-300": {
+          "elapsedMs": 365,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-700": {
+          "elapsedMs": 777,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-900": {
+          "elapsedMs": 983,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1100": {
+          "elapsedMs": 1188,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1332": {
+          "elapsedMs": 1425,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1700": {
+          "elapsedMs": 1806,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-2500": {
+          "elapsedMs": 2615,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-4000": {
+          "elapsedMs": 4132,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next-key": {
+          "elapsedMs": 4196,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            36,
+            "  ❯ 2. Move to background and exit"
+          ],
+          "cursor": {
+            "col": 3,
+            "pendingWrap": false,
+            "row": 36,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next": {
+          "elapsedMs": 4702,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            36,
+            "  ❯ 2. Move to background and exit"
+          ],
+          "cursor": {
+            "col": 3,
+            "pendingWrap": false,
+            "row": 36,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next-later": {
+          "elapsedMs": 5715,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            36,
+            "  ❯ 2. Move to background and exit"
+          ],
+          "cursor": {
+            "col": 3,
+            "pendingWrap": false,
+            "row": 36,
+            "visible": false
+          },
+          "exitHint": false
+        }
+      },
+      "end": {
+        "elapsedMs": 5747,
+        "exitCode": null,
+        "terminatedByHarness": true
+      }
+    },
+    "exit-fullscreen-replay-1": {
+      "launch": "exit-fullscreen-replay/run-1",
+      "renderer": "fullscreen",
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "inputs": [
+        [
+          3746,
+          "type-seed",
+          "text"
+        ],
+        [
+          4171,
+          "submit-seed",
+          "Enter"
+        ],
+        [
+          7574,
+          "exit",
+          "Ctrl+C"
+        ],
+        [
+          7637,
+          "exit",
+          "Ctrl+C"
+        ],
+        [
+          9378,
+          "single-key",
+          "Ctrl+C"
+        ],
+        [
+          13508,
+          "next-key",
+          "Ctrl+C"
+        ]
+      ],
+      "singleKeyAtMs": 9378,
+      "next": {
+        "key": "Ctrl+C",
+        "elapsedMs": 4130
+      },
+      "chunks": [
+        [
+          2,
+          3773,
+          16,
+          "frame-start"
+        ],
+        [
+          2,
+          3789,
+          47,
+          "hint"
+        ],
+        [
+          804,
+          3836,
+          16,
+          "frame-start"
+        ],
+        [
+          804,
+          3852,
+          46,
+          "guide"
+        ],
+        [
+          4132,
+          3898,
+          16,
+          "frame-start"
+        ],
+        [
+          4132,
+          3914,
+          47,
+          "hint"
+        ],
+        [
+          4933,
+          3961,
+          16,
+          "frame-start"
+        ],
+        [
+          4933,
+          3977,
+          46,
+          "guide"
+        ],
+        [
+          6238,
+          4023,
+          16,
+          "frame-start"
+        ]
+      ],
+      "frames": {
+        "single-key": {
+          "elapsedMs": 62,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-300": {
+          "elapsedMs": 365,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-700": {
+          "elapsedMs": 775,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-900": {
+          "elapsedMs": 982,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1100": {
+          "elapsedMs": 1187,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1332": {
+          "elapsedMs": 1425,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1700": {
+          "elapsedMs": 1805,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-2500": {
+          "elapsedMs": 2612,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-4000": {
+          "elapsedMs": 4128,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next-key": {
+          "elapsedMs": 4191,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "next": {
+          "elapsedMs": 4697,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "next-later": {
+          "elapsedMs": 5698,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        }
+      },
+      "end": {
+        "elapsedMs": 5730,
+        "exitCode": null,
+        "terminatedByHarness": true
+      }
+    },
+    "exit-fullscreen-replay-2": {
+      "launch": "exit-fullscreen-replay/run-2",
+      "renderer": "fullscreen",
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "inputs": [
+        [
+          4056,
+          "type-seed",
+          "text"
+        ],
+        [
+          4468,
+          "submit-seed",
+          "Enter"
+        ],
+        [
+          7882,
+          "exit",
+          "Ctrl+C"
+        ],
+        [
+          7944,
+          "exit",
+          "Ctrl+C"
+        ],
+        [
+          9689,
+          "single-key",
+          "Ctrl+C"
+        ],
+        [
+          13817,
+          "next-key",
+          "Ctrl+C"
+        ]
+      ],
+      "singleKeyAtMs": 9689,
+      "next": {
+        "key": "Ctrl+C",
+        "elapsedMs": 4128
+      },
+      "chunks": [
+        [
+          2,
+          3728,
+          16,
+          "frame-start"
+        ],
+        [
+          2,
+          3744,
+          47,
+          "hint"
+        ],
+        [
+          803,
+          3791,
+          16,
+          "frame-start"
+        ],
+        [
+          803,
+          3807,
+          46,
+          "guide"
+        ],
+        [
+          4130,
+          3853,
+          16,
+          "frame-start"
+        ],
+        [
+          4130,
+          3869,
+          47,
+          "hint"
+        ],
+        [
+          4932,
+          3916,
+          16,
+          "frame-start"
+        ],
+        [
+          4932,
+          3932,
+          46,
+          "guide"
+        ],
+        [
+          6242,
+          3978,
+          16,
+          "frame-start"
+        ]
+      ],
+      "frames": {
+        "single-key": {
+          "elapsedMs": 63,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-300": {
+          "elapsedMs": 380,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-700": {
+          "elapsedMs": 781,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-900": {
+          "elapsedMs": 985,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1100": {
+          "elapsedMs": 1190,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1332": {
+          "elapsedMs": 1428,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1700": {
+          "elapsedMs": 1808,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-2500": {
+          "elapsedMs": 2611,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-4000": {
+          "elapsedMs": 4127,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next-key": {
+          "elapsedMs": 4191,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "next": {
+          "elapsedMs": 4698,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "next-later": {
+          "elapsedMs": 5700,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        }
+      },
+      "end": {
+        "elapsedMs": 5732,
+        "exitCode": null,
+        "terminatedByHarness": true
+      }
+    },
+    "exit-fullscreen-replay-3": {
+      "launch": "exit-fullscreen-replay/run-3",
+      "renderer": "fullscreen",
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "inputs": [
+        [
+          4134,
+          "type-seed",
+          "text"
+        ],
+        [
+          4546,
+          "submit-seed",
+          "Enter"
+        ],
+        [
+          7886,
+          "exit",
+          "Ctrl+C"
+        ],
+        [
+          7948,
+          "exit",
+          "Ctrl+C"
+        ],
+        [
+          9687,
+          "single-key",
+          "Ctrl+C"
+        ],
+        [
+          13832,
+          "next-key",
+          "Ctrl+C"
+        ]
+      ],
+      "singleKeyAtMs": 9687,
+      "next": {
+        "key": "Ctrl+C",
+        "elapsedMs": 4145
+      },
+      "chunks": [
+        [
+          2,
+          3660,
+          16,
+          "frame-start"
+        ],
+        [
+          2,
+          3676,
+          47,
+          "hint"
+        ],
+        [
+          803,
+          3723,
+          16,
+          "frame-start"
+        ],
+        [
+          803,
+          3739,
+          46,
+          "guide"
+        ],
+        [
+          4146,
+          3785,
+          16,
+          "frame-start"
+        ],
+        [
+          4146,
+          3801,
+          47,
+          "hint"
+        ],
+        [
+          4948,
+          3848,
+          16,
+          "frame-start"
+        ],
+        [
+          4948,
+          3864,
+          46,
+          "guide"
+        ],
+        [
+          6260,
+          3910,
+          16,
+          "frame-start"
+        ]
+      ],
+      "frames": {
+        "single-key": {
+          "elapsedMs": 61,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-300": {
+          "elapsedMs": 377,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-700": {
+          "elapsedMs": 788,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-900": {
+          "elapsedMs": 995,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1100": {
+          "elapsedMs": 1201,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1332": {
+          "elapsedMs": 1437,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1700": {
+          "elapsedMs": 1819,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-2500": {
+          "elapsedMs": 2627,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-4000": {
+          "elapsedMs": 4144,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next-key": {
+          "elapsedMs": 4206,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "next": {
+          "elapsedMs": 4715,
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "next-later": {
+          "elapsedMs": 5725,
+          "rows": {
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            35,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "exitHint": false
+        }
+      },
+      "end": {
+        "elapsedMs": 5757,
+        "exitCode": null,
+        "terminatedByHarness": true
+      }
+    },
+    "exit-classic-ctrlc-1": {
+      "launch": "exit-classic-ctrlc/run-1",
+      "renderer": "classic",
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      },
+      "inputs": [
+        [
+          2885,
+          "seed-0",
+          "text"
+        ],
+        [
+          3074,
+          "seed-1",
+          "Enter"
+        ],
+        [
+          7340,
+          "enter-0",
+          "Ctrl+C"
+        ],
+        [
+          7609,
+          "enter-1",
+          "Ctrl+C"
+        ],
+        [
+          8732,
+          "single-key",
+          "Ctrl+C"
+        ],
+        [
+          12868,
+          "next-key",
+          "Ctrl+C"
+        ]
+      ],
+      "singleKeyAtMs": 8732,
+      "next": {
+        "key": "Ctrl+C",
+        "elapsedMs": 4136
+      },
+      "chunks": [
+        [
+          2,
+          4713,
+          16,
+          "frame-start"
+        ],
+        [
+          2,
+          4729,
+          47,
+          "hint"
+        ],
+        [
+          803,
+          4776,
+          16,
+          "frame-start"
+        ],
+        [
+          804,
+          4792,
+          46,
+          "guide"
+        ],
+        [
+          4138,
+          4838,
+          16,
+          "frame-start"
+        ],
+        [
+          4138,
+          4854,
+          47,
+          "hint"
+        ],
+        [
+          4940,
+          4901,
+          16,
+          "frame-start"
+        ],
+        [
+          4940,
+          4917,
+          46,
+          "guide"
+        ],
+        [
+          6269,
+          4963,
+          16,
+          "frame-start"
+        ]
+      ],
+      "frames": {
+        "single-key": {
+          "elapsedMs": 61,
+          "rows": {
+            "24": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-300": {
+          "elapsedMs": 376,
+          "rows": {
+            "24": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-700": {
+          "elapsedMs": 789,
+          "rows": {
+            "24": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-900": {
+          "elapsedMs": 995,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1100": {
+          "elapsedMs": 1200,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1332": {
+          "elapsedMs": 1435,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1700": {
+          "elapsedMs": 1812,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-2500": {
+          "elapsedMs": 2619,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-4000": {
+          "elapsedMs": 4135,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next-key": {
+          "elapsedMs": 4198,
+          "rows": {
+            "24": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "next": {
+          "elapsedMs": 4703,
+          "rows": {
+            "24": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "next-later": {
+          "elapsedMs": 5715,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        }
+      },
+      "end": {
+        "elapsedMs": 5762,
+        "exitCode": null,
+        "terminatedByHarness": true
+      }
+    },
+    "exit-classic-down-1": {
+      "launch": "exit-classic-down/run-1",
+      "renderer": "classic",
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      },
+      "inputs": [
+        [
+          3075,
+          "seed-0",
+          "text"
+        ],
+        [
+          3266,
+          "seed-1",
+          "Enter"
+        ],
+        [
+          7423,
+          "enter-0",
+          "Ctrl+C"
+        ],
+        [
+          7690,
+          "enter-1",
+          "Ctrl+C"
+        ],
+        [
+          8815,
+          "single-key",
+          "Ctrl+C"
+        ],
+        [
+          12936,
+          "next-key",
+          "Down"
+        ]
+      ],
+      "singleKeyAtMs": 8815,
+      "next": {
+        "key": "Down",
+        "elapsedMs": 4121
+      },
+      "chunks": [
+        [
+          2,
+          4705,
+          16,
+          "frame-start"
+        ],
+        [
+          2,
+          4721,
+          47,
+          "hint"
+        ],
+        [
+          804,
+          4768,
+          16,
+          "frame-start"
+        ],
+        [
+          804,
+          4784,
+          46,
+          "guide"
+        ],
+        [
+          4123,
+          4830,
+          16,
+          "frame-start"
+        ],
+        [
+          4123,
+          4846,
+          18,
+          "selection"
+        ],
+        [
+          6241,
+          4864,
+          16,
+          "frame-start"
+        ]
+      ],
+      "frames": {
+        "single-key": {
+          "elapsedMs": 61,
+          "rows": {
+            "24": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-300": {
+          "elapsedMs": 376,
+          "rows": {
+            "24": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-700": {
+          "elapsedMs": 787,
+          "rows": {
+            "24": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-900": {
+          "elapsedMs": 991,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1100": {
+          "elapsedMs": 1195,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1332": {
+          "elapsedMs": 1432,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1700": {
+          "elapsedMs": 1812,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-2500": {
+          "elapsedMs": 2616,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-4000": {
+          "elapsedMs": 4119,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next-key": {
+          "elapsedMs": 4182,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            21,
+            "  ❯ 2. Move to background and exit"
+          ],
+          "cursor": {
+            "col": 3,
+            "pendingWrap": false,
+            "row": 21,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next": {
+          "elapsedMs": 4689,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            21,
+            "  ❯ 2. Move to background and exit"
+          ],
+          "cursor": {
+            "col": 3,
+            "pendingWrap": false,
+            "row": 21,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next-later": {
+          "elapsedMs": 5704,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            21,
+            "  ❯ 2. Move to background and exit"
+          ],
+          "cursor": {
+            "col": 3,
+            "pendingWrap": false,
+            "row": 21,
+            "visible": false
+          },
+          "exitHint": false
+        }
+      },
+      "end": {
+        "elapsedMs": 5736,
+        "exitCode": null,
+        "terminatedByHarness": true
+      }
+    },
+    "exit-classic-replay-1": {
+      "launch": "exit-classic-replay/run-1",
+      "renderer": "classic",
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      },
+      "inputs": [
+        [
+          2830,
+          "type-seed",
+          "text"
+        ],
+        [
+          3256,
+          "submit-seed",
+          "Enter"
+        ],
+        [
+          6615,
+          "exit",
+          "Ctrl+C"
+        ],
+        [
+          6677,
+          "exit",
+          "Ctrl+C"
+        ],
+        [
+          8422,
+          "single-key",
+          "Ctrl+C"
+        ],
+        [
+          12561,
+          "next-key",
+          "Ctrl+C"
+        ]
+      ],
+      "singleKeyAtMs": 8422,
+      "next": {
+        "key": "Ctrl+C",
+        "elapsedMs": 4139
+      },
+      "chunks": [
+        [
+          2,
+          4649,
+          16,
+          "frame-start"
+        ],
+        [
+          2,
+          4665,
+          47,
+          "hint"
+        ],
+        [
+          804,
+          4712,
+          16,
+          "frame-start"
+        ],
+        [
+          804,
+          4728,
+          46,
+          "guide"
+        ],
+        [
+          4141,
+          4774,
+          16,
+          "frame-start"
+        ],
+        [
+          4141,
+          4790,
+          47,
+          "hint"
+        ],
+        [
+          4943,
+          4837,
+          16,
+          "frame-start"
+        ],
+        [
+          4943,
+          4853,
+          46,
+          "guide"
+        ],
+        [
+          6257,
+          4899,
+          16,
+          "frame-start"
+        ]
+      ],
+      "frames": {
+        "single-key": {
+          "elapsedMs": 62,
+          "rows": {
+            "24": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-300": {
+          "elapsedMs": 379,
+          "rows": {
+            "24": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-700": {
+          "elapsedMs": 791,
+          "rows": {
+            "24": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "at-900": {
+          "elapsedMs": 996,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1100": {
+          "elapsedMs": 1201,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1332": {
+          "elapsedMs": 1438,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-1700": {
+          "elapsedMs": 1817,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-2500": {
+          "elapsedMs": 2621,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "at-4000": {
+          "elapsedMs": 4138,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        },
+        "next-key": {
+          "elapsedMs": 4200,
+          "rows": {
+            "24": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "next": {
+          "elapsedMs": 4707,
+          "rows": {
+            "24": "  Press Ctrl-C again to exit"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": true
+        },
+        "next-later": {
+          "elapsedMs": 5716,
+          "rows": {
+            "24": "  Enter to confirm · Esc to cancel"
+          },
+          "selected": [
+            20,
+            "  ❯ 1. Exit and stop tasks"
+          ],
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          },
+          "exitHint": false
+        }
+      },
+      "end": {
+        "elapsedMs": 5747,
+        "exitCode": null,
+        "terminatedByHarness": true
+      }
+    }
+  },
+  "coverage": {
+    "busy": "During a held foreground Turn the chord acts as when idle: with an agent running, the first chord asks on the notice row for 3 s, a second one inside the window stops the agent (row 'Background agents stopped' above the spinner, agent row 'stopped'), and one after the window asks again. The Turn keeps running and completes when released; the stop notification goes to the Model after it. Without an agent every chord gives 'No background agents running'. The draft is kept in every trial.",
+    "exit": "Every repeated launch, in both renderers, draws the hint 2 ms after the single Ctrl+C write and restores the guide 802 to 804 ms after it without other input; nothing else is written in between or after while idle. A Ctrl+C after expiry is a first press again (hint, then guide 802 ms later); Down after expiry moves the selection and keeps the guide.",
+    "timing": "dialog-cancellation-120x40.json exit-fullscreen (its run-2) still showed the hint at single-expired, 1332 ms after the write. In that capture the hint was drawn 221 ms after the write and nothing was written until the launch ended 1658 ms after it: no expiry repaint took place. None of the 10 repeated launches here shows that; their expiry repaint lands at 802 to 804 ms. Ryuzi expires the hint at 800 ms (chunk-9s2a9ah9.js Yle, gFo=800) and draws it at that deadline in both renderers.",
+    "unreachable": [
+      {
+        "case": "the inclusive 3000 ms chord boundary",
+        "symbol": "chunk-7efwbsvy.js Prt, kill-agents-confirm",
+        "reason": "Key writes cannot be placed on an exact millisecond of the reference's read time; the source compares Date.now() at dispatch with <= 3000."
+      },
+      {
+        "case": "a chord while a dialog owns the keys during a Turn",
+        "symbol": "chunk-7efwbsvy.js uo(\"chat:killAgents\", As, {context:\"Chat\"})",
+        "reason": "Out of this ticket's scope; the handler is registered without isActive, so only the focused context limits it."
+      }
+    ]
+  }
+}

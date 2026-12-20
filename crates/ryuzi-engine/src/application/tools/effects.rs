@@ -175,6 +175,15 @@ impl Cancel {
         self.cancelled.store(true, Ordering::SeqCst);
     }
 
+    /// Stops everything the run under this handle does: its calls, its Provider request and its
+    /// hooks, as dropping a background agent's task does.
+    pub fn stop(&self) {
+        self.escape(false, true);
+        self.cancel();
+        self.interrupt.set();
+        self.hooks.set();
+    }
+
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst) || self.interrupt.is_set()
     }

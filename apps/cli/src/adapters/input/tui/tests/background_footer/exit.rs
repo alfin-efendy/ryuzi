@@ -209,6 +209,121 @@ fn running_turn_stops_at_the_first_ctrl_c() {
     assert!(!shell.conversation.modal());
 }
 
+/// fixtures/terminal/background-controls-120x40.json, exit-*: in every repeated launch, in both
+/// renderers, the exit dialog's hint is drawn at the single Ctrl+C and the guide again 802 to 804
+/// ms after it with no other input. Expiry and drawing are apart: the hint's window ends 800 ms
+/// after the read (chunk-9s2a9ah9.js `Yle`, `gFo`), until then the hint is what is owed, and that
+/// end is the composer's deadline, where the loop wakes to draw. A Ctrl+C after it is a first
+/// press again and Down moves the selection under the guide.
+#[test]
+fn exit_hint_expiry_is_drawn_at_its_deadline() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../../../../tests/fixtures/terminal/background-controls-120x40.json"
+    ))
+    .unwrap();
+    let launches: Vec<_> = fixture["cases"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(name, _)| name.starts_with("exit-"))
+        .collect();
+    assert_eq!(launches.len(), 10);
+    let window = Duration::from_millis(800);
+    for (name, case) in launches {
+        // The recording: what was written, and when, after the single Ctrl+C.
+        let drawn: Vec<_> = case["chunks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|chunk| matches!(chunk[3].as_str(), Some("hint" | "guide" | "selection")))
+            .map(|chunk| (chunk[0].as_u64().unwrap(), chunk[3].as_str().unwrap()))
+            .collect();
+        let next = &case["next"];
+        let gap = next["elapsedMs"].as_u64().unwrap();
+        let expired = drawn.iter().find(|(_, what)| *what == "guide").unwrap().0;
+        assert!((800..810).contains(&expired), "{name}: {drawn:?}");
+        assert_eq!(drawn[0].1, "hint", "{name}");
+        assert!(drawn[0].0 < 10, "{name}");
+        assert!(
+            drawn.iter().all(|(at, _)| *at <= expired || *at >= gap),
+            "{name}: {drawn:?}"
+        );
+
+        let mut boot = Boot::default();
+        let (mut shell, _, _) = started(&mut boot, 1);
+        assert!(shell.key(Key::CtrlC).is_empty());
+        assert!(shell.key(Key::CtrlC).is_empty());
+        assert!(shell.conversation.background_exit_open(), "{name}");
+        let guide_row = |shell: &mut Shell| shell.screen()[39].clone();
+        let at = Instant::now();
+        let ctrl_c = Input::Key(Key::CtrlC);
+        assert!(shell.input(ctrl_c.clone(), at, WIDTH, HEIGHT).is_empty());
+        assert_eq!(shell.composer.deadline(), Some(at + window), "{name}");
+        for (label, frame) in case["frames"].as_object().unwrap() {
+            let elapsed = frame["elapsedMs"].as_u64().unwrap();
+            if elapsed >= gap {
+                continue;
+            }
+            shell.tick(at + Duration::from_millis(elapsed));
+            shell.composer.expire(at + Duration::from_millis(elapsed));
+            let recorded = frame["rows"].as_object().unwrap().values().next().unwrap();
+            assert_eq!(&guide_row(&mut shell), recorded, "{name} {label}");
+            assert_eq!(
+                frame["exitHint"].as_bool().unwrap(),
+                elapsed < 800,
+                "{name} {label}"
+            );
+        }
+        // The pending state: a millisecond before the deadline the hint is still owed.
+        let mut boot = Boot::default();
+        let (mut shell, _, _) = started(&mut boot, 1);
+        shell.key(Key::CtrlC);
+        shell.key(Key::CtrlC);
+        shell.input(ctrl_c.clone(), at, WIDTH, HEIGHT);
+        let hint = guide_row(&mut shell);
+        shell.composer.expire(at + window - Duration::from_millis(1));
+        assert_eq!(guide_row(&mut shell), hint, "{name}");
+        shell.composer.expire(at + window);
+        assert_ne!(guide_row(&mut shell), hint, "{name}");
+        let later = at + Duration::from_millis(gap);
+        let after = &case["frames"]["next-key"];
+        let effects = match next["key"].as_str().unwrap() {
+            "Ctrl+C" => shell.input(ctrl_c.clone(), later, WIDTH, HEIGHT),
+            "Down" => shell.input(Input::Key(Key::Down), later, WIDTH, HEIGHT),
+            key => panic!("{key}"),
+        };
+        assert!(effects.is_empty(), "{name}: {effects:?}");
+        assert!(shell.conversation.background_exit_open(), "{name}");
+        let screen = shell.screen();
+        assert_eq!(
+            &screen[39],
+            after["rows"].as_object().unwrap().values().next().unwrap(),
+            "{name}"
+        );
+        if next["key"] == "Down" {
+            assert_eq!(screen[37], "  ❯ 2. Stay", "{name}");
+        } else {
+            assert_eq!(shell.composer.deadline(), Some(later + window), "{name}");
+        }
+    }
+    // dialog-cancellation-120x40.json's exit-fullscreen sample at 1332 ms still showed the
+    // hint. None of the repeated launches does at that time.
+    let earlier: Value = serde_json::from_str(include_str!(
+        "../../../../../../../../tests/fixtures/terminal/dialog-cancellation-120x40.json"
+    ))
+    .unwrap();
+    let frames = &earlier["expected"]["exit-fullscreen"]["frames"];
+    let sample = frames["single-expired"]["atMs"].as_u64().unwrap()
+        - earlier["expected"]["exit-fullscreen"]["inputs"][4][1].as_u64().unwrap();
+    assert_eq!(sample, 1332);
+    assert!(frames["single-expired"]["exitHint"].as_bool().unwrap());
+    for (_, case) in fixture["cases"].as_object().unwrap() {
+        if let Some(frame) = case["frames"].get("at-1332") {
+            assert!(!frame["exitHint"].as_bool().unwrap());
+        }
+    }
+}
+
 #[test]
 fn dialog_cancellation_keeps_background_tasks_separate_from_exit() {
     let mut boot = Boot::default();
