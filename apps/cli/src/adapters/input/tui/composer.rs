@@ -59,6 +59,7 @@ pub struct Composer {
     bypass_notice: Option<Instant>,
     /// The chord waiting for its next key.
     chords: Chords,
+    pub(super) bindings: Option<Vec<keybindings::Binding>>,
     /// The notice a key posted, such as a chord's timeout, and when it ends.
     key_notice: Option<(Instant, String)>,
     /// When the stop chord last asked for its second press.

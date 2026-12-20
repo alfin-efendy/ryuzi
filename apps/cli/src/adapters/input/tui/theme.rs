@@ -108,6 +108,27 @@ pub struct Colours {
 }
 
 impl Colours {
+    /// Inline frames write strings directly, outside the fullscreen buffer.
+    pub(super) fn classic_guide(&self, row: &mut String) {
+        let Some(mut colour) = self
+            .panel_palette()
+            .and_then(|palette| palette.secondary.fg)
+        else {
+            return;
+        };
+        if self.level == Level::Palette256 {
+            colour = palette_256(colour);
+        }
+        let code = match colour {
+            Color::Rgb(r, g, b) => format!("2;{r};{g};{b}"),
+            Color::Indexed(index) => format!("5;{index}"),
+            _ => return,
+        };
+        if let Some(guide) = row.strip_prefix("  ") {
+            *row = format!("  \x1b[38;{code}m{guide}\x1b[39m");
+        }
+    }
+
     pub fn panel_palette(&self) -> Option<&Palette> {
         self.palette.as_ref().filter(|_| self.level != Level::None)
     }
@@ -845,6 +866,10 @@ pub(super) struct Picker {
 }
 
 impl Picker {
+    pub(super) fn on_list(&self) -> bool {
+        self.screen == Screen::List
+    }
+
     pub fn new(theme: &Theme, folder: String) -> Picker {
         let customs = theme.customs().to_vec();
         let setting = theme.setting();
@@ -915,7 +940,6 @@ impl Picker {
                         return Some(Decision::Save(theme));
                     }
                     Key::Esc => self.screen = Screen::List,
-                    Key::CtrlC => return Some(Decision::Cancel),
                     _ => {}
                 }
                 None
