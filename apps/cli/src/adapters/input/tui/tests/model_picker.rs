@@ -5,6 +5,28 @@ use serde_json::{json, Value};
 
 mod combo_builder;
 
+#[test]
+fn go_catalog_reload_keeps_free_active_for_an_identical_id() {
+    let free=Recording::new("opencode-free","OpenCode Free",&["shared"], Some("shared")).shared();
+    let go=Recording::new("opencode-go","OpenCode Go",&["shared"],None).shared();
+    let store=Memory::default().with("opencode-go",Credential::api_key("test-go-key-0001"));
+    let mut chat=Chat::new(vec![go],Box::new(store));
+    chat.register_public(free);
+    chat.login("opencode-go").unwrap();
+    let (mut conversation,saves)=talk(chat);
+    conversation.script_catalogs(|p,_|Some(vec![format!("{p}::shared")]));
+    let mut boot=Boot::default();
+    let mut shell=shell(&mut boot,conversation);
+    open(&mut shell);
+    shell.key(Key::Char('r'));
+    shell.wait(|s|!s.screen().join("\n").contains("Reloading"));
+    let rows=shell.screen().join("\n");
+    assert!(rows.contains("OpenCode Free") && rows.contains("OpenCode Go"),"{rows}");
+    assert!(rows.contains("1. shared ✔") && rows.contains("2. shared"),"{rows}");
+    shell.key(Key::Char('2'));
+    assert_eq!(saved(&saves),["opencode-go::shared"]);
+}
+
 const IDS: [&str; 5] = ["example-model-primary", "two", "three", "four", "five"];
 
 fn picker(boot: &mut Boot) -> (Shell<'_>, Arc<Recording>, Saved) {
