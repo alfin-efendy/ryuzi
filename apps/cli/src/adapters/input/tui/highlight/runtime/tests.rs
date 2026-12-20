@@ -402,6 +402,23 @@ fn a_grammar_ryuzi_does_not_carry_is_an_error_before_any_engine() {
     assert_eq!(tokenizer.starts, 0);
 }
 
+/// A warm call can finish between interrupt checks. Its deadline still applies.
+#[test]
+fn a_short_call_cannot_return_a_tree_after_its_deadline() {
+    with_harness_timeout(|| {
+        let mut tokenizer = Tokenizer::new(BOUNDS, grammars::script);
+        let warm = tokenizer.tokenize("x", "plaintext", &["plaintext"]);
+        assert_eq!(leaves(&warm), [("x", vec![])]);
+        let expired = Bounds {
+            time: Duration::ZERO,
+            ..BOUNDS
+        };
+        let (tokens, _) = bounded(&mut tokenizer, expired, "x", "plaintext", &[]);
+        assert_eq!(tokens, exhausted("x", Bound::Time));
+        next_rust_call_succeeds(&mut tokenizer, 2);
+    });
+}
+
 /// A pattern that backtracks without end is stopped by the time bound while it matches: the text
 /// comes back plain at once, the same text matches within the same bound in another grammar,
 /// and the next Rust call starts a new engine and succeeds.

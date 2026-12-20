@@ -13,9 +13,9 @@
 //! `ignoreIllegals` true, and is never evaluated.
 //!
 //! Each call runs within [`Bounds`], from its start, through the engine's start and the grammar
-//! loads it needs, to the last regular expression match. Time is checked by the interrupt
-//! handler. QuickJS calls it every 10,000 bytecode operations, and every 10,000 steps of a
-//! regular expression match (`lre_check_timeout` in quickjs.c). Memory is checked by the
+//! loads it needs, to reading back the tree. Time is checked at the end of the call and by the
+//! interrupt handler. QuickJS calls it every 10,000 polls in the interpreter or the regular
+//! expression matcher (`js_poll_interrupts` and `lre_poll_timeout`). Memory is checked by the
 //! engine's allocator, which refuses any allocation past the call's allowance. A call that
 //! exhausts a bound, or whose script throws, returns its text plain with the reason. A bound also
 //! ends the engine, whose state the stopped script may have left half changed; the next call
@@ -292,34 +292,29 @@ unsafe impl Allocator for Metered {
     }
 }
 
-/// When the running call must stop, and whether the interrupt handler stopped it.
+/// When the running call must stop.
+#[derive(Default)]
 struct Clock {
     deadline: Cell<Option<Instant>>,
-    expired: Cell<bool>,
 }
 
 impl Clock {
     fn arm(&self, deadline: Instant) {
         self.deadline.set(Some(deadline));
-        self.expired.set(false);
     }
 
-    /// Ends the call's time, and says whether the call ran out of it.
+    /// Check even when the call finished between two QuickJS interrupts.
     fn disarm(&self) -> bool {
+        let expired = self.stops();
         self.deadline.set(None);
-        self.expired.replace(false)
+        expired
     }
 
     /// The interrupt handler's answer: stop once the deadline has passed.
     fn stops(&self) -> bool {
-        let stops = self
-            .deadline
+        self.deadline
             .get()
-            .is_some_and(|deadline| Instant::now() >= deadline);
-        if stops {
-            self.expired.set(true);
-        }
-        stops
+            .is_some_and(|deadline| Instant::now() >= deadline)
     }
 }
 
@@ -342,10 +337,7 @@ impl Tokenizer {
             bounds,
             scripts,
             meter: Rc::new(Meter::new()),
-            clock: Rc::new(Clock {
-                deadline: Cell::new(None),
-                expired: Cell::new(false),
-            }),
+            clock: Rc::default(),
             engine: None,
             #[cfg(test)]
             starts: 0,
@@ -359,12 +351,6 @@ impl Tokenizer {
             text: text.to_owned(),
             reason,
         };
-        if let Some(name) = registrations
-            .iter()
-            .find(|name| (self.scripts)(name).is_none())
-        {
-            return plain(Reason::Error(format!("Ryuzi has no grammar named {name}")));
-        }
         self.clock.arm(Instant::now() + self.bounds.time);
         self.meter.arm(self.bounds.memory);
         let result = self.run(text, canonical, registrations);
@@ -379,38 +365,21 @@ impl Tokenizer {
             };
             return plain(Reason::Exhausted(bound));
         }
-        let json = match result {
-            Ok(json) => json,
-            Err(error) => return plain(Reason::Error(error)),
-        };
-        let tree = serde_json::from_str(&json)
-            .ok()
-            .as_ref()
-            .and_then(Node::read);
-        match tree {
-            Some(tree)
-                if tree
-                    .leaves()
-                    .into_iter()
-                    .map(|(leaf, _)| leaf)
-                    .collect::<String>()
-                    == text =>
-            {
-                Tokens::Tree(tree)
-            }
-            Some(_) => plain(Reason::Error("the scope tree lost text".into())),
-            None => plain(Reason::Error("the scope tree could not be read".into())),
+        match result {
+            Ok(tree) => Tokens::Tree(tree),
+            Err(error) => plain(Reason::Error(error)),
         }
     }
 
     /// Starts the engine if none runs, loads the grammars of `registrations` it lacks, and
-    /// returns the tree's JSON or what a script threw.
-    fn run(
-        &mut self,
-        text: &str,
-        canonical: &str,
-        registrations: &[&str],
-    ) -> Result<String, String> {
+    /// reads back the scope tree.
+    fn run(&mut self, text: &str, canonical: &str, registrations: &[&str]) -> Result<Node, String> {
+        if let Some(name) = registrations
+            .iter()
+            .find(|name| (self.scripts)(name).is_none())
+        {
+            return Err(format!("Ryuzi has no grammar named {name}"));
+        }
         if self.engine.is_none() {
             self.engine = Some(Engine::start(&self.meter, &self.clock)?);
             #[cfg(test)]
@@ -432,7 +401,17 @@ impl Tokenizer {
                 self.loads.push((*name).to_owned());
             }
         }
-        engine.tokenize(text, canonical)
+        let json = engine.tokenize(text, canonical)?;
+        let tree = serde_json::from_str(&json)
+            .ok()
+            .as_ref()
+            .and_then(Node::read)
+            .ok_or("the scope tree could not be read")?;
+        let back: String = tree.leaves().into_iter().map(|(leaf, _)| leaf).collect();
+        if back != text {
+            return Err("the scope tree lost text".into());
+        }
+        Ok(tree)
     }
 
     /// Evaluates `source` as a script in the engine, started if it has not been, and returns its
