@@ -1212,6 +1212,11 @@ impl Chat {
         self.session.note(message);
     }
 
+    /// Takes back `message`, noted for the next prompt, which was not sent; whether it was noted.
+    pub fn withdraw_prompt_context(&mut self, message: &Message) -> bool {
+        self.session.withdraw(message)
+    }
+
     /// Preserve the instruction and git reminders while restoring the tool list.
     pub fn refresh_tool_reminders(&mut self) {
         let offers_bash = self.offered().iter().any(|tool| tool.name == "Bash");
@@ -1611,10 +1616,13 @@ impl Chat {
                 let named = |provider: &Arc<dyn Provider>| {
                     (provider.id().to_owned(), provider.name().to_owned())
                 };
+                // Public access needs no sign-in and cannot identify an account to log out.
                 let mut connected: Vec<(String, String)> = self
                     .providers
                     .iter()
-                    .filter(|provider| self.has_access(provider.id()))
+                    .filter(|provider| {
+                        provider.id() != "opencode-free" && self.has_access(provider.id())
+                    })
                     .map(named)
                     .collect();
                 if connected.is_empty() {
@@ -2092,6 +2100,15 @@ impl Chat {
 
     pub fn active(&self) -> Option<&ModelRef> {
         self.session.active()
+    }
+
+    /// The Active Model's local limit, without submitting a prompt.
+    pub fn context_window(&self) -> Option<u64> {
+        let model = self.active()?;
+        let (provider, key) = self.route(&model.provider).ok()?;
+        provider
+            .compaction_limits(&model.id, &key, None)
+            .context_window
     }
 
     /// The ID of the Session's Model: the Active Model's, or the launch's configured one's.

@@ -1,0 +1,118 @@
+{
+  "case": "footer-badges-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "b1215587-dc99-4f84-8da8-dcfdcd66a271",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "conditions": [
+    "Reference 2.1.337 pin 22c67de30d21ccd5. Trusted workspace, loopback mock, --permission-mode default, auto mode disabled. Fullscreen except classic (tui default). Rows are zero-based, styles cover the snapshot. The agents hint is timed.",
+    "User footerLinksRegexes below. Go N gets https://example.test/issue/N. many submits six turns. invalid prepends a copy with pattern [. workspace and workspaceLocal set only the project settings.json and settings.local.json respectively.",
+    "After the last reply press Down, resize to 80x24 (small), Escape, /clear. tool instead reads issue.txt containing https://example.test/issue/7 and replies Finished reading.",
+    "select and alt enable color (NO_COLOR empty, FORCE_COLOR 3). select presses Down, Right, Down, x. alt presses Ctrl+N, Ctrl+P, Ctrl+N, x. nav presses Down twice then Left then Right then Up, Escape, Down, x after two turns. Its Left enters the agents screen. The harness terminated nav on exit.",
+    "See footer-links-120x40.json for indicator and hide launches."
+  ],
+  "footerLinksRegexes": [
+    {
+      "type": "regex",
+      "pattern": "https://example\\.test/issue/(?<number>\\d+)",
+      "label": "Issue {number}",
+      "url": "https://example.test/issue/{number}"
+    }
+  ],
+  "coverage": [
+    "No selected link observed. Down kept the draft cursor, x inserted text. No selected Footer actions established. No default dismiss binding in the ticket base. Stopped before Enter on a link to avoid launching another program."
+  ],
+  "cases": {
+    "positive": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · Issue 1 · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · Issue 1 · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "small": {"row": 23, "text": "  ⏸ manual mode on · Issue 1", "styles": [[21, 2, 3, "inverse"]]},
+      "esc": {"row": 23, "text": "  ⏸ manual mode on · Issue 1", "styles": [[21, 2, 3, "inverse"]]},
+      "clear": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]}
+    },
+    "many": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · Issue 1 · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply2": {"row": 39, "text": "  ⏸ manual mode on · Issue 2 · Issue 1 · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply3": {"row": 39, "text": "  ⏸ manual mode on · Issue 3 · Issue 2 · Issue 1", "styles": [[37, 2, 3, "inverse"]]},
+      "reply4": {"row": 39, "text": "  ⏸ manual mode on · Issue 4 · Issue 3 · Issue 2 · Issue 1", "styles": [[37, 2, 3, "inverse"]]},
+      "reply5": {"row": 39, "text": "  ⏸ manual mode on · Issue 5 · Issue 4 · Issue 3 · Issue 2 · Issue 1", "styles": [[37, 2, 3, "inverse"]]},
+      "reply6": {"row": 39, "text": "  ⏸ manual mode on · Issue 6 · Issue 5 · Issue 4 · Issue 3 · Issue 2", "styles": [[37, 2, 3, "inverse"]]},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · Issue 6 · Issue 5 · Issue 4 · Issue 3 · Issue 2", "styles": [[37, 2, 3, "inverse"]]},
+      "small": {"row": 23, "text": "  ⏸ manual mode on · Issue 6 · Issue 5 · Issue 4 · Issue 3 · Issue 2", "styles": [[21, 2, 3, "inverse"]]},
+      "esc": {"row": 23, "text": "  ⏸ manual mode on · Issue 6 · Issue 5 · Issue 4 · Issue 3 · Issue 2", "styles": [[21, 2, 3, "inverse"]]},
+      "clear": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]}
+    },
+    "invalid": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · Issue 1 · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · Issue 1 · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "small": {"row": 23, "text": "  ⏸ manual mode on · Issue 1", "styles": [[21, 2, 3, "inverse"]]},
+      "esc": {"row": 23, "text": "  ⏸ manual mode on · Issue 1", "styles": [[21, 2, 3, "inverse"]]},
+      "clear": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]}
+    },
+    "workspace": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "small": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "esc": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "clear": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]}
+    },
+    "workspaceLocal": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "small": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "esc": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]},
+      "clear": {"row": 23, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[21, 2, 3, "inverse"]]}
+    },
+    "nav": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]], "composer": "❯"},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · Issue 1 · ← for agents", "styles": [[37, 2, 3, "inverse"]], "composer": "❯"},
+      "reply2": {"row": 39, "text": "  ⏸ manual mode on · Issue 2 · Issue 1 · ← for agents", "styles": [[37, 2, 3, "inverse"]], "composer": "❯"},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · Issue 2 · Issue 1", "styles": [[37, 2, 3, "inverse"]], "composer": "❯"},
+      "down2": {"row": 39, "text": "  ⏸ manual mode on · Issue 2 · Issue 1", "styles": [[37, 2, 3, "inverse"]], "composer": "❯"},
+      "left": {"row": 39, "text": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts", "styles": [[37, 2, 3, "inverse"]], "composer": "❯ describe a task for a new session"},
+      "right": {"row": 39, "text": "  ⏸ manual mode on · ← for agents · Issue 2 · Issue 1", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 11, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 11, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 6, "fg=#ffffff,bg=#373737"], [6, 6, 120, "bg=#373737"], [8, 0, 2, "fg=#ffffff"], [35, 100, 120, "fg=#999999"], [36, 0, 120, "fg=#888888"], [37, 2, 3, "inverse"], [38, 0, 120, "fg=#888888"], [39, 2, 36, "fg=#999999"], [39, 36, 43, "underline,fg=#999999"], [39, 43, 46, "fg=#999999"], [39, 46, 53, "underline,fg=#999999"]], "composer": "❯"},
+      "up": {"row": 39, "text": "  ⏸ manual mode on · Issue 2 · Issue 1", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 11, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 11, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 6, "fg=#ffffff,bg=#373737"], [6, 6, 120, "bg=#373737"], [8, 0, 2, "fg=#ffffff"], [37, 6, 7, "inverse"]], "composer": "❯ Go 2"},
+      "esc": {"row": 39, "text": "  ⏸ manual mode on · Issue 2 · Issue 1", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 11, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 11, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 6, "fg=#ffffff,bg=#373737"], [6, 6, 120, "bg=#373737"], [8, 0, 2, "fg=#ffffff"], [37, 6, 7, "inverse"]], "composer": "❯ Go 2"},
+      "down3": {"row": 39, "text": "  ⏸ manual mode on · ← for agents · Issue 2 · Issue 1", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 11, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 11, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 6, "fg=#ffffff,bg=#373737"], [6, 6, 120, "bg=#373737"], [8, 0, 2, "fg=#ffffff"], [37, 2, 3, "inverse"]], "composer": "❯"},
+      "close": {"row": 39, "text": "  ⏸ manual mode on · Issue 2 · Issue 1", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 11, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 11, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 6, "fg=#ffffff,bg=#373737"], [6, 6, 120, "bg=#373737"], [8, 0, 2, "fg=#ffffff"], [37, 3, 4, "inverse"]], "composer": "❯ x"}
+    },
+    "select": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 11, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 11, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [35, 100, 120, "fg=#999999"], [36, 0, 120, "fg=#888888"], [37, 2, 3, "inverse"], [38, 0, 120, "fg=#888888"], [39, 2, 51, "fg=#999999"]], "composer": "❯"},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · Issue 1 · ← for agents", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 11, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 11, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 120, "fg=#ffffff,bg=#373737"], [8, 0, 1, "fg=#ffffff"], [8, 2, 30, "fg=12"], [10, 0, 1, "fg=#999999"], [10, 2, 33, "fg=#999999"], [35, 100, 120, "fg=#999999"], [36, 0, 120, "fg=#888888"], [37, 2, 3, "inverse"], [38, 0, 120, "fg=#888888"], [39, 2, 21, "fg=#999999"], [39, 21, 28, "underline,fg=#999999"], [39, 28, 43, "fg=#999999"]], "composer": "❯"},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · Issue 1 · ← for agents", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 11, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 11, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 120, "fg=#ffffff,bg=#373737"], [8, 0, 1, "fg=#ffffff"], [8, 2, 30, "fg=12"], [10, 0, 1, "fg=#999999"], [10, 2, 33, "fg=#999999"], [35, 100, 120, "fg=#999999"], [36, 0, 120, "fg=#888888"], [37, 2, 3, "inverse"], [38, 0, 120, "fg=#888888"], [39, 2, 21, "fg=#999999"], [39, 21, 28, "underline,fg=#999999"], [39, 28, 43, "fg=#999999"]], "composer": "❯"},
+      "right": {"row": 39, "text": "  ⏸ manual mode on · Issue 1", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 11, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 11, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 120, "fg=#ffffff,bg=#373737"], [8, 0, 1, "fg=#ffffff"], [8, 2, 30, "fg=12"], [10, 0, 1, "fg=#999999"], [10, 2, 33, "fg=#999999"], [36, 0, 120, "fg=#888888"], [37, 2, 3, "inverse"], [38, 0, 120, "fg=#888888"], [39, 2, 21, "fg=#999999"], [39, 21, 28, "underline,fg=#999999"]], "composer": "❯"},
+      "down2": {"row": 39, "text": "  ⏸ manual mode on · Issue 1", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 11, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 11, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 120, "fg=#ffffff,bg=#373737"], [8, 0, 1, "fg=#ffffff"], [8, 2, 30, "fg=12"], [10, 0, 1, "fg=#999999"], [10, 2, 33, "fg=#999999"], [36, 0, 120, "fg=#888888"], [37, 2, 3, "inverse"], [38, 0, 120, "fg=#888888"], [39, 2, 21, "fg=#999999"], [39, 21, 28, "underline,fg=#999999"]], "composer": "❯"},
+      "close": {"row": 39, "text": "  ⏸ manual mode on · Issue 1", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 11, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 11, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 120, "fg=#ffffff,bg=#373737"], [8, 0, 1, "fg=#ffffff"], [8, 2, 30, "fg=12"], [10, 0, 1, "fg=#999999"], [10, 2, 33, "fg=#999999"], [36, 0, 120, "fg=#888888"], [37, 3, 4, "inverse"], [38, 0, 120, "fg=#888888"], [39, 2, 21, "fg=#999999"], [39, 21, 28, "underline,fg=#999999"]], "composer": "❯ x"}
+    },
+    "tool": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[37, 2, 3, "inverse"]]},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · Issue 7 · ← for agents", "styles": [[37, 2, 3, "inverse"]]}
+    },
+    "classic": {
+      "start": {"row": 8, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort", "styles": [[6, 2, 3, "inverse"]]},
+      "reply1": {"row": 14, "text": "  ⏸ manual mode on · Issue 1 · ← for agents                                                         ◐ medium · /effort", "styles": [[12, 2, 3, "inverse"]]},
+      "down": {"row": 14, "text": "  ⏸ manual mode on · Issue 1 · ← for agents                                                         ◐ medium · /effort", "styles": [[12, 2, 3, "inverse"]]},
+      "small": {"row": 14, "text": "  ⏸ manual mode on · Issue 1", "styles": [[12, 2, 3, "inverse"]]},
+      "esc": {"row": 14, "text": "  ⏸ manual mode on · Issue 1", "styles": [[12, 2, 3, "inverse"]]},
+      "clear": {"row": 10, "text": "  ⏸ manual mode on · ? for shortcuts", "styles": [[8, 2, 3, "inverse"]]}
+    },
+    "alt": {
+      "start": {"row": 39, "text": "  ⏸ manual mode on · ? for shortcuts · ← for agents", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 9, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 9, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [35, 100, 120, "fg=#999999"], [36, 0, 120, "fg=#888888"], [37, 2, 3, "inverse"], [38, 0, 120, "fg=#888888"], [39, 2, 51, "fg=#999999"]], "composer": "❯"},
+      "reply1": {"row": 39, "text": "  ⏸ manual mode on · Issue 1 · ← for agents", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 9, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 9, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 120, "fg=#ffffff,bg=#373737"], [8, 0, 1, "fg=#ffffff"], [8, 2, 30, "fg=12"], [10, 0, 1, "fg=#999999"], [10, 2, 32, "fg=#999999"], [35, 100, 120, "fg=#999999"], [36, 0, 120, "fg=#888888"], [37, 2, 3, "inverse"], [38, 0, 120, "fg=#888888"], [39, 2, 21, "fg=#999999"], [39, 21, 28, "underline,fg=#999999"], [39, 28, 43, "fg=#999999"]], "composer": "❯"},
+      "next": {"row": 39, "text": "  ⏸ manual mode on · Issue 1 · ← for agents", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 9, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 9, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 120, "fg=#ffffff,bg=#373737"], [8, 0, 1, "fg=#ffffff"], [8, 2, 30, "fg=12"], [10, 0, 1, "fg=#999999"], [10, 2, 32, "fg=#999999"], [35, 100, 120, "fg=#999999"], [36, 0, 120, "fg=#888888"], [37, 2, 3, "inverse"], [38, 0, 120, "fg=#888888"], [39, 2, 21, "fg=#999999"], [39, 21, 28, "underline,fg=#999999"], [39, 28, 43, "fg=#999999"]], "composer": "❯"},
+      "up": {"row": 39, "text": "  ⏸ manual mode on · Issue 1", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 9, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 9, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 120, "fg=#ffffff,bg=#373737"], [8, 0, 1, "fg=#ffffff"], [8, 2, 30, "fg=12"], [10, 0, 1, "fg=#999999"], [10, 2, 32, "fg=#999999"], [36, 0, 3, "fg=#888888"], [36, 4, 15, "dim"], [36, 16, 120, "fg=#888888"], [37, 6, 7, "inverse"], [38, 0, 120, "fg=#888888"], [39, 2, 21, "fg=#999999"], [39, 21, 28, "underline,fg=#999999"]], "composer": "❯ Go 1"},
+      "down": {"row": 39, "text": "  ⏸ manual mode on · Issue 1", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 9, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 9, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 120, "fg=#ffffff,bg=#373737"], [8, 0, 1, "fg=#ffffff"], [8, 2, 30, "fg=12"], [10, 0, 1, "fg=#999999"], [10, 2, 32, "fg=#999999"], [36, 0, 120, "fg=#888888"], [37, 2, 3, "inverse"], [38, 0, 120, "fg=#888888"], [39, 2, 21, "fg=#999999"], [39, 21, 28, "underline,fg=#999999"]], "composer": "❯"},
+      "close": {"row": 39, "text": "  ⏸ manual mode on · Issue 1", "styles": [[1, 0, 2, "fg=#d77757"], [1, 2, 8, "fg=#d77757,bg=#000000"], [1, 11, 22, "bold"], [1, 23, 31, "fg=#999999"], [2, 0, 2, "fg=#d77757"], [2, 2, 7, "fg=#d77757,bg=#000000"], [2, 7, 9, "fg=#d77757"], [2, 11, 39, "fg=#999999"], [3, 0, 9, "fg=#d77757"], [3, 11, 15, "fg=#999999"], [6, 0, 2, "fg=#999999,bg=#373737"], [6, 2, 120, "fg=#ffffff,bg=#373737"], [8, 0, 1, "fg=#ffffff"], [8, 2, 30, "fg=12"], [10, 0, 1, "fg=#999999"], [10, 2, 32, "fg=#999999"], [36, 0, 120, "fg=#888888"], [37, 3, 4, "inverse"], [38, 0, 120, "fg=#888888"], [39, 2, 21, "fg=#999999"], [39, 21, 28, "underline,fg=#999999"]], "composer": "❯ x"}
+    }
+  }
+}

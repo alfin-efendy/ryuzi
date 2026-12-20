@@ -138,6 +138,7 @@ impl Composer {
                 })
             }
             ("memory", _) => Effect::Memory,
+            ("powerup", "") => Effect::Powerup,
             ("theme", "") => Effect::Theme,
             ("help", "") => Effect::Help(menu::help_commands(&self.catalog), self.classic),
             ("usage", "") => Effect::Usage,
@@ -267,6 +268,15 @@ impl Composer {
                     .collect(),
                 selected: *selected,
                 column: self.column,
+            }),
+            List::Emoji {
+                matches, selected, ..
+            } => Some(Menu::Choices {
+                choices: matches
+                    .iter()
+                    .map(|(name, glyph)| format!("{glyph}   :{name}:"))
+                    .collect(),
+                selected: Some(*selected),
             }),
             List::NoMatch => Some(Menu::NoMatch(self.draft.text())),
             List::Mentions {

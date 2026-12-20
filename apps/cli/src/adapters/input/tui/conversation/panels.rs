@@ -68,6 +68,7 @@ impl Conversation {
             Panel::Rewind(picker) => Some(picker.rows(&self.points, width)),
             Panel::Memory(browser) => Some(browser.rows(&self.memory.files, width, height)),
             Panel::Help(panel) => Some(panel.rows(width, height)),
+            Panel::Powerup(panel) => Some(panel.rows(width)),
             Panel::Plugins(panel) => Some(panel.rows(width, height)),
             Panel::Hooks(panel) => Some(panel.rows(width, height)),
             Panel::Mcp(panel) => Some(panel.rows(width, height)),
@@ -118,9 +119,11 @@ impl Conversation {
                     agent.as_deref(),
                 ))
             }
-            Panel::Collect(dialog) => {
-                Some(dialog.rows(width, tools::judged(&self.judgement).plan_path()))
-            }
+            Panel::Collect(dialog) => Some(dialog.rows_in(
+                width,
+                tools::judged(&self.judgement).plan_path(),
+                (!classic).then_some(height / 2),
+            )),
             Panel::Plan(dialog) => {
                 let (rows, layout) = dialog.layout(width, height);
                 *plan = Some(layout);
@@ -160,6 +163,38 @@ impl Conversation {
             Panel::Help(panel) => Some(panel.inverse()),
             _ => None,
         }
+    }
+
+    pub fn powerup_open(&self) -> bool {
+        matches!(self.panel, Some(Panel::Powerup(_)))
+    }
+
+    pub fn show_powerup(&mut self) {
+        let mut models = Vec::new();
+        if let Some(active) = self.chat.active() {
+            let catalog = self
+                .chat
+                .catalogs()
+                .iter()
+                .find(|(id, _)| id == &active.provider);
+            let ids = catalog
+                .into_iter()
+                .flat_map(|(_, catalog)| catalog.models.iter().flatten().chain(&catalog.default));
+            for id in ids.chain([&active.id]) {
+                if !id.is_empty()
+                    && !id.contains('@')
+                    && !id.chars().any(char::is_control)
+                    && self.credential_mask().redact(id) == *id
+                    && !models.contains(id)
+                {
+                    models.push(id.clone());
+                }
+            }
+        }
+        self.panel = Some(Panel::Powerup(super::super::powerup::Panel::new(
+            self.powerup_start,
+            models,
+        )));
     }
 
     pub fn show_help(&mut self, panel: super::super::help::Panel) {
@@ -418,7 +453,7 @@ impl Conversation {
             Panel::Help(panel) => return panel.cursor(),
             Panel::Rewind(picker) => return picker.cursor(),
             Panel::Collect(dialog) => {
-                return dialog.cursor(tools::judged(&self.judgement).plan_path().is_some())
+                return dialog.cursor(width, tools::judged(&self.judgement).plan_path().is_some())
             }
             Panel::Plan(dialog) => return dialog.cursor(width, height),
             Panel::Permission(prompt) => prompt,

@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/32
 type: story
 title: "The footer shows the mode row, the badges and its items"
-status: ready-for-agent
+status: done
 blocked_by: [04]
 covers: [R30]
 areas: [screen/footer]

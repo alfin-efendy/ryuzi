@@ -1,0 +1,1111 @@
+{
+ "case": "powerup-frames-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "2b5015bd-e8c2-5b08-aebf-687183deebbf",
+ "comparator": "reference 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost, fullscreen",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "conditions": [
+  "Extends powerup-120x40.json launch powerup. Scripted loopback Provider, trusted workspace, completed onboarding. Type /powerup then Enter in each launch. Times in ms from capture start, inputs are keys or a wait in ms.",
+  "frames run 1: launch 1 marks modes, launch 2 reopens the same profile and enters each lesson in order (115 samples at 60 ms, 8 for modes), Enter then Down. partial run 1 repeats launch 1 alone for the saved ids.",
+  "cycles run 1: same list from a fresh profile, Down past modes. Enter each demo, sample 95 times at 200 ms without settling, Enter then Down. First box and each change kept. All runs close with Escape then Ctrl+C twice.",
+  "Changes align across lessons on a roughly 3000 ms clock from startup. The phase at Enter varies. Box rows include spaces. No run paths in these rows.",
+  "wrap run 1: on a fresh list Up then Down."
+ ],
+ "coverage": [
+  "D18 omits unavailable /branch and /init advice in l03 and l05, l07 installation advice, l08 worktree advice, l09 cross-device and unavailable /fast advice in l10. Use the current Provider catalogue instead of fixed model names.",
+  "No classic or smaller screen recording. Source only (2.1.337): a lesson already done shows the subtitle done under its title (chunk-s7715qhf.js _7n); the hint column starts three cells after the widest shown title (chunk-3vk0yzws.js It, Ro), so with Ryuzi's shorter names it starts one cell earlier than recorded; a completion keeps only the known lesson ids, each once (chunk-s7715qhf.js yt and kt)."
+ ],
+ "practice": [
+  {
+   "step": "powerup",
+   "input": null,
+   "atMs": 6895,
+   "rows": [
+    "  0/10 done",
+    "  ❯ ◯ Talk to your codebase     @ files, line refs"
+   ]
+  },
+  {
+   "step": "list-interrupt",
+   "input": [
+    "Ctrl+C"
+   ],
+   "atMs": 7181,
+   "rows": [
+    "  0/10 done",
+    "  ❯ ◯ Talk to your codebase     @ files, line refs"
+   ]
+  },
+  {
+   "step": "open",
+   "input": [
+    "Enter"
+   ],
+   "atMs": 7480,
+   "rows": [
+    "  ╭──────────────────────────────────────────────╮",
+    "  │ > what does @src/auth.ts do?          ◐ demo │",
+    "  │ ◐ Reading src/auth.ts…                       │",
+    "  │                                              │",
+    "  ╰──────────────────────────────────────────────╯",
+    "  Enter to mark done · Esc to go back"
+   ]
+  },
+  {
+   "step": "lesson-up",
+   "input": [
+    "Up"
+   ],
+   "atMs": 7765,
+   "rows": [
+    "  ╭──────────────────────────────────────────────╮",
+    "  │ > what does @src/auth.ts do?          ◐ demo │",
+    "  │ ◐ Reading src/auth.ts…                       │",
+    "  │                                              │",
+    "  ╰──────────────────────────────────────────────╯",
+    "  Enter to mark done · Esc to go back"
+   ]
+  },
+  {
+   "step": "lesson-interrupt",
+   "input": [
+    "Ctrl+C"
+   ],
+   "atMs": 8065,
+   "rows": [
+    "  ╭──────────────────────────────────────────────╮",
+    "  │ > what does @src/auth.ts do?          ◐ demo │",
+    "  │ ◐ Reading src/auth.ts…                       │",
+    "  │                                              │",
+    "  ╰──────────────────────────────────────────────╯",
+    "  Enter to mark done · Esc to go back"
+   ]
+  },
+  {
+   "step": "lesson-esc",
+   "input": [
+    "Escape"
+   ],
+   "atMs": 8364,
+   "rows": [
+    "  0/10 done",
+    "  ❯ ◯ Talk to your codebase     @ files, line refs"
+   ]
+  },
+  {
+   "step": "second",
+   "input": [
+    "Down"
+   ],
+   "atMs": 8663,
+   "rows": [
+    "  0/10 done",
+    "  ❯ ◯ Steer with modes          shift+tab, plan, auto"
+   ]
+  },
+  {
+   "step": "try",
+   "input": [
+    "Enter"
+   ],
+   "atMs": 8960,
+   "rows": [
+    "  ╭──────────────────────────────────────────────╮",
+    "  │ Press shift+tab now                 ◆ try it │",
+    "  │                                              │",
+    "  │   default                                    │",
+    "  ╰──────────────────────────────────────────────╯",
+    "  Enter to mark done · Esc to go back"
+   ]
+  },
+  {
+   "step": "waiting",
+   "input": 2000,
+   "atMs": 10969,
+   "rows": [
+    "  ╭──────────────────────────────────────────────╮",
+    "  │ Press shift+tab now                 ◆ try it │",
+    "  │                                              │",
+    "  │   default                                    │",
+    "  ╰──────────────────────────────────────────────╯",
+    "  Enter to mark done · Esc to go back"
+   ]
+  },
+  {
+   "step": "shift-1",
+   "input": [
+    "Shift+Tab"
+   ],
+   "atMs": 11253,
+   "rows": [
+    "  ╭──────────────────────────────────────────────╮",
+    "  │ Press shift+tab now                 ◆ try it │",
+    "  │                                              │",
+    "  │ ⏵⏵ accept edits on                           │",
+    "  ╰──────────────────────────────────────────────╯",
+    "  Enter to mark done · Esc to go back"
+   ]
+  },
+  {
+   "step": "shift-2",
+   "input": [
+    "Shift+Tab"
+   ],
+   "atMs": 11551,
+   "rows": [
+    "  ╭──────────────────────────────────────────────╮",
+    "  │ Press shift+tab now                 ◆ try it │",
+    "  │                                              │",
+    "  │ ⏸ plan mode on                               │",
+    "  ╰──────────────────────────────────────────────╯",
+    "  Enter to mark done · Esc to go back"
+   ]
+  },
+  {
+   "step": "shift-3",
+   "input": [
+    "Shift+Tab"
+   ],
+   "atMs": 11850,
+   "rows": [
+    "  ╭──────────────────────────────────────────────╮",
+    "  │ Press shift+tab now                 ◆ try it │",
+    "  │                                              │",
+    "  │ ⏵⏵ auto mode on                              │",
+    "  ╰──────────────────────────────────────────────╯",
+    "  Enter to mark done · Esc to go back"
+   ]
+  },
+  {
+   "step": "shift-4",
+   "input": [
+    "Shift+Tab"
+   ],
+   "atMs": 12148,
+   "rows": [
+    "  ╭──────────────────────────────────────────────╮",
+    "  │ Press shift+tab now                 ◆ try it │",
+    "  │                                              │",
+    "  │   default                                    │",
+    "  ╰──────────────────────────────────────────────╯",
+    "  Enter to mark done · Esc to go back"
+   ]
+  },
+  {
+   "step": "shift-5",
+   "input": [
+    "Shift+Tab"
+   ],
+   "atMs": 12433,
+   "rows": [
+    "  ╭──────────────────────────────────────────────╮",
+    "  │ Press shift+tab now                 ◆ try it │",
+    "  │                                              │",
+    "  │ ⏵⏵ accept edits on                           │",
+    "  ╰──────────────────────────────────────────────╯",
+    "  Enter to mark done · Esc to go back"
+   ]
+  },
+  {
+   "step": "rest",
+   "input": 1800,
+   "atMs": 14236,
+   "rows": [
+    "  ╭──────────────────────────────────────────────╮",
+    "  │ Press shift+tab now                 ◆ try it │",
+    "  │                                              │",
+    "  │ ⏵⏵ accept edits on                           │",
+    "  ╰──────────────────────────────────────────────╯",
+    "  Enter to mark done · Esc to go back"
+   ]
+  },
+  {
+   "step": "done",
+   "input": [
+    "Enter"
+   ],
+   "atMs": 14521,
+   "rows": [
+    "  1/10 done",
+    "  ❯ ✔ Steer with modes          shift+tab, plan, auto"
+   ]
+  },
+  {
+   "step": "close",
+   "input": [
+    "Escape"
+   ],
+   "atMs": 14855,
+   "rows": [
+    "❯ /powerup",
+    "  ⎿  Power-ups closed"
+   ]
+  }
+ ],
+ "partialPowerupsUnlocked": [
+  "modes"
+ ],
+ "reopen": {
+  "step": "powerup",
+  "input": null,
+  "atMs": 6203,
+  "rows": [
+   "  1/10 done",
+   "  ❯ ◯ Talk to your codebase     @ files, line refs"
+  ]
+ },
+ "powerupsUnlocked": [
+  "modes",
+  "at-mentions",
+  "undo",
+  "background",
+  "memory",
+  "mcp",
+  "automate",
+  "subagents",
+  "cross-device",
+  "model-dial"
+ ],
+ "demos": [
+  {
+   "lesson": "l01",
+   "input": "Enter",
+   "enterMs": 7483,
+   "frames": [
+    {
+     "step": "l01-enter",
+     "atMs": 7483,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > what does @src/auth.ts do?          ◐ demo │",
+      "  │ ◐ Reading src/auth.ts…                       │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l01-10",
+     "atMs": 9730,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > what does @src/auth.ts do?          ◐ demo │",
+      "  │ Exports validateToken() which                │",
+      "  │ checks JWT expiry and signature.             │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l01-25",
+     "atMs": 12805,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > what does @                         ◐ demo │",
+      "  │ type a file name…                            │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l01-39",
+     "atMs": 15659,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > what does @src/auth.ts              ◐ demo │",
+      "  │   ❯ src/auth.ts                              │",
+      "  │    src/auth.test.ts                          │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l01-54",
+     "atMs": 18726,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > what does @src/auth.ts do?          ◐ demo │",
+      "  │ ◐ Reading src/auth.ts…                       │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l01-69",
+     "atMs": 21810,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > what does @src/auth.ts do?          ◐ demo │",
+      "  │ Exports validateToken() which                │",
+      "  │ checks JWT expiry and signature.             │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l01-83",
+     "atMs": 24749,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > what does @                         ◐ demo │",
+      "  │ type a file name…                            │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    }
+   ],
+   "lastSampleMs": 26996
+  },
+  {
+   "lesson": "l03",
+   "input": "Enter",
+   "enterMs": 27926,
+   "frames": [
+    {
+     "step": "l03-enter",
+     "atMs": 27926,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ✓ Updated regex in parser.ts          ◐ demo │",
+      "  │ 8 tests failing                              │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l03-13",
+     "atMs": 30818,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ press Esc Esc                         ◐ demo │",
+      "  │ Rewind to:                                   │",
+      "  │   ❯ before parser.ts edit                    │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l03-27",
+     "atMs": 33703,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ✓ parser.ts restored                  ◐ demo │",
+      "  │ > try a simpler approach                     │",
+      "  │ ◐ thinking…                                  │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l03-42",
+     "atMs": 36800,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ✓ Updated regex in parser.ts          ◐ demo │",
+      "  │ 8 tests failing                              │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l03-57",
+     "atMs": 39881,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ press Esc Esc                         ◐ demo │",
+      "  │ Rewind to:                                   │",
+      "  │   ❯ before parser.ts edit                    │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l03-71",
+     "atMs": 42733,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ✓ parser.ts restored                  ◐ demo │",
+      "  │ > try a simpler approach                     │",
+      "  │ ◐ thinking…                                  │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l03-86",
+     "atMs": 45808,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ✓ Updated regex in parser.ts          ◐ demo │",
+      "  │ 8 tests failing                              │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    }
+   ],
+   "lastSampleMs": 47439
+  },
+  {
+   "lesson": "l04",
+   "input": "Enter",
+   "enterMs": 48113,
+   "frames": [
+    {
+     "step": "l04-enter",
+     "atMs": 48113,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > now fix the lint in app.ts          ◐ demo │",
+      "  │ ✓ Removed unused import                      │",
+      "  │ ✓ bun test · 284 pass                        │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l04-2",
+     "atMs": 48725,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > run the test suite &                ◐ demo │",
+      "  │ task started in background                   │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l04-17",
+     "atMs": 51850,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > now fix the lint in app.ts          ◐ demo │",
+      "  │ ◐ Editing app.ts…                            │",
+      "  │ ◐ bun test · 12s                             │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l04-31",
+     "atMs": 54834,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > now fix the lint in app.ts          ◐ demo │",
+      "  │ ✓ Removed unused import                      │",
+      "  │ ◐ bun test · 28s                             │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l04-46",
+     "atMs": 57925,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > now fix the lint in app.ts          ◐ demo │",
+      "  │ ✓ Removed unused import                      │",
+      "  │ ✓ bun test · 284 pass                        │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l04-60",
+     "atMs": 60821,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > run the test suite &                ◐ demo │",
+      "  │ task started in background                   │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l04-75",
+     "atMs": 63894,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > now fix the lint in app.ts          ◐ demo │",
+      "  │ ◐ Editing app.ts…                            │",
+      "  │ ◐ bun test · 12s                             │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l04-89",
+     "atMs": 66768,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > now fix the lint in app.ts          ◐ demo │",
+      "  │ ✓ Removed unused import                      │",
+      "  │ ◐ bun test · 28s                             │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    }
+   ],
+   "lastSampleMs": 67791
+  },
+  {
+   "lesson": "l05",
+   "input": "Enter",
+   "enterMs": 68420,
+   "frames": [
+    {
+     "step": "l05-enter",
+     "atMs": 68420,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > add tests for the cache             ◐ demo │",
+      "  │ ◐ reading CLAUDE.md…                         │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l05-6",
+     "atMs": 69850,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > add tests for the cache             ◐ demo │",
+      "  │ Writing cache.test.ts,                       │",
+      "  │ running bun test to verify.                  │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l05-21",
+     "atMs": 72935,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ─ CLAUDE.md ─                         ◐ demo │",
+      "  │ Run tests with: bun test                     │",
+      "  │ Never edit src/legacy/                       │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l05-36",
+     "atMs": 75996,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > add tests for the cache             ◐ demo │",
+      "  │ ◐ reading CLAUDE.md…                         │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l05-50",
+     "atMs": 78856,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > add tests for the cache             ◐ demo │",
+      "  │ Writing cache.test.ts,                       │",
+      "  │ running bun test to verify.                  │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l05-65",
+     "atMs": 81926,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ─ CLAUDE.md ─                         ◐ demo │",
+      "  │ Run tests with: bun test                     │",
+      "  │ Never edit src/legacy/                       │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l05-80",
+     "atMs": 85003,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > add tests for the cache             ◐ demo │",
+      "  │ ◐ reading CLAUDE.md…                         │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l05-94",
+     "atMs": 87868,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > add tests for the cache             ◐ demo │",
+      "  │ Writing cache.test.ts,                       │",
+      "  │ running bun test to verify.                  │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    }
+   ],
+   "lastSampleMs": 87868
+  },
+  {
+   "lesson": "l06",
+   "input": "Enter",
+   "enterMs": 88499,
+   "frames": [
+    {
+     "step": "l06-enter",
+     "atMs": 88499,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ Boris posted about the merge          ◐ demo │",
+      "  │ freeze. Also 3 PRs await                     │",
+      "  │ your review on github.                       │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l06-11",
+     "atMs": 90953,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > /mcp                                ◐ demo │",
+      "  │ Connected servers:                           │",
+      "  │   ✓ slack    ✓ github                        │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l06-26",
+     "atMs": 94033,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > anything urgent in #eng?            ◐ demo │",
+      "  │ ◐ slack · reading channel…                   │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l06-40",
+     "atMs": 96906,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ Boris posted about the merge          ◐ demo │",
+      "  │ freeze. Also 3 PRs await                     │",
+      "  │ your review on github.                       │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l06-55",
+     "atMs": 99973,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > /mcp                                ◐ demo │",
+      "  │ Connected servers:                           │",
+      "  │   ✓ slack    ✓ github                        │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l06-70",
+     "atMs": 103045,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > anything urgent in #eng?            ◐ demo │",
+      "  │ ◐ slack · reading channel…                   │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l06-84",
+     "atMs": 105915,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ Boris posted about the merge          ◐ demo │",
+      "  │ freeze. Also 3 PRs await                     │",
+      "  │ your review on github.                       │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    }
+   ],
+   "lastSampleMs": 107969
+  },
+  {
+   "lesson": "l07",
+   "input": "Enter",
+   "enterMs": 108641,
+   "frames": [
+    {
+     "step": "l07-enter",
+     "atMs": 108641,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ✓ deployed                            ◐ demo │",
+      "  │ staging.app.com                              │",
+      "  │ PostToolUse hook ran prettier                │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l07-1",
+     "atMs": 109051,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > /deploy staging                     ◐ demo │",
+      "  │ ◐ skill: deploy                              │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l07-15",
+     "atMs": 111918,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ✓ built                               ◐ demo │",
+      "  │ ✓ tests pass                                 │",
+      "  │ ◐ pushing to staging…                        │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l07-30",
+     "atMs": 114997,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ✓ deployed                            ◐ demo │",
+      "  │ staging.app.com                              │",
+      "  │ PostToolUse hook ran prettier                │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l07-45",
+     "atMs": 118078,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > /deploy staging                     ◐ demo │",
+      "  │ ◐ skill: deploy                              │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l07-59",
+     "atMs": 120950,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ✓ built                               ◐ demo │",
+      "  │ ✓ tests pass                                 │",
+      "  │ ◐ pushing to staging…                        │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l07-74",
+     "atMs": 124026,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ✓ deployed                            ◐ demo │",
+      "  │ staging.app.com                              │",
+      "  │ PostToolUse hook ran prettier                │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l07-89",
+     "atMs": 127103,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > /deploy staging                     ◐ demo │",
+      "  │ ◐ skill: deploy                              │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    }
+   ],
+   "lastSampleMs": 128130
+  },
+  {
+   "lesson": "l08",
+   "input": "Enter",
+   "enterMs": 128823,
+   "frames": [
+    {
+     "step": "l08-enter",
+     "atMs": 128823,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ✓ agent-1 · found reject              ◐ demo │",
+      "  │ ◐ agent-2 · scanning utils                   │",
+      "  │ ✓ agent-3 · no issues                        │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l08-5",
+     "atMs": 130064,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ Found 2 issues:                       ◐ demo │",
+      "  │   api/fetch.ts:42 unhandled                  │",
+      "  │   utils/retry.ts:18 swallowed                │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l08-20",
+     "atMs": 133146,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > find any error handling bugs        ◐ demo │",
+      "  │ ◐ Running 3 subagents…                       │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l08-34",
+     "atMs": 136014,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ◐ agent-1 · scanning api              ◐ demo │",
+      "  │ ◐ agent-2 · scanning utils                   │",
+      "  │ ◐ agent-3 · scanning cli                     │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l08-49",
+     "atMs": 139107,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ✓ agent-1 · found reject              ◐ demo │",
+      "  │ ◐ agent-2 · scanning utils                   │",
+      "  │ ✓ agent-3 · no issues                        │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l08-63",
+     "atMs": 141973,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ Found 2 issues:                       ◐ demo │",
+      "  │   api/fetch.ts:42 unhandled                  │",
+      "  │   utils/retry.ts:18 swallowed                │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l08-78",
+     "atMs": 145045,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > find any error handling bugs        ◐ demo │",
+      "  │ ◐ Running 3 subagents…                       │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l08-93",
+     "atMs": 148116,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ◐ agent-1 · scanning api              ◐ demo │",
+      "  │ ◐ agent-2 · scanning utils                   │",
+      "  │ ◐ agent-3 · scanning cli                     │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    }
+   ],
+   "lastSampleMs": 148322
+  },
+  {
+   "lesson": "l09",
+   "input": "Enter",
+   "enterMs": 148984,
+   "frames": [
+    {
+     "step": "l09-enter",
+     "atMs": 148984,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ✓ connected                           ◐ demo │",
+      "  │ see this session at                          │",
+      "  │ claude.ai/code/abc123                        │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l09-9",
+     "atMs": 151061,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ─ on your phone ─                     ◐ demo │",
+      "  │ abc123 · running tests                       │",
+      "  │ ◐ 142 of 284                                 │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l09-24",
+     "atMs": 154131,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ─ on your phone ─                     ◐ demo │",
+      "  │ abc123 · ✓ all pass                          │",
+      "  │ > ship it                                    │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l09-38",
+     "atMs": 157011,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > /remote-control                     ◐ demo │",
+      "  │ ◐ connecting…                                │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l09-53",
+     "atMs": 160084,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ✓ connected                           ◐ demo │",
+      "  │ see this session at                          │",
+      "  │ claude.ai/code/abc123                        │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l09-68",
+     "atMs": 163183,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ─ on your phone ─                     ◐ demo │",
+      "  │ abc123 · running tests                       │",
+      "  │ ◐ 142 of 284                                 │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l09-82",
+     "atMs": 166050,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ ─ on your phone ─                     ◐ demo │",
+      "  │ abc123 · ✓ all pass                          │",
+      "  │ > ship it                                    │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    }
+   ],
+   "lastSampleMs": 168567
+  },
+  {
+   "lesson": "l10",
+   "input": "Enter",
+   "enterMs": 169233,
+   "frames": [
+    {
+     "step": "l10-enter",
+     "atMs": 169233,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ Three hypotheses, ranked:             ◐ demo │",
+      "  │  1. N+1 query in loader                      │",
+      "  │  2. missing index on users                   │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l10-13",
+     "atMs": 172125,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > /effort high                        ◐ demo │",
+      "  │ effort set to high                           │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l10-28",
+     "atMs": 175196,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > why is the list page slow?          ◐ demo │",
+      "  │ ◐ thinking deeply…                           │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l10-42",
+     "atMs": 178113,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ Three hypotheses, ranked:             ◐ demo │",
+      "  │  1. N+1 query in loader                      │",
+      "  │  2. missing index on users                   │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l10-57",
+     "atMs": 181191,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > /effort high                        ◐ demo │",
+      "  │ effort set to high                           │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l10-72",
+     "atMs": 184256,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ > why is the list page slow?          ◐ demo │",
+      "  │ ◐ thinking deeply…                           │",
+      "  │                                              │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    },
+    {
+     "step": "l10-86",
+     "atMs": 187144,
+     "rows": [
+      "  ╭──────────────────────────────────────────────╮",
+      "  │ Three hypotheses, ranked:             ◐ demo │",
+      "  │  1. N+1 query in loader                      │",
+      "  │  2. missing index on users                   │",
+      "  ╰──────────────────────────────────────────────╯"
+     ]
+    }
+   ],
+   "lastSampleMs": 188781
+  }
+ ],
+ "wrap": [
+  {
+   "step": "up-first",
+   "input": [
+    "Up"
+   ],
+   "atMs": 7025,
+   "rows": [
+    "  0/10 done",
+    "  ❯ ◯ Dial the model            /model, /effort"
+   ]
+  },
+  {
+   "step": "down-again",
+   "input": [
+    "Down"
+   ],
+   "atMs": 7324,
+   "rows": [
+    "  0/10 done",
+    "  ❯ ◯ Talk to your codebase     @ files, line refs"
+   ]
+  }
+ ]
+}

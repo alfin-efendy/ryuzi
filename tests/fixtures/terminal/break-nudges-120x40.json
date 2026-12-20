@@ -1,0 +1,185 @@
+{
+ "case": "break-nudges-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "35c8e3a1-2b7f-4d90-a5e4-1f02358b9c27",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "comparator": "the reference build 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "stdinUtf8": null,
+ "conditions": [
+  "each case has its own fresh profile, home, app data, temporary directory and workspace under one probe root on another drive than the account's home; the workspace is trusted and onboarding is done",
+  "environment built from scratch: system variables, a minimal PATH, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater disabled, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1; a dummy API key and ANTHROPIC_BASE_URL at a loopback mock that answers each prompt 'Say <tag>.' with the text REPLY-<TAG>",
+  "messageIdleNotifThresholdMs 600000 in the global state file and preferredNotifChannel ghostty keep the idle notification out of the launches"
+ ],
+ "normalizations": [
+  "{clock+Nmin} is the run's local clock N minutes after the case was built, as HH:MM; the case was built a few seconds before its first launch.",
+  "otherRows lists, once each, every row of every snapshot (one after each reply and one after each idle gap) that is not the header, a prompt, a reply, a completion row, the composer, its footer and effort rows, or the exit rows. composerToLastSnapshotMs is an observed value."
+ ],
+ "summary": [
+  "No nudge was drawn in any launch: otherRows is empty everywhere, and neither the message 'Time to stretch.' nor any quiet-hours text was written to the screen's raw output or to the Session file.",
+  "breakReminder's members are enabled (boolean), intervalMinutes, breakThresholdMinutes (numbers) and message (string); quietHours' are enabled (boolean), start and end (strings): the settings error dialog listed exactly these for values of the wrong type.",
+  "/wellbeing, the command that would set them, is not offered: typing it shows 'No commands match \"/wellbeing\"'.",
+  "No active-time file was written to the profile in any launch."
+ ],
+ "coverage": "Recorded by the f02-35 case files f02_35_explore4.py (x-break-interval, x-break-idle, x-quiet-inside, x-quiet-outside), f02_35_explore6.py (x-break-long2), f02_35_explore3.py (the members) and f02_35_explore5.py (/wellbeing), one run each. A first long run (x-break-long: 20 Turns over about 10 minutes, quiet window opening 4 minutes in) was cut by the runner's time limit before its exit and is not kept; none of its 121 steps showed a nudge. A run longer than 8 minutes and the default interval of 30 minutes were not recorded. In build 2.1.337 the two settings draw nothing: neither breakReminder nor quietHours drew a nudge or any other row in a recorded launch, so Ryuzi draws none either (the orchestrator's ruling for ticket 35, under the owner's rulings of 2026-12-14 and 2026-12-17).",
+ "cases": [
+  {
+   "name": "breakReminder, interval 1 minute",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "ghostty",
+    "breakReminder": {
+     "enabled": true,
+     "intervalMinutes": 1,
+     "message": "Time to stretch."
+    }
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 600000
+   },
+   "steps": "8 Turns, each prompt typed, its reply waited for, then 18 s idle",
+   "launches": [
+    {
+     "turns": 8,
+     "composerToLastSnapshotMs": 165639,
+     "otherRows": [],
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "breakReminder, threshold crossed by an idle gap",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "ghostty",
+    "breakReminder": {
+     "enabled": true,
+     "intervalMinutes": 1,
+     "message": "Time to stretch.",
+     "breakThresholdMinutes": 1
+    }
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 600000
+   },
+   "steps": "2 Turns 15 s apart, 70 s idle, then 6 Turns 15 s apart",
+   "launches": [
+    {
+     "turns": 8,
+     "composerToLastSnapshotMs": 212589,
+     "otherRows": [],
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "breakReminder and a quiet-hours window opening during the launch",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "ghostty",
+    "breakReminder": {
+     "enabled": true,
+     "intervalMinutes": 1,
+     "message": "Time to stretch.",
+     "breakThresholdMinutes": 1
+    },
+    "quietHours": {
+     "enabled": true,
+     "start": "{clock+3min}",
+     "end": "{clock+30min}"
+    }
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 600000
+   },
+   "steps": "16 Turns, each followed by 28 s idle (about 8 minutes)",
+   "launches": [
+    {
+     "turns": 16,
+     "composerToLastSnapshotMs": 486697,
+     "otherRows": [],
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "quietHours, a window that holds the clock",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "ghostty",
+    "quietHours": {
+     "enabled": true,
+     "start": "{clock-60min}",
+     "end": "{clock+60min}"
+    }
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 600000
+   },
+   "steps": "launch 1: 2 Turns 5 s apart; launch 2 in the same profile: 1 Turn",
+   "launches": [
+    {
+     "turns": 2,
+     "composerToLastSnapshotMs": 18305,
+     "otherRows": [],
+     "exitCode": 0
+    },
+    {
+     "turns": 1,
+     "composerToLastSnapshotMs": 11235,
+     "otherRows": [],
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "quietHours, a window that does not hold the clock",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "ghostty",
+    "quietHours": {
+     "enabled": true,
+     "start": "{clock+60min}",
+     "end": "{clock+120min}"
+    }
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 600000
+   },
+   "steps": "2 Turns 5 s apart",
+   "launches": [
+    {
+     "turns": 2,
+     "composerToLastSnapshotMs": 18233,
+     "otherRows": [],
+     "exitCode": 0
+    }
+   ]
+  }
+ ]
+}

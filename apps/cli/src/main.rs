@@ -75,6 +75,7 @@ fn main() -> ExitCode {
             plugin_dirs,
             mcp_config,
             strict_mcp_config,
+            spinner_settings,
             prefill,
         }) => match open_workspace() {
             // Reopening a Session requires an onboarded profile, as before first-run setup.
@@ -88,6 +89,9 @@ fn main() -> ExitCode {
                 cli::unsupported()
             }
             Some(opening) => {
+                if let Some(value) = &spinner_settings {
+                    settings::set_flag_settings(value);
+                }
                 let system = match system_options(&system, Entrypoint::Shell) {
                     Ok(system) => system,
                     Err(message) => {
@@ -140,7 +144,7 @@ fn main() -> ExitCode {
                 // shows a configured model before any login. Saved credentials are read at
                 // launch; the environment's Anthropic key only once the user approves it.
                 let effort = adapters::output::catalog::Effort::user();
-                let mut anthropic = Anthropic::new(|name| env::var(name).ok());
+                let mut anthropic = Anthropic::for_session(|name| env::var(name).ok(), workspace);
                 anthropic.effort = effort.clone();
                 let anthropic = Arc::new(anthropic);
                 let mut openai = OpenAi::new(|name| env::var(name).ok());
@@ -254,7 +258,7 @@ fn main() -> ExitCode {
                     .map(|workspace| settings::model_settings(&workspace))
                     .unwrap_or_default(),
             };
-            let mut anthropic = Anthropic::new(var);
+            let mut anthropic = Anthropic::for_session(var, &workspace);
             let effort = adapters::output::catalog::Effort::user();
             anthropic.effort = effort.clone();
             anthropic.betas = options.limits.betas.clone();

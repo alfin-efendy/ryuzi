@@ -139,6 +139,19 @@ fn observe_at(
         row.insert("at".into(), json!(at));
         row.insert("codex".into(), Value::Bool(codex));
         for (k, window) in [("session", session), ("weekly", weekly)] {
+            // A successful Claude reply with a full window used extra usage.
+            // Keep its reset separately so the Combo still sees an available
+            // account. A missing window says nothing about that limit.
+            if provider == "anthropic" {
+                if let Some(level) = &window {
+                    let field = format!("{k}_overage_until");
+                    if answered && full(level) {
+                        row.insert(field, level["reset"].clone());
+                    } else {
+                        row.remove(&field);
+                    }
+                }
+            }
             // Once the account answered, a window that claims the limit, carried or saved, is
             // not current: an answer at the limit is served from extra usage.
             if answered && window.as_ref().or(row.get(k)).is_some_and(full) {
@@ -159,6 +172,20 @@ fn observe_at(
         // Headers report individual windows, not an account-wide refusal.
         row.remove("exhausted");
     });
+}
+
+/// Missing observations and expired resets do not establish overage.
+pub(super) fn claude_overage(key: &Credential) -> bool {
+    let Some(file) = scope("anthropic", key) else {
+        return false;
+    };
+    let Some(row) = profile::data_dir().and_then(|root| usage::load(&root.join(file))) else {
+        return false;
+    };
+    row["stale"] != true
+        && ["session_overage_until", "weekly_overage_until"]
+            .iter()
+            .any(|field| row[*field].as_u64().is_some_and(|reset| reset > now()))
 }
 
 pub fn snapshot(provider: &str, key: &Credential) -> Option<QuotaSnapshot> {

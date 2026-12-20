@@ -1,5 +1,6 @@
 use super::*;
 use crate::adapters::output::plan::render_account_usage;
+use serde_json::{json, Value};
 
 /// The local /cost snapshot stays open while the Turn continues (q-slash).
 /// Only count completed replies. The shell has no price for an unpriced Model.
@@ -8,6 +9,9 @@ pub(super) struct SessionUsage {
     pub(super) cached: Option<(ModelRef, Instant)>,
     pub(super) dismissed_until: Option<Instant>,
     api: Duration,
+    pub(super) prompt_id: Option<String>,
+    replies: usize,
+    last: Option<turn::ContextUsage>,
     pub(super) models: std::collections::BTreeMap<String, turn::Usage>,
     pub(super) added: usize,
     pub(super) removed: usize,
@@ -20,6 +24,9 @@ impl SessionUsage {
             cached: None,
             dismissed_until: None,
             api: Duration::ZERO,
+            prompt_id: None,
+            replies: 0,
+            last: None,
             models: Default::default(),
             added: 0,
             removed: 0,
@@ -28,6 +35,8 @@ impl SessionUsage {
 
     pub(super) fn add(&mut self, reply: ReplyUsage) {
         self.api += reply.elapsed;
+        self.replies += 1;
+        self.last = Some(reply.tokens.context());
         let total = self.models.entry(reply.model).or_default();
         *total = std::mem::take(total) + reply.tokens;
     }
@@ -66,6 +75,115 @@ impl SessionUsage {
         }
         rows
     }
+}
+
+impl Conversation {
+    pub(in crate::adapters::input::tui) fn status_changes(
+        &self,
+    ) -> (usize, Option<&str>, Option<String>) {
+        let effort = self
+            .chat
+            .active()
+            .and_then(|model| self.effort.level(&model.provider, &model.id).ok().flatten());
+        (self.usage.replies, self.chat.model_id(), effort)
+    }
+
+    /// Read the same cached windows as /usage, only for the account serving this Model.
+    pub(in crate::adapters::input::tui) fn status_account(&self) -> Option<AccountUsage> {
+        let model = self.chat.active().filter(|_| !self.chat.is_combo())?;
+        let (key, _) = self.chat.credential(&model.provider).ok()??;
+        if !key.is_plan() {
+            return None;
+        }
+        plan::cached(AccountUsage::new(&model.provider, "", true), &key)
+    }
+
+    /// The local part of gBo. A permission change schedules another run, but unlike
+    /// a tool hook the status command does not receive permission_mode.
+    pub(in crate::adapters::input::tui) fn status_input(&self) -> Value {
+        let u = &self.usage;
+        let (_, model, effort) = self.status_changes();
+        let total = u
+            .models
+            .values()
+            .cloned()
+            .fold(turn::Usage::default(), |a, b| a + b);
+        let window = self.chat.context_window();
+        let tokens = u.last.and_then(|last| last.tokens());
+        let mut input = json!({
+            "cost":{
+                "total_cost_usd": self.turns.total().to_string().parse::<serde_json::Number>().ok(),
+                "total_duration_ms": u.opened.elapsed().as_millis(),
+                "total_api_duration_ms": u.api.as_millis(),
+                "total_lines_added": u.added, "total_lines_removed": u.removed
+            },
+            "context_window":context_window(u.last, window),
+            "exceeds_200k_tokens":tokens.is_some_and(|n|n>200_000),
+            "thinking":{"enabled":!matches!(effort.as_deref(),Some("none"))},
+            "fast_mode":false,
+            "output_style":{"name":"default"}
+        });
+        if let Some(id) = model {
+            input["model"] = json!({"id":id,"display_name":id});
+        }
+        if let Some(level) = effort {
+            input["effort"] = json!({"level":level});
+        }
+        if let Some(id) = &u.prompt_id {
+            input["prompt_id"] = json!(id);
+        }
+        if let Some(name) = &self.session_name {
+            input["session_name"] = json!(name);
+        }
+        if let Some(last) = u.last {
+            let read = total.cache_read_input_tokens;
+            let written = total.cache_creation_input_tokens;
+            let observed = read > 0 || written > 0;
+            let mut cache = json!({
+                "requests":u.replies, "caching_observed":observed,
+                "cache_write_tokens":written,
+                "recache_tokens_if_cold":last.input_tokens + last.cache_creation_input_tokens + last.cache_read_input_tokens
+            });
+            // wBo with no cache activity. The Provider gives token counts, not
+            // expiry or miss attribution for an active cache.
+            if !observed {
+                cache = json!({
+                    "warm":false, "caching_observed":false, "ttl":"5m", "expires_at":null,
+                    "requests":u.replies, "misses":0, "expected_rebuilds":0, "hit_ratio":0,
+                    "cache_write_tokens":0, "miss_recache_tokens":0, "last_miss_at":null,
+                    "last_miss_cause":null, "miss_causes":{}, "recache_tokens_if_cold":last.input_tokens
+                });
+            }
+            input["prompt_cache"] = cache;
+        }
+        input
+    }
+}
+
+/// eti: the last reply's context, its input counted with both cache counts, and Mws's share
+/// of the window.
+pub(super) fn context_window(last: Option<turn::ContextUsage>, size: Option<u64>) -> Value {
+    let input = last.map(|last| {
+        last.input_tokens + last.cache_creation_input_tokens + last.cache_read_input_tokens
+    });
+    let used = input
+        .zip(size.filter(|n| *n != 0))
+        .map(|(tokens, size)| ((tokens as f64 * 100. / size as f64).round() as u64).min(100));
+    let mut window = json!({
+        "total_input_tokens": input.unwrap_or_default(),
+        "total_output_tokens": last.map_or(0, |last| last.output_tokens),
+        "current_usage": last.map(|last| json!({
+            "input_tokens": last.input_tokens, "output_tokens": last.output_tokens,
+            "cache_creation_input_tokens": last.cache_creation_input_tokens,
+            "cache_read_input_tokens": last.cache_read_input_tokens
+        })),
+        "used_percentage": used,
+        "remaining_percentage": used.map(|p| 100 - p)
+    });
+    if let Some(size) = size {
+        window["context_window_size"] = json!(size);
+    }
+    window
 }
 
 pub(super) fn read_plan(

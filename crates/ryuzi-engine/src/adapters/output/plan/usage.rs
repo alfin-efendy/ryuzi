@@ -273,6 +273,28 @@ impl AccountUsage {
         self
     }
 
+    /// Status-line windows use percentages to one decimal and Unix seconds (gBo).
+    pub(in crate::adapters::output) fn status_limits(&self) -> Option<Value> {
+        if !self.active || matches!(self.state, ReadState::Failed) {
+            return None;
+        }
+        let mut limits = json!({});
+        for window in &self.windows {
+            let key = match window.slot {
+                Slot::Session => "five_hour",
+                Slot::Weekly => "seven_day",
+                Slot::Detail | Slot::Group => continue,
+            };
+            if let Some(reset) = window.reset.filter(|t| *t > now()) {
+                limits[key] = json!({
+                    "used_percentage": (window.used * 10.).round() / 10.,
+                    "resets_at": reset,
+                });
+            }
+        }
+        (limits != json!({})).then_some(limits)
+    }
+
     pub fn json(&self) -> Value {
         let names = match self.provider.as_str() {
             "openai" => ["Codex primary", "Codex secondary"],
