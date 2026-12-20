@@ -241,7 +241,7 @@ impl Conversation {
         if !accepted {
             return format!("{saved} Account unchanged.");
         }
-        if let Some(models) = go_models {
+        if let Some(models) = &go_models {
             if !self
                 .sign_in_store()
                 .named(provider, label)
@@ -249,7 +249,7 @@ impl Conversation {
             {
                 return "Saved accounts changed. Choose an account again.".into();
             }
-            self.effort.refresh_go_for(&key, models);
+            self.effort.refresh_go_for(&key, models.clone());
         }
         if let Err(error) = self.chat.select_account(provider, label, key.clone()) {
             let mut reason = match error {
@@ -285,6 +285,10 @@ impl Conversation {
             self.effort.clear();
         }
         self.settle();
+        if let Some(models) = go_models {
+            let listing = crate::adapters::output::catalog::cache::Listing::go(key, models);
+            self.remember_listing(provider.to_owned(), listing);
+        }
         self.open_models(Some(provider));
         format!("{saved} Using it for this Session.")
     }

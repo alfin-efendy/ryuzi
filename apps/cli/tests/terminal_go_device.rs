@@ -322,9 +322,14 @@ fn go_logout_bare_and_panel_remove_the_session_grant_without_fallback() {
         let workspace = workspace(&probe, true);
         let store = two_accounts(&probe);
         let work = store.named(GO, "work").unwrap();
+        // /model also discovers the other connected catalogs before logout.
+        let mock = MockProvider::start(&probe.dir("mock"), "unused");
+        let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let extra = [
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("HTTPS_PROXY", proxy.base_url()),
             (
                 "RYUZI_TEST_GO_PORT",
                 listener.local_addr().unwrap().port().to_string(),
@@ -382,12 +387,23 @@ fn go_logout_bare_and_panel_remove_the_session_grant_without_fallback() {
             let task =
                 scope.spawn(|| probe.launch_with(&[], &workspace, (120, 40), &steps, &extra));
             let paths = console(&listener, &task);
-            assert_eq!(paths, ["/console/api/v2/config", "/inference/go/v1/models"]);
+            assert_eq!(
+                paths,
+                [
+                    "/zen/go/v1/usage",
+                    "/console/api/v2/config",
+                    "/inference/go/v1/models"
+                ]
+            );
             task.join().unwrap()
         });
         assert_eq!(capture.exit_code(), 0);
         assert_eq!(store.accounts(GO).unwrap().len(), 1);
         assert_eq!(store.named(GO, "work").unwrap(), work);
+        proxy.assert_opencode_tunnels(1);
+        let requests = mock.finish();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0]["path"].str(), "/v1/models");
         probe.assert_no_provider_request();
     }
 }

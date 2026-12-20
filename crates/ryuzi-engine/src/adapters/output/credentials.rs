@@ -303,6 +303,12 @@ impl<P: Protect> Protected<P> {
         Protected { file, protector }
     }
 
+    pub fn catalog_cache(&self) -> Option<super::catalog::cache::Cache> {
+        Some(super::catalog::cache::Cache::new(
+            self.file.as_ref()?.parent()?,
+        ))
+    }
+
     /// What a failure with the file at `path` reads as, naming the file.
     fn failed(path: &Path, why: impl fmt::Display) -> StoreError {
         StoreError(format!("{}: {why}", path.display()))
@@ -862,24 +868,38 @@ impl<P: Protect> Protected<P> {
             .file
             .as_ref()
             .ok_or_else(|| StoreError("no profile folder to save it in".into()))?;
-        if matches!(change, Change::Remove) && !path.exists() {
-            return Ok(false);
-        }
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|e| Self::failed(path, e))?;
-        }
+        let deleting = matches!(
+            change,
+            Change::Remove | Change::Delete(_) | Change::DeleteSelected(..)
+        );
         let mut result = Ok(false);
         let mut removed = None;
-        profile::update_object(path, |saved| {
-            result = self.mutate(provider, saved, change, &mut removed);
-        })
-        .map_err(|e| StoreError(e.to_string()))?;
-        // Use the revision actually deleted under the lock, only after the write succeeds.
-        if provider == super::opencode::OpenCodeGo::ID {
-            if let Some(row) = removed.filter(|row| row["method"] == "plan") {
-                if let (Some(id), Some(revision)) = (row["id"].as_str(), row["revision"].as_str()) {
-                    super::plan::forget_go_revision(id, revision);
+        if !matches!(change, Change::Remove) || path.exists() {
+            if let Some(dir) = path.parent() {
+                fs::create_dir_all(dir).map_err(|e| Self::failed(path, e))?;
+            }
+            profile::update_object(path, |saved| {
+                result = self.mutate(provider, saved, change, &mut removed);
+            })
+            .map_err(|e| StoreError(e.to_string()))?;
+        }
+        if deleting && result.is_ok() {
+            // Only the row actually removed under the lock can identify the old revision.
+            if provider == super::opencode::OpenCodeGo::ID {
+                if let Some(row) = removed.as_ref().filter(|row| row["method"] == "plan") {
+                    if let (Some(id), Some(revision)) =
+                        (row["id"].as_str(), row["revision"].as_str())
+                    {
+                        super::plan::forget_go_revision(id, revision);
+                    }
                 }
+            }
+            if let Some(cache) = self.catalog_cache() {
+                let codex = removed
+                    .as_ref()
+                    .filter(|row| provider == "openai" && row["method"] == "plan")
+                    .and_then(|row| row["id"].as_str());
+                cache.remove(provider, codex);
             }
         }
         result

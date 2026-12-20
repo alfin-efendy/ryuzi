@@ -46,7 +46,7 @@ use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::input::{accounts, combos, debug, failure, selection};
 use crate::adapters::output::assembly::Disk;
-use crate::adapters::output::catalog::{codex_account, go::Model as GoModel, Effort, Levels};
+use crate::adapters::output::catalog::{codex_account, go::Model as GoModel, Effort};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
 use crate::adapters::output::settings::{transcript::Preferences, ModelEdit};
@@ -1091,7 +1091,6 @@ fn antigravity_listing_updates_bare_model_resolution() {
     let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
     conversation.script_catalogs(|_, _| Some(vec!["antigravity::listed".into()]));
     conversation.open_model_picker();
-    conversation.pick_model(super::model_picker::Decision::Reload, &mut vec![]);
     let until = Instant::now() + Duration::from_secs(5);
     while !conversation.poll_catalogs() {
         assert!(Instant::now() < until);

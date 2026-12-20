@@ -2061,17 +2061,32 @@ fn the_mention_list_in_git_workspaces() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn model_picker_in_the_classic_renderer() {
     let probe = Probe::new();
+    let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
+    let mock = MockProvider::start(&probe.dir("mock"), "unused");
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
     probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
     let mut steps = vec![
         composer(),
         common::shell::raw("command", "/model\r"),
-        wait_for("picker", "Select model"),
+        wait_for("picker", "Catalog unavailable"),
         keys("dismiss", &["Esc"]),
     ];
     steps.extend(common::shell::exit_by_ctrl_c_twice());
-    let capture = probe.launch(&workspace, (80, 24), &steps);
+    let capture = probe.launch_with(
+        &[],
+        &workspace,
+        (80, 24),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("HTTPS_PROXY", proxy.base_url()),
+        ],
+    );
+    proxy.assert_opencode_tunnels(1);
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["path"].str(), "/v1/models");
     // classic-renderer-panels-80x24.json rows 4 and 5 follow a different transcript.
     let rows = capture.screen("picker")["rows"].strings();
     let title = rows

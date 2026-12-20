@@ -44,6 +44,17 @@ pub(super) struct Scope {
 }
 
 impl Scope {
+    pub(super) fn cache_tag(key: &Credential) -> Option<String> {
+        if key.authorization.is_none() {
+            return Some("public".into());
+        }
+        let scope = Self::of(key)?;
+        let value = serde_json::json!([scope.account, scope.revision, scope.org]);
+        Some(super::super::digest::sha256_hex(
+            value.to_string().as_bytes(),
+        ))
+    }
+
     fn of(key: &Credential) -> Option<Self> {
         if device::reconnect(key) {
             return None;
@@ -62,7 +73,7 @@ impl Effort {
     }
 
     #[cfg(any(test, feature = "testing"))]
-    pub(in crate::adapters::output) fn go_port(&self) -> Option<u16> {
+    pub fn go_port(&self) -> Option<u16> {
         self.0
             .lock()
             .unwrap()
@@ -172,7 +183,7 @@ fn decode(list: &Value) -> Result<Vec<Model>, String> {
     Ok(rows)
 }
 
-fn model(row: &Value) -> Option<Model> {
+pub(super) fn model(row: &Value) -> Option<Model> {
     let id = row["id"].as_str()?;
     let price = |side: &str| {
         row["cost"]["text"][side]["price"]

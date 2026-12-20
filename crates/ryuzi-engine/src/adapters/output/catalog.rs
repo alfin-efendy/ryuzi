@@ -1,5 +1,6 @@
 //! Provider model listings and isolated connection and inference checks.
 
+pub mod cache;
 pub mod go;
 
 use std::collections::{BTreeMap, BTreeSet};
