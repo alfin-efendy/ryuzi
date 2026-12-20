@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/63
 type: task
 title: "Apply the reference grammar rules and measure work per call"
-status: ready-for-agent
+status: done
 blocked_by: [62]
 covers: [R4]
 areas: [highlight/registry]

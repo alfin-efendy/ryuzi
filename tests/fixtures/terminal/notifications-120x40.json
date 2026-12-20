@@ -1,0 +1,2255 @@
+{
+ "case": "notifications-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "35a0c7e2-5f1d-4b8e-9c61-0f02350a7e11",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost); not Windows Terminal itself. WT_SESSION is removed unless a launch's env sets it",
+ "comparator": "the reference build 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "stdinUtf8": null,
+ "conditions": [
+  "each launch has its own fresh profile, home, app data, temporary directory and workspace under one probe root on another drive than the account's home; the workspace is trusted and onboarding is done",
+  "environment built from scratch: system variables, a minimal PATH, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater disabled, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1; a dummy API key and ANTHROPIC_BASE_URL at a loopback mock; the proxy variables name a dead loopback port",
+  "the default fullscreen renderer; keys are win32-input-mode records; terminal queries go unanswered (no XTVERSION answer)",
+  "a launch's env members are added to that environment, its unset members removed from it, its userSettings written as the profile's settings file and its globalState members added to the global state file (the reference's .claude.json)"
+ ],
+ "provider": {
+  "tool": "the comparator harness's loopback mock",
+  "replies": "the first main-model request is answered at once with one Bash call {\"command\":\"mkdir made\",\"description\":\"Make a folder\"}; the second with the text NOTIF-DONE; every other request with the text 'ok'"
+ },
+ "steps": [
+  "wait for the composer, 1.5 s idle, snapshot",
+  "type 'Make it.', Enter, wait for 'Do you want' (the Bash permission prompt), 1.5 s idle, snapshot",
+  "9000 ms idle with the prompt waiting, snapshot",
+  "Enter (Yes), 1.5 s idle, wait for NOTIF-DONE, snapshot",
+  "6000 ms idle, snapshot",
+  "Ctrl+C twice, wait for the exit"
+ ],
+ "normalizations": [
+  "The texts name the reference's product: 'Claude Code' is its product name, the default title of a kitty and a ghostty notification, and 'Claude' its short name in 'Claude needs your permission' and 'Claude is waiting for your input'. Ryuzi writes its own name in both places (ADR 0003).",
+  "writes lists, in output order, every bell (BEL outside an OSC, DCS, APC or PM string) and every OSC string other than a title (OSC 0 and 2), a query ending in '?' and the reference's OSC 7501 query. osc is the string's text after ESC ] and before its terminator; terminator is BEL or ST (ESC \\).",
+  "phase: launch before the prompt is typed; permission from the output chunk that completes 'proceed?' to the Enter that answers the prompt; idle from the chunk that completes NOTIF-DONE to the first Ctrl+C; turn and exit otherwise. afterMs is the delay from the phase's start; it is an observed value with a margin, not a fixed one.",
+  "{id} masks a kitty notification's number, a random integer from 0 to 9999 that the reference draws for each notification; the three strings of one notification share it.",
+  "observed values are recorded, not compared."
+ ],
+ "summary": [
+  "The permission prompt's notification is written 5972-6032 ms after the prompt's frame, with messageIdleNotifThresholdMs 4000 and with the key unset: a fixed 6 s, not the idle threshold. It is written once.",
+  "The idle notification is written 3902-3981 ms after the reply's frame with messageIdleNotifThresholdMs 4000 (the global state file's key), once. With the key unset nothing is written in the 6 s of waiting (the default is 60000 ms).",
+  "iterm2: OSC 9 with the text, BEL-terminated. iterm2_with_bell: the same followed by a bell. kitty: three OSC 99 strings, ST-terminated: i={id}:d=0:p=title;<title>, i={id}:p=body;<text>, i={id}:d=1:a=focus; . ghostty: OSC 777 notify;<title>;<text>, BEL-terminated. terminal_bell: a bell. notifications_disabled: nothing.",
+  "auto, an unset value and a value outside the list ('desktop') choose the channel from the terminal's identity (fixtures/terminal/terminal-setup-120x40.json): iTerm.app gives iterm2, kitty gives kitty and ghostty gives ghostty; every other identity, none included, writes nothing.",
+  "preferredNotifChannel in the global state file instead of the settings file is ignored (exploration, RESULT.md of the case folder).",
+  "CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK set changes nothing that is written, for terminal_bell, iterm2 and auto in iTerm.app. A focus report (CSI I or CSI O) written before each wait, with and without the variable, changes nothing either (f-iterm2-*)."
+ ],
+ "coverage": "Recorded by the f02-35 case files f02_35_record.py (ch-*, auto-*) and f02_35_record_focus.py (f-*, ch-desktop-iterm-2), one run each. Not recorded: an answer to the reference's XTVERSION query (the harness answers no query), with which auto may also choose iterm2, kitty or ghostty when no variable names the terminal; a tmux pane with passthrough off; Apple_Terminal's bell check; the notifications of other events (the families that raise them add them). The launch 'ch-desktop-iterm' was ended by the harness after its exit keys (terminatedByHarness, exit code 49374); its writes before the exit agree with its second run 'ch-desktop-iterm-2', which exited 0.",
+ "identityNote": "the auto-NN launches set the variables of each distinct row of fixtures/terminal/terminal-setup-120x40.json; identity is the terminal that recording gives them (null: none)",
+ "launches": [
+  {
+   "name": "auto-01",
+   "identity": null,
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {},
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12506,
+    "replyShownToExitKeyMs": 9595
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-02",
+   "identity": "windows-terminal",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2"
+   },
+   "unset": [],
+   "observed": {
+    "promptShownToAnswerMs": 12868,
+    "replyShownToExitKeyMs": 9584
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-03",
+   "identity": "vscode",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM_PROGRAM": "vscode"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12745,
+    "replyShownToExitKeyMs": 9670
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-04",
+   "identity": "cursor",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "CURSOR_TRACE_ID": "f02c37000000"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12494,
+    "replyShownToExitKeyMs": 9572
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-05",
+   "identity": "windsurf",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "VSCODE_GIT_ASKPASS_MAIN": "C:\\Programs\\Windsurf\\resources\\app\\extensions\\git\\dist\\askpass-main.js"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12956,
+    "replyShownToExitKeyMs": 9584
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-06",
+   "identity": "antigravity",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "VSCODE_GIT_ASKPASS_MAIN": "C:\\Programs\\Antigravity\\resources\\app\\extensions\\git\\dist\\askpass-main.js"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12493,
+    "replyShownToExitKeyMs": 9583
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-07",
+   "identity": "codium",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.vscodium"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12838,
+    "replyShownToExitKeyMs": 9614
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-08",
+   "identity": "androidstudio",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.google.android.studio"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12375,
+    "replyShownToExitKeyMs": 9611
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-09",
+   "identity": "goland",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.jetbrains.goland"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12818,
+    "replyShownToExitKeyMs": 9647
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-10",
+   "identity": "intellij",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.jetbrains.intellij"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12722,
+    "replyShownToExitKeyMs": 9668
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-11",
+   "identity": "webstorm",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.jetbrains.webstorm"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12561,
+    "replyShownToExitKeyMs": 9656
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-12",
+   "identity": "phpstorm",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.jetbrains.phpstorm"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12716,
+    "replyShownToExitKeyMs": 9658
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-13",
+   "identity": "rubymine",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.jetbrains.rubymine"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12658,
+    "replyShownToExitKeyMs": 9587
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-14",
+   "identity": "clion",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.jetbrains.clion"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12687,
+    "replyShownToExitKeyMs": 9598
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-15",
+   "identity": "rider",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.jetbrains.rider"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12834,
+    "replyShownToExitKeyMs": 9584
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-16",
+   "identity": "datagrip",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.jetbrains.datagrip"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12881,
+    "replyShownToExitKeyMs": 9605
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-17",
+   "identity": "appcode",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.jetbrains.appcode"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12481,
+    "replyShownToExitKeyMs": 9576
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-18",
+   "identity": "dataspell",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.jetbrains.dataspell"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12391,
+    "replyShownToExitKeyMs": 9601
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-19",
+   "identity": "aqua",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.jetbrains.aqua"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12568,
+    "replyShownToExitKeyMs": 9578
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-20",
+   "identity": "gateway",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.jetbrains.gateway"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12880,
+    "replyShownToExitKeyMs": 9593
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-21",
+   "identity": "fleet",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.jetbrains.fleet"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12865,
+    "replyShownToExitKeyMs": 9587
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-22",
+   "identity": "jetbrains",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "__CFBundleIdentifier": "com.jetbrains.jetbrains"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12913,
+    "replyShownToExitKeyMs": 9655
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-23",
+   "identity": "visualstudio",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "VisualStudioVersion": "17.0"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12630,
+    "replyShownToExitKeyMs": 9673
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-24",
+   "identity": "pycharm",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERMINAL_EMULATOR": "JetBrains-JediTerm"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12541,
+    "replyShownToExitKeyMs": 9682
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-25",
+   "identity": "ghostty",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM": "xterm-ghostty"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12757,
+    "replyShownToExitKeyMs": 9652
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "777;notify;Claude Code;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 6014
+    },
+    {
+     "phase": "idle",
+     "osc": "777;notify;Claude Code;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3960
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-26",
+   "identity": "kitty",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM": "xterm-kitty"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 13531,
+    "replyShownToExitKeyMs": 9639
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "99;i={id}:d=0:p=title;Claude Code",
+     "terminator": "ST",
+     "afterMs": 5993
+    },
+    {
+     "phase": "permission",
+     "osc": "99;i={id}:p=body;Claude needs your permission",
+     "terminator": "ST",
+     "afterMs": 5993
+    },
+    {
+     "phase": "permission",
+     "osc": "99;i={id}:d=1:a=focus;",
+     "terminator": "ST",
+     "afterMs": 5994
+    },
+    {
+     "phase": "idle",
+     "osc": "99;i={id}:d=0:p=title;Claude Code",
+     "terminator": "ST",
+     "afterMs": 3977
+    },
+    {
+     "phase": "idle",
+     "osc": "99;i={id}:p=body;Claude is waiting for your input",
+     "terminator": "ST",
+     "afterMs": 3991
+    },
+    {
+     "phase": "idle",
+     "osc": "99;i={id}:d=1:a=focus;",
+     "terminator": "ST",
+     "afterMs": 3996
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-27",
+   "identity": "iTerm.app",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM_PROGRAM": "iTerm.app"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12416,
+    "replyShownToExitKeyMs": 8454
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "9;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 6032
+    },
+    {
+     "phase": "idle",
+     "osc": "9;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3975
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-28",
+   "identity": "Apple_Terminal",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM_PROGRAM": "Apple_Terminal"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12438,
+    "replyShownToExitKeyMs": 9605
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-29",
+   "identity": "WezTerm",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM_PROGRAM": "WezTerm"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 13419,
+    "replyShownToExitKeyMs": 9694
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-30",
+   "identity": "WarpTerminal",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM_PROGRAM": "WarpTerminal"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12754,
+    "replyShownToExitKeyMs": 9688
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-31",
+   "identity": "zed",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM_PROGRAM": "zed"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 13123,
+    "replyShownToExitKeyMs": 9649
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-32",
+   "identity": "windsurf",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM_PROGRAM": "devin"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12547,
+    "replyShownToExitKeyMs": 9909
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-33",
+   "identity": "tmux",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM_PROGRAM": "tmux"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 13305,
+    "replyShownToExitKeyMs": 9633
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-34",
+   "identity": "tmux",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TMUX": "/tmp/tmux-1000/default,1234,0"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 13558,
+    "replyShownToExitKeyMs": 9702
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-35",
+   "identity": "screen",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "STY": "1234.pts-0.host"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12715,
+    "replyShownToExitKeyMs": 9199
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-36",
+   "identity": "konsole",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "KONSOLE_VERSION": "230804"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12451,
+    "replyShownToExitKeyMs": 8953
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-37",
+   "identity": "gnome-terminal",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "GNOME_TERMINAL_SERVICE": ":1.80"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12621,
+    "replyShownToExitKeyMs": 9769
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-38",
+   "identity": "xterm",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "XTERM_VERSION": "XTerm(390)"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12884,
+    "replyShownToExitKeyMs": 9615
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-39",
+   "identity": "vte-based",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "VTE_VERSION": "7600"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12810,
+    "replyShownToExitKeyMs": 9605
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-40",
+   "identity": "terminator",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERMINATOR_UUID": "urn:uuid:f02c3700"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12755,
+    "replyShownToExitKeyMs": 9702
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-41",
+   "identity": "kitty",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "KITTY_WINDOW_ID": "1"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12446,
+    "replyShownToExitKeyMs": 9592
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "99;i={id}:d=0:p=title;Claude Code",
+     "terminator": "ST",
+     "afterMs": 5958
+    },
+    {
+     "phase": "permission",
+     "osc": "99;i={id}:p=body;Claude needs your permission",
+     "terminator": "ST",
+     "afterMs": 5970
+    },
+    {
+     "phase": "permission",
+     "osc": "99;i={id}:d=1:a=focus;",
+     "terminator": "ST",
+     "afterMs": 5973
+    },
+    {
+     "phase": "idle",
+     "osc": "99;i={id}:d=0:p=title;Claude Code",
+     "terminator": "ST",
+     "afterMs": 3976
+    },
+    {
+     "phase": "idle",
+     "osc": "99;i={id}:p=body;Claude is waiting for your input",
+     "terminator": "ST",
+     "afterMs": 3977
+    },
+    {
+     "phase": "idle",
+     "osc": "99;i={id}:d=1:a=focus;",
+     "terminator": "ST",
+     "afterMs": 3977
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-42",
+   "identity": "alacritty",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "ALACRITTY_LOG": "/tmp/Alacritty-1234.log"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12435,
+    "replyShownToExitKeyMs": 9594
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-43",
+   "identity": "tilix",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TILIX_ID": "f02c3700"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12744,
+    "replyShownToExitKeyMs": 9607
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-44",
+   "identity": "cygwin",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "SESSIONNAME": "Console",
+    "TERM": "cygwin"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12904,
+    "replyShownToExitKeyMs": 9582
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-45",
+   "identity": "mingw64",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "MSYSTEM": "MINGW64"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12580,
+    "replyShownToExitKeyMs": 9589
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-46",
+   "identity": "conemu",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "ConEmuANSI": "ON"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12466,
+    "replyShownToExitKeyMs": 9596
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-47",
+   "identity": "wsl-Ubuntu",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "WSL_DISTRO_NAME": "Ubuntu"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12944,
+    "replyShownToExitKeyMs": 9597
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-48",
+   "identity": "ssh-session",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "SSH_CONNECTION": "127.0.0.1 50000 127.0.0.1 22"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12171,
+    "replyShownToExitKeyMs": 9579
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-49",
+   "identity": "alacritty",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM": "alacritty"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12569,
+    "replyShownToExitKeyMs": 9601
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-50",
+   "identity": "rxvt",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM": "rxvt-unicode-256color"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12500,
+    "replyShownToExitKeyMs": 9572
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-51",
+   "identity": "termite",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM": "xterm-termite"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12626,
+    "replyShownToExitKeyMs": 9615
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-52",
+   "identity": "xterm-256color",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM": "xterm-256color"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12381,
+    "replyShownToExitKeyMs": 9578
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-53",
+   "identity": "cursor",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "CURSOR_TRACE_ID": "f02c37000000",
+    "TERM_PROGRAM": "vscode"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12674,
+    "replyShownToExitKeyMs": 9584
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-54",
+   "identity": "cursor",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "VSCODE_GIT_ASKPASS_MAIN": "C:\\Programs\\cursor\\resources\\app\\extensions\\git\\dist\\askpass-main.js",
+    "TERM_PROGRAM": "vscode"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12619,
+    "replyShownToExitKeyMs": 9572
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-55",
+   "identity": "vscode",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM_PROGRAM": "vscode",
+    "TMUX": "/tmp/tmux-1000/default,1234,0"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12591,
+    "replyShownToExitKeyMs": 9584
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-56",
+   "identity": "tmux",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TMUX": "/tmp/tmux-1000/default,1234,0",
+    "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2"
+   },
+   "unset": [],
+   "observed": {
+    "promptShownToAnswerMs": 12420,
+    "replyShownToExitKeyMs": 9556
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-57",
+   "identity": "ghostty",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM": "xterm-ghostty",
+    "TERM_PROGRAM": "WezTerm"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12513,
+    "replyShownToExitKeyMs": 9595
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "777;notify;Claude Code;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 5996
+    },
+    {
+     "phase": "idle",
+     "osc": "777;notify;Claude Code;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3971
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-58",
+   "identity": "screen",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "STY": "1234.pts-0.host",
+    "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2"
+   },
+   "unset": [],
+   "observed": {
+    "promptShownToAnswerMs": 12499,
+    "replyShownToExitKeyMs": 9579
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-59",
+   "identity": "alacritty",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "ALACRITTY_LOG": "/tmp/Alacritty-1234.log",
+    "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2"
+   },
+   "unset": [],
+   "observed": {
+    "promptShownToAnswerMs": 12648,
+    "replyShownToExitKeyMs": 9584
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-60",
+   "identity": "windows-terminal",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2",
+    "MSYSTEM": "MINGW64"
+   },
+   "unset": [],
+   "observed": {
+    "promptShownToAnswerMs": 12403,
+    "replyShownToExitKeyMs": 9598
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-61",
+   "identity": "windows-terminal",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2",
+    "WSL_DISTRO_NAME": "Ubuntu"
+   },
+   "unset": [],
+   "observed": {
+    "promptShownToAnswerMs": 12420,
+    "replyShownToExitKeyMs": 9589
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-62",
+   "identity": "windows-terminal",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "WT_SESSION": "0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2",
+    "TERM": "xterm-256color"
+   },
+   "unset": [],
+   "observed": {
+    "promptShownToAnswerMs": 12445,
+    "replyShownToExitKeyMs": 9577
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "auto-63",
+   "identity": null,
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "WT_SESSION": "",
+    "TERM_PROGRAM": ""
+   },
+   "unset": [],
+   "observed": {
+    "promptShownToAnswerMs": 12596,
+    "replyShownToExitKeyMs": 9602
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-auto",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {},
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12470,
+    "replyShownToExitKeyMs": 9584
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-auto-iterm-presence",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK": "1",
+    "TERM_PROGRAM": "iTerm.app"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12678,
+    "replyShownToExitKeyMs": 9199
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "9;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 5976
+    },
+    {
+     "phase": "idle",
+     "osc": "9;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3981
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-desktop",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "desktop"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {},
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12565,
+    "replyShownToExitKeyMs": 9636
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-desktop-iterm",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "desktop"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM_PROGRAM": "iTerm.app"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12963,
+    "replyShownToExitKeyMs": 9610
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "9;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 5995
+    },
+    {
+     "phase": "idle",
+     "osc": "9;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3959
+    }
+   ],
+   "exitCode": 49374
+  },
+  {
+   "name": "ch-desktop-iterm-2",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "desktop"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM_PROGRAM": "iTerm.app"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12465,
+    "replyShownToExitKeyMs": 9588
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "9;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 5997
+    },
+    {
+     "phase": "idle",
+     "osc": "9;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3983
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-ghostty",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "ghostty"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {},
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12523,
+    "replyShownToExitKeyMs": 9620
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "777;notify;Claude Code;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 5989
+    },
+    {
+     "phase": "idle",
+     "osc": "777;notify;Claude Code;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3974
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-iterm2",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "iterm2"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {},
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12952,
+    "replyShownToExitKeyMs": 9579
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "9;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 5993
+    },
+    {
+     "phase": "idle",
+     "osc": "9;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3974
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-iterm2-presence",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "iterm2"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK": "1"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12449,
+    "replyShownToExitKeyMs": 9619
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "9;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 6012
+    },
+    {
+     "phase": "idle",
+     "osc": "9;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3902
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-iterm2_with_bell",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "iterm2_with_bell"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {},
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12644,
+    "replyShownToExitKeyMs": 9577
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "9;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 5995
+    },
+    {
+     "phase": "permission",
+     "bell": true,
+     "afterMs": 5995
+    },
+    {
+     "phase": "idle",
+     "osc": "9;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3972
+    },
+    {
+     "phase": "idle",
+     "bell": true,
+     "afterMs": 3972
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-kitty",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "kitty"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {},
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12968,
+    "replyShownToExitKeyMs": 9578
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "99;i={id}:d=0:p=title;Claude Code",
+     "terminator": "ST",
+     "afterMs": 5995
+    },
+    {
+     "phase": "permission",
+     "osc": "99;i={id}:p=body;Claude needs your permission",
+     "terminator": "ST",
+     "afterMs": 5995
+    },
+    {
+     "phase": "permission",
+     "osc": "99;i={id}:d=1:a=focus;",
+     "terminator": "ST",
+     "afterMs": 5995
+    },
+    {
+     "phase": "idle",
+     "osc": "99;i={id}:d=0:p=title;Claude Code",
+     "terminator": "ST",
+     "afterMs": 3971
+    },
+    {
+     "phase": "idle",
+     "osc": "99;i={id}:p=body;Claude is waiting for your input",
+     "terminator": "ST",
+     "afterMs": 3972
+    },
+    {
+     "phase": "idle",
+     "osc": "99;i={id}:d=1:a=focus;",
+     "terminator": "ST",
+     "afterMs": 3972
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-notifications_disabled",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "notifications_disabled"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {},
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12915,
+    "replyShownToExitKeyMs": 9665
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-terminal_bell",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "terminal_bell"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {},
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12842,
+    "replyShownToExitKeyMs": 9623
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "bell": true,
+     "afterMs": 5993
+    },
+    {
+     "phase": "idle",
+     "bell": true,
+     "afterMs": 3951
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-terminal_bell-default-threshold",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "terminal_bell"
+   },
+   "globalState": {},
+   "env": {},
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12921,
+    "replyShownToExitKeyMs": 9614
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "bell": true,
+     "afterMs": 5983
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-terminal_bell-presence",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "terminal_bell"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK": "1"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12862,
+    "replyShownToExitKeyMs": 9640
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "bell": true,
+     "afterMs": 5981
+    },
+    {
+     "phase": "idle",
+     "bell": true,
+     "afterMs": 3976
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-unset",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {},
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12646,
+    "replyShownToExitKeyMs": 9591
+   },
+   "writes": [],
+   "exitCode": 0
+  },
+  {
+   "name": "ch-unset-iterm",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "TERM_PROGRAM": "iTerm.app"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12663,
+    "replyShownToExitKeyMs": 9633
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "9;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 5972
+    },
+    {
+     "phase": "idle",
+     "osc": "9;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3978
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "f-iterm2-in",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "iterm2"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {},
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 13140,
+    "replyShownToExitKeyMs": 9972
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "9;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 5993
+    },
+    {
+     "phase": "idle",
+     "osc": "9;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3980
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "f-iterm2-in-presence",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "iterm2"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK": "1"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 13223,
+    "replyShownToExitKeyMs": 9996
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "9;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 5997
+    },
+    {
+     "phase": "idle",
+     "osc": "9;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3983
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "f-iterm2-out",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "iterm2"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {},
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 12632,
+    "replyShownToExitKeyMs": 9991
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "9;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 5996
+    },
+    {
+     "phase": "idle",
+     "osc": "9;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3979
+    }
+   ],
+   "exitCode": 0
+  },
+  {
+   "name": "f-iterm2-out-presence",
+   "userSettings": {
+    "theme": "auto",
+    "preferredNotifChannel": "iterm2"
+   },
+   "globalState": {
+    "messageIdleNotifThresholdMs": 4000
+   },
+   "env": {
+    "CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK": "1"
+   },
+   "unset": [
+    "WT_SESSION"
+   ],
+   "observed": {
+    "promptShownToAnswerMs": 13134,
+    "replyShownToExitKeyMs": 13183
+   },
+   "writes": [
+    {
+     "phase": "permission",
+     "osc": "9;Claude needs your permission",
+     "terminator": "BEL",
+     "afterMs": 5995
+    },
+    {
+     "phase": "idle",
+     "osc": "9;Claude is waiting for your input",
+     "terminator": "BEL",
+     "afterMs": 3981
+    }
+   ],
+   "exitCode": 0
+  }
+ ]
+}

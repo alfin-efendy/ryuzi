@@ -97,16 +97,31 @@ pub fn grapheme_cells(grapheme: &str) -> usize {
     }
 }
 
+/// The cells between tab stops.
+const TAB: usize = 8;
+
+/// The cells a tab at cell `column` spans: to the next tab stop
+/// (fixtures/terminal/vim-motions-120x40.json, tab).
+fn tab_cells(column: usize) -> usize {
+    TAB - column % TAB
+}
+
 /// The graphemes of `text[start..end]`: the index each starts at, the index it ends at and its
-/// cells.
+/// cells, a tab's counted from `start`.
 fn graphemes(text: &[char], start: usize, end: usize) -> Vec<(usize, usize, usize)> {
     let span: String = text[start..end].iter().collect();
     let mut at = start;
+    let mut column = 0;
     span.graphemes(true)
         .map(|grapheme| {
             let from = at;
             at += grapheme.chars().count();
-            (from, at, grapheme_cells(grapheme))
+            let cells = match grapheme {
+                "\t" => tab_cells(column),
+                _ => grapheme_cells(grapheme),
+            };
+            column += cells;
+            (from, at, cells)
         })
         .collect()
 }
@@ -314,11 +329,13 @@ impl Draft {
     /// Deletes the character before the cursor, or the whole paste placeholder that ends there
     /// (fixtures/terminal/paste-placeholder-keys-120x40.json).
     pub fn backspace(&mut self) {
-        let start = match self.placeholder_ending_at(self.cursor) {
-            Some(start) => start,
-            None => self.cursor.saturating_sub(1),
-        };
-        self.replace(start, self.cursor, "");
+        let end = self.cursor;
+        if let Some(start) = self.placeholder_ending_at(end) {
+            self.cursor = start;
+        } else {
+            self.left();
+        }
+        self.replace(self.cursor, end, "");
     }
 
     /// Deletes the character under the cursor, or the whole paste placeholder that starts there.
@@ -337,11 +354,15 @@ impl Draft {
         self.replace(start, self.cursor, "");
     }
 
-    /// Deletes from the start of the word before the cursor to the cursor (meta-Backspace).
+    /// Ctrl and Meta Backspace use the previous alphanumeric word, skipping
+    /// trailing separators (chunk-vd2jpngb.js backwardKillWord and wordsOf).
     pub fn delete_word_before(&mut self) {
         let end = self.cursor;
-        self.word_left();
-        self.replace(self.cursor, end, "");
+        let start = self.placeholder_ending_at(end).unwrap_or_else(|| {
+            let before: String = self.text[..end].iter().collect();
+            before[..previous_word_start(&before)].chars().count()
+        });
+        self.replace(start, end, "");
     }
 
     /// Replaces the characters `start..end` with `text` and moves the cursor after it.
@@ -368,8 +389,10 @@ impl Draft {
 
     /// To the start of the grapheme before the cursor.
     pub fn left(&mut self) {
-        let before = graphemes(&self.text, 0, self.cursor);
-        self.cursor = before.last().map_or(0, |(from, _, _)| *from);
+        let before: String = self.text[..self.cursor].iter().collect();
+        if let Some(last) = before.graphemes(true).next_back() {
+            self.cursor -= last.chars().count();
+        }
     }
 
     /// To the end of the grapheme after the cursor.
@@ -456,14 +479,30 @@ impl Draft {
         wrap(&self.text, width)
     }
 
-    /// The text of `row`.
+    /// The text of `row`, a tab as the spaces it spans.
     pub fn row_text(&self, row: Row) -> String {
-        self.text[row.start..row.end].iter().collect()
+        graphemes(&self.text, row.start, row.end)
+            .into_iter()
+            .map(|(from, to, cells)| match self.text[from] {
+                '\t' => " ".repeat(cells),
+                _ => self.text[from..to].iter().collect(),
+            })
+            .collect()
     }
 
     /// The cursor's row and cell column among `rows`.
     pub fn position(&self, rows: &[Row]) -> (usize, usize) {
         self.position_at(rows, self.cursor)
+    }
+
+    /// The cursor's row and the cell column it is drawn at: on a tab, the cell after the spaces
+    /// the tab spans (fixtures/terminal/vim-motions-120x40.json, tab).
+    pub fn drawn_position(&self, rows: &[Row]) -> (usize, usize) {
+        let (row, column) = self.position(rows);
+        match self.text.get(self.cursor) {
+            Some('\t') => (row, column + tab_cells(column)),
+            _ => (row, column),
+        }
     }
 
     /// The row and cell column of the character index `at` among `rows`.
@@ -479,15 +518,22 @@ impl Draft {
 
     /// The cells of the characters `start..end` among the rows the text wraps into at `width`
     /// cells, grapheme by grapheme, as their row, first column and cells: a line break takes one
-    /// cell at its line's end, and an `end` past the text one cell after it.
+    /// cell on an empty line and none after a nonempty one
+    /// (fixtures/terminal/vim-motions-120x40.json, visual), and an `end` past the text one cell
+    /// after it.
     pub fn cells_of(&self, start: usize, end: usize, width: usize) -> Vec<(usize, usize, usize)> {
         let rows = self.rows(width);
         let length = self.text.len();
         let mut cells: Vec<_> = graphemes(&self.text, start.min(length), end.min(length))
             .into_iter()
-            .map(|(from, _, size)| {
+            .filter_map(|(from, _, size)| {
                 let (row, column) = self.position_at(&rows, from);
-                (row, column, if self.text[from] == '\n' { 1 } else { size })
+                match self.text[from] {
+                    '\n' if column > 0 => None,
+                    '\n' => Some((row, column, 1)),
+                    '\t' => Some((row, column, tab_cells(column))),
+                    _ => Some((row, column, size)),
+                }
             })
             .collect();
         if end > length && start <= length {
@@ -496,6 +542,19 @@ impl Draft {
         }
         cells
     }
+}
+
+/// Byte offset of the previous word in a draft prefix or single-line search.
+pub(super) fn previous_word_start(text: &str) -> usize {
+    let mut in_word = false;
+    for (start, cluster) in text.grapheme_indices(true).rev() {
+        let word = cluster.chars().any(char::is_alphanumeric);
+        if in_word && !word {
+            return start + cluster.len();
+        }
+        in_word |= word;
+    }
+    0
 }
 
 /// The parts of a paste placeholder around its numbers.
