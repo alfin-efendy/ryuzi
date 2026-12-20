@@ -204,8 +204,8 @@ fn question_preview_notes() {
     .unwrap();
     let case = &data["cases"][0];
     let mut boot = Boot::default();
-    // The tool parser refuses previews before p-dialog. Check the initial exchange
-    // and preservation of the complete call, including both Markdown inputs.
+    // Check the initial exchange and preservation of the complete call, including both
+    // Markdown inputs. The dialog's keys are replayed in terminal_questions.rs (question_preview_*).
     let (_, provider, saved) = start(&mut boot, case);
     assert!(provider.requests()[0]
         .tools

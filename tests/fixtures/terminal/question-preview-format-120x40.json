@@ -1,0 +1,4963 @@
+{
+ "case": "question-preview-format-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "4f992b7e-614e-43ef-96a8-c9feb2bbd0c6",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, 120 columns by 40 rows",
+ "comparator": "Reference build 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+ "conditions": [
+  "Fresh trusted workspace and profile, auto theme, NO_COLOR, default fullscreen renderer, loopback mock Provider. One launch per case."
+ ],
+ "expected": {
+  "flow": "Down focuses Grid. n opens the note field. After note one the FIRST Enter submits Grid and the note. The second Enter finds the composer empty.",
+  "format": "Unset, markdown and invalid show Markdown. html rejects Markdown before opening the question. Tagged HTML shows literal tags.",
+  "revisit": "Enter in the note field advances to Color. Left returns to the saved note. Editing and advancing again preserves the change across options, including Plain."
+ },
+ "normalizations": [
+  "Rows omit trailing spaces and empty trailing rows. Clock and spinner words vary. Cursor is the terminal cursor. Styles include the inverse cell of the drawn cursor.",
+  "Result and AskUserQuestion schema are from request 2. Descriptions are represented by length and facts. Answers and annotations are from toolUseResult in the session journal, absent on rejection."
+ ],
+ "coverage": "The four format runs use the F08 preview inputs. In html, the remaining keystrokes reach the composer after rejection, causing a third request. html-markdown stops at rejection. html-tags uses valid fragments. revisit edits a note and selects a plain option. No classic or narrow recording. Source-only checks use chunk-7efwbsvy.js Pde for Ctrl+N and Ctrl+P, _F for trimming notes and omitting unavailable previews, and qWt with chunk-3ng23a62.js A_s for blank previews and the 2000 UTF-16 unit limit. Other source-only checks use chunk-8a0csnnw.js Re for HTML tag restrictions and mapToolResultToToolResultBlockParam for notes alone and skipped questions.",
+ "cases": [
+  {
+   "name": "unset",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_p1",
+      "name": "AskUserQuestion",
+      "input": {
+       "questions": [
+        {
+         "question": "Which layout?",
+         "header": "Layout",
+         "multiSelect": false,
+         "options": [
+          {
+           "label": "Rows",
+           "description": "Stacked rows",
+           "preview": "## Rows\n\n- one\n- two"
+          },
+          {
+           "label": "Grid",
+           "description": "A grid",
+           "preview": "## Grid\n\n| a | b |\n|---|---|\n| 1 | 2 |"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": "PREVIEW-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "--permission-mode",
+       "default"
+      ],
+      "exit": {
+       "code": 0,
+       "stepFailures": []
+      },
+      "steps": [
+       {
+        "label": "start",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                    ◐ medium · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ],
+        "cursor": {
+         "col": 7,
+         "pendingWrap": false,
+         "row": 1,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-dialog",
+        "input": [
+         {
+          "text": "Ask me."
+         },
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "❯ 1. Rows                         ┌──────────────────────────────────────────┐",
+         "  2. Grid                         │ Rows                                     │",
+         "                                  │                                          │",
+         "                                  │ - one                                    │",
+         "                                  │ - two                                    │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: press n to add notes",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 66,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "p-down",
+        "input": [
+         {
+          "keys": [
+           "Down"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "  1. Rows                         ┌──────────────────────────────────────────┐",
+         "❯ 2. Grid                         │ Grid                                     │",
+         "                                  │                                          │",
+         "                                  │ | a   | b   |                            │",
+         "                                  │ |-----|-----|                            │",
+         "                                  │ | 1   | 2   |                            │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: press n to add notes",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 49,
+         "pendingWrap": false,
+         "row": 31,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "p-n",
+        "input": [
+         {
+          "keys": [
+           "n"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "  1. Rows                         ┌──────────────────────────────────────────┐",
+         "❯ 2. Grid                         │ Grid                                     │",
+         "                                  │                                          │",
+         "                                  │ | a   | b   |                            │",
+         "                                  │ |-----|-----|                            │",
+         "                                  │ | 1   | 2   |                            │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: Add notes on this design…",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · ctrl+g to edit in Notepad · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 94,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          34,
+          41,
+          42,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-notes",
+        "input": [
+         {
+          "text": "note one"
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "  1. Rows                         ┌──────────────────────────────────────────┐",
+         "❯ 2. Grid                         │ Grid                                     │",
+         "                                  │                                          │",
+         "                                  │ | a   | b   |                            │",
+         "                                  │ |-----|-----|                            │",
+         "                                  │ | 1   | 2   |                            │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: note one",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · ctrl+g to edit in Notepad · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 34,
+         "visible": false
+        },
+        "styles": [
+         [
+          34,
+          49,
+          50,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-enter",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "● Answered Claude's questions:",
+         "  ⎿  · Which layout? → Grid",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Worked for 0s · done 11:17 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-enter-2",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "● Answered Claude's questions:",
+         "  ⎿  · Which layout? → Grid",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Worked for 0s · done 11:17 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-end",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "● Answered Claude's questions:",
+         "  ⎿  · Which layout? → Grid",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Worked for 0s · done 11:17 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       }
+      ],
+      "requestCount": 2,
+      "result": {
+       "type": "tool_result",
+       "content": "The user answered: \"Which layout?\"=\"Grid\" selected preview:\n## Grid\n\n| a | b |\n|---|---|\n| 1 | 2 | notes: note one. Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.",
+       "tool_use_id": "toolu_b2_p1",
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      }
+     }
+    ],
+    "definitions": {
+     "AskUserQuestion": {
+      "name": "AskUserQuestion",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "questions": {
+         "description": "Questions to ask the user (1-4 questions)",
+         "minItems": 1,
+         "maxItems": 4,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "question": {
+            "description": "The complete question to ask the user. Should be clear, specific, and end with a question mark. Example: \"Which library should we use for date formatting?\" If multiSelect is true, phrase it accordingly, e.g. \"Which features do you want to enable?\"",
+            "type": "string"
+           },
+           "header": {
+            "description": "Very short label displayed as a chip/tag (max 12 chars). Examples: \"Auth method\", \"Library\", \"Approach\".",
+            "type": "string"
+           },
+           "options": {
+            "description": "The available choices for this question. Must have 2-4 options. Each option should be a distinct, mutually exclusive choice (unless multiSelect is enabled). There should be no 'Other' option, that will be provided automatically.",
+            "minItems": 2,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "label": {
+               "description": "The display text for this option that the user will see and select. Should be concise (1-5 words) and clearly describe the choice.",
+               "type": "string"
+              },
+              "description": {
+               "description": "Explanation of what this option means or what will happen if chosen. Useful for providing context about trade-offs or implications.",
+               "type": "string"
+              },
+              "preview": {
+               "description": "Optional preview content rendered when this option is focused. Use for mockups, code snippets, or visual comparisons that help users compare options. See the tool description for the expected content format.",
+               "type": "string"
+              }
+             },
+             "required": [
+              "label",
+              "description"
+             ],
+             "additionalProperties": false
+            }
+           },
+           "multiSelect": {
+            "description": "Set to true to allow the user to select multiple options instead of just one. Use when choices are not mutually exclusive.",
+            "default": false,
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "question",
+           "header",
+           "options",
+           "multiSelect"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "answers": {
+         "description": "User answers collected by the permission component",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "string"
+         }
+        },
+        "annotations": {
+         "description": "Optional per-question annotations from the user (e.g., notes on preview selections). Keyed by question text.",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "object",
+          "properties": {
+           "preview": {
+            "description": "The preview content of the selected option, if the question used previews.",
+            "type": "string"
+           },
+           "notes": {
+            "description": "Free-text notes the user added to their selection.",
+            "type": "string"
+           }
+          },
+          "additionalProperties": false
+         }
+        },
+        "metadata": {
+         "description": "Optional metadata for tracking and analytics purposes. Not displayed to user.",
+         "type": "object",
+         "properties": {
+          "source": {
+           "description": "Optional identifier for the source of this question (e.g., \"remember\" for /remember command). Used for analytics tracking.",
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "questions"
+       ],
+       "additionalProperties": false
+      },
+      "descriptionLength": 2083,
+      "descriptionFacts": [
+       "Ask only for a blocking decision the user must make. Prefer obvious defaults or verifiable facts.",
+       "Other accepts custom text. Use multiSelect for multiple answers. Put a recommended option first with (Recommended).",
+       "EnterPlanMode starts planning. Clarify choices before finalizing. ExitPlanMode requests approval.",
+       "Questions must stand alone, with context and named items.",
+       "Optional previews compare concrete artifacts on single-choice questions only. Omit for simple preferences.",
+       "Multiline Markdown in a monospace box. Options on the left and focused preview on the right. Use for ASCII layouts, code, diagrams or configuration."
+      ]
+     }
+    },
+    "answers": {
+     "Which layout?": "Grid"
+    },
+    "annotations": {
+     "Which layout?": {
+      "preview": "## Grid\n\n| a | b |\n|---|---|\n| 1 | 2 |",
+      "notes": "note one"
+     }
+    }
+   }
+  },
+  {
+   "name": "markdown",
+   "environment": {
+    "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "markdown"
+   },
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_p1",
+      "name": "AskUserQuestion",
+      "input": {
+       "questions": [
+        {
+         "question": "Which layout?",
+         "header": "Layout",
+         "multiSelect": false,
+         "options": [
+          {
+           "label": "Rows",
+           "description": "Stacked rows",
+           "preview": "## Rows\n\n- one\n- two"
+          },
+          {
+           "label": "Grid",
+           "description": "A grid",
+           "preview": "## Grid\n\n| a | b |\n|---|---|\n| 1 | 2 |"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": "PREVIEW-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "--permission-mode",
+       "default"
+      ],
+      "exit": {
+       "code": 0,
+       "stepFailures": []
+      },
+      "steps": [
+       {
+        "label": "start",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                    ◐ medium · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ],
+        "cursor": {
+         "col": 7,
+         "pendingWrap": false,
+         "row": 1,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-dialog",
+        "input": [
+         {
+          "text": "Ask me."
+         },
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "❯ 1. Rows                         ┌──────────────────────────────────────────┐",
+         "  2. Grid                         │ Rows                                     │",
+         "                                  │                                          │",
+         "                                  │ - one                                    │",
+         "                                  │ - two                                    │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: press n to add notes",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 66,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "p-down",
+        "input": [
+         {
+          "keys": [
+           "Down"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "  1. Rows                         ┌──────────────────────────────────────────┐",
+         "❯ 2. Grid                         │ Grid                                     │",
+         "                                  │                                          │",
+         "                                  │ | a   | b   |                            │",
+         "                                  │ |-----|-----|                            │",
+         "                                  │ | 1   | 2   |                            │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: press n to add notes",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 49,
+         "pendingWrap": false,
+         "row": 31,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "p-n",
+        "input": [
+         {
+          "keys": [
+           "n"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "  1. Rows                         ┌──────────────────────────────────────────┐",
+         "❯ 2. Grid                         │ Grid                                     │",
+         "                                  │                                          │",
+         "                                  │ | a   | b   |                            │",
+         "                                  │ |-----|-----|                            │",
+         "                                  │ | 1   | 2   |                            │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: Add notes on this design…",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · ctrl+g to edit in Notepad · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 94,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          34,
+          41,
+          42,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-notes",
+        "input": [
+         {
+          "text": "note one"
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "  1. Rows                         ┌──────────────────────────────────────────┐",
+         "❯ 2. Grid                         │ Grid                                     │",
+         "                                  │                                          │",
+         "                                  │ | a   | b   |                            │",
+         "                                  │ |-----|-----|                            │",
+         "                                  │ | 1   | 2   |                            │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: note one",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · ctrl+g to edit in Notepad · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 34,
+         "visible": false
+        },
+        "styles": [
+         [
+          34,
+          49,
+          50,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-enter",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "● Answered Claude's questions:",
+         "  ⎿  · Which layout? → Grid",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Brewed for 0s · done 11:17 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-enter-2",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "● Answered Claude's questions:",
+         "  ⎿  · Which layout? → Grid",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Brewed for 0s · done 11:17 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-end",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "● Answered Claude's questions:",
+         "  ⎿  · Which layout? → Grid",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Brewed for 0s · done 11:17 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       }
+      ],
+      "requestCount": 2,
+      "result": {
+       "type": "tool_result",
+       "content": "The user answered: \"Which layout?\"=\"Grid\" selected preview:\n## Grid\n\n| a | b |\n|---|---|\n| 1 | 2 | notes: note one. Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.",
+       "tool_use_id": "toolu_b2_p1",
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      }
+     }
+    ],
+    "definitions": {
+     "AskUserQuestion": {
+      "name": "AskUserQuestion",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "questions": {
+         "description": "Questions to ask the user (1-4 questions)",
+         "minItems": 1,
+         "maxItems": 4,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "question": {
+            "description": "The complete question to ask the user. Should be clear, specific, and end with a question mark. Example: \"Which library should we use for date formatting?\" If multiSelect is true, phrase it accordingly, e.g. \"Which features do you want to enable?\"",
+            "type": "string"
+           },
+           "header": {
+            "description": "Very short label displayed as a chip/tag (max 12 chars). Examples: \"Auth method\", \"Library\", \"Approach\".",
+            "type": "string"
+           },
+           "options": {
+            "description": "The available choices for this question. Must have 2-4 options. Each option should be a distinct, mutually exclusive choice (unless multiSelect is enabled). There should be no 'Other' option, that will be provided automatically.",
+            "minItems": 2,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "label": {
+               "description": "The display text for this option that the user will see and select. Should be concise (1-5 words) and clearly describe the choice.",
+               "type": "string"
+              },
+              "description": {
+               "description": "Explanation of what this option means or what will happen if chosen. Useful for providing context about trade-offs or implications.",
+               "type": "string"
+              },
+              "preview": {
+               "description": "Optional preview content rendered when this option is focused. Use for mockups, code snippets, or visual comparisons that help users compare options. See the tool description for the expected content format.",
+               "type": "string"
+              }
+             },
+             "required": [
+              "label",
+              "description"
+             ],
+             "additionalProperties": false
+            }
+           },
+           "multiSelect": {
+            "description": "Set to true to allow the user to select multiple options instead of just one. Use when choices are not mutually exclusive.",
+            "default": false,
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "question",
+           "header",
+           "options",
+           "multiSelect"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "answers": {
+         "description": "User answers collected by the permission component",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "string"
+         }
+        },
+        "annotations": {
+         "description": "Optional per-question annotations from the user (e.g., notes on preview selections). Keyed by question text.",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "object",
+          "properties": {
+           "preview": {
+            "description": "The preview content of the selected option, if the question used previews.",
+            "type": "string"
+           },
+           "notes": {
+            "description": "Free-text notes the user added to their selection.",
+            "type": "string"
+           }
+          },
+          "additionalProperties": false
+         }
+        },
+        "metadata": {
+         "description": "Optional metadata for tracking and analytics purposes. Not displayed to user.",
+         "type": "object",
+         "properties": {
+          "source": {
+           "description": "Optional identifier for the source of this question (e.g., \"remember\" for /remember command). Used for analytics tracking.",
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "questions"
+       ],
+       "additionalProperties": false
+      },
+      "descriptionLength": 2083,
+      "descriptionFacts": [
+       "Ask only for a blocking decision the user must make. Prefer obvious defaults or verifiable facts.",
+       "Other accepts custom text. Use multiSelect for multiple answers. Put a recommended option first with (Recommended).",
+       "EnterPlanMode starts planning. Clarify choices before finalizing. ExitPlanMode requests approval.",
+       "Questions must stand alone, with context and named items.",
+       "Optional previews compare concrete artifacts on single-choice questions only. Omit for simple preferences.",
+       "Multiline Markdown in a monospace box. Options on the left and focused preview on the right. Use for ASCII layouts, code, diagrams or configuration."
+      ]
+     }
+    },
+    "answers": {
+     "Which layout?": "Grid"
+    },
+    "annotations": {
+     "Which layout?": {
+      "preview": "## Grid\n\n| a | b |\n|---|---|\n| 1 | 2 |",
+      "notes": "note one"
+     }
+    }
+   }
+  },
+  {
+   "name": "html",
+   "environment": {
+    "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html"
+   },
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_p1",
+      "name": "AskUserQuestion",
+      "input": {
+       "questions": [
+        {
+         "question": "Which layout?",
+         "header": "Layout",
+         "multiSelect": false,
+         "options": [
+          {
+           "label": "Rows",
+           "description": "Stacked rows",
+           "preview": "## Rows\n\n- one\n- two"
+          },
+          {
+           "label": "Grid",
+           "description": "A grid",
+           "preview": "## Grid\n\n| a | b |\n|---|---|\n| 1 | 2 |"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": "PREVIEW-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "--permission-mode",
+       "default"
+      ],
+      "exit": {
+       "code": 0,
+       "stepFailures": []
+      },
+      "steps": [
+       {
+        "label": "start",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                    ◐ medium · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ],
+        "cursor": {
+         "col": 7,
+         "pendingWrap": false,
+         "row": 1,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-dialog",
+        "input": [
+         {
+          "text": "Ask me."
+         },
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "  ⎿  Error: Option \"Rows\" in question \"Which layout?\": preview must contain HTML (previewFormat is set to \"html\"). Wrap",
+         "     content in a tag like <div> or <pre>.",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Cooked for 0s · done 11:18 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                    ◐ medium · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-down",
+        "input": [
+         {
+          "keys": [
+           "Down"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "  ⎿  Error: Option \"Rows\" in question \"Which layout?\": preview must contain HTML (previewFormat is set to \"html\"). Wrap",
+         "     content in a tag like <div> or <pre>.",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Cooked for 0s · done 11:18 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                    ◐ medium · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-n",
+        "input": [
+         {
+          "keys": [
+           "n"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "  ⎿  Error: Option \"Rows\" in question \"Which layout?\": preview must contain HTML (previewFormat is set to \"html\"). Wrap",
+         "     content in a tag like <div> or <pre>.",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Cooked for 0s · done 11:18 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯ n",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 35,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          3,
+          4,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-notes",
+        "input": [
+         {
+          "text": "note one"
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "  ⎿  Error: Option \"Rows\" in question \"Which layout?\": preview must contain HTML (previewFormat is set to \"html\"). Wrap",
+         "     content in a tag like <div> or <pre>.",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Cooked for 0s · done 11:18 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯ nnote one",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on"
+        ],
+        "cursor": {
+         "col": 12,
+         "pendingWrap": false,
+         "row": 37,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          11,
+          12,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-enter",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "  ⎿  Error: Option \"Rows\" in question \"Which layout?\": preview must contain HTML (previewFormat is set to \"html\"). Wrap",
+         "     content in a tag like <div> or <pre>.",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Cooked for 0s · done 11:18 AM",
+         "",
+         "❯ nnote one",
+         "",
+         "● ok",
+         "",
+         "✻ Cooked for 0s · done 11:18 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-enter-2",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "  ⎿  Error: Option \"Rows\" in question \"Which layout?\": preview must contain HTML (previewFormat is set to \"html\"). Wrap",
+         "     content in a tag like <div> or <pre>.",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Cooked for 0s · done 11:18 AM",
+         "",
+         "❯ nnote one",
+         "",
+         "● ok",
+         "",
+         "✻ Cooked for 0s · done 11:18 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-end",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "  ⎿  Error: Option \"Rows\" in question \"Which layout?\": preview must contain HTML (previewFormat is set to \"html\"). Wrap",
+         "     content in a tag like <div> or <pre>.",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Cooked for 0s · done 11:18 AM",
+         "",
+         "❯ nnote one",
+         "",
+         "● ok",
+         "",
+         "✻ Cooked for 0s · done 11:18 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       }
+      ],
+      "requestCount": 3,
+      "result": {
+       "type": "tool_result",
+       "content": "<tool_use_error>Option \"Rows\" in question \"Which layout?\": preview must contain HTML (previewFormat is set to \"html\"). Wrap content in a tag like <div> or <pre>.</tool_use_error>",
+       "is_error": true,
+       "tool_use_id": "toolu_b2_p1",
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      }
+     }
+    ],
+    "definitions": {
+     "AskUserQuestion": {
+      "name": "AskUserQuestion",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "questions": {
+         "description": "Questions to ask the user (1-4 questions)",
+         "minItems": 1,
+         "maxItems": 4,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "question": {
+            "description": "The complete question to ask the user. Should be clear, specific, and end with a question mark. Example: \"Which library should we use for date formatting?\" If multiSelect is true, phrase it accordingly, e.g. \"Which features do you want to enable?\"",
+            "type": "string"
+           },
+           "header": {
+            "description": "Very short label displayed as a chip/tag (max 12 chars). Examples: \"Auth method\", \"Library\", \"Approach\".",
+            "type": "string"
+           },
+           "options": {
+            "description": "The available choices for this question. Must have 2-4 options. Each option should be a distinct, mutually exclusive choice (unless multiSelect is enabled). There should be no 'Other' option, that will be provided automatically.",
+            "minItems": 2,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "label": {
+               "description": "The display text for this option that the user will see and select. Should be concise (1-5 words) and clearly describe the choice.",
+               "type": "string"
+              },
+              "description": {
+               "description": "Explanation of what this option means or what will happen if chosen. Useful for providing context about trade-offs or implications.",
+               "type": "string"
+              },
+              "preview": {
+               "description": "Optional preview content rendered when this option is focused. Use for mockups, code snippets, or visual comparisons that help users compare options. See the tool description for the expected content format.",
+               "type": "string"
+              }
+             },
+             "required": [
+              "label",
+              "description"
+             ],
+             "additionalProperties": false
+            }
+           },
+           "multiSelect": {
+            "description": "Set to true to allow the user to select multiple options instead of just one. Use when choices are not mutually exclusive.",
+            "default": false,
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "question",
+           "header",
+           "options",
+           "multiSelect"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "answers": {
+         "description": "User answers collected by the permission component",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "string"
+         }
+        },
+        "annotations": {
+         "description": "Optional per-question annotations from the user (e.g., notes on preview selections). Keyed by question text.",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "object",
+          "properties": {
+           "preview": {
+            "description": "The preview content of the selected option, if the question used previews.",
+            "type": "string"
+           },
+           "notes": {
+            "description": "Free-text notes the user added to their selection.",
+            "type": "string"
+           }
+          },
+          "additionalProperties": false
+         }
+        },
+        "metadata": {
+         "description": "Optional metadata for tracking and analytics purposes. Not displayed to user.",
+         "type": "object",
+         "properties": {
+          "source": {
+           "description": "Optional identifier for the source of this question (e.g., \"remember\" for /remember command). Used for analytics tracking.",
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "questions"
+       ],
+       "additionalProperties": false
+      },
+      "descriptionLength": 1987,
+      "descriptionFacts": [
+       "Ask only for a blocking decision the user must make. Prefer obvious defaults or verifiable facts.",
+       "Other accepts custom text. Use multiSelect for multiple answers. Put a recommended option first with (Recommended).",
+       "EnterPlanMode starts planning. Clarify choices before finalizing. ExitPlanMode requests approval.",
+       "Questions must stand alone, with context and named items.",
+       "Optional previews compare concrete artifacts on single-choice questions only. Omit for simple preferences.",
+       "HTML fragments for layouts, formatted code or diagrams. No html/body wrapper, script or style tags. Use inline styles."
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "invalid",
+   "environment": {
+    "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "invalid"
+   },
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_p1",
+      "name": "AskUserQuestion",
+      "input": {
+       "questions": [
+        {
+         "question": "Which layout?",
+         "header": "Layout",
+         "multiSelect": false,
+         "options": [
+          {
+           "label": "Rows",
+           "description": "Stacked rows",
+           "preview": "## Rows\n\n- one\n- two"
+          },
+          {
+           "label": "Grid",
+           "description": "A grid",
+           "preview": "## Grid\n\n| a | b |\n|---|---|\n| 1 | 2 |"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": "PREVIEW-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "--permission-mode",
+       "default"
+      ],
+      "exit": {
+       "code": 0,
+       "stepFailures": []
+      },
+      "steps": [
+       {
+        "label": "start",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                    ◐ medium · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ],
+        "cursor": {
+         "col": 9,
+         "pendingWrap": false,
+         "row": 3,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-dialog",
+        "input": [
+         {
+          "text": "Ask me."
+         },
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "❯ 1. Rows                         ┌──────────────────────────────────────────┐",
+         "  2. Grid                         │ Rows                                     │",
+         "                                  │                                          │",
+         "                                  │ - one                                    │",
+         "                                  │ - two                                    │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: press n to add notes",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 66,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "p-down",
+        "input": [
+         {
+          "keys": [
+           "Down"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "  1. Rows                         ┌──────────────────────────────────────────┐",
+         "❯ 2. Grid                         │ Grid                                     │",
+         "                                  │                                          │",
+         "                                  │ | a   | b   |                            │",
+         "                                  │ |-----|-----|                            │",
+         "                                  │ | 1   | 2   |                            │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: press n to add notes",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 49,
+         "pendingWrap": false,
+         "row": 31,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "p-n",
+        "input": [
+         {
+          "keys": [
+           "n"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "  1. Rows                         ┌──────────────────────────────────────────┐",
+         "❯ 2. Grid                         │ Grid                                     │",
+         "                                  │                                          │",
+         "                                  │ | a   | b   |                            │",
+         "                                  │ |-----|-----|                            │",
+         "                                  │ | 1   | 2   |                            │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: Add notes on this design…",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · ctrl+g to edit in Notepad · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 94,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          34,
+          41,
+          42,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-notes",
+        "input": [
+         {
+          "text": "note one"
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "  1. Rows                         ┌──────────────────────────────────────────┐",
+         "❯ 2. Grid                         │ Grid                                     │",
+         "                                  │                                          │",
+         "                                  │ | a   | b   |                            │",
+         "                                  │ |-----|-----|                            │",
+         "                                  │ | 1   | 2   |                            │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: note one",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · ctrl+g to edit in Notepad · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 34,
+         "visible": false
+        },
+        "styles": [
+         [
+          34,
+          49,
+          50,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-enter",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "● Answered Claude's questions:",
+         "  ⎿  · Which layout? → Grid",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Cooked for 0s · done 11:18 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-enter-2",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "● Answered Claude's questions:",
+         "  ⎿  · Which layout? → Grid",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Cooked for 0s · done 11:18 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-end",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "● Answered Claude's questions:",
+         "  ⎿  · Which layout? → Grid",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Cooked for 0s · done 11:18 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       }
+      ],
+      "requestCount": 2,
+      "result": {
+       "type": "tool_result",
+       "content": "The user answered: \"Which layout?\"=\"Grid\" selected preview:\n## Grid\n\n| a | b |\n|---|---|\n| 1 | 2 | notes: note one. Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.",
+       "tool_use_id": "toolu_b2_p1",
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      }
+     }
+    ],
+    "definitions": {
+     "AskUserQuestion": {
+      "name": "AskUserQuestion",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "questions": {
+         "description": "Questions to ask the user (1-4 questions)",
+         "minItems": 1,
+         "maxItems": 4,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "question": {
+            "description": "The complete question to ask the user. Should be clear, specific, and end with a question mark. Example: \"Which library should we use for date formatting?\" If multiSelect is true, phrase it accordingly, e.g. \"Which features do you want to enable?\"",
+            "type": "string"
+           },
+           "header": {
+            "description": "Very short label displayed as a chip/tag (max 12 chars). Examples: \"Auth method\", \"Library\", \"Approach\".",
+            "type": "string"
+           },
+           "options": {
+            "description": "The available choices for this question. Must have 2-4 options. Each option should be a distinct, mutually exclusive choice (unless multiSelect is enabled). There should be no 'Other' option, that will be provided automatically.",
+            "minItems": 2,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "label": {
+               "description": "The display text for this option that the user will see and select. Should be concise (1-5 words) and clearly describe the choice.",
+               "type": "string"
+              },
+              "description": {
+               "description": "Explanation of what this option means or what will happen if chosen. Useful for providing context about trade-offs or implications.",
+               "type": "string"
+              },
+              "preview": {
+               "description": "Optional preview content rendered when this option is focused. Use for mockups, code snippets, or visual comparisons that help users compare options. See the tool description for the expected content format.",
+               "type": "string"
+              }
+             },
+             "required": [
+              "label",
+              "description"
+             ],
+             "additionalProperties": false
+            }
+           },
+           "multiSelect": {
+            "description": "Set to true to allow the user to select multiple options instead of just one. Use when choices are not mutually exclusive.",
+            "default": false,
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "question",
+           "header",
+           "options",
+           "multiSelect"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "answers": {
+         "description": "User answers collected by the permission component",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "string"
+         }
+        },
+        "annotations": {
+         "description": "Optional per-question annotations from the user (e.g., notes on preview selections). Keyed by question text.",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "object",
+          "properties": {
+           "preview": {
+            "description": "The preview content of the selected option, if the question used previews.",
+            "type": "string"
+           },
+           "notes": {
+            "description": "Free-text notes the user added to their selection.",
+            "type": "string"
+           }
+          },
+          "additionalProperties": false
+         }
+        },
+        "metadata": {
+         "description": "Optional metadata for tracking and analytics purposes. Not displayed to user.",
+         "type": "object",
+         "properties": {
+          "source": {
+           "description": "Optional identifier for the source of this question (e.g., \"remember\" for /remember command). Used for analytics tracking.",
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "questions"
+       ],
+       "additionalProperties": false
+      },
+      "descriptionLength": 2083,
+      "descriptionFacts": [
+       "Ask only for a blocking decision the user must make. Prefer obvious defaults or verifiable facts.",
+       "Other accepts custom text. Use multiSelect for multiple answers. Put a recommended option first with (Recommended).",
+       "EnterPlanMode starts planning. Clarify choices before finalizing. ExitPlanMode requests approval.",
+       "Questions must stand alone, with context and named items.",
+       "Optional previews compare concrete artifacts on single-choice questions only. Omit for simple preferences.",
+       "Multiline Markdown in a monospace box. Options on the left and focused preview on the right. Use for ASCII layouts, code, diagrams or configuration."
+      ]
+     }
+    },
+    "answers": {
+     "Which layout?": "Grid"
+    },
+    "annotations": {
+     "Which layout?": {
+      "preview": "## Grid\n\n| a | b |\n|---|---|\n| 1 | 2 |",
+      "notes": "note one"
+     }
+    }
+   }
+  },
+  {
+   "name": "revisit",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_p2",
+      "name": "AskUserQuestion",
+      "input": {
+       "questions": [
+        {
+         "question": "Which layout?",
+         "header": "Layout",
+         "multiSelect": false,
+         "options": [
+          {
+           "label": "Rows",
+           "description": "Stacked rows",
+           "preview": "## Rows\n\n- one\n- two"
+          },
+          {
+           "label": "Grid",
+           "description": "A grid",
+           "preview": "## Grid\n\n| a | b |\n|---|---|\n| 1 | 2 |"
+          },
+          {
+           "label": "Plain",
+           "description": "Without a preview"
+          }
+         ]
+        },
+        {
+         "question": "Which color?",
+         "header": "Color",
+         "options": [
+          {
+           "label": "Red",
+           "description": "Red option"
+          },
+          {
+           "label": "Blue",
+           "description": "Blue option"
+          }
+         ],
+         "multiSelect": false
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": "PREVIEW-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "--permission-mode",
+       "default"
+      ],
+      "exit": {
+       "code": 0,
+       "stepFailures": []
+      },
+      "steps": [
+       {
+        "label": "start",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                    ◐ medium · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ],
+        "cursor": {
+         "col": 7,
+         "pendingWrap": false,
+         "row": 1,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-dialog",
+        "input": [
+         {
+          "text": "Ask me."
+         },
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "←  ☐ Layout  ☐ Color  ✔ Submit  →",
+         "",
+         "Which layout?",
+         "",
+         "❯ 1. Rows                         ┌──────────────────────────────────────────┐",
+         "  2. Grid                         │ Rows                                     │",
+         "  3. Plain                        │                                          │",
+         "                                  │ - one                                    │",
+         "                                  │ - two                                    │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: press n to add notes",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 92,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "open",
+        "input": [
+         {
+          "keys": [
+           "n"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "←  ☐ Layout  ☐ Color  ✔ Submit  →",
+         "",
+         "Which layout?",
+         "",
+         "❯ 1. Rows                         ┌──────────────────────────────────────────┐",
+         "  2. Grid                         │ Rows                                     │",
+         "  3. Plain                        │                                          │",
+         "                                  │ - one                                    │",
+         "                                  │ - two                                    │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: Add notes on this design…",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · ctrl+g to edit in Notepad · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": true,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          34,
+          41,
+          42,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "note",
+        "input": [
+         {
+          "text": "first"
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "←  ☐ Layout  ☐ Color  ✔ Submit  →",
+         "",
+         "Which layout?",
+         "",
+         "❯ 1. Rows                         ┌──────────────────────────────────────────┐",
+         "  2. Grid                         │ Rows                                     │",
+         "  3. Plain                        │                                          │",
+         "                                  │ - one                                    │",
+         "                                  │ - two                                    │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: first",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · ctrl+g to edit in Notepad · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 34,
+         "visible": false
+        },
+        "styles": [
+         [
+          34,
+          46,
+          47,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "next",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "←  ☒ Layout  ☐ Color  ✔ Submit  →",
+         "",
+         "Which color?",
+         "",
+         "❯ 1. Red",
+         "     Red option",
+         "  2. Blue",
+         "     Blue option",
+         "  3. Type something.",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  4. Chat about this",
+         "",
+         "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "back",
+        "input": [
+         {
+          "keys": [
+           "Left"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "←  ☒ Layout  ☐ Color  ✔ Submit  →",
+         "",
+         "Which layout?",
+         "",
+         "❯ 1. Rows                         ┌──────────────────────────────────────────┐",
+         "  2. Grid                         │ Rows                                     │",
+         "  3. Plain                        │                                          │",
+         "                                  │ - one                                    │",
+         "                                  │ - two                                    │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: first",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 92,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "edit",
+        "input": [
+         {
+          "keys": [
+           "n"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "←  ☒ Layout  ☐ Color  ✔ Submit  →",
+         "",
+         "Which layout?",
+         "",
+         "❯ 1. Rows                         ┌──────────────────────────────────────────┐",
+         "  2. Grid                         │ Rows                                     │",
+         "  3. Plain                        │                                          │",
+         "                                  │ - one                                    │",
+         "                                  │ - two                                    │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: first",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · ctrl+g to edit in Notepad · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": true,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          34,
+          46,
+          47,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "more",
+        "input": [
+         {
+          "text": " plus"
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "←  ☒ Layout  ☐ Color  ✔ Submit  →",
+         "",
+         "Which layout?",
+         "",
+         "❯ 1. Rows                         ┌──────────────────────────────────────────┐",
+         "  2. Grid                         │ Rows                                     │",
+         "  3. Plain                        │                                          │",
+         "                                  │ - one                                    │",
+         "                                  │ - two                                    │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: first plus",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · ctrl+g to edit in Notepad · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 52,
+         "pendingWrap": false,
+         "row": 34,
+         "visible": false
+        },
+        "styles": [
+         [
+          34,
+          51,
+          52,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "accept",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "←  ☒ Layout  ☐ Color  ✔ Submit  →",
+         "",
+         "Which color?",
+         "",
+         "❯ 1. Red",
+         "     Red option",
+         "  2. Blue",
+         "     Blue option",
+         "  3. Type something.",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  4. Chat about this",
+         "",
+         "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "return",
+        "input": [
+         {
+          "keys": [
+           "Left"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "←  ☒ Layout  ☐ Color  ✔ Submit  →",
+         "",
+         "Which layout?",
+         "",
+         "❯ 1. Rows                         ┌──────────────────────────────────────────┐",
+         "  2. Grid                         │ Rows                                     │",
+         "  3. Plain                        │                                          │",
+         "                                  │ - one                                    │",
+         "                                  │ - two                                    │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: first plus",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 92,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "grid",
+        "input": [
+         {
+          "keys": [
+           "Down"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "←  ☒ Layout  ☐ Color  ✔ Submit  →",
+         "",
+         "Which layout?",
+         "",
+         "  1. Rows                         ┌──────────────────────────────────────────┐",
+         "❯ 2. Grid                         │ Grid                                     │",
+         "  3. Plain                        │                                          │",
+         "                                  │ | a   | b   |                            │",
+         "                                  │ |-----|-----|                            │",
+         "                                  │ | 1   | 2   |                            │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: first plus",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 49,
+         "pendingWrap": false,
+         "row": 31,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "plain",
+        "input": [
+         {
+          "keys": [
+           "Down"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "←  ☒ Layout  ☐ Color  ✔ Submit  →",
+         "",
+         "Which layout?",
+         "",
+         "  1. Rows                         ┌──────────────────────────────────────────┐",
+         "  2. Grid                         │ No preview available                     │",
+         "❯ 3. Plain                        └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: first plus",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "choose",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "←  ☒ Layout  ☐ Color  ✔ Submit  →",
+         "",
+         "Which color?",
+         "",
+         "❯ 1. Red",
+         "     Red option",
+         "  2. Blue",
+         "     Blue option",
+         "  3. Type something.",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  4. Chat about this",
+         "",
+         "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 36,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "color",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "←  ☒ Layout  ☒ Color  ✔ Submit  →",
+         "",
+         "Review your answers",
+         "",
+         " ● Which layout?",
+         "   → Plain",
+         " ● Which color?",
+         "   → Red",
+         "",
+         "❯ 1. Submit answers",
+         "  2. Cancel"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 34,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "submit",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "● Answered Claude's questions:",
+         "  ⎿  · Which layout? → Plain",
+         "     · Which color? → Red",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Cogitated for 0s · done 11:19 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       }
+      ],
+      "requestCount": 2,
+      "result": {
+       "type": "tool_result",
+       "content": "The user answered: \"Which layout?\"=\"Plain\" notes: first plus, \"Which color?\"=\"Red\". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.",
+       "tool_use_id": "toolu_b2_p2",
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      }
+     }
+    ],
+    "definitions": {
+     "AskUserQuestion": {
+      "name": "AskUserQuestion",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "questions": {
+         "description": "Questions to ask the user (1-4 questions)",
+         "minItems": 1,
+         "maxItems": 4,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "question": {
+            "description": "The complete question to ask the user. Should be clear, specific, and end with a question mark. Example: \"Which library should we use for date formatting?\" If multiSelect is true, phrase it accordingly, e.g. \"Which features do you want to enable?\"",
+            "type": "string"
+           },
+           "header": {
+            "description": "Very short label displayed as a chip/tag (max 12 chars). Examples: \"Auth method\", \"Library\", \"Approach\".",
+            "type": "string"
+           },
+           "options": {
+            "description": "The available choices for this question. Must have 2-4 options. Each option should be a distinct, mutually exclusive choice (unless multiSelect is enabled). There should be no 'Other' option, that will be provided automatically.",
+            "minItems": 2,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "label": {
+               "description": "The display text for this option that the user will see and select. Should be concise (1-5 words) and clearly describe the choice.",
+               "type": "string"
+              },
+              "description": {
+               "description": "Explanation of what this option means or what will happen if chosen. Useful for providing context about trade-offs or implications.",
+               "type": "string"
+              },
+              "preview": {
+               "description": "Optional preview content rendered when this option is focused. Use for mockups, code snippets, or visual comparisons that help users compare options. See the tool description for the expected content format.",
+               "type": "string"
+              }
+             },
+             "required": [
+              "label",
+              "description"
+             ],
+             "additionalProperties": false
+            }
+           },
+           "multiSelect": {
+            "description": "Set to true to allow the user to select multiple options instead of just one. Use when choices are not mutually exclusive.",
+            "default": false,
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "question",
+           "header",
+           "options",
+           "multiSelect"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "answers": {
+         "description": "User answers collected by the permission component",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "string"
+         }
+        },
+        "annotations": {
+         "description": "Optional per-question annotations from the user (e.g., notes on preview selections). Keyed by question text.",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "object",
+          "properties": {
+           "preview": {
+            "description": "The preview content of the selected option, if the question used previews.",
+            "type": "string"
+           },
+           "notes": {
+            "description": "Free-text notes the user added to their selection.",
+            "type": "string"
+           }
+          },
+          "additionalProperties": false
+         }
+        },
+        "metadata": {
+         "description": "Optional metadata for tracking and analytics purposes. Not displayed to user.",
+         "type": "object",
+         "properties": {
+          "source": {
+           "description": "Optional identifier for the source of this question (e.g., \"remember\" for /remember command). Used for analytics tracking.",
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "questions"
+       ],
+       "additionalProperties": false
+      },
+      "descriptionLength": 2083,
+      "descriptionFacts": [
+       "Ask only for a blocking decision the user must make. Prefer obvious defaults or verifiable facts.",
+       "Other accepts custom text. Use multiSelect for multiple answers. Put a recommended option first with (Recommended).",
+       "EnterPlanMode starts planning. Clarify choices before finalizing. ExitPlanMode requests approval.",
+       "Questions must stand alone, with context and named items.",
+       "Optional previews compare concrete artifacts on single-choice questions only. Omit for simple preferences.",
+       "Multiline Markdown in a monospace box. Options on the left and focused preview on the right. Use for ASCII layouts, code, diagrams or configuration."
+      ]
+     }
+    },
+    "answers": {
+     "Which layout?": "Plain",
+     "Which color?": "Red"
+    },
+    "annotations": {
+     "Which layout?": {
+      "notes": "first plus"
+     }
+    }
+   }
+  },
+  {
+   "name": "html-markdown",
+   "environment": {
+    "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html"
+   },
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_p1",
+      "name": "AskUserQuestion",
+      "input": {
+       "questions": [
+        {
+         "question": "Which layout?",
+         "header": "Layout",
+         "multiSelect": false,
+         "options": [
+          {
+           "label": "Rows",
+           "description": "Stacked rows",
+           "preview": "## Rows\n\n- one\n- two"
+          },
+          {
+           "label": "Grid",
+           "description": "A grid",
+           "preview": "## Grid\n\n| a | b |\n|---|---|\n| 1 | 2 |"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": "PREVIEW-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "--permission-mode",
+       "default"
+      ],
+      "exit": {
+       "code": 0,
+       "stepFailures": []
+      },
+      "steps": [
+       {
+        "label": "start",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                    ◐ medium · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ],
+        "cursor": {
+         "col": 9,
+         "pendingWrap": false,
+         "row": 2,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "rejected",
+        "input": [
+         {
+          "text": "Ask me."
+         },
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "  ⎿  Error: Option \"Rows\" in question \"Which layout?\": preview must contain HTML (previewFormat is set to \"html\"). Wrap",
+         "     content in a tag like <div> or <pre>.",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Churned for 0s · done 11:18 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                    ◐ medium · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       }
+      ],
+      "requestCount": 2,
+      "result": {
+       "type": "tool_result",
+       "content": "<tool_use_error>Option \"Rows\" in question \"Which layout?\": preview must contain HTML (previewFormat is set to \"html\"). Wrap content in a tag like <div> or <pre>.</tool_use_error>",
+       "is_error": true,
+       "tool_use_id": "toolu_b2_p1",
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      }
+     }
+    ],
+    "definitions": {
+     "AskUserQuestion": {
+      "name": "AskUserQuestion",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "questions": {
+         "description": "Questions to ask the user (1-4 questions)",
+         "minItems": 1,
+         "maxItems": 4,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "question": {
+            "description": "The complete question to ask the user. Should be clear, specific, and end with a question mark. Example: \"Which library should we use for date formatting?\" If multiSelect is true, phrase it accordingly, e.g. \"Which features do you want to enable?\"",
+            "type": "string"
+           },
+           "header": {
+            "description": "Very short label displayed as a chip/tag (max 12 chars). Examples: \"Auth method\", \"Library\", \"Approach\".",
+            "type": "string"
+           },
+           "options": {
+            "description": "The available choices for this question. Must have 2-4 options. Each option should be a distinct, mutually exclusive choice (unless multiSelect is enabled). There should be no 'Other' option, that will be provided automatically.",
+            "minItems": 2,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "label": {
+               "description": "The display text for this option that the user will see and select. Should be concise (1-5 words) and clearly describe the choice.",
+               "type": "string"
+              },
+              "description": {
+               "description": "Explanation of what this option means or what will happen if chosen. Useful for providing context about trade-offs or implications.",
+               "type": "string"
+              },
+              "preview": {
+               "description": "Optional preview content rendered when this option is focused. Use for mockups, code snippets, or visual comparisons that help users compare options. See the tool description for the expected content format.",
+               "type": "string"
+              }
+             },
+             "required": [
+              "label",
+              "description"
+             ],
+             "additionalProperties": false
+            }
+           },
+           "multiSelect": {
+            "description": "Set to true to allow the user to select multiple options instead of just one. Use when choices are not mutually exclusive.",
+            "default": false,
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "question",
+           "header",
+           "options",
+           "multiSelect"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "answers": {
+         "description": "User answers collected by the permission component",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "string"
+         }
+        },
+        "annotations": {
+         "description": "Optional per-question annotations from the user (e.g., notes on preview selections). Keyed by question text.",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "object",
+          "properties": {
+           "preview": {
+            "description": "The preview content of the selected option, if the question used previews.",
+            "type": "string"
+           },
+           "notes": {
+            "description": "Free-text notes the user added to their selection.",
+            "type": "string"
+           }
+          },
+          "additionalProperties": false
+         }
+        },
+        "metadata": {
+         "description": "Optional metadata for tracking and analytics purposes. Not displayed to user.",
+         "type": "object",
+         "properties": {
+          "source": {
+           "description": "Optional identifier for the source of this question (e.g., \"remember\" for /remember command). Used for analytics tracking.",
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "questions"
+       ],
+       "additionalProperties": false
+      },
+      "descriptionLength": 1987,
+      "descriptionFacts": [
+       "Ask only for a blocking decision the user must make. Prefer obvious defaults or verifiable facts.",
+       "Other accepts custom text. Use multiSelect for multiple answers. Put a recommended option first with (Recommended).",
+       "EnterPlanMode starts planning. Clarify choices before finalizing. ExitPlanMode requests approval.",
+       "Questions must stand alone, with context and named items.",
+       "Optional previews compare concrete artifacts on single-choice questions only. Omit for simple preferences.",
+       "HTML fragments for layouts, formatted code or diagrams. No html/body wrapper, script or style tags. Use inline styles."
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "html-tags",
+   "environment": {
+    "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html"
+   },
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_p3",
+      "name": "AskUserQuestion",
+      "input": {
+       "questions": [
+        {
+         "question": "Which layout?",
+         "header": "Layout",
+         "multiSelect": false,
+         "options": [
+          {
+           "label": "Rows",
+           "description": "Stacked rows",
+           "preview": "<b>Rows</b>"
+          },
+          {
+           "label": "Grid",
+           "description": "A grid",
+           "preview": "<b>Grid</b>"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": "PREVIEW-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "--permission-mode",
+       "default"
+      ],
+      "exit": {
+       "code": 0,
+       "stepFailures": []
+      },
+      "steps": [
+       {
+        "label": "start",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                    ◐ medium · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ],
+        "cursor": {
+         "col": 7,
+         "pendingWrap": false,
+         "row": 1,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-dialog",
+        "input": [
+         {
+          "text": "Ask me."
+         },
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "❯ 1. Rows                         ┌──────────────────────────────────────────┐",
+         "  2. Grid                         │ <b>Rows</b>                              │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: press n to add notes",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 66,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "p-down",
+        "input": [
+         {
+          "keys": [
+           "Down"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "  1. Rows                         ┌──────────────────────────────────────────┐",
+         "❯ 2. Grid                         │ <b>Grid</b>                              │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: press n to add notes",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 43,
+         "pendingWrap": false,
+         "row": 31,
+         "visible": false
+        },
+        "styles": []
+       },
+       {
+        "label": "p-n",
+        "input": [
+         {
+          "keys": [
+           "n"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "  1. Rows                         ┌──────────────────────────────────────────┐",
+         "❯ 2. Grid                         │ <b>Grid</b>                              │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: Add notes on this design…",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · ctrl+g to edit in Notepad · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 94,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          34,
+          41,
+          42,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-notes",
+        "input": [
+         {
+          "text": "note one"
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         " ☐ Layout",
+         "",
+         "Which layout?",
+         "",
+         "  1. Rows                         ┌──────────────────────────────────────────┐",
+         "❯ 2. Grid                         │ <b>Grid</b>                              │",
+         "                                  └──────────────────────────────────────────┘",
+         "",
+         "                                  Notes: note one",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  Chat about this",
+         "",
+         "Enter to select · ↑/↓ to navigate · n to add notes · ctrl+g to edit in Notepad · Esc to cancel"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 34,
+         "visible": false
+        },
+        "styles": [
+         [
+          34,
+          49,
+          50,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-enter",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "● Answered Claude's questions:",
+         "  ⎿  · Which layout? → Grid",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Baked for 0s · done 11:18 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-enter-2",
+        "input": [
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "● Answered Claude's questions:",
+         "  ⎿  · Which layout? → Grid",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Baked for 0s · done 11:18 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       },
+       {
+        "label": "p-end",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Ask me.",
+         "",
+         "● Answered Claude's questions:",
+         "  ⎿  · Which layout? → Grid",
+         "",
+         "● PREVIEW-DONE",
+         "",
+         "✻ Baked for 0s · done 11:18 AM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts"
+        ],
+        "cursor": {
+         "col": 119,
+         "pendingWrap": false,
+         "row": 39,
+         "visible": false
+        },
+        "styles": [
+         [
+          37,
+          2,
+          3,
+          "inverse"
+         ]
+        ]
+       }
+      ],
+      "requestCount": 2,
+      "result": {
+       "type": "tool_result",
+       "content": "The user answered: \"Which layout?\"=\"Grid\" selected preview:\n<b>Grid</b> notes: note one. Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.",
+       "tool_use_id": "toolu_b2_p3",
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      }
+     }
+    ],
+    "definitions": {
+     "AskUserQuestion": {
+      "name": "AskUserQuestion",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "questions": {
+         "description": "Questions to ask the user (1-4 questions)",
+         "minItems": 1,
+         "maxItems": 4,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "question": {
+            "description": "The complete question to ask the user. Should be clear, specific, and end with a question mark. Example: \"Which library should we use for date formatting?\" If multiSelect is true, phrase it accordingly, e.g. \"Which features do you want to enable?\"",
+            "type": "string"
+           },
+           "header": {
+            "description": "Very short label displayed as a chip/tag (max 12 chars). Examples: \"Auth method\", \"Library\", \"Approach\".",
+            "type": "string"
+           },
+           "options": {
+            "description": "The available choices for this question. Must have 2-4 options. Each option should be a distinct, mutually exclusive choice (unless multiSelect is enabled). There should be no 'Other' option, that will be provided automatically.",
+            "minItems": 2,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "label": {
+               "description": "The display text for this option that the user will see and select. Should be concise (1-5 words) and clearly describe the choice.",
+               "type": "string"
+              },
+              "description": {
+               "description": "Explanation of what this option means or what will happen if chosen. Useful for providing context about trade-offs or implications.",
+               "type": "string"
+              },
+              "preview": {
+               "description": "Optional preview content rendered when this option is focused. Use for mockups, code snippets, or visual comparisons that help users compare options. See the tool description for the expected content format.",
+               "type": "string"
+              }
+             },
+             "required": [
+              "label",
+              "description"
+             ],
+             "additionalProperties": false
+            }
+           },
+           "multiSelect": {
+            "description": "Set to true to allow the user to select multiple options instead of just one. Use when choices are not mutually exclusive.",
+            "default": false,
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "question",
+           "header",
+           "options",
+           "multiSelect"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "answers": {
+         "description": "User answers collected by the permission component",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "string"
+         }
+        },
+        "annotations": {
+         "description": "Optional per-question annotations from the user (e.g., notes on preview selections). Keyed by question text.",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "object",
+          "properties": {
+           "preview": {
+            "description": "The preview content of the selected option, if the question used previews.",
+            "type": "string"
+           },
+           "notes": {
+            "description": "Free-text notes the user added to their selection.",
+            "type": "string"
+           }
+          },
+          "additionalProperties": false
+         }
+        },
+        "metadata": {
+         "description": "Optional metadata for tracking and analytics purposes. Not displayed to user.",
+         "type": "object",
+         "properties": {
+          "source": {
+           "description": "Optional identifier for the source of this question (e.g., \"remember\" for /remember command). Used for analytics tracking.",
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "questions"
+       ],
+       "additionalProperties": false
+      },
+      "descriptionLength": 1987,
+      "descriptionFacts": [
+       "Ask only for a blocking decision the user must make. Prefer obvious defaults or verifiable facts.",
+       "Other accepts custom text. Use multiSelect for multiple answers. Put a recommended option first with (Recommended).",
+       "EnterPlanMode starts planning. Clarify choices before finalizing. ExitPlanMode requests approval.",
+       "Questions must stand alone, with context and named items.",
+       "Optional previews compare concrete artifacts on single-choice questions only. Omit for simple preferences.",
+       "HTML fragments for layouts, formatted code or diagrams. No html/body wrapper, script or style tags. Use inline styles."
+      ]
+     }
+    },
+    "answers": {
+     "Which layout?": "Grid"
+    },
+    "annotations": {
+     "Which layout?": {
+      "preview": "<b>Grid</b>",
+      "notes": "note one"
+     }
+    }
+   }
+  }
+ ]
+}

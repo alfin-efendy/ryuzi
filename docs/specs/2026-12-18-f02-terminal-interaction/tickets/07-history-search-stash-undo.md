@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/07
 type: story
 title: "The composer searches the history, stashes the draft and undoes edits"
-status: ready-for-agent
+status: done
 blocked_by: [03]
 covers: [R45, R46, R47]
 areas: [composer/history-stash-undo]

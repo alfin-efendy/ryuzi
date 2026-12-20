@@ -541,6 +541,8 @@ pub enum Offer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     Selected(Vec<(String, Vec<String>)>),
+    /// A selection with what the dialog adds to answers, indexed by question.
+    Annotated(Vec<(String, Vec<String>)>, Vec<(String, question::Note)>),
     Chat(Vec<(String, Vec<String>)>),
     /// The shell completed this EnterPlanMode call when the person chose Yes.
     PlanEntered,

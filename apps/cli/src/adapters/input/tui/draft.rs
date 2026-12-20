@@ -329,11 +329,13 @@ impl Draft {
     /// Deletes the character before the cursor, or the whole paste placeholder that ends there
     /// (fixtures/terminal/paste-placeholder-keys-120x40.json).
     pub fn backspace(&mut self) {
-        let start = match self.placeholder_ending_at(self.cursor) {
-            Some(start) => start,
-            None => self.cursor.saturating_sub(1),
-        };
-        self.replace(start, self.cursor, "");
+        let end = self.cursor;
+        if let Some(start) = self.placeholder_ending_at(end) {
+            self.cursor = start;
+        } else {
+            self.left();
+        }
+        self.replace(self.cursor, end, "");
     }
 
     /// Deletes the character under the cursor, or the whole paste placeholder that starts there.
@@ -352,11 +354,15 @@ impl Draft {
         self.replace(start, self.cursor, "");
     }
 
-    /// Deletes from the start of the word before the cursor to the cursor (meta-Backspace).
+    /// Ctrl and Meta Backspace use the previous alphanumeric word, skipping
+    /// trailing separators (chunk-vd2jpngb.js backwardKillWord and wordsOf).
     pub fn delete_word_before(&mut self) {
         let end = self.cursor;
-        self.word_left();
-        self.replace(self.cursor, end, "");
+        let start = self.placeholder_ending_at(end).unwrap_or_else(|| {
+            let before: String = self.text[..end].iter().collect();
+            before[..previous_word_start(&before)].chars().count()
+        });
+        self.replace(start, end, "");
     }
 
     /// Replaces the characters `start..end` with `text` and moves the cursor after it.
@@ -383,8 +389,10 @@ impl Draft {
 
     /// To the start of the grapheme before the cursor.
     pub fn left(&mut self) {
-        let before = graphemes(&self.text, 0, self.cursor);
-        self.cursor = before.last().map_or(0, |(from, _, _)| *from);
+        let before: String = self.text[..self.cursor].iter().collect();
+        if let Some(last) = before.graphemes(true).next_back() {
+            self.cursor -= last.chars().count();
+        }
     }
 
     /// To the end of the grapheme after the cursor.
@@ -534,6 +542,19 @@ impl Draft {
         }
         cells
     }
+}
+
+/// Byte offset of the previous word in a draft prefix or single-line search.
+pub(super) fn previous_word_start(text: &str) -> usize {
+    let mut in_word = false;
+    for (start, cluster) in text.grapheme_indices(true).rev() {
+        let word = cluster.chars().any(char::is_alphanumeric);
+        if in_word && !word {
+            return start + cluster.len();
+        }
+        in_word |= word;
+    }
+    0
 }
 
 /// The parts of a paste placeholder around its numbers.

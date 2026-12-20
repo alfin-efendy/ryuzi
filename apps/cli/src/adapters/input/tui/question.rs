@@ -3,6 +3,7 @@ use super::composer::{editor_name, normalize_paste};
 use super::conversation::web_permission_text;
 use super::glyphs::glyphs;
 use super::keys::Key;
+use super::markdown;
 use super::view::Entry;
 use super::wrap;
 use crate::application::tools::{
@@ -22,6 +23,46 @@ struct State {
     /// For multi-select: whether the Other row checkbox is checked.
     other_selected: bool,
     other: String,
+    /// The notes of a question in the preview layout (chunk-7efwbsvy.js, `Pde`).
+    notes: String,
+    /// Whether the notes field has the focus.
+    noting: bool,
+    /// Whether the focus moved since the page opened: Enter in the notes field then chooses the
+    /// focused option.
+    moved: bool,
+    /// Whether the question was answered from the notes field with no option chosen.
+    notes_only: bool,
+}
+
+/// The columns of the option list beside a preview, with the gap after it (`Pde`: width 30 and
+/// gap 4).
+const LIST: usize = 34;
+
+// chunk-3ng23a62.js, A_s, and chunk-7efwbsvy.js, qWt and gje. Only a full
+// preview can be included in the answer. JavaScript measures length in UTF-16.
+enum Preview<'a> {
+    Missing,
+    Withheld,
+    Full(&'a str),
+}
+
+impl<'a> Preview<'a> {
+    fn of(text: &'a str) -> Self {
+        if text.encode_utf16().nth(2000).is_some() {
+            Self::Withheld
+        } else if text.trim().is_empty() {
+            Self::Missing
+        } else {
+            Self::Full(text)
+        }
+    }
+
+    fn full(self) -> Option<&'a str> {
+        match self {
+            Self::Full(text) => Some(text),
+            _ => None,
+        }
+    }
 }
 
 pub(super) struct Dialog {
@@ -73,6 +114,46 @@ impl Dialog {
         self.page == self.items.len()
     }
 
+    /// Whether question `index` takes the preview layout: a single choice with an option
+    /// preview (chunk-7efwbsvy.js, `Hde`).
+    fn previewed(&self, index: usize) -> bool {
+        self.items.get(index).is_some_and(|item| {
+            !item.multi_select
+                && item
+                    .previews
+                    .iter()
+                    .flatten()
+                    .any(|text| !matches!(Preview::of(text), Preview::Missing))
+        })
+    }
+
+    /// What the dialog adds to the answers of the questions in the preview layout: the chosen
+    /// option's preview and the notes.
+    fn notes(&self) -> Vec<(String, question::Note)> {
+        (0..self.items.len())
+            .filter(|&i| self.previewed(i))
+            .filter_map(|i| {
+                let (item, state) = (&self.items[i], &self.states[i]);
+                let preview = state
+                    .single
+                    .and_then(|o| item.previews.get(o)?.as_deref())
+                    .and_then(|text| Preview::of(text).full())
+                    .map(str::to_owned);
+                let notes = state.notes.trim();
+                let notes = (!notes.is_empty()).then(|| notes.to_owned());
+                (preview.is_some() || notes.is_some())
+                    .then(|| (item.question.clone(), question::Note { preview, notes }))
+            })
+            .collect()
+    }
+
+    fn selection(&self) -> Answer {
+        match self.notes() {
+            notes if notes.is_empty() => Answer::Selected(self.all_answers()),
+            notes => Answer::Annotated(self.all_answers(), notes),
+        }
+    }
+
     fn answer_values(&self, index: usize) -> Vec<String> {
         let item = &self.items[index];
         let state = &self.states[index];
@@ -90,6 +171,7 @@ impl Dialog {
             match state.single {
                 Some(i) if i < item.options.len() => vec![item.options[i].0.clone()],
                 Some(_) if !state.other.trim().is_empty() => vec![state.other.clone()],
+                _ if state.notes_only => vec![question::NOTES_ONLY.into()],
                 _ => Vec::new(),
             }
         }
@@ -116,12 +198,19 @@ impl Dialog {
         // written and published are dropped. Ryuzi's own rule until the comparator is measured.
         self.drawn = false;
         self.page_changed = true;
+        if let Some(state) = self.states.get_mut(page) {
+            state.noting = false;
+            state.moved = false;
+        }
         if self.on_review() {
             self.review_focus = 0;
         } else if self.items[page].multi_select {
             self.states[page].focus = 0;
         } else {
-            self.states[page].focus = self.states[page].single.unwrap_or(0);
+            // tests/fixtures/terminal/question-paging-120x40.json: a page answered with free text
+            // opens on option 1.
+            let count = self.items[page].options.len();
+            self.states[page].focus = self.states[page].single.filter(|&i| i < count).unwrap_or(0);
         }
     }
 
@@ -134,6 +223,14 @@ impl Dialog {
         }
         let pasted = normalize_paste(text, false);
         if pasted.is_empty() {
+            return;
+        }
+        // A page in the preview layout has no Other row: only its open notes field takes text.
+        if self.previewed(self.page) {
+            let state = &mut self.states[self.page];
+            if state.noting {
+                state.notes.push_str(&pasted);
+            }
             return;
         }
         let item = &self.items[self.page];
@@ -162,14 +259,25 @@ impl Dialog {
                 .any(|row| row.starts_with(pointer))
     }
 
+    /// Whether the Other input or, in the preview layout, the notes field has the focus.
     pub fn on_other(&self) -> bool {
         self.drawn
             && !self.on_review()
-            && self.states[self.page].focus == self.items[self.page].options.len()
+            && match self.previewed(self.page) {
+                true => self.states[self.page].noting,
+                false => self.states[self.page].focus == self.items[self.page].options.len(),
+            }
     }
 
     pub fn edit_other(&mut self, console: &mut super::Console) {
         let state = &mut self.states[self.page];
+        if state.noting {
+            // chunk-7efwbsvy.js, `Pde`: chat:externalEditor edits the notes.
+            if let Ok(text) = super::editor::edit_draft(console, &state.notes) {
+                state.notes = normalize_paste(&text, false);
+            }
+            return;
+        }
         if let Ok(text) = super::editor::edit_draft(console, &state.other) {
             let edited = normalize_paste(&text, false);
             if edited != state.other {
@@ -185,11 +293,19 @@ impl Dialog {
         (width, height): (usize, usize),
         transcript: &mut Vec<Entry>,
     ) -> bool {
+        // chunk-7efwbsvy.js, `Pde`: Esc in the notes field closes it.
+        if key == Key::Esc && self.drawn && self.on_other() && self.previewed(self.page) {
+            self.states[self.page].noting = false;
+            return false;
+        }
         if matches!(key, Key::Esc | Key::CtrlC) {
             return self.finish(Answer::No, transcript);
         }
         if !self.drawn {
             return false;
+        }
+        if !self.on_review() && self.previewed(self.page) {
+            return self.preview_key(key, transcript);
         }
         if self.on_review() {
             let key = match key {
@@ -205,7 +321,7 @@ impl Dialog {
                 Key::Left | Key::BackTab if self.page > 0 => self.move_to(self.page - 1),
                 Key::Enter if !self.focus_visible(width, height) => {}
                 Key::Enter if self.review_focus == 0 => {
-                    return self.finish(Answer::Selected(self.all_answers()), transcript);
+                    return self.finish(self.selection(), transcript);
                 }
                 Key::Enter => return self.finish(Answer::No, transcript),
                 _ => {}
@@ -234,6 +350,8 @@ impl Dialog {
         let in_other = focus == count;
         match key {
             Key::Down if focus < max_focus => self.states[self.page].focus += 1,
+            // question-paging-120x40.json, paging-up-top: Up on option 1 focuses the free-text row.
+            Key::Up if focus == 0 && self.items.len() > 1 => self.states[self.page].focus = count,
             Key::Up => self.states[self.page].focus = focus.saturating_sub(1),
             Key::Tab if multi && in_other => self.states[self.page].focus += 1,
             Key::BackTab if multi && in_other => self.states[self.page].focus -= 1,
@@ -294,9 +412,95 @@ impl Dialog {
         false
     }
 
+    /// A key on a page in the preview layout (chunk-7efwbsvy.js, `Pde`, its `onKeyDown` and the
+    /// notes field's `onSubmit`; tests/fixtures/terminal/question-preview-format-120x40.json):
+    /// Up and Down move between the options and "Chat about this", a digit focuses its option,
+    /// Enter chooses the focused one and n opens the notes field. Enter in the notes field closes
+    /// it and chooses the focused option when the focus moved, else answers again with the chosen
+    /// one, else answers with the notes alone.
+    fn preview_key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> bool {
+        let count = self.items[self.page].options.len();
+        let tabs = self.has_submit_tab();
+        let state = &mut self.states[self.page];
+        let focus = state.focus;
+        if state.noting {
+            match key {
+                Key::Enter => {
+                    state.noting = false;
+                    let noted = !state.notes.trim().is_empty();
+                    if noted && state.moved {
+                        return self.choose(focus, transcript);
+                    }
+                    if let Some(chosen) = state.single {
+                        return self.choose(chosen, transcript);
+                    }
+                    if noted {
+                        state.notes_only = true;
+                        return self.advance(transcript);
+                    }
+                }
+                Key::Char(c) => state.notes.push(c),
+                Key::Backspace => {
+                    state.notes.pop();
+                }
+                _ => {}
+            }
+            return false;
+        }
+        if focus == count {
+            match key {
+                Key::Up | Key::CtrlP => state.focus = count - 1,
+                Key::Enter => return self.finish(Answer::Chat(self.all_answers()), transcript),
+                _ => {}
+            }
+            return false;
+        }
+        match key {
+            Key::Up | Key::CtrlP if focus > 0 => {
+                state.focus -= 1;
+                state.moved = true;
+            }
+            Key::Down | Key::CtrlN if focus + 1 == count => state.focus = count,
+            Key::Down | Key::CtrlN => {
+                state.focus += 1;
+                state.moved = true;
+            }
+            Key::Enter => return self.choose(focus, transcript),
+            Key::Char('n') => state.noting = true,
+            Key::Char(c @ '1'..='9') => {
+                let index = c as usize - '1' as usize;
+                if index < count {
+                    state.moved |= index != focus;
+                    state.focus = index;
+                }
+            }
+            Key::Left | Key::BackTab if tabs && self.page > 0 => self.move_to(self.page - 1),
+            Key::Right | Key::Tab if tabs && self.page < self.items.len() => {
+                self.move_to(self.page + 1);
+            }
+            _ => {}
+        }
+        false
+    }
+
+    fn choose(&mut self, option: usize, transcript: &mut Vec<Entry>) -> bool {
+        self.states[self.page].single = Some(option);
+        self.advance(transcript)
+    }
+
+    /// Takes the page's answer: the dialog ends when it has no Submit tab, else the next page
+    /// opens.
+    fn advance(&mut self, transcript: &mut Vec<Entry>) -> bool {
+        if !self.has_submit_tab() {
+            return self.finish(self.selection(), transcript);
+        }
+        self.move_to(self.page + 1);
+        false
+    }
+
     fn finish(&self, answer: Answer, transcript: &mut Vec<Entry>) -> bool {
         let entry = match &answer {
-            Answer::Selected(answers) => {
+            Answer::Selected(answers) | Answer::Annotated(answers, _) => {
                 let result: Vec<String> = self
                     .items
                     .iter()
@@ -339,12 +543,19 @@ impl Dialog {
         true
     }
 
-    pub fn cursor(&self, planning: bool) -> Option<(usize, usize)> {
+    pub fn cursor(&self, width: usize, planning: bool) -> Option<(usize, usize)> {
         if self.on_review() {
             return None;
         }
         let item = &self.items[self.page];
         let state = &self.states[self.page];
+        if self.previewed(self.page) {
+            // After the notes, on the row below the preview's box and a blank one.
+            return state.noting.then(|| {
+                let notes = LIST + "Notes: ".len() + wrap::cells(&shown(&state.notes));
+                (6 + self.preview_box(width).len() + 1, notes)
+            });
+        }
         let count = item.options.len();
         (state.focus == count).then(|| {
             let prefix = if item.multi_select { 9 } else { 5 };
@@ -380,7 +591,124 @@ impl Dialog {
         bar
     }
 
+    /// The box of the focused option's preview, or of the last option's while "Chat about this"
+    /// has the focus (chunk-7efwbsvy.js, `Pde` and `vje`): as wide as the widest line of every
+    /// preview in the dialog, 40 cells at least, and the room right of the option list at most,
+    /// where a longer line wraps.
+    fn preview_box(&self, width: usize) -> Vec<String> {
+        let item = &self.items[self.page];
+        let focus = self.states[self.page].focus.min(item.options.len() - 1);
+        let room = width.saturating_sub(LIST);
+        let preview = item.previews.get(focus).and_then(Option::as_deref);
+        let lines = match preview.map_or(Preview::Missing, Preview::of) {
+            Preview::Full(text) => markdown::preview(text),
+            Preview::Withheld => vec![
+                "(can't show the full preview · compare the labels and descriptions instead)"
+                    .to_owned(),
+            ],
+            Preview::Missing => vec!["No preview available".to_owned()],
+        };
+        let lines: Vec<String> = lines
+            .into_iter()
+            .flat_map(
+                |line| match wrap::cells(&line) > room.saturating_sub(4).max(1) {
+                    true => wrap::graphemes(&line, room.saturating_sub(4).max(1)),
+                    false => vec![line],
+                },
+            )
+            .collect();
+        let widest = (self.items.iter())
+            .flat_map(|item| item.previews.iter().flatten())
+            .filter_map(|text| Preview::of(text).full())
+            .flat_map(markdown::preview)
+            .chain(lines.iter().cloned())
+            .map(|line| wrap::cells(&line))
+            .fold(40, usize::max);
+        let outer = (widest + 4).min(room).max(4);
+        let rule = "─".repeat(outer - 2);
+        let mut rows = vec![format!("┌{rule}┐")];
+        for line in lines {
+            let pad = (outer - 4).saturating_sub(wrap::cells(&line));
+            rows.push(format!("│ {line}{} │", " ".repeat(pad)));
+        }
+        rows.push(format!("└{rule}┘"));
+        rows
+    }
+
+    /// A page in the preview layout (chunk-7efwbsvy.js, `Pde`;
+    /// tests/fixtures/terminal/question-preview-format-120x40.json): the options' labels with
+    /// the focused option's preview and the notes beside them, then "Chat about this" without a
+    /// number and the hint.
+    fn preview_rows(&self, width: usize) -> Vec<String> {
+        let item = &self.items[self.page];
+        let state = &self.states[self.page];
+        let count = item.options.len();
+        let rule = "─".repeat(width);
+        // `Pde` starts with a blank row (marginTop: 1).
+        let mut rows = vec![
+            String::new(),
+            rule.clone(),
+            self.tab_bar(),
+            String::new(),
+            shown(&item.question).into_owned(),
+            String::new(),
+        ];
+        let list: Vec<String> = (item.options.iter().enumerate())
+            .map(|(i, (label, _))| {
+                let pointer = focused_mark(i == state.focus, glyphs().pointer);
+                let tick = match state.single == Some(i) {
+                    true => format!(" {}", glyphs().tick),
+                    false => String::new(),
+                };
+                format!("{pointer} {}. {}{tick}", i + 1, shown(label))
+            })
+            .collect();
+        let notes = match (state.noting, state.notes.is_empty()) {
+            (true, true) => "Add notes on this design…",
+            (false, true) => "press n to add notes",
+            _ => &state.notes,
+        };
+        let mut beside = self.preview_box(width);
+        beside.push(String::new());
+        beside.push(format!("Notes: {}", shown(notes)));
+        for at in 0..list.len().max(beside.len()) {
+            let left = list.get(at).map_or("", String::as_str);
+            rows.push(match beside.get(at).filter(|row| !row.is_empty()) {
+                Some(right) => {
+                    let pad = LIST.saturating_sub(wrap::cells(left));
+                    format!("{left}{}{right}", " ".repeat(pad))
+                }
+                None => left.to_owned(),
+            });
+        }
+        rows.push(String::new());
+        rows.push(rule);
+        let pointer = focused_mark(state.focus == count, glyphs().pointer);
+        rows.push(format!("{pointer} Chat about this"));
+        rows.push(String::new());
+        let mut hint = "Enter to select · ↑/↓ to navigate · n to add notes".to_owned();
+        if self.items.len() > 1 {
+            hint.push_str(" · Tab to switch questions");
+        }
+        if state.noting {
+            hint.push_str(&format!(" · ctrl+g to edit in {}", editor_name()));
+        }
+        rows.push(format!("{hint} · Esc to cancel"));
+        rows
+    }
+
     pub fn rows(&self, width: usize, plan: Option<&std::path::Path>) -> Vec<String> {
+        self.rows_in(width, plan, None)
+    }
+
+    /// The rows as [`Dialog::rows`] draws them, in a pane of `pane` rows when the frame is the
+    /// fullscreen one.
+    pub fn rows_in(
+        &self,
+        width: usize,
+        plan: Option<&std::path::Path>,
+        pane: Option<usize>,
+    ) -> Vec<String> {
         let rule = "─".repeat(width);
         let mut rows = Vec::new();
         if self.on_review() {
@@ -412,6 +740,8 @@ impl Dialog {
             let p1 = if self.review_focus == 1 { '❯' } else { ' ' };
             rows.push(format!("{p0} 1. Submit answers"));
             rows.push(format!("{p1} 2. Cancel"));
+        } else if self.previewed(self.page) {
+            rows.extend(self.preview_rows(width));
         } else {
             let item = &self.items[self.page];
             let state = &self.states[self.page];
@@ -504,14 +834,31 @@ impl Dialog {
             rows.len()
         };
         self.min_height.set((width, min_height));
-        rows.resize(min_height, String::new());
+        // chunk-668jnpr0.js, `e1` with `maxRows` one less than the rows the dialog's pane has
+        // (chunk-7efwbsvy.js, `Mqe`, `Zd`): the fullscreen pane is half the screen
+        // (fixtures/terminal/tall-draft-footer.json), so a page after a taller one keeps at most
+        // that many rows (question-preview-format-120x40.json, revisit, plain after grid).
+        let floor = match pane {
+            Some(pane) => min_height.min(pane.saturating_sub(1)),
+            None => min_height,
+        };
+        rows.resize(rows.len().max(floor), String::new());
         rows
     }
 }
 
 pub(super) fn error(report: &Report, content: &str, transcript: &mut Vec<Entry>) {
     let reason = match report {
-        Report::Refused => "Invalid tool parameters".into(),
+        // chunk-kg3gryd5.js, `yE`: a refusal that is no input validation error shows its text,
+        // as an HTML preview that is no fragment does (question-preview-format-120x40.json).
+        Report::Refused => {
+            let text = content.trim_start_matches("<tool_use_error>");
+            let text = text.trim_end_matches("</tool_use_error>").trim();
+            match text.starts_with("InputValidationError: ") {
+                true => "Invalid tool parameters".into(),
+                false => format!("Error: {text}"),
+            }
+        }
         Report::Denied => format!("Error: {}.", content.split('.').next().unwrap_or(content)),
         _ => return,
     };
@@ -540,6 +887,7 @@ mod tests {
                     ("Red".into(), "Red option".into()),
                     ("Blue".into(), "Blue option".into()),
                 ],
+                previews: Vec::new(),
                 multi_select: false,
             },
             Item {
@@ -550,6 +898,7 @@ mod tests {
                     ("B".into(), "B option".into()),
                     ("C".into(), "C option".into()),
                 ],
+                previews: Vec::new(),
                 multi_select: true,
             },
             Item {
@@ -559,6 +908,7 @@ mod tests {
                     ("Small".into(), "Small option".into()),
                     ("Large".into(), "Large option".into()),
                 ],
+                previews: Vec::new(),
                 multi_select: false,
             },
         ]
@@ -586,11 +936,11 @@ mod tests {
         for _ in 0..3 {
             assert!(!dialog.key(Key::Down, (120, 40), &mut transcript));
         }
-        assert_eq!(dialog.cursor(false), Some((11, 9)));
+        assert_eq!(dialog.cursor(120, false), Some((11, 9)));
         for c in "D E".chars() {
             assert!(!dialog.key(Key::Char(c), (120, 40), &mut transcript));
         }
-        assert_eq!(dialog.cursor(false), Some((11, 12)));
+        assert_eq!(dialog.cursor(120, false), Some((11, 12)));
         // Left/Right inside Other do not switch tabs.
         assert!(!dialog.key(Key::Right, (120, 40), &mut transcript));
         assert!(!dialog.on_review());
@@ -716,6 +1066,76 @@ mod tests {
             Some(Entry::Answered { row, result })
                 if row == "● Declined to answer Ryuzi's questions:" && result.len() == 3
         ));
+    }
+
+    #[test]
+    fn up_on_the_first_option_stays_put_in_one_question_dialogs() {
+        for item in sample_items().into_iter().take(2) {
+            let (tx, _rx) = mpsc::channel();
+            let mut dialog = Dialog::new(&[item], tx);
+            dialog.drawn = true;
+            let before = dialog.rows(120, None);
+            assert!(!dialog.key(Key::Up, (120, 40), &mut Vec::new()));
+            assert_eq!(dialog.rows(120, None), before);
+        }
+    }
+
+    #[test]
+    fn return_visits_and_up_on_option_one_follow_the_paging_recording() {
+        // tests/fixtures/terminal/question-paging-120x40.json, paging-up-top and paging-submit.
+        let items = sample_items();
+        let (tx, rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&items, tx);
+        let mut transcript = Vec::new();
+        let shows = |dialog: &Dialog, row: &str| dialog.rows(120, None).iter().any(|r| r == row);
+        let mut press = |dialog: &mut Dialog, key: Key| {
+            dialog.drawn = true;
+            assert!(!dialog.key(key, (120, 40), &mut transcript));
+        };
+        // Up on option 1 focuses the free-text row, then the last option.
+        press(&mut dialog, Key::Up);
+        assert!(shows(&dialog, "❯ 3. Type something."));
+        press(&mut dialog, Key::Up);
+        assert!(shows(&dialog, "❯ 2. Blue"));
+        press(&mut dialog, Key::Enter);
+        press(&mut dialog, Key::Up);
+        assert!(shows(&dialog, "❯ 4. [ ] Type something"));
+        press(&mut dialog, Key::Up);
+        press(&mut dialog, Key::Char(' '));
+        assert!(shows(&dialog, "❯ 3. [✔] C"));
+        press(&mut dialog, Key::Right);
+        press(&mut dialog, Key::Down);
+        press(&mut dialog, Key::Down);
+        for c in "Medium".chars() {
+            press(&mut dialog, Key::Char(c));
+        }
+        press(&mut dialog, Key::Enter);
+        assert!(dialog.on_review());
+        // A free-text answer keeps its tick, and the page opens on option 1.
+        press(&mut dialog, Key::Left);
+        assert!(shows(&dialog, "❯ 1. Small"));
+        assert!(shows(&dialog, "  3. Medium ✔"));
+        // A multi-select page opens on option 1 with its ticks.
+        press(&mut dialog, Key::BackTab);
+        assert!(shows(&dialog, "❯ 1. [ ] A"));
+        assert!(shows(&dialog, "  3. [✔] C"));
+        // A single-select page opens on its chosen option.
+        press(&mut dialog, Key::Left);
+        assert!(shows(&dialog, "❯ 2. Blue ✔"));
+        press(&mut dialog, Key::Up);
+        press(&mut dialog, Key::Enter);
+        press(&mut dialog, Key::Tab);
+        press(&mut dialog, Key::Tab);
+        dialog.drawn = true;
+        assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![
+                ("Which color?".into(), vec!["Red".into()]),
+                ("Which parts?".into(), vec!["C".into()]),
+                ("Which size?".into(), vec!["Medium".into()]),
+            ])
+        );
     }
 
     #[test]
@@ -893,5 +1313,196 @@ mod tests {
             rx.recv().unwrap(),
             Answer::Selected(vec![("Which color?".into(), vec![long])])
         );
+    }
+
+    // Source-only edges of the recorded flow, chunk-7efwbsvy.js (Pde, _F) and
+    // chunk-3ng23a62.js (A_s).
+    fn preview_dialog(preview: String) -> (Dialog, mpsc::Receiver<Answer>) {
+        let mut item = sample_items().remove(0);
+        item.previews = vec![Some(preview), Some("## Blue".into())];
+        let (tx, rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&[item], tx);
+        dialog.drawn = true;
+        (dialog, rx)
+    }
+
+    #[test]
+    fn preview_navigation_accepts_ctrl_n_and_ctrl_p() {
+        let (mut dialog, _rx) = preview_dialog("## Red".into());
+        for (key, focus) in [
+            (Key::CtrlN, "❯ 2. Blue"),
+            (Key::CtrlN, "❯ Chat about this"),
+            (Key::CtrlP, "❯ 2. Blue"),
+            (Key::CtrlP, "❯ 1. Red"),
+        ] {
+            assert!(!dialog.key(key, (120, 40), &mut Vec::new()));
+            assert!(
+                dialog.rows(120, None).iter().any(|r| r.starts_with(focus)),
+                "{focus}"
+            );
+        }
+    }
+
+    #[test]
+    fn preview_submission_trims_only_the_ends_of_the_note() {
+        let (mut dialog, rx) = preview_dialog("## Red".into());
+        assert!(!dialog.key(Key::Down, (120, 40), &mut Vec::new()));
+        for c in "n  use  blue  ".chars() {
+            assert!(!dialog.key(Key::Char(c), (120, 40), &mut Vec::new()));
+        }
+        assert!(dialog.key(Key::Enter, (120, 40), &mut Vec::new()));
+        let Answer::Annotated(_, notes) = rx.recv().unwrap() else {
+            panic!("missing notes")
+        };
+        assert_eq!(notes[0].1.notes.as_deref(), Some("use  blue"));
+    }
+
+    #[test]
+    fn preview_blank_content_is_unavailable() {
+        let (mut dialog, rx) = preview_dialog("  ".into());
+        assert!(dialog
+            .rows(120, None)
+            .iter()
+            .any(|r| r.contains("No preview available")));
+        assert!(dialog.key(Key::Enter, (120, 40), &mut Vec::new()));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["Red".into()])])
+        );
+    }
+
+    #[test]
+    fn preview_larger_than_2000_utf16_units_is_withheld() {
+        let limit = "🟢".repeat(1000);
+        let (mut dialog, rx) = preview_dialog(format!("{limit}x"));
+        assert!(dialog
+            .rows(120, None)
+            .iter()
+            .any(|r| r.contains("can't show the full preview")));
+        assert!(dialog.key(Key::Enter, (120, 40), &mut Vec::new()));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["Red".into()])])
+        );
+        let (mut dialog, rx) = preview_dialog(limit.clone());
+        assert!(dialog.key(Key::Enter, (120, 40), &mut Vec::new()));
+        let Answer::Annotated(_, notes) = rx.recv().unwrap() else {
+            panic!("preview at the limit was withheld")
+        };
+        assert_eq!(notes[0].1.preview.as_ref(), Some(&limit));
+    }
+
+    /// tests/fixtures/terminal/question-preview-format-120x40.json: the dialog's rows and drawn
+    /// cursor after every recorded key, and the answer with its preview and notes.
+    #[test]
+    fn previews_and_notes_follow_the_format_recording() {
+        use serde_json::Value;
+        let data: Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/terminal/question-preview-format-120x40.json"
+        ))
+        .unwrap();
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        for name in ["unset", "html-tags", "revisit"] {
+            let case = data["cases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["name"] == name)
+                .unwrap();
+            let questions = &case["scriptedReplies"][0]["toolUse"]["input"]["questions"];
+            let items: Vec<Item> = (questions.as_array().unwrap().iter())
+                .map(|q| {
+                    let options = q["options"].as_array().unwrap();
+                    Item {
+                        header: text(&q["header"]),
+                        question: text(&q["question"]),
+                        options: (options.iter())
+                            .map(|o| (text(&o["label"]), text(&o["description"])))
+                            .collect(),
+                        previews: (options.iter())
+                            .map(|o| o["preview"].as_str().map(str::to_owned))
+                            .collect(),
+                        multi_select: q["multiSelect"].as_bool().unwrap(),
+                    }
+                })
+                .collect();
+            let (tx, rx) = mpsc::channel();
+            let mut dialog = Dialog::new(&items, tx);
+            let mut transcript = Vec::new();
+            let steps = case["observed"]["launches"][0]["steps"].as_array().unwrap();
+            let mut finished = false;
+            for step in &steps[1..] {
+                let label = step["label"].as_str().unwrap();
+                if label != "p-dialog" {
+                    for input in step["input"].as_array().unwrap() {
+                        let keys: Vec<Key> = match input["text"].as_str() {
+                            Some(words) => words.chars().map(Key::Char).collect(),
+                            None => vec![match input["keys"][0].as_str().unwrap() {
+                                "Down" => Key::Down,
+                                "Left" => Key::Left,
+                                "Enter" => Key::Enter,
+                                "n" => Key::Char('n'),
+                                other => panic!("{other}"),
+                            }],
+                        };
+                        for key in keys {
+                            dialog.drawn = true;
+                            finished |= dialog.key(key, (120, 40), &mut transcript);
+                        }
+                    }
+                }
+                if finished {
+                    break;
+                }
+                let rows: Vec<String> = step["rows"].as_array().unwrap().iter().map(text).collect();
+                let top = (7..rows.len())
+                    .find(|&i| rows[i] == "─".repeat(120))
+                    .unwrap();
+                let mut drawn = dialog.rows(120, None);
+                while drawn.last().is_some_and(String::is_empty) {
+                    drawn.pop();
+                }
+                // A page in the preview layout and the review page start with a blank row above
+                // their rule.
+                let lead = usize::from(drawn.first().is_some_and(String::is_empty));
+                drawn.drain(..lead);
+                let want: Vec<String> = rows[top..]
+                    .iter()
+                    .map(|row| row.replace("Notepad", &editor_name()))
+                    .collect();
+                assert_eq!(drawn, want, "{name} {label}");
+                let cursor = (step["styles"].as_array().unwrap().iter())
+                    .map(|run| {
+                        (
+                            run[0].as_u64().unwrap() as usize,
+                            run[1].as_u64().unwrap() as usize,
+                        )
+                    })
+                    .find(|&(row, _)| row >= top)
+                    .map(|(row, col)| (row - top + lead, col));
+                assert_eq!(dialog.cursor(120, false), cursor, "{name} {label} cursor");
+            }
+            assert!(finished, "{name}");
+            let observed = &case["observed"];
+            let answers = (items.iter())
+                .map(|item| {
+                    let value = &observed["answers"][&item.question];
+                    (item.question.clone(), vec![text(value)])
+                })
+                .collect();
+            let notes = (items.iter())
+                .filter_map(|item| {
+                    let note = observed["annotations"].get(&item.question)?;
+                    let preview = note["preview"].as_str().map(str::to_owned);
+                    let notes = note["notes"].as_str().map(str::to_owned);
+                    Some((item.question.clone(), question::Note { preview, notes }))
+                })
+                .collect();
+            assert_eq!(
+                rx.recv().unwrap(),
+                Answer::Annotated(answers, notes),
+                "{name}"
+            );
+        }
     }
 }

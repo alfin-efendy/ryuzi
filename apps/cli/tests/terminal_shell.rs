@@ -3896,3 +3896,6 @@ fn command_gutter() {
         assert_eq!(blocks[2]["text"].str(), "GUTTER_NEXT");
     }
 }
+
+#[path = "terminal_shell/detailed.rs"]
+mod detailed;

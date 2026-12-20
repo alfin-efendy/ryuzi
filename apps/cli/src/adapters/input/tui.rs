@@ -20,6 +20,9 @@ mod export;
 mod fullscreen_offer;
 mod glyphs;
 mod help;
+// Ticket 64 draws replies with it; until then only its tests call it.
+#[cfg_attr(not(test), allow(dead_code))]
+mod highlight;
 mod hooks_panel;
 mod joined;
 mod keybindings;
@@ -41,6 +44,7 @@ mod shell;
 mod skill_panel;
 mod skills;
 mod status;
+mod status_line;
 mod terminal;
 mod terminal_setup;
 mod theme;
