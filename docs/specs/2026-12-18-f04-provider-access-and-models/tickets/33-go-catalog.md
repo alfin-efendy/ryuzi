@@ -53,7 +53,7 @@ Out of scope: account filtering (34) and protocol bodies.
 
 ## Hints (may be stale)
 
-`crates/ryuzi-engine/src/adapters/output/catalog.rs:1304–1396` handles Free. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/models-dev/snapshot.txt:1`, `core/src/models-dev.ts:70–129,242–265,394–447,842–845,950–956,1055–1071`, `ai/script/catalog.ts:13–49`, `app/src/providers/models/presets.ts:197`. See `services/site/src/docs/content/console/go.mdx:202–225`, `api/models.mdx:156–196`, `api/inference.mdx:54–88`.
+`crates/ryuzi-engine/src/adapters/output/catalog.rs` handles Free. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/models-dev/snapshot.txt:1`, `core/src/models-dev.ts:70–129,242–265,394–447,842–845,950–956,1055–1071`, `ai/script/catalog.ts:13–49`, `app/src/providers/models/presets.ts:197`. See `services/site/src/docs/content/console/go.mdx:202–225`, `api/models.mdx:156–196`, `api/inference.mdx:54–88`.
 
 ## Open questions
 

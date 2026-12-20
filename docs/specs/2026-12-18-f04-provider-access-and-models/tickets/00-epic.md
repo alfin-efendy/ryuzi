@@ -3,10 +3,10 @@ id: f04-provider-access-and-models/00
 type: epic
 title: "Cut the open work of F04 Provider access and models into tickets"
 status: approved
-approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: path-only change, the pricing reader moved into the engine by engine-session-and-turn/40)"
-approved_digest: "sha256:a20c65b4178d8bee0e37cbe3bcaf3c5678a30a2979cbc699f1561f52f14add2c"
+approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: the OpenCode Go Provider, its account sign-in and the live lane's fallback, owner 2026-12-20, ADR 0084)"
+approved_digest: "sha256:990da2dd7668dfca2933f7f24916ed9d40d1753634b6f37b3eaa7fa93551d8e6"
 spec: docs/specs/2026-12-18-f04-provider-access-and-models/spec.md
-spec_digest: "sha256:98c4c834784cfc67e1bb4c41d03e759eaa2ce75647ee1979b7418a2f8ed7b1b3"
+spec_digest: "sha256:c13a0a98d16c002b0490609c830bb032d0b222bde01f27c9b9639a4b988bd84e"
 method: flow
 tracker: local
 tracker_container: ""
@@ -82,8 +82,8 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | 6 | 40 Explain Go authentication, entitlement and limit refusals | story | 37 | S | medium | review |
 | 7 | 39 Stream Go Interactions and verify all five Model routes | story | 38 | M | high | review |
 | 7 | 41 Ask for a new OpenCode login after revocation | story | 36, 40 | S | high | review |
+| 7 | 43 Replay a Free-limited terminal scenario once on Go | story | 38, 40 | M | high | review |
 | 8 | 42 Show three Go usage windows for each account | story | 41 | M | high | review |
-| 8 | 43 Replay a Free-limited terminal scenario once on Go | story | 39, 40 | M | high | review |
 
 8 waves; at most 25 tickets to build at the same time.
 

@@ -53,7 +53,7 @@ Out of scope: signed-out presentation (41).
 
 ## Hints (may be stale)
 
-`crates/ryuzi-engine/src/adapters/output/credentials.rs:604,765,1567–1654`. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/credential.ts:33–34`, `core/src/integration.ts:793–800`, `core/src/plugin/provider/opencode.ts:146–178,872–878`.
+`crates/ryuzi-engine/src/adapters/output/credentials.rs`. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/credential.ts:33–34`, `core/src/integration.ts:793–800`, `core/src/plugin/provider/opencode.ts:146–178,872–878`.
 
 ## Open questions
 

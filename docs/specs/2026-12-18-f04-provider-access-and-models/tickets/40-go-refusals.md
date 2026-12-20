@@ -52,7 +52,7 @@ Out of scope: session recheck (41) and general F05 retry policy.
 
 ## Hints (may be stale)
 
-`crates/ryuzi-engine/src/adapters/output/catalog.rs:1417–1463` illustrates safe error handling. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/session/to-session-error.ts:52–67,141–166`, `ai/src/route/executor.ts:56–69`, `services/site/src/docs/content/console/go.mdx:317–322`.
+`crates/ryuzi-engine/src/adapters/output/catalog.rs` illustrates safe error handling. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/session/to-session-error.ts:52–67,141–166`, `ai/src/route/executor.ts:56–69`, `services/site/src/docs/content/console/go.mdx:317–322`.
 
 ## Open questions
 

@@ -4,8 +4,8 @@ spec_id: f04-provider-access-and-models
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (owner ruling 2026-12-18: live lane on OpenCode Free, ADR 0080)"
-approved_digest: "sha256:98c4c834784cfc67e1bb4c41d03e759eaa2ce75647ee1979b7418a2f8ed7b1b3"
+approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: the OpenCode Go Provider, its account sign-in and the live lane's fallback, owner 2026-12-20, ADR 0084)"
+approved_digest: "sha256:c13a0a98d16c002b0490609c830bb032d0b222bde01f27c9b9639a4b988bd84e"
 language: id
 published: []
 tickets: ""
@@ -99,7 +99,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R57** | Requests to the Provider follow the proxy variables (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` and their `CLAUDE_CODE_` forms), the extra CA certificates (`NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CLAUDE_CODE_CERT_STORE`), the client certificate for mTLS and the proxy authentication helper (`proxyAuthHelper`). | chunk-w5hzhzjk.js: ",proxyAuthHelper:()=>n().optional().describe("Shell command that outputs a Proxy-Authorization header value (E" | in |
 | **R58** | `/connect` saves an OpenCode Go personal API key in Ryuzi's DPAPI store and account removal or `/logout` deletes the selected key locally. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
 | **R59** | `/model` lists the available OpenCode Go text Models from `GET https://opencode.ai/inference/go/v1/models` under their own Provider. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
-| **R60** | A Turn on `opencode-go::<id>` streams through the API selected by the Model metadata, defaulting to Messages for Claude and Qwen and Chat Completions otherwise when metadata names no API. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
+| **R60** | A Turn on `opencode-go::<id>` streams through the API selected by the Model metadata among the four Ryuzi speaks (Chat Completions, Responses, Messages, GenerateContent), defaulting to Messages for Claude and Qwen and Chat Completions otherwise when metadata names no API. Interactions is not spoken yet: a Model that also declares one of the four uses it, and a Model that declares only Interactions is not offered. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
 | **R61** | OpenCode Go reports HTTP 401 as an authentication problem, 403 `EntitlementError` as a subscription problem and 429 as a limit with any reported wait. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
 | **R62** | `/usage` and `ryuzi usage` show the 5-hour, weekly and monthly meters of each connected Go account. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
 | **R63** | The live terminal lane names each Provider and Model and replays a Free scenario once on Go only after HTTP 429 `FreeUsageLimitError` with a lane key supplied. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
@@ -240,7 +240,7 @@ Append the following paths to the Go base. POST JSON and read server-sent events
 | `responses` | `/openai/v1/responses` | `Authorization: Bearer <key>` | `model`, `input`, `stream: true`, `store: false`, include `reasoning.encrypted_content` (`openai-responses.ts L26,398–404`, `open-responses.ts L35,780–806`, `open-responses-channel.ts L150–161`, `ai/src/providers/open-responses-options.ts L7–10`). |
 | `messages` | `/anthropic/v1/messages` | `x-api-key: <key>` | `model`, `messages`, `max_tokens`, `stream: true` (`anthropic-messages.ts L39,970–978,1568–1579`). |
 | `generate-content` | `/google/v1beta/models/<id>:streamGenerateContent?alt=sse` | `x-goog-api-key: <key>` | `contents`, optional `systemInstruction` and `generationConfig` (`gemini.ts L438–452,871–875`). The docs show non-streaming `:generateContent`. |
-| `interactions` | `/google/v1beta/interactions` | `x-goog-api-key: <key>` | `model`, `input`, `stream: true`, `store: false` (`google-interactions.ts L476–484,977`, `ai/src/providers/google/interactions.ts L1–6`). Only when selected by metadata. |
+| `interactions` (deferred: ticket 39, draft) | `/google/v1beta/interactions` | `x-goog-api-key: <key>` | `model`, `input`, `stream: true`, `store: false` (`google-interactions.ts L476–484,977`, `ai/src/providers/google/interactions.ts L1–6`). Only when selected by metadata. |
 
 - The SDK bindings agree (`ai/src/providers/openai-compatible.ts L23`, `openai.ts L73–85`, `anthropic.ts L13–19`, `google.ts L24–34` in the same directory). Use the exact Model ID as a single safe path segment for Gemini.
 - Send `Content-Type: application/json`. Core defaults Go to gzip. Set `Content-Encoding: gzip` only for a gzip body (`core/src/model-resolver.ts L304–324`, `ai/src/protocols/shared.ts L542–562`).

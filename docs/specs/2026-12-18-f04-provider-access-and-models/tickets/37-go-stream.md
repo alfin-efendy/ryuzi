@@ -53,7 +53,7 @@ Out of scope: Google protocols, refusal wording and live spending.
 
 ## Hints (may be stale)
 
-`crates/ryuzi-engine/src/adapters/output/opencode.rs:274–329` is Free only. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/model-resolver.ts:257–259,304–346,456–477`, `core/src/session/model-request.ts:497–511`, `ai/src/provider.ts:278–288`, `ai/src/providers/opencode.ts:24–55`, `ai/src/providers/open-responses-options.ts:7–10`, `ai/src/route/auth.ts:128–152`. Under `ai/src/protocols/` see `shared.ts:542–563`, `openai-chat.ts:39,840–855`, `openai-responses.ts:26,398–404`, `open-responses.ts:780–806`, `anthropic-messages.ts:970–978,1516–1579`.
+`crates/ryuzi-engine/src/adapters/output/opencode.rs` is Free only. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/model-resolver.ts:257–259,304–346,456–477`, `core/src/session/model-request.ts:497–511`, `ai/src/provider.ts:278–288`, `ai/src/providers/opencode.ts:24–55`, `ai/src/providers/open-responses-options.ts:7–10`, `ai/src/route/auth.ts:128–152`. Under `ai/src/protocols/` see `shared.ts:542–563`, `openai-chat.ts:39,840–855`, `openai-responses.ts:26,398–404`, `open-responses.ts:780–806`, `anthropic-messages.ts:970–978,1516–1579`.
 
 ## Open questions
 

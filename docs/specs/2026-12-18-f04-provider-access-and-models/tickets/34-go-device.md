@@ -54,7 +54,7 @@ Out of scope: token rotation, logout and inference.
 
 ## Hints (may be stale)
 
-`crates/ryuzi-engine/src/adapters/output/enrollment.rs:858–945`. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/plugin/provider/opencode.ts:36–56,104–145,197–199,465–477,590–621,795–878`, `core/src/console-access.ts:7–23`, `core/src/config/plugin/provider.ts:173–217,233–247`, `core/src/model-resolver.ts:527–542`. Use the synthetic config in R64.
+`crates/ryuzi-engine/src/adapters/output/enrollment.rs`. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/plugin/provider/opencode.ts:36–56,104–145,197–199,465–477,590–621,795–878`, `core/src/console-access.ts:7–23`, `core/src/config/plugin/provider.ts:173–217,233–247`, `core/src/model-resolver.ts:527–542`. Use the synthetic config in R64.
 
 ## Open questions
 

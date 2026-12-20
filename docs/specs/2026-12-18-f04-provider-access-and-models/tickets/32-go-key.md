@@ -52,7 +52,7 @@ Out of scope: device option (34), catalog and inference.
 
 ## Hints (may be stale)
 
-`apps/cli/src/main.rs:811–817`, `apps/cli/src/adapters/input/tui/conversation/login.rs:131–159,245–275`, `crates/ryuzi-engine/src/adapters/output/credentials.rs:513–535`. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `cli/src/commands/handlers/auth/login.ts:81–89,158–169`, `shared.ts:18–23,48–51`, `core/src/integration.ts:801–819`, `core/src/credential.ts:200–216`. Expose Go even without a saved credential.
+`apps/cli/src/main.rs`, `apps/cli/src/adapters/input/tui/conversation/login.rs`, `crates/ryuzi-engine/src/adapters/output/credentials.rs`. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `cli/src/commands/handlers/auth/login.ts:81–89,158–169`, `shared.ts:18–23,48–51`, `core/src/integration.ts:801–819`, `core/src/credential.ts:200–216`. Expose Go even without a saved credential.
 
 ## Open questions
 

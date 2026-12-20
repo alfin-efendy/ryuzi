@@ -3,7 +3,7 @@ id: f04-provider-access-and-models/43
 type: story
 title: "Replay a Free-limited terminal scenario once on Go"
 status: ready-for-agent
-blocked_by: [39, 40]
+blocked_by: [38, 40]
 covers: [R63]
 areas: [access/go-live]
 size: M
@@ -29,7 +29,7 @@ A Free refusal can block a whole proof batch. The exception is confined to the t
 
 Consumes (exists at this ticket's base):
 - The three ignored live scenarios and the Free catalog picker (existing).
-- `complete Go dispatch for the five R60 APIs` (from 39)
+- `complete Go dispatch for the four R60 APIs` (from 38)
 - `safe Go authentication, entitlement and limit answers retaining HTTP status` (from 40)
 - `Go catalog in source order with exact ID, selected API, limits, capabilities, family and prices` (from 33)
 Produces (exact):
@@ -56,7 +56,7 @@ Out of scope: any product fallback or ordinary environment sign-in.
 
 ## Hints (may be stale)
 
-`apps/cli/tests/terminal_live.rs:19–109`, `common/live.rs:9–33`, `common/shell.rs:735–765` serializes extra values. Use `inheritEnv` by name only (`tools/conpty-capture/src/main.rs:540–577`). See `crates/ryuzi-engine/src/adapters/output/catalog.rs:1446–1463`. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/model.ts:377–388`, `core/src/models-dev/snapshot.txt:1`, `core/src/session/to-session-error.ts:62–67`, `services/site/src/docs/content/console/go.mdx:202–225`.
+`apps/cli/tests/terminal_live.rs`, `common/live.rs:9–33`, `common/shell.rs:735–765` serializes extra values. Use `inheritEnv` by name only (`tools/conpty-capture/src/main.rs`). See `crates/ryuzi-engine/src/adapters/output/catalog.rs`. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/model.ts:377–388`, `core/src/models-dev/snapshot.txt:1`, `core/src/session/to-session-error.ts:62–67`, `services/site/src/docs/content/console/go.mdx:202–225`.
 
 ## Open questions
 

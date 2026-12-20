@@ -58,7 +58,7 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R57 | unmeasured | gap: added by the final review of 2026-12-18; nothing records the reference's behaviour yet, and Ryuzi has no proof of it | f04-provider-access-and-models/06 |
 | R58 | unmeasured | gap: no Go personal key can be added, reopened or removed | f04-provider-access-and-models/32 |
 | R59 | unmeasured | gap: no Go catalog is listed or reloaded | f04-provider-access-and-models/33 |
-| R60 | unmeasured | gap: no Go request or streamed reply is recorded for any API | f04-provider-access-and-models/39 |
+| R60 | unmeasured | gap: no Go request or streamed reply is recorded for any API | f04-provider-access-and-models/38 |
 | R61 | unmeasured | gap: no Go refusal is shown or checked for redaction | f04-provider-access-and-models/40 |
 | R62 | unmeasured | gap: neither usage surface reads Go meters | f04-provider-access-and-models/42 |
 | R63 | unmeasured | gap: no conditional Go replay or failure report is proven | f04-provider-access-and-models/43 |

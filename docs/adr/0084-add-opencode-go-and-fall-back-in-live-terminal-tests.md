@@ -12,7 +12,7 @@
 
 ## Context
 
-From 22:45 to 07:15 OpenCode Free kept refusing live proof with HTTP 429 `FreeUsageLimitError` and a wait of about 3600 seconds. The owner has a paid Go subscription and wants the same scenarios to run when Free refuses them.
+From 22:45 on 2026-12-19 to 07:15 on 2026-12-20 OpenCode Free kept refusing live proof with HTTP 429 `FreeUsageLimitError` and a wait of about 3600 seconds. The owner has a paid Go subscription and wants the same scenarios to run when Free refuses them.
 
 ## Decision
 
@@ -25,7 +25,7 @@ Add OpenCode Go (`opencode-go`) to [ADR 0014](0014-providers-and-subscription-lo
 
 Protect each personal key or token pair and its grant metadata in Ryuzi's user-bound DPAPI store. Sign-out removes the selected credential locally. Never read, copy, import or refresh another application's stored credentials, including OpenCode's `auth.json`. Never silently change account, Provider or billing method.
 
-Discover Models at `https://opencode.ai/inference/go/v1/models`. Use the API the Model advertises under `/inference/go`. Without an API declaration use Messages for Claude and Qwen and Chat Completions otherwise. Follow OpenCode 2.5.1's protocol headers with Ryuzi's own name, version and prose (ADR 0025, ADR 0071, ADR 0079). ADR 0017's Free exception stays with Free. Show key, entitlement and usage refusals and all three Go meters as [F04](../specs/2026-12-18-f04-provider-access-and-models/spec.md#opencode-go) specifies.
+Discover Models at `https://opencode.ai/inference/go/v1/models`. Use the API the Model advertises under `/inference/go`. Without an API declaration use Messages for Claude and Qwen and Chat Completions otherwise. Ryuzi speaks Chat Completions, Responses, Messages and GenerateContent. Google Interactions waits: on 2026-12-20 one Go chat Model recommended it, and that Model also declares GenerateContent. A Model that declares only Interactions is not offered until f04 ticket 39. Follow OpenCode 2.5.1's protocol headers with Ryuzi's own name, version and prose (ADR 0025, ADR 0071, ADR 0079). ADR 0017's Free exception stays with Free. Show key, entitlement and usage refusals and all three Go meters as [F04](../specs/2026-12-18-f04-provider-access-and-models/spec.md#opencode-go) specifies.
 
 Amend [ADR 0080](0080-run-live-proof-on-opencode-free.md) only for `apps/cli/tests/terminal_live.rs`.
 

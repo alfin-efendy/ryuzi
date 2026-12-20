@@ -53,7 +53,7 @@ Out of scope: reset credits, budgets and changes to other Providers.
 
 ## Hints (may be stale)
 
-`apps/cli/src/adapters/input/accounts.rs:349–439`, `tui/conversation/panels.rs:326–362`, `crates/ryuzi-engine/src/adapters/output/plan/usage.rs:227–306`. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/usage-limits.ts:35–52,98–103,148–187`, `app/src/usage/limits.ts:128–149`, `services/site/src/docs/content/console/go.mdx:286–322`.
+`apps/cli/src/adapters/input/accounts.rs`, `tui/conversation/panels.rs:326–362`, `crates/ryuzi-engine/src/adapters/output/plan/usage.rs`. OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/usage-limits.ts:35–52,98–103,148–187`, `app/src/usage/limits.ts:128–149`, `services/site/src/docs/content/console/go.mdx:286–322`.
 
 ## Open questions
 

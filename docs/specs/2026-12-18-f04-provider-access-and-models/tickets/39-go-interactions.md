@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/39
 type: story
 title: "Stream Go Interactions and verify all five Model routes"
-status: ready-for-agent
+status: draft
 blocked_by: [38]
 covers: [R60]
 areas: [access/go-interactions]
@@ -56,4 +56,4 @@ OpenCode v2.5.1 paths start at `packages/` except `services/`. See `core/src/mod
 
 ## Open questions
 
-None.
+- Deferred by the orchestrator on 2026-12-20. The keyless Go list that day held one chat Model recommending `interactions`, `gemini-4-argon`, and it also declares `generate-content`, which ticket 38 serves. Promote this ticket when a Go Model declares Interactions alone, or the owner asks for it. Its AC3 and AC4 then cover five routes.
