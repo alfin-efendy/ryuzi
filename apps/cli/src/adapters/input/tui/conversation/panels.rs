@@ -162,6 +162,9 @@ impl Conversation {
             Panel::Permissions { panel, .. } => panel.inverse(),
             Panel::Plugins(panel) => Some(panel.inverse(width)),
             Panel::Help(panel) => Some(panel.inverse()),
+            Panel::Collect(dialog) => {
+                dialog.chip_inverse(tools::judged(&self.judgement).plan_path().is_some())
+            }
             _ => None,
         }
     }

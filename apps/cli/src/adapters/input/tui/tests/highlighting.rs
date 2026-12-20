@@ -195,22 +195,22 @@ const SPACE_RESIDUALS: &[(&str, &str, usize, usize, &str, &str)] = &[
     ("custom", "go", 27, 6, "fg=12", "fg=3"),
 ];
 
-/// AC4 at the frame: each reply of case (f) of
-/// fixtures/terminal/custom-themes-and-highlighting-120x40.json, its fenced block and its last
-/// line, under `dark`, `light`, `dark-ansi`, `custom:my-theme` and `dark` with highlighting off,
-/// drawn alone at 120x40 and compared with the latest reply of its step, from the bullet to the
-/// last code row, cell by cell, spaces included. Only [`SPACE_RESIDUALS`] differ.
-#[test]
-fn replies_take_the_colours_case_f_records() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../../tests/fixtures/terminal/custom-themes-and-highlighting-120x40.json"
-    ))
-    .unwrap();
+/// A cell where a drawn reply differs from its recording: (variant, step, recorded row, column,
+/// recorded, drawn).
+type Difference = (String, String, usize, usize, String, String);
+
+/// Each reply of `fixture`'s `codeHighlighting`, its fenced block and its last line, drawn alone
+/// at 120x40 in its variant's theme and compared with the latest reply of its step, from the
+/// bullet to the last code row, cell by cell, spaces included: the cells that differ and the
+/// number of cells compared.
+fn reply_differences(fixture: &serde_json::Value) -> (Vec<Difference>, usize) {
     let code = &fixture["codeHighlighting"];
     let mut mine = Custom::new("my-theme", "dark", &[]);
-    for (token, value) in code["customThemeFile"]["overrides"].as_object().unwrap() {
-        let value = value.as_str().unwrap().to_owned();
-        mine.set(custom::token(token).unwrap(), value);
+    if let Some(overrides) = code["customThemeFile"]["overrides"].as_object() {
+        for (token, value) in overrides {
+            let value = value.as_str().unwrap().to_owned();
+            mine.set(custom::token(token).unwrap(), value);
+        }
     }
     let mut differences = Vec::new();
     let mut compared = 0;
@@ -272,7 +272,22 @@ fn replies_take_the_colours_case_f_records() {
             }
         }
     }
-    let expected: Vec<(String, String, usize, usize, String, String)> = SPACE_RESIDUALS
+    (differences, compared)
+}
+
+/// AC4 at the frame: each reply of case (f) of
+/// fixtures/terminal/custom-themes-and-highlighting-120x40.json, its fenced block and its last
+/// line, under `dark`, `light`, `dark-ansi`, `custom:my-theme` and `dark` with highlighting off,
+/// drawn alone at 120x40 and compared with the latest reply of its step, from the bullet to the
+/// last code row, cell by cell, spaces included. Only [`SPACE_RESIDUALS`] differ.
+#[test]
+fn replies_take_the_colours_case_f_records() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/terminal/custom-themes-and-highlighting-120x40.json"
+    ))
+    .unwrap();
+    let (differences, compared) = reply_differences(&fixture);
+    let expected: Vec<Difference> = SPACE_RESIDUALS
         .iter()
         .map(|&(variant, step, row, column, recorded, drawn)| {
             let text = |text: &str| text.to_owned();
@@ -288,6 +303,68 @@ fn replies_take_the_colours_case_f_records() {
         .collect();
     assert_eq!(differences, expected, "{differences:#?}");
     assert!(compared > 5 * 12 * 5 * 120, "{compared}");
+}
+
+/// The recording of ticket 77, fixtures/terminal/cedar-highlighting-120x40.json.
+fn cedar_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/terminal/cedar-highlighting-120x40.json"
+    ))
+    .unwrap()
+}
+
+/// AC4 of ticket 77 at the frame: the recorded Cedar policy in its `cedar` and its
+/// `cedarpolicy` fence, under `dark`, `light` and `dark` with highlighting off, drawn alone at
+/// 120x40: every cell from the bullet to the last code row is the recording's, spaces included.
+#[test]
+fn cedar_fences_take_the_colours_their_recording_shows() {
+    let (differences, compared) = reply_differences(&cedar_fixture());
+    assert_eq!(differences, [], "{differences:#?}");
+    // Three variants, two fences, six code rows each, and the label row with highlighting off.
+    assert_eq!(compared, (3 * 2 * 6 + 2) * 120);
+}
+
+/// A reply whose first block spends the message's allowance, then a Cedar block, and a second
+/// reply with a Cedar block under the alias.
+fn cedar_after_spent_replies() -> [Entry; 2] {
+    let reply = format!(
+        "```rust\n{}\n```\n\n```cedar\npermit(principal, action, resource);\n```\n\nDone.",
+        too_deep(50_000)
+    );
+    [
+        Entry::reply(reply),
+        Entry::reply("```cedarpolicy\nforbid(principal, action, resource);\n```".to_owned()),
+    ]
+}
+
+/// AC4 of ticket 77 under the message budget, 120x40 in `dark`: a Cedar block after a block that
+/// spends the reply's allowance is drawn plain after the notice; the next reply's Cedar block
+/// takes Cedar's colours. Drawn again, the frame is the same and reaches no engine.
+#[test]
+fn a_cedar_block_shares_the_message_allowance_and_is_drawn_again_from_the_cache() {
+    let entries = cedar_after_spent_replies();
+    let buf = reply_frame(&entries, "dark", Vec::new(), false);
+    let at = rows_of(&buf, &notice());
+    assert_eq!(at.len(), 1);
+    let y = at[0] + 1;
+    assert_eq!(
+        buffer_row(&buf, y),
+        "  permit(principal, action, resource);"
+    );
+    for x in 0..120u16 {
+        assert_eq!(cell_attributes(&buf, x, y), Vec::<String>::new(), "{x}");
+    }
+    let next = rows_of(&buf, "● forbid(principal, action, resource);");
+    assert_eq!(next.len(), 1);
+    // `forbid` is a keyword, `principal` a built-in, the punctuation between them plain.
+    assert_eq!(cell_attributes(&buf, 2, next[0]), ["fg=12"]);
+    assert_eq!(cell_attributes(&buf, 8, next[0]), Vec::<String>::new());
+    assert_eq!(cell_attributes(&buf, 9, next[0]), ["fg=6"]);
+
+    let calls = reply::engine_calls();
+    let again = reply_frame(&entries, "dark", Vec::new(), false);
+    assert_eq!(again, buf);
+    assert_eq!(reply::engine_calls(), calls);
 }
 
 /// The Rust block of case (f) in a reply, its fence closed and its last line after it.
@@ -341,4 +418,167 @@ fn a_reply_drawn_again_or_streamed_goes_to_the_engine_once_for_each_text() {
     let area = Rect::new(0, 0, 120, 40);
     (&frame).render(area, &mut Buffer::empty(area));
     assert_eq!(reply::engine_calls(), calls);
+}
+
+/// A Rust block of exactly `units` UTF-16 units whose comments nest past 32 deep: its tree runs
+/// out of its allowance, so it is drawn plain and charged all of it, for 50,000 units the whole
+/// allowance of a message (Registry `I`, `V` and `$Sc`).
+fn too_deep(units: usize) -> String {
+    let line = format!("{}\n", "/*".repeat(100));
+    let mut text = line.repeat(units / line.len());
+    while text.len() < units {
+        text.push(if text.ends_with('x') { '\n' } else { 'x' });
+    }
+    text
+}
+
+/// Message `yi` visits the code inside quotes and lists in the same order as top-level code.
+#[test]
+fn nested_fences_spend_the_same_allowance() {
+    let deep = too_deep(25_000);
+    let quoted = deep.replace('\n', "\n> ");
+    let listed = deep.replace('\n', "\n  ");
+    let text = format!(
+        "> ~~~rust\n> {quoted}\n> ~~~\n\n- ~~~rust\n  {listed}\n  ~~~\n\n> ~~~go\n> func b() {{}}\n> ~~~\n\n~~~rust\nfn c() {{}}\n~~~"
+    );
+    let buf = reply_frame(&[Entry::reply(text)], "dark", Vec::new(), false);
+    let notices = rows_of(&buf, &format!("  ▎ {}", reply::NOTICE));
+    assert_eq!(notices.len(), 1);
+    let y = notices[0];
+    assert_eq!(cell_attributes(&buf, 4, y), ["dim"]);
+    assert_eq!(buffer_row(&buf, y + 1), "  ▎ func b() {}");
+    assert!(rows_of(&buf, &notice()).is_empty());
+    let last = rows_of(&buf, "  fn c() {}");
+    assert_eq!(last.len(), 1);
+    assert!(cell_attributes(&buf, 2, last[0]).is_empty());
+}
+
+/// A fence under a list item's text receives the notice before later top-level fences.
+#[test]
+fn a_list_continuation_takes_the_notice_in_order() {
+    let text = format!(
+        "~~~rust\n{}\n~~~\n\n- Example\n    ~~~rust\n    fn a() {{}}\n    ~~~\n\n~~~rust\nfn b() {{}}\n~~~",
+        too_deep(50_000)
+    );
+    let buf = reply_frame(&[Entry::reply(text)], "dark", Vec::new(), false);
+    let at = rows_of(&buf, &notice());
+    assert_eq!(at.len(), 1);
+    // Tildes preserve the two spaces beyond the item's indentation (lexer uo).
+    assert_eq!(buffer_row(&buf, at[0] + 1), "    fn a() {}");
+    assert_eq!(cell_attributes(&buf, 2, at[0]), ["dim"]);
+}
+
+/// A blank line before the fence keeps it in the item. Backticks strip the remaining
+/// indentation before charging the code (chunk-3ng23a62.js `ze`, `uo`).
+#[test]
+fn an_indented_list_fence_charges_the_code_after_a_blank_line() {
+    let deep = too_deep(50_000).replace('\n', "\n    ");
+    let text =
+        format!("- Example\n\n    ```rust\n    {deep}\n    ```\n\n```rust\nfn b() {{}}\n```");
+    let buf = reply_frame(&[Entry::reply(text)], "dark", Vec::new(), false);
+    assert_eq!(rows_of(&buf, &notice()).len(), 1);
+}
+
+/// The row of a reply that holds the notice Message `mr` writes, as the frame draws it.
+fn notice() -> String {
+    format!("  {}", reply::NOTICE)
+}
+
+/// The rows of `buf` that are `row`.
+fn rows_of(buf: &Buffer, row: &str) -> Vec<u16> {
+    (0..40u16).filter(|&y| buffer_row(buf, y) == row).collect()
+}
+
+/// A reply whose first block spends the message's allowance, then three short blocks, and a
+/// second reply with one short block.
+fn spent_replies() -> [Entry; 2] {
+    let reply = format!(
+        "```rust\n{}\n```\n\n```rust\nfn a() {{}}\n```\n\n```text\nplain\n```\n\n```go\nfunc b() {{}}\n```\n\nDone.",
+        too_deep(50_000)
+    );
+    [
+        Entry::reply(reply),
+        Entry::reply("```rust\nfn c() {}\n```".to_owned()),
+    ]
+}
+
+/// AC2 at the frame, 120x40 in `dark`: once a reply's blocks spend its allowance, the next block
+/// is drawn plain after one dim row of the notice, two cells in as the reply's rows are; the
+/// blocks after it are plain without it, a `text` block as always; the next reply highlights
+/// again. Drawn again, the frame is the same and reaches no engine: the cache charges the saved
+/// work again.
+#[test]
+fn one_notice_stops_highlighting_for_the_rest_of_the_message() {
+    let entries = spent_replies();
+    let buf = reply_frame(&entries, "dark", Vec::new(), false);
+    let at = rows_of(&buf, &notice());
+    assert_eq!(
+        at.len(),
+        1,
+        "{:#?}",
+        (0..40).map(|y| buffer_row(&buf, y)).collect::<Vec<_>>()
+    );
+    let y = at[0];
+    let dim = vec!["dim".to_owned()];
+    let length = reply::NOTICE.chars().count() as u16;
+    for x in 0..120u16 {
+        let expected = if (2..2 + length).contains(&x) {
+            dim.clone()
+        } else {
+            Vec::new()
+        };
+        assert_eq!(cell_attributes(&buf, x, y), expected, "column {x}");
+    }
+    let below: Vec<String> = (y + 1..y + 8).map(|row| buffer_row(&buf, row)).collect();
+    assert_eq!(
+        below,
+        [
+            "  fn a() {}",
+            "",
+            "  plain",
+            "",
+            "  func b() {}",
+            "",
+            "  Done."
+        ]
+    );
+    for row in [y + 1, y + 3, y + 5] {
+        for x in 0..120u16 {
+            assert_eq!(
+                cell_attributes(&buf, x, row),
+                Vec::<String>::new(),
+                "{row} {x}"
+            );
+        }
+    }
+    let next = rows_of(&buf, "● fn c() {}");
+    assert_eq!(next.len(), 1);
+    assert_eq!(cell_attributes(&buf, 2, next[0]), ["fg=12"]);
+
+    let calls = reply::engine_calls();
+    let again = reply_frame(&entries, "dark", Vec::new(), false);
+    assert_eq!(again, buf);
+    assert_eq!(reply::engine_calls(), calls);
+}
+
+/// AC2: with highlighting off, or at colour level zero, the same replies show no notice.
+#[test]
+fn no_notice_with_highlighting_off_or_without_colour() {
+    let entries = spent_replies();
+    let off = reply_frame(&entries, "dark", Vec::new(), true);
+    assert!(rows_of(&off, &notice()).is_empty());
+    assert_eq!(rows_of(&off, "  fn a() {}").len(), 1);
+    let mut colours = Theme::from_environment(Some("dark".into())).colours(None);
+    colours.level = Level::None;
+    let frame = Frame {
+        transcript: &entries,
+        colours,
+        draft: DraftView::new(&Draft::default(), 120),
+        ..Default::default()
+    };
+    let area = Rect::new(0, 0, 120, 40);
+    let mut buf = Buffer::empty(area);
+    (&frame).render(area, &mut buf);
+    assert!(rows_of(&buf, &notice()).is_empty());
+    assert_eq!(rows_of(&buf, "  fn a() {}").len(), 1);
 }

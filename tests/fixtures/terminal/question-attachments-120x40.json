@@ -1,0 +1,4007 @@
+{
+ "case": "question-attachments-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "9b3f6c2e-75a1-4d8e-a0c4-5f2e7d1b8a75",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, no terminal replies; not Windows Terminal itself",
+ "comparator": "Reference build 2.1.337, pinned binary (pin 22c67de30d21ccd5)",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Ten cases, one launch each, through the stock harness (driver/f02_75_cases.py: none, one, two, revisit, revisit2, keep2, after-composer, after-dialog, esc, tab; case one is its second run, after the first showed that Esc ends the dialog). Fresh trusted workspace and profile per run, auto theme, loopback mock Provider, default fullscreen renderer.",
+  "The mock's first reply calls AskUserQuestion with questions.color (one single-choice question) or questions.two (revisit, revisit2); the second is the text the case waits for. The question and its Other input are those of fixtures/authorization/ask-user-question-single-and-other-120x40.json: Down, Down from option 1 focuses 'Type something.'.",
+  "The clipboard is the stand-in tools/clipboard-stand-in (its binary powershell.exe) first on PATH, as in fixtures/terminal/image-paste-120x40.json, with CLIPBOARD_STAND_IN=images=<images.first>;<images.second>: the first image read answers images.first, every later read images.second. clipboardReads lists what the stand-in answered, in order.",
+  "A key step is the key, then a pause of 1200 ms (2500 ms after Alt+V and after the Enter that answers), then a snapshot; a typed step is the text, a pause of 1000 ms and a snapshot."
+ ],
+ "images": {
+  "first": {
+   "width": 60,
+   "height": 30,
+   "bytes": 111,
+   "pngBase64": "iVBORw0KGgoAAAANSUhEUgAAADwAAAAeCAIAAAD/+uoYAAAANklEQVR42u3OMQ0AAAgDMCRNEpKRhIp9TSqgc0lJ9kpGWlpaWlpaWlpaWlpaWlpaWlpaWrqVft/kAsghEdeDAAAAAElFTkSuQmCC"
+  },
+  "second": {
+   "width": 40,
+   "height": 20,
+   "bytes": 93,
+   "pngBase64": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAJElEQVR42mOQW2AzIIhh1OJRi0ctHrV41OJRi0ctHrV45FgMACSXDW5krqRjAAAAAElFTkSuQmCC"
+  }
+ },
+ "questions": {
+  "color": {
+   "questions": [
+    {
+     "question": "Which color?",
+     "header": "Color",
+     "options": [
+      {
+       "label": "Red",
+       "description": "Red option"
+      },
+      {
+       "label": "Blue",
+       "description": "Blue option"
+      }
+     ],
+     "multiSelect": false
+    }
+   ]
+  },
+  "two": {
+   "questions": [
+    {
+     "question": "Which color?",
+     "header": "Color",
+     "options": [
+      {
+       "label": "Red",
+       "description": "Red option"
+      },
+      {
+       "label": "Blue",
+       "description": "Blue option"
+      }
+     ],
+     "multiSelect": false
+    },
+    {
+     "question": "Which size?",
+     "header": "Size",
+     "options": [
+      {
+       "label": "Small",
+       "description": "Small option"
+      },
+      {
+       "label": "Large",
+       "description": "Large option"
+      }
+     ],
+     "multiSelect": false
+    }
+   ]
+  }
+ },
+ "expected": {
+  "rule": "In a single-choice question's Other input (chunk-mj5w9p1s.js svt; chunk-7efwbsvy.js Hde), Alt+V (chat:imagePaste) adds the clipboard's image, numbered as the next paste of the Session, to the input's images; the row under the input shows a chip '[Image #N]' for each, one space apart, starting at cell 5. While the input has the focus and no image is selected, the row ends with ' (↓ to select)'; without the focus it shows the chips alone. Down with images selects the last image (onEnterImageSelection); without images Down and Up move between options as before. While an image is selected its chip is drawn in inverse video, the input's empty placeholder loses its cursor cell (typed text keeps it), and the row ends with '→ to next← to prev · Delete to remove · Esc to cancel' for two or more images, 'Delete to remove · Esc to cancel' for one. Right and Left (attachments:next, attachments:previous) wrap through two or more images and do nothing with one; Backspace and Delete (attachments:remove) remove the selected image and select the one at the same place, or the one before when it was the last, and leave the selection when it was the only one; Down (attachments:exit) and Up (the input's own handler) leave the selection, and the same key does nothing else; Tab does nothing; Esc cancels the whole dialog as it does outside the selection (select:cancel of the Select context comes first); Alt+V adds an image and keeps the selection. Outside the selection Backspace with empty text removes the last image at once; with text it edits the text. Enter answers the Other input with text and images as '<text> (Image attached)', with images alone as '(Image attached)'; with no image the answer is the text. Every image of the dialog's questions is sent, in the order pasted, as an image block after the tool_result in the same user message, also when the question was answered with an option. The transcript row of each sent image is '  ⎿  [Image #N]' after the answers, numbered on from the Session's paste count, which the composer's next paste continues.",
+  "cases": {
+   "none": {
+    "summary": "No image: Down and Up keep the ordinary navigation from the Other input, with empty and with typed text; Backspace on the empty input changes nothing.",
+    "questions": "color",
+    "steps": [
+     {
+      "label": "q-dialog",
+      "input": [
+       {
+        "text": "Ask me."
+       },
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "❯ 1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-blue",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "❯ 2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-other",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "down-empty",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "❯ 4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "up-empty",
+      "input": [
+       {
+        "keys": [
+         "Up"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "bs-empty",
+      "input": [
+       {
+        "keys": [
+         "Backspace"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "typed",
+      "input": [
+       {
+        "text": "Green"
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Green",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "down-text",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Green",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "❯ 4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "up-text",
+      "input": [
+       {
+        "keys": [
+         "Up"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Green",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "enter",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → Green",
+       "",
+       "● NONE-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     },
+     {
+      "label": "end",
+      "input": [],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → Green",
+       "",
+       "● NONE-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     }
+    ],
+    "clipboardReads": [],
+    "request": {
+     "mainRequests": 2,
+     "afterDialog": {
+      "role": "user",
+      "blocks": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "toolu_f0275_a",
+        "content": "The user answered: \"Which color?\"=\"Green\". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.",
+        "cache_control": {
+         "type": "ephemeral"
+        }
+       }
+      ],
+      "messages": 4
+     }
+    }
+   },
+   "one": {
+    "summary": "One image with empty text: Down selects it; Right and Left change nothing; Up and Down leave the selection; Delete removes the only image and leaves the selection; Backspace outside the selection with empty text removes the last image at once; Enter answers with the image alone.",
+    "questions": "color",
+    "steps": [
+     {
+      "label": "q-dialog",
+      "input": [
+       {
+        "text": "Ask me."
+       },
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "❯ 1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-blue",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "❯ 2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-other",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "paste-1",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #1] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "select",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #1] Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        15
+       ]
+      ]
+     },
+     {
+      "label": "right",
+      "input": [
+       {
+        "keys": [
+         "Right"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #1] Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        15
+       ]
+      ]
+     },
+     {
+      "label": "left",
+      "input": [
+       {
+        "keys": [
+         "Left"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #1] Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        15
+       ]
+      ]
+     },
+     {
+      "label": "up-exit",
+      "input": [
+       {
+        "keys": [
+         "Up"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #1] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "select-3",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #1] Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        15
+       ]
+      ]
+     },
+     {
+      "label": "down-exit",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #1] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "select-4",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #1] Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        15
+       ]
+      ]
+     },
+     {
+      "label": "delete",
+      "input": [
+       {
+        "keys": [
+         "Delete"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "36": "  4. Chat about this",
+       "37": "",
+       "38": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel",
+       "39": ""
+      },
+      "inverse": [
+       [
+        34,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "paste-2",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #2] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "bs-direct",
+      "input": [
+       {
+        "keys": [
+         "Backspace"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "36": "  4. Chat about this",
+       "37": "",
+       "38": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel",
+       "39": ""
+      },
+      "inverse": [
+       [
+        34,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "paste-3",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #3] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "enter",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → (Image attached)",
+       "  ⎿  [Image #4]",
+       "",
+       "● ONE-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     },
+     {
+      "label": "end",
+      "input": [],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → (Image attached)",
+       "  ⎿  [Image #4]",
+       "",
+       "● ONE-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     }
+    ],
+    "clipboardReads": [
+     "image saved",
+     "image saved",
+     "image saved"
+    ],
+    "request": {
+     "mainRequests": 2,
+     "afterDialog": {
+      "role": "user",
+      "blocks": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "toolu_f0275_b",
+        "content": "The user answered: \"Which color?\"=\"(Image attached)\". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say."
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/png",
+         "data": "{second}"
+        },
+        "cache_control": {
+         "type": "ephemeral"
+        }
+       }
+      ],
+      "messages": 4
+     }
+    }
+   },
+   "two": {
+    "summary": "Two images after typed text: Backspace outside the selection edits the text; Right and Left wrap at both ends; Delete on the last image selects the one before; Alt+V while an image is selected adds one and keeps the selection; Backspace removes the selected image, then the only one, and leaves the selection; the text keeps its keys.",
+    "questions": "color",
+    "steps": [
+     {
+      "label": "q-dialog",
+      "input": [
+       {
+        "text": "Ask me."
+       },
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "❯ 1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-blue",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "❯ 2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-other",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "typed",
+      "input": [
+       {
+        "text": "Green"
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Green",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "paste-1",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "paste-2",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] [Image #2] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "bs-text",
+      "input": [
+       {
+        "keys": [
+         "Backspace"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Gree",
+       "35": "     [Image #1] [Image #2] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        9,
+        10
+       ]
+      ]
+     },
+     {
+      "label": "retyped",
+      "input": [
+       {
+        "text": "n"
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] [Image #2] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "select",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] [Image #2] → to next← to prev · Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ],
+       [
+        35,
+        16,
+        26
+       ]
+      ]
+     },
+     {
+      "label": "next-wrap",
+      "input": [
+       {
+        "keys": [
+         "Right"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] [Image #2] → to next← to prev · Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ],
+       [
+        35,
+        5,
+        15
+       ]
+      ]
+     },
+     {
+      "label": "next",
+      "input": [
+       {
+        "keys": [
+         "Right"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] [Image #2] → to next← to prev · Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ],
+       [
+        35,
+        16,
+        26
+       ]
+      ]
+     },
+     {
+      "label": "prev",
+      "input": [
+       {
+        "keys": [
+         "Left"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] [Image #2] → to next← to prev · Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ],
+       [
+        35,
+        5,
+        15
+       ]
+      ]
+     },
+     {
+      "label": "prev-wrap",
+      "input": [
+       {
+        "keys": [
+         "Left"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] [Image #2] → to next← to prev · Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ],
+       [
+        35,
+        16,
+        26
+       ]
+      ]
+     },
+     {
+      "label": "delete-last",
+      "input": [
+       {
+        "keys": [
+         "Delete"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ],
+       [
+        35,
+        5,
+        15
+       ]
+      ]
+     },
+     {
+      "label": "paste-selected",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] [Image #3] → to next← to prev · Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ],
+       [
+        35,
+        5,
+        15
+       ]
+      ]
+     },
+     {
+      "label": "bs-first",
+      "input": [
+       {
+        "keys": [
+         "Backspace"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #3] Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ],
+       [
+        35,
+        5,
+        15
+       ]
+      ]
+     },
+     {
+      "label": "bs-only",
+      "input": [
+       {
+        "keys": [
+         "Backspace"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "36": "  4. Chat about this",
+       "37": "",
+       "38": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel",
+       "39": ""
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "after",
+      "input": [
+       {
+        "text": "!"
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green!",
+       "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "36": "  4. Chat about this",
+       "37": "",
+       "38": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel",
+       "39": ""
+      },
+      "inverse": [
+       [
+        34,
+        11,
+        12
+       ]
+      ]
+     },
+     {
+      "label": "enter",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → Green!",
+       "",
+       "● TWO-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     },
+     {
+      "label": "end",
+      "input": [],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → Green!",
+       "",
+       "● TWO-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     }
+    ],
+    "clipboardReads": [
+     "image saved",
+     "image saved",
+     "image saved"
+    ],
+    "request": {
+     "mainRequests": 2,
+     "afterDialog": {
+      "role": "user",
+      "blocks": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "toolu_f0275_c",
+        "content": "The user answered: \"Which color?\"=\"Green!\". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.",
+        "cache_control": {
+         "type": "ephemeral"
+        }
+       }
+      ],
+      "messages": 4
+     }
+    }
+   },
+   "revisit": {
+    "summary": "Two questions: Left then Backspace removes the first of two images; Up leaves the selection and Up again moves to Blue; Down returns to the Other input; Enter answers and Left revisits question 1 (focus on option 1, the image row stays without its hint); Enter there chooses Red; the image is still sent.",
+    "questions": "two",
+    "steps": [
+     {
+      "label": "q-dialog",
+      "input": [
+       {
+        "text": "Ask me."
+       },
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "❯ 1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-blue",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "❯ 2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-other",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "typed",
+      "input": [
+       {
+        "text": "Green"
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Green",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "paste-1",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "paste-2",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] [Image #2] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "select",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] [Image #2] → to next← to prev · Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ],
+       [
+        35,
+        16,
+        26
+       ]
+      ]
+     },
+     {
+      "label": "prev",
+      "input": [
+       {
+        "keys": [
+         "Left"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] [Image #2] → to next← to prev · Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ],
+       [
+        35,
+        5,
+        15
+       ]
+      ]
+     },
+     {
+      "label": "bs-first",
+      "input": [
+       {
+        "keys": [
+         "Backspace"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #2] Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ],
+       [
+        35,
+        5,
+        15
+       ]
+      ]
+     },
+     {
+      "label": "up-exit",
+      "input": [
+       {
+        "keys": [
+         "Up"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #2] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "up-blue",
+      "input": [
+       {
+        "keys": [
+         "Up"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "❯ 2. Blue",
+       "33": "     Blue option",
+       "34": "  3. Green",
+       "35": "     [Image #2]",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "down-other",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #2] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "answer",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☒ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which size?",
+       "29": "",
+       "30": "❯ 1. Small",
+       "31": "     Small option",
+       "32": "  2. Large",
+       "33": "     Large option",
+       "34": "  3. Type something.",
+       "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "36": "  4. Chat about this",
+       "37": "",
+       "38": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+       "39": ""
+      },
+      "inverse": []
+     },
+     {
+      "label": "back",
+      "input": [
+       {
+        "keys": [
+         "Left"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☒ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "❯ 1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "  3. Green ✔",
+       "35": "     [Image #2]",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "revisit-enter",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☒ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which size?",
+       "29": "",
+       "30": "❯ 1. Small",
+       "31": "     Small option",
+       "32": "  2. Large",
+       "33": "     Large option",
+       "34": "  3. Type something.",
+       "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "36": "  4. Chat about this",
+       "37": "",
+       "38": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+       "39": ""
+      },
+      "inverse": []
+     },
+     {
+      "label": "q2-down",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☒ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which size?",
+       "29": "",
+       "30": "  1. Small",
+       "31": "     Small option",
+       "32": "❯ 2. Large",
+       "33": "     Large option",
+       "34": "  3. Type something.",
+       "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "36": "  4. Chat about this",
+       "37": "",
+       "38": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+       "39": ""
+      },
+      "inverse": []
+     },
+     {
+      "label": "q2-enter",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": "←  ☒ Color  ☒ Size  ✔ Submit  →",
+       "28": "",
+       "29": "Review your answers",
+       "30": "",
+       "31": " ● Which color?",
+       "32": "   → Red",
+       "33": " ● Which size?",
+       "34": "   → Large",
+       "35": "",
+       "36": "❯ 1. Submit answers",
+       "37": "  2. Cancel",
+       "38": "",
+       "39": ""
+      },
+      "inverse": []
+     },
+     {
+      "label": "submit",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → Red",
+       "     · Which size? → Large",
+       "  ⎿  [Image #3]",
+       "",
+       "● REVISIT-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     },
+     {
+      "label": "end",
+      "input": [],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → Red",
+       "     · Which size? → Large",
+       "  ⎿  [Image #3]",
+       "",
+       "● REVISIT-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     }
+    ],
+    "clipboardReads": [
+     "image saved",
+     "image saved"
+    ],
+    "request": {
+     "mainRequests": 2,
+     "afterDialog": {
+      "role": "user",
+      "blocks": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "toolu_f0275_d",
+        "content": "Your questions have been answered: \"Which color?\"=\"Red\", \"Which size?\"=\"Large\". You can now continue with these answers in mind."
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/png",
+         "data": "{second}"
+        },
+        "cache_control": {
+         "type": "ephemeral"
+        }
+       }
+      ],
+      "messages": 4
+     }
+    }
+   },
+   "revisit2": {
+    "summary": "Two questions: answer Other with text and one image, revisit from question 2, walk down to the Other input and into the image and out with Up, answer again, review and submit.",
+    "questions": "two",
+    "steps": [
+     {
+      "label": "q-dialog",
+      "input": [
+       {
+        "text": "Ask me."
+       },
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "❯ 1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-blue",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "❯ 2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-other",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "typed",
+      "input": [
+       {
+        "text": "Green"
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Green",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "paste-1",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☐ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "answer",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☒ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which size?",
+       "29": "",
+       "30": "❯ 1. Small",
+       "31": "     Small option",
+       "32": "  2. Large",
+       "33": "     Large option",
+       "34": "  3. Type something.",
+       "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "36": "  4. Chat about this",
+       "37": "",
+       "38": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+       "39": ""
+      },
+      "inverse": []
+     },
+     {
+      "label": "back",
+      "input": [
+       {
+        "keys": [
+         "Left"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☒ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "❯ 1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "  3. Green ✔",
+       "35": "     [Image #1]",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "back-blue",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☒ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "❯ 2. Blue",
+       "33": "     Blue option",
+       "34": "  3. Green ✔",
+       "35": "     [Image #1]",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "back-other",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☒ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green  ✔",
+       "35": "     [Image #1] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "select",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☒ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green  ✔",
+       "35": "     [Image #1] Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ],
+       [
+        35,
+        5,
+        15
+       ]
+      ]
+     },
+     {
+      "label": "up-exit",
+      "input": [
+       {
+        "keys": [
+         "Up"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☒ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green  ✔",
+       "35": "     [Image #1] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "answer-2",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☒ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which size?",
+       "29": "",
+       "30": "❯ 1. Small",
+       "31": "     Small option",
+       "32": "  2. Large",
+       "33": "     Large option",
+       "34": "  3. Type something.",
+       "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "36": "  4. Chat about this",
+       "37": "",
+       "38": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+       "39": ""
+      },
+      "inverse": []
+     },
+     {
+      "label": "q2-down",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": "←  ☒ Color  ☐ Size  ✔ Submit  →",
+       "27": "",
+       "28": "Which size?",
+       "29": "",
+       "30": "  1. Small",
+       "31": "     Small option",
+       "32": "❯ 2. Large",
+       "33": "     Large option",
+       "34": "  3. Type something.",
+       "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "36": "  4. Chat about this",
+       "37": "",
+       "38": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+       "39": ""
+      },
+      "inverse": []
+     },
+     {
+      "label": "q2-enter",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": "←  ☒ Color  ☒ Size  ✔ Submit  →",
+       "28": "",
+       "29": "Review your answers",
+       "30": "",
+       "31": " ● Which color?",
+       "32": "   → Green (Image attached)",
+       "33": " ● Which size?",
+       "34": "   → Large",
+       "35": "",
+       "36": "❯ 1. Submit answers",
+       "37": "  2. Cancel",
+       "38": "",
+       "39": ""
+      },
+      "inverse": []
+     },
+     {
+      "label": "submit",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → Green (Image attached)",
+       "     · Which size? → Large",
+       "  ⎿  [Image #2]",
+       "",
+       "● REVISIT2-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     },
+     {
+      "label": "end",
+      "input": [],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → Green (Image attached)",
+       "     · Which size? → Large",
+       "  ⎿  [Image #2]",
+       "",
+       "● REVISIT2-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     }
+    ],
+    "clipboardReads": [
+     "image saved"
+    ],
+    "request": {
+     "mainRequests": 2,
+     "afterDialog": {
+      "role": "user",
+      "blocks": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "toolu_f0275_i",
+        "content": "The user answered: \"Which color?\"=\"Green (Image attached)\", \"Which size?\"=\"Large\". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say."
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/png",
+         "data": "{first}"
+        },
+        "cache_control": {
+         "type": "ephemeral"
+        }
+       }
+      ],
+      "messages": 4
+     }
+    }
+   },
+   "keep2": {
+    "summary": "Two images kept with text: the answer text, one transcript row for each image and the order of the request's images.",
+    "questions": "color",
+    "steps": [
+     {
+      "label": "q-dialog",
+      "input": [
+       {
+        "text": "Ask me."
+       },
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "❯ 1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-blue",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "❯ 2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-other",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "typed",
+      "input": [
+       {
+        "text": "Green"
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Green",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "paste-1",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "paste-2",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] [Image #2] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "enter",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → Green (Image attached)",
+       "  ⎿  [Image #3]",
+       "  ⎿  [Image #4]",
+       "",
+       "● KEEP-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     },
+     {
+      "label": "end",
+      "input": [],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → Green (Image attached)",
+       "  ⎿  [Image #3]",
+       "  ⎿  [Image #4]",
+       "",
+       "● KEEP-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     }
+    ],
+    "clipboardReads": [
+     "image saved",
+     "image saved"
+    ],
+    "request": {
+     "mainRequests": 2,
+     "afterDialog": {
+      "role": "user",
+      "blocks": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "toolu_f0275_g",
+        "content": "The user answered: \"Which color?\"=\"Green (Image attached)\". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say."
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/png",
+         "data": "{first}"
+        }
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/png",
+         "data": "{second}"
+        },
+        "cache_control": {
+         "type": "ephemeral"
+        }
+       }
+      ],
+      "messages": 4
+     }
+    }
+   },
+   "after-composer": {
+    "summary": "An image pasted into the composer and sent with the prompt first: the dialog's image is numbered after it.",
+    "questions": "color",
+    "steps": [
+     {
+      "label": "composer-paste",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "composer": {
+       "37": "❯ [Image #1]"
+      }
+     },
+     {
+      "label": "q-dialog",
+      "input": [
+       {
+        "text": "Ask me."
+       },
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "❯ 1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-blue",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "❯ 2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-other",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "paste-1",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #2] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "enter",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → (Image attached)",
+       "  ⎿  [Image #3]",
+       "",
+       "● AFTER-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     },
+     {
+      "label": "end",
+      "input": [],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → (Image attached)",
+       "  ⎿  [Image #3]",
+       "",
+       "● AFTER-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     }
+    ],
+    "clipboardReads": [
+     "image saved",
+     "image saved"
+    ],
+    "request": {
+     "mainRequests": 2,
+     "afterDialog": {
+      "role": "user",
+      "blocks": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "toolu_f0275_h",
+        "content": "The user answered: \"Which color?\"=\"(Image attached)\". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say."
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/png",
+         "data": "{second}"
+        },
+        "cache_control": {
+         "type": "ephemeral"
+        }
+       }
+      ],
+      "messages": 4
+     }
+    }
+   },
+   "after-dialog": {
+    "summary": "After a dialog that sent one image, the composer's next image takes the number after the transcript's.",
+    "questions": "color",
+    "steps": [
+     {
+      "label": "q-dialog",
+      "input": [
+       {
+        "text": "Ask me."
+       },
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "❯ 1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-blue",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "❯ 2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-other",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "paste-1",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #1] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "enter",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → (Image attached)",
+       "  ⎿  [Image #2]",
+       "",
+       "● AFTER-DIALOG-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     },
+     {
+      "label": "end",
+      "input": [],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → (Image attached)",
+       "  ⎿  [Image #2]",
+       "",
+       "● AFTER-DIALOG-DONE"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     },
+     {
+      "label": "composer-paste",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "transcript": [
+       "● Answered Claude's questions:",
+       "  ⎿  · Which color? → (Image attached)",
+       "  ⎿  [Image #2]",
+       "",
+       "● AFTER-DIALOG-DONE"
+      ],
+      "composer": {
+       "37": "❯ [Image #3]"
+      }
+     }
+    ],
+    "clipboardReads": [
+     "image saved",
+     "image saved"
+    ],
+    "request": {
+     "mainRequests": 2,
+     "afterDialog": {
+      "role": "user",
+      "blocks": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "toolu_f0275_j",
+        "content": "The user answered: \"Which color?\"=\"(Image attached)\". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say."
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/png",
+         "data": "{first}"
+        },
+        "cache_control": {
+         "type": "ephemeral"
+        }
+       }
+      ],
+      "messages": 4
+     }
+    }
+   },
+   "esc": {
+    "summary": "Esc while an image is selected cancels the dialog, as Esc does elsewhere in it; no request follows.",
+    "questions": "color",
+    "steps": [
+     {
+      "label": "q-dialog",
+      "input": [
+       {
+        "text": "Ask me."
+       },
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "❯ 1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-blue",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "❯ 2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-other",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "typed",
+      "input": [
+       {
+        "text": "Green"
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Green",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "paste-1",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "label": "select",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Green",
+       "35": "     [Image #1] Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        10,
+        11
+       ],
+       [
+        35,
+        5,
+        15
+       ]
+      ]
+     },
+     {
+      "label": "esc",
+      "input": [
+       {
+        "keys": [
+         "Escape"
+        ]
+       }
+      ],
+      "transcript": [
+       "● Declined to answer Claude's questions:",
+       "  ⎿  · Which color? (Red / Blue)"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     },
+     {
+      "label": "end",
+      "input": [],
+      "transcript": [
+       "● Declined to answer Claude's questions:",
+       "  ⎿  · Which color? (Red / Blue)"
+      ],
+      "composer": {
+       "37": "❯"
+      }
+     }
+    ],
+    "clipboardReads": [
+     "image saved"
+    ],
+    "request": {
+     "mainRequests": 1,
+     "afterDialog": null
+    }
+   },
+   "tab": {
+    "summary": "Tab while an image is selected changes nothing.",
+    "questions": "color",
+    "steps": [
+     {
+      "label": "q-dialog",
+      "input": [
+       {
+        "text": "Ask me."
+       },
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "❯ 1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-blue",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "❯ 2. Blue",
+       "34": "     Blue option",
+       "35": "  3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+      },
+      "inverse": []
+     },
+     {
+      "label": "to-other",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "27": " ☐ Color",
+       "28": "",
+       "29": "Which color?",
+       "30": "",
+       "31": "  1. Red",
+       "32": "     Red option",
+       "33": "  2. Blue",
+       "34": "     Blue option",
+       "35": "❯ 3. Type something.",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "paste-1",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #1] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "paste-2",
+      "input": [
+       {
+        "keys": [
+         "Alt+v"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #1] [Image #2] (↓ to select)",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        34,
+        5,
+        6
+       ]
+      ]
+     },
+     {
+      "label": "select",
+      "input": [
+       {
+        "keys": [
+         "Down"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #1] [Image #2] → to next← to prev · Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        16,
+        26
+       ]
+      ]
+     },
+     {
+      "label": "tab",
+      "input": [
+       {
+        "keys": [
+         "Tab"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #1] [Image #2] → to next← to prev · Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        16,
+        26
+       ]
+      ]
+     },
+     {
+      "label": "tab-2",
+      "input": [
+       {
+        "keys": [
+         "Tab"
+        ]
+       }
+      ],
+      "dialog": {
+       "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "26": " ☐ Color",
+       "27": "",
+       "28": "Which color?",
+       "29": "",
+       "30": "  1. Red",
+       "31": "     Red option",
+       "32": "  2. Blue",
+       "33": "     Blue option",
+       "34": "❯ 3. Type something.",
+       "35": "     [Image #1] [Image #2] → to next← to prev · Delete to remove · Esc to cancel",
+       "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "37": "  4. Chat about this",
+       "38": "",
+       "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+      },
+      "inverse": [
+       [
+        35,
+        16,
+        26
+       ]
+      ]
+     }
+    ],
+    "clipboardReads": [
+     "image saved",
+     "image saved"
+    ],
+    "request": {
+     "mainRequests": 1,
+     "afterDialog": null
+    }
+   }
+  }
+ },
+ "normalizations": [
+  "dialog gives the rows from the dialog's top rule to the screen's last row by their row number (from 0), trailing spaces trimmed. inverse lists [row, first column, end column] of the cells drawn in inverse video in those rows: the drawn text cursor and a selected chip. The comparator's 'Claude' in 'Answered Claude's questions' is Ryuzi's product name (ADR 0001, ADR 0003); 'Notepad' in 'ctrl+g to edit in Notepad' is the editor's name.",
+  "transcript gives the rows from the answer's first row to the reply's first row; '  ⎿  ' has a no-break space after the '⎿', compared as a space. composer gives the composer's prompt row.",
+  "request.afterDialog is the last user message of the request after the dialog: its tool_result (content as sent) and the blocks after it. {first} and {second} are images.first.pngBase64 and images.second.pngBase64. The tool_result text is the comparator's; Ryuzi's own wording of it follows ADR 0025 as amended by ADR 0079, its facts (the quoted answers) match. A block keeps its cache_control, the prompt cache point on the message's last block.",
+  "request.mainRequests counts the requests that carry the tool list; afterDialog is null when no request followed the dialog."
+ ],
+ "coverage": [
+  "Recorded: the fullscreen renderer at 120x40 only; no recording shows the classic renderer or another size.",
+  "Not recorded: a multi-select question's Other input (chunk-w66j2zem.js Ve also takes onImagePaste), the notes field of a question in the preview layout (no image paste there, chunk-7efwbsvy.js Pde), 'Chat about this' with images (h$t would send them with the clarification), Enter or a typed character while an image is selected (the input has no focus then, focus:!w in svt), a paste of text while an image is selected, and Ctrl+C in the selection.",
+  "Built from the source only: a removal or a paste the dialog refuses because it cannot take an answer yet (Lo returns false when wouldTakeAnswer refuses; svt's attachments:remove then keeps the image and the selection), Delete outside the selection with empty text (bound to attachments:remove beside Backspace in chunk-z0vtgbmd.js), and Alt+V with no image on the clipboard, which does nothing in the dialog (svt calls onImagePaste only with an image; no text is pasted and no notice is shown).",
+  "Seen and not part of this recording's rule: Up from the Other input puts its text cursor at the text's start and Down at its end (revisit down-other; none up-text); a focused Other input answered with text draws its cursor cell before ' ✔' (revisit2 back-other)."
+ ]
+}

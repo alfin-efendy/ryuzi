@@ -57,6 +57,11 @@ const BRIDGE: &str = concat!(
     ")"
 );
 
+/// Ryuzi's own Cedar grammar (registry/cedar.js) and the name each engine's core registers it
+/// under as it starts, before any other grammar (chunk-zy0nrb0r.js `xe.core`). It is no published
+/// script, so [`grammars::script`] does not name it.
+const CEDAR: (&str, &str) = ("cedar", include_str!("registry/cedar.js"));
+
 /// How long one call may run and how much memory it may add to its engine.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Bounds {
@@ -209,8 +214,8 @@ pub(crate) fn bounded_starts() -> usize {
     BOUNDED.with_borrow(|tokenizer| tokenizer.starts)
 }
 
-/// The scripts the shell's thread has loaded, in order: `core` for each engine's core, and each
-/// grammar by its name.
+/// The scripts the shell's thread has loaded, in order: `core` for each engine's core with the
+/// Cedar grammar it registers as it starts, and each other grammar by its name.
 #[cfg(test)]
 pub(crate) fn loads() -> Vec<String> {
     SHELL.with_borrow(|tokenizer| tokenizer.loads.clone())
@@ -425,7 +430,7 @@ impl Tokenizer {
     ) -> Result<T, Reason> {
         if let Some(name) = registrations
             .iter()
-            .find(|name| (self.scripts)(name).is_none())
+            .find(|name| **name != CEDAR.0 && (self.scripts)(name).is_none())
         {
             return Err(if self.reference {
                 Reason::Skipped
@@ -518,7 +523,7 @@ struct Engine {
 
 impl Engine {
     /// A runtime whose allocations `meter` counts and whose running scripts `clock` stops, a
-    /// context with the built-ins the scripts use, the wrapper and the core.
+    /// context with the built-ins the scripts use, the wrapper, and the core with Cedar.
     fn start(meter: &Rc<Meter>, clock: &Rc<Clock>) -> Result<Engine, String> {
         let runtime =
             Runtime::new_with_alloc(Metered(meter.clone())).map_err(|error| error.to_string())?;
@@ -533,13 +538,18 @@ impl Engine {
                 let bridge: Object = ctx.eval(BRIDGE)?;
                 let core = module_default(&ctx, "highlight.js/es/core.min.js", grammars::CORE)?;
                 bridge.get::<_, Function>("core")?.call::<_, ()>((core,))?;
+                let (name, script) = CEDAR;
+                let cedar = module_default(&ctx, "cedar.js", script)?;
+                bridge
+                    .get::<_, Function>("register")?
+                    .call::<_, ()>((name, cedar, false))?;
                 Ok(Persistent::save(&ctx, bridge))
             };
             started().catch(&ctx).map_err(|error| error.to_string())
         })?;
         Ok(Engine {
             bridge,
-            registered: Vec::new(),
+            registered: vec![CEDAR.0.to_owned()],
             context,
             _runtime: runtime,
         })

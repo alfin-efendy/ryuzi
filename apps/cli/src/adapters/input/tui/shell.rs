@@ -764,6 +764,22 @@ impl Shell<'_> {
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
         }
+        // The question dialog's Other input takes the image paste key and, with images, the
+        // Attachments keys (chunk-mj5w9p1s.js `svt`; question-attachments-120x40.json). The key
+        // reads only an image there: without one it does nothing.
+        if let Some(action) = self.conversation.question_action(decoded) {
+            match action {
+                "chat:imagePaste" => {
+                    if let clipboard::Clipboard::Image(bytes) = clipboard::read() {
+                        let number = self.composer.next_paste();
+                        let image = clipboard::image(&bytes);
+                        self.conversation.paste_question_image(number, image);
+                    }
+                }
+                action => self.conversation.question_attachments(action),
+            }
+            return Err(Vec::new());
+        }
         let resolved = self.composer.bind(&focused, decoded, read);
         if let Some(dialog) = self.dismissal() {
             let action = match resolved {
@@ -913,8 +929,8 @@ impl Shell<'_> {
             // With no background agent running, a notice for 2 s; a running shell is none and
             // keeps running (chunk-7efwbsvy.js, fixtures/terminal/key-chords-120x40.json and
             // kill-agents-120x40.json). Otherwise the first chord asks for another press, and a
-            // second one inside its window stops the agents as Ctrl+C does (F12 R7). While a Turn
-            // runs, the chord does nothing.
+            // second one inside its window stops the agents as Ctrl+C does (F12 R7). A running
+            // Turn changes nothing of this and keeps running (background-controls-120x40.json).
             "chat:killAgents" => {
                 if !self.conversation.agents_running() {
                     self.composer.post_key_notice(
@@ -922,9 +938,8 @@ impl Shell<'_> {
                         now,
                         std::time::Duration::from_secs(2),
                     );
-                } else if !self.conversation.busy() && self.composer.confirm_kill_agents(read, now)
-                {
-                    self.conversation.stop_agents(&mut self.transcript);
+                } else if self.composer.confirm_kill_agents(read, now) {
+                    self.conversation.stop_agents_by_chord(&mut self.transcript);
                 }
                 return Ran::Done;
             }
@@ -2335,7 +2350,12 @@ impl Shell<'_> {
                 }
             }
         }
-        let mut group = self.conversation.group(Instant::now(), width);
+        let mut group = if self.composer.classic {
+            self.conversation
+                .classic_group(Instant::now(), width, self.transcript.last())
+        } else {
+            self.conversation.group(Instant::now(), width)
+        };
         let mut placeholder = self.conversation.placeholder();
         let mut queued = false;
         for effect in &self.queue {
@@ -2499,7 +2519,7 @@ impl Shell<'_> {
             transcript: if agent.is_some() {
                 &[]
             } else {
-                &self.transcript
+                &self.transcript[..self.drawn_entries()]
             },
             draft: shown.draft.clone(),
             menu: shown.menu.clone(),
@@ -2535,6 +2555,15 @@ impl Shell<'_> {
             scroll_test: shown.scroll_test,
         };
         (shown, frame)
+    }
+
+    /// How many transcript entries are drawn: all but a group that the running call joins, which
+    /// that call's rows stand for until the group ends (fixtures/terminal/grouped-bash-120x40.json,
+    /// m4-active). The classic renderer prints the group once it ended.
+    fn drawn_entries(&self) -> usize {
+        let open =
+            self.conversation.folding() && matches!(self.transcript.last(), Some(Entry::Group(_)));
+        self.transcript.len() - usize::from(open)
     }
 
     /// `footer` under the notice of a prefilled draft, on the row below the draft's lower rule
@@ -2696,11 +2725,14 @@ impl Shell<'_> {
                 } else {
                     Vec::new()
                 };
+                let entry_count = self.drawn_entries();
                 let entries = match (was_detailed, frame.detailed) {
                     (false, true) => &self.transcript[..drawing.printed],
                     (true, true) => &[][..],
-                    (true, false) => &self.transcript[..],
-                    (false, false) => &self.transcript[drawing.printed..],
+                    (true, false) => &self.transcript[..entry_count],
+                    (false, false) => {
+                        &self.transcript[drawing.printed.min(entry_count)..entry_count]
+                    }
                 };
                 printed.extend(
                     entries
@@ -2750,7 +2782,7 @@ impl Shell<'_> {
                     }
                 }
                 self.announcement_layout = layout;
-                drawing.printed = self.transcript.len();
+                drawing.printed = entry_count;
             }
             Screen::Reader(writer) => {
                 let numbered = self.conversation.numbered_panel();
