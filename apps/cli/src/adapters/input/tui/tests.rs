@@ -74,6 +74,7 @@ mod menu_recordings;
 mod model_picker;
 mod panel;
 mod permission_recordings;
+mod powerup;
 mod project_mcp;
 mod question_recordings;
 mod session_recordings;
@@ -485,6 +486,11 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         boot,
         status: None,
         status_line: None,
+        reader: None,
+        caret: super::reader::Caret::Drawn,
+        subagent_line: None,
+        images: Default::default(),
+        spelling: super::spelling::Spelling::new(&Default::default()),
     }
 }
 
@@ -9114,6 +9120,56 @@ fn interrupt_panels_and_expire_the_exit_window() {
             assert_eq!(effects == [Effect::Exit], delay < 800, "{command}");
         }
     }
+}
+
+/// As in turn-keys-120x40.json, digits read before a permission prompt belong to the draft.
+#[test]
+fn screen_reader_keeps_early_digits_out_of_the_answer() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
+    shell.reader = Some(shell::Reader::new(
+        reader::Settings::read(true, |_| None).unwrap(),
+    ));
+    shell.enter("Ping it.");
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    shell.key(Key::Char('1'));
+    assert_eq!(shell.composer.draft().text(), "1");
+    shell.conversation.show_waiting_prompt();
+    shell.conversation.drawn();
+    shell.key(Key::Enter);
+    assert!(shell.conversation.asking());
+    shell.key(Key::Esc);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(record.ran().is_empty());
+}
+
+#[test]
+fn screen_reader_waits_for_the_flat_prompt_before_taking_answers() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    let settings = reader::Settings::read(true, |_| Some("600000".into())).unwrap();
+    shell.reader = Some(shell::Reader::new(settings));
+    let writer = reader::Writer::new(settings, Instant::now(), (WIDTH, HEIGHT));
+    let mut drawing: Drawing = Drawing {
+        screen: Screen::Reader(Box::new(writer)),
+        message: None,
+        shown: None,
+        printed: 0,
+    };
+    shell
+        .publish_prompt(|shell| {
+            shell.draw_with(
+                &mut drawing,
+                || Ok((WIDTH, HEIGHT)),
+                |_, _, _| unreachable!(),
+            )?;
+            Ok(Some(1))
+        })
+        .unwrap();
+    assert!(
+        shell.conversation.undrawn_prompt(),
+        "the first frame is still held"
+    );
 }
 
 /// fixtures/authorization/turn-keys-120x40.json, k-early-1 and k-early-paste. Polling

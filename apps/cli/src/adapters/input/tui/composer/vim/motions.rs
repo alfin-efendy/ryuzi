@@ -19,7 +19,7 @@ const TAB: usize = 8;
 
 /// The draft's text and the start of each of its graphemes.
 pub(super) struct Text<'a> {
-    chars: &'a [char],
+    pub(super) chars: &'a [char],
     /// Each grapheme's start, then the text's length.
     bounds: Vec<usize>,
 }
@@ -32,19 +32,19 @@ pub(super) struct Screen {
 }
 
 /// A word character (`es`: letters, numbers, marks and `_`).
-fn word(grapheme: &[char]) -> bool {
+pub(super) fn word(grapheme: &[char]) -> bool {
     static WORD: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"\A[\p{L}\p{N}\p{M}_]+\z").unwrap());
     !grapheme.is_empty() && WORD.is_match(&grapheme.iter().collect::<String>())
 }
 
 /// A grapheme holding white space (`FUt`).
-fn blank(grapheme: &[char]) -> bool {
+pub(super) fn blank(grapheme: &[char]) -> bool {
     grapheme.iter().any(|c| is_whitespace(*c))
 }
 
 /// Neither a word character nor white space (`bTn`).
-fn punctuation(grapheme: &[char]) -> bool {
+pub(super) fn punctuation(grapheme: &[char]) -> bool {
     !grapheme.is_empty() && !blank(grapheme) && !word(grapheme)
 }
 
@@ -110,7 +110,7 @@ impl<'a> Text<'a> {
             .map_or(self.len(), |length| at + length)
     }
 
-    fn empty_line(&self, at: usize) -> bool {
+    pub(super) fn empty_line(&self, at: usize) -> bool {
         self.char_at(at) == Some('\n') && (at == 0 || self.chars[at - 1] == '\n')
     }
 
@@ -486,7 +486,7 @@ impl<'a> Text<'a> {
 
     /// The row next to `at`'s at the same cell column, or that row's end when it is shorter
     /// (`down` and `up`); the last grapheme when the row's end is the next row's start.
-    fn row_step(&self, rows: &[Row], at: usize, down: bool) -> usize {
+    pub(super) fn row_step(&self, rows: &[Row], at: usize, down: bool) -> usize {
         let (row, column) = self.position(rows, at);
         let target = match down {
             true if row + 1 < rows.len() => row + 1,

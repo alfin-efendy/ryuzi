@@ -1097,6 +1097,15 @@ impl Capture {
         &self.raw[first["offset"].integer() as usize..]
     }
 
+    /// How often `bytes` occur in the whole raw output, such as an escape sequence's
+    /// introducer.
+    pub fn raw_count(&self, bytes: &[u8]) -> usize {
+        self.raw
+            .windows(bytes.len())
+            .filter(|window| *window == bytes)
+            .count()
+    }
+
     /// The harness time, in milliseconds from start, of the snapshot of step `label`.
     pub fn snapshot_time(&self, label: &str) -> i64 {
         self.record(label)["atMs"].integer()
@@ -1424,6 +1433,30 @@ pub fn tree(dir: &Path) -> Vec<String> {
 /// A path with forward slashes, as the global state file keys workspaces.
 pub fn forward(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
+}
+
+/// Builds `tools/clipboard-stand-in` into its own target directory once per test run, and
+/// returns the folder of its binary, `powershell.exe`: first on a launch's PATH, it answers the
+/// image paste key's clipboard commands as `CLIPBOARD_STAND_IN` says (its README.md).
+pub fn clipboard_stand_in() -> &'static Path {
+    static TOOL: OnceLock<PathBuf> = OnceLock::new();
+    TOOL.get_or_init(|| {
+        let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/clipboard-stand-in");
+        let target = package.join("target");
+        let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let status = Command::new(cargo)
+            .args(["build", "--release", "--locked", "--manifest-path"])
+            .arg(package.join("Cargo.toml"))
+            .arg("--target-dir")
+            .arg(&target)
+            .status()
+            .expect("run cargo to build clipboard-stand-in");
+        assert!(
+            status.success(),
+            "building clipboard-stand-in failed: {status}"
+        );
+        target.join("release")
+    })
 }
 
 /// Builds `tools/conpty-capture` into its own target directory once per test run.

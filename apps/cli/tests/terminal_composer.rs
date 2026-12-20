@@ -1957,7 +1957,7 @@ fn replay_vim_case(name: &str, idle_ms: u64, gap: impl Fn(u64) -> u64) {
         }
         steps.push(wait_for(label, &footer));
     }
-    steps.extend(exit_steps());
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
     let capture = probe.launch(&workspace, (120, 40), &steps);
     for step in &recorded {
         let label = step["after"].str();
@@ -2069,15 +2069,19 @@ fn vim_modes_in_the_classic_renderer_follow_the_recording() {
 /// draft to the footer and the inverse cells among them. A sent prompt waits for the mock
 /// Provider's reply first.
 fn replay_motion_case(name: &str) {
-    let fixture = common::fixture("terminal/vim-motions-120x40.json");
+    replay_vim_keys(&common::fixture("terminal/vim-motions-120x40.json"), name);
+}
+
+fn replay_vim_keys(fixture: &Json, name: &str) {
     let case = &fixture["expected"]["cases"][name];
-    let recorded = vim_case(&fixture, name);
+    let recorded = vim_case(fixture, name);
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
     probe.write_settings(&case["settings"].to_text());
     let mock = MockProvider::start(&probe.dir("mock"), "ok");
     let mut steps = vec![composer()];
+    let mut previous_mode = None;
     for step in &recorded {
         let label = step["after"].str();
         let Json::Object(rows) = &step["rows"] else {
@@ -2103,9 +2107,16 @@ fn replay_motion_case(name: &str) {
                 }
             }
         }
-        steps.push(wait_for(label, &footer));
+        // The NORMAL footer is also a suffix of each footer with an indicator.
+        let mode = step["mode"].str();
+        if let Some(old) = previous_mode.filter(|old| mode == "NORMAL" && *old != mode) {
+            steps.push(wait_gone(label, &format!("-- {old} --")));
+        } else {
+            steps.push(wait_for(label, &footer));
+        }
+        previous_mode = Some(mode);
     }
-    steps.extend(exit_steps());
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
     let mut args = Vec::new();
     if let Some(prefill) = case.get("prefill") {
         args = vec!["--prefill", prefill.str()];
@@ -2295,4 +2306,361 @@ fn emoji_completion() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn emoji_completion_disabled() {
     replay_emoji("disabled");
+}
+
+/// Replay each key of vim-operators-120x40.json, including intermediate commands.
+fn replay_operator(name: &str) {
+    replay_vim_keys(&common::fixture("terminal/vim-operators-120x40.json"), name);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_word_follow_the_recording() {
+    replay_operator("word");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_counts_follow_the_recording() {
+    replay_operator("counts");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_find_follow_the_recording() {
+    replay_operator("find");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_double_follow_the_recording() {
+    replay_operator("double");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_lines_follow_the_recording() {
+    replay_operator("lines");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_logical_follow_the_recording() {
+    replay_operator("logical");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_goto_follow_the_recording() {
+    replay_operator("goto");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_screen_follow_the_recording() {
+    replay_operator("screen");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_indent_follow_the_recording() {
+    replay_operator("indent");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_chars_follow_the_recording() {
+    replay_operator("chars");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_tails_follow_the_recording() {
+    replay_operator("tails");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_visual_follow_the_recording() {
+    replay_operator("visual");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_vline_follow_the_recording() {
+    replay_operator("vline");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_replace_follow_the_recording() {
+    replay_operator("replace");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_extras_follow_the_recording() {
+    replay_operator("extras");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_forced_follow_the_recording() {
+    replay_operator("forced");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_back_follow_the_recording() {
+    replay_operator("back");
+}
+
+/// Replay each key of vim-text-objects-120x40.json, including waiting and cancelled scopes.
+fn replay_text_object(name: &str) {
+    replay_vim_keys(
+        &common::fixture("terminal/vim-text-objects-120x40.json"),
+        name,
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_word_follow_the_recording() {
+    replay_text_object("word");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_blank_follow_the_recording() {
+    replay_text_object("blank");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_bigword_follow_the_recording() {
+    replay_text_object("bigword");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_parens_follow_the_recording() {
+    replay_text_object("parens");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_brackets_follow_the_recording() {
+    replay_text_object("brackets");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_quotes_follow_the_recording() {
+    replay_text_object("quotes");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_missing_follow_the_recording() {
+    replay_text_object("missing");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_emptydraft_follow_the_recording() {
+    replay_text_object("emptydraft");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_nested_follow_the_recording() {
+    replay_text_object("nested");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_visual_follow_the_recording() {
+    replay_text_object("visual");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_cancel_follow_the_recording() {
+    replay_text_object("cancel");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_counts_follow_the_recording() {
+    replay_text_object("counts");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_vcancel_follow_the_recording() {
+    replay_text_object("vcancel");
+}
+
+/// fixtures/terminal/hidden-characters-120x40.json: a paste of a zero-width space, a no-break
+/// space and a tab between letters, sent, answered after a `cat` of the same text, with
+/// RYUZI_SHOW_HIDDEN_CHARACTERS unset, 1 and 0. The draft draws no marker in any case; the
+/// reply reveals the zero-width space as an inverse `<U+200B>` only with 1.
+///
+/// Left out, because they follow only from the comparator's cleaning of the prompt on Enter (a
+/// ticket of its own, not R54): the notice row of the `key-send` snapshot, the U+200B missing
+/// from the request, and the echo of the prompt where it differs only by the kept U+200B.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn hidden_characters_follow_the_variable_as_recorded() {
+    let fixture = common::fixture("terminal/hidden-characters-120x40.json");
+    let sample = fixture["steps"][0]["paste"].str();
+    for setting in ["unset", "1", "0"] {
+        let recorded = &fixture["cases"][setting];
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        fs::write(
+            workspace.join("sample.txt"),
+            fixture["steps"][3]["fileContents"].str(),
+        )
+        .unwrap();
+        fs::create_dir_all(workspace.join(".ryuzi")).unwrap();
+        fs::write(
+            workspace.join(".ryuzi").join("settings.local.json"),
+            "{\"permissions\":{\"allow\":[\"Bash(cat sample.txt)\"]}}",
+        )
+        .unwrap();
+        let dir = probe.dir("mock");
+        let call = dir.join("call.sse");
+        let input = format!("{{\"command\":\"{}\"}}", fixture["steps"][3]["Bash"].str());
+        fs::write(
+            &call,
+            common::mock::tool_use_script("msg_hidden_1", "toolu_hidden", "Bash", &input),
+        )
+        .unwrap();
+        let answer = dir.join("answer.sse");
+        let reply = fixture["steps"][4]["reply"].str();
+        fs::write(&answer, common::mock::text_script("msg_hidden_2", reply)).unwrap();
+        let mock = MockProvider::start_with(
+            &dir,
+            &[
+                "--queue-events",
+                &call.display().to_string(),
+                "--queue-events",
+                &answer.display().to_string(),
+            ],
+        );
+        let mut steps = vec![
+            composer(),
+            paste("draft", sample),
+            wait_for("ready", "Elm"),
+            keys("send", &["Enter"]),
+            wait_for("reply", "Elm Done"),
+        ];
+        steps.extend(common::shell::exit_by_ctrl_c_twice());
+        let mut env = vec![
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ("ANTHROPIC_SMALL_FAST_MODEL", "claude-haiku-5-5".into()),
+        ];
+        if setting != "unset" {
+            env.push(("RYUZI_SHOW_HIDDEN_CHARACTERS", setting.into()));
+        }
+        let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &env);
+        let context = format!("setting {setting}");
+
+        let ready = capture.screen("ready");
+        let draft = &recorded["ready"];
+        assert_eq!(
+            row(ready, 37),
+            draft["rows"]["37"].str(),
+            "{context}: draft"
+        );
+        assert_eq!(
+            inverse_runs(ready),
+            [(37, 20, 21)],
+            "{context}: draft cursor"
+        );
+        assert_cursor(ready, &draft["cursor"], &context);
+        // The key-send snapshot's notice row comes from the cleaning on Enter: not compared.
+
+        let shown = capture.screen("reply");
+        let answered = &recorded["reply"];
+        // The comparator's composer shows its announcement of auto permission mode at rows 5 to 8
+        // (the fixture's `composer` rows). Ryuzi does not show it (auto mode is out of the first
+        // release), so its transcript sits exactly this many rows higher: recorded row 10 at 6,
+        // 12 at 8 and 14 at 10. The rows from the composer's down are not moved.
+        const ANNOUNCEMENT_ROWS: usize = 4;
+        for at in 5..5 + ANNOUNCEMENT_ROWS {
+            assert!(
+                recorded["composer"]["rows"].get(&at.to_string()).is_some(),
+                "{context}: announcement row {at} recorded"
+            );
+        }
+        let moved = |at: usize| if at < 35 { at - ANNOUNCEMENT_ROWS } else { at };
+        assert_eq!(
+            row(shown, moved(14)),
+            answered["rows"]["14"].str(),
+            "{context}: reply row {}",
+            moved(14)
+        );
+        // The echo of the prompt: the comparator's draft lost its U+200B on Enter, so a row that
+        // differs only by the kept character, drawn or revealed, is the cleaning's difference.
+        let echo = row(shown, moved(10))
+            .replace("<U+200B>", "")
+            .replace('\u{200b}', "");
+        assert_eq!(
+            echo,
+            answered["rows"]["10"].str(),
+            "{context}: echo row {}",
+            moved(10)
+        );
+        // Row 12 is the grouped call's row. Its label waits for the ticket on read and search
+        // commands in grouped tool rows (the comparator groups `cat sample.txt` as "Read 1
+        // file"), so only its place, its two leading spaces and the absence of marker text are
+        // compared, not the comparator's label nor Ryuzi's.
+        let call = row(shown, moved(12));
+        assert!(
+            call.starts_with("  ") && !call.trim().is_empty() && !call.contains("<U+"),
+            "{context}: call row {}: {call:?}",
+            moved(12)
+        );
+        let runs: Vec<(usize, usize, usize)> = answered["inverse"]
+            .array()
+            .iter()
+            .map(|run| {
+                (
+                    moved(run[0].integer() as usize),
+                    run[1].integer() as usize,
+                    run[2].integer() as usize,
+                )
+            })
+            .collect();
+        assert_eq!(inverse_runs(shown), runs, "{context}: inverse cells");
+        assert_cursor(shown, &answered["cursor"], &context);
+
+        // The request: no marker text, the no-break space and the tab's four spaces as recorded.
+        // The comparator's request also lacks the U+200B, removed by its cleaning on Enter; that
+        // difference is not compared here.
+        let prompts = sent_prompts(&mock);
+        let sent = prompts.first().expect("a request");
+        assert!(!sent.contains("<U+"), "{context}: request {sent:?}");
+        assert_eq!(
+            sent.replace('\u{200b}', ""),
+            recorded["request"].str(),
+            "{context}: request"
+        );
+        assert_eq!(capture.exit_code(), 0, "{context}: exit");
+    }
+}
+
+/// Compares the console's own cursor of `screen` with a recorded one: hidden, as recorded. Where a
+/// hidden cursor rests is where the last write of a frame ended, not a place either shell draws;
+/// the cursor a person sees is the composer's drawn cell, compared on its own.
+fn assert_cursor(screen: &Json, recorded: &Json, context: &str) {
+    assert_eq!(
+        screen["cursor"]["visible"].bool(),
+        recorded["visible"].bool(),
+        "{context}: cursor visible"
+    );
 }

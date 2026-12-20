@@ -228,6 +228,17 @@ impl Conversation {
                     }
                 }
             },
+            Some(Panel::Powerup(panel)) => match panel.key(key) {
+                Ok(false) => (),
+                result => {
+                    self.panel = None;
+                    let message = match result {
+                        Ok(_) => "Power-ups closed".into(),
+                        Err(error) => error.to_string(),
+                    };
+                    self.context_notice("/powerup".into(), message, transcript);
+                }
+            },
             Some(Panel::Help(panel)) => {
                 if key == Key::CtrlC || panel.key(key) {
                     self.panel = None;
@@ -593,6 +604,9 @@ impl Conversation {
                 _ => {}
             },
             None => {
+                if self.user_shell_key(key) {
+                    return true;
+                }
                 if key == Key::CtrlB {
                     if let Some(running) = &mut self.running {
                         if let Some(call) = &mut running.call {

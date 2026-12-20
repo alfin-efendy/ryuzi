@@ -17,6 +17,7 @@ mod spinner;
 mod submit;
 mod summarize;
 mod usage;
+mod user_shell;
 
 #[cfg(test)]
 mod sign_in;
@@ -188,6 +189,7 @@ pub struct Conversation {
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
+    powerup_start: Instant,
     /// The prompts a restore can go back to, oldest first.
     points: Vec<Point>,
     /// Checkpoints written for Turns that never entered this Session's history.
@@ -195,6 +197,10 @@ pub struct Conversation {
     /// How many prompts were started on this journal, the next [`Point::index`].
     prompts: usize,
     pub(super) restored_prompt: Option<String>,
+    /// A command typed in shell mode that runs.
+    user_shell: Option<user_shell::UserShell>,
+    /// The command Esc stopped, to come back as a shell draft.
+    pub(super) restored_shell: Option<String>,
     pub(super) blocked_draft: Option<Draft>,
     pub(super) summary_notice: Option<&'static str>,
     /// The answer to the fullscreen offer, until the shell acts on it.
@@ -233,6 +239,7 @@ pub struct Conversation {
     started_servers: Vec<mcp::StartedServer>,
     // Retain the current journal chain until ToolSearch can see the server inventory.
     pub(super) mcp_startup: Option<(mcp::Startup, Vec<Record>)>,
+    pub(super) footer: super::footer::Footer,
     agents: background::Agents,
     /// Last snapshot before a Turn takes the Actions lock.
     footer_shells: Vec<tools::RunningShell>,
@@ -1126,6 +1133,7 @@ enum Panel {
     Rewind(Picker),
     Memory(super::memory::Browser),
     Help(super::help::Panel),
+    Powerup(super::powerup::Panel),
     Plugins(plugin_panel::Panel),
     Skills(super::skill_panel::Panel),
     ModelPicker(super::model_picker::Picker),
@@ -1710,10 +1718,13 @@ impl Conversation {
             interrupted: Vec::new(),
             turns,
             panel: None,
+            powerup_start: Instant::now(),
             points: Vec::new(),
             omitted: Vec::new(),
             prompts: 0,
             restored_prompt: None,
+            user_shell: None,
+            restored_shell: None,
             blocked_draft: None,
             summary_notice: None,
             offer_answer: None,
@@ -1738,6 +1749,7 @@ impl Conversation {
             started_servers: Vec::new(),
             mcp_state: None,
             mcp_startup: None,
+            footer: super::footer::Footer::default(),
             agents: background::Agents::default(),
             footer_shells: Vec::new(),
             shell_focus: false,
@@ -1910,6 +1922,7 @@ impl Conversation {
             }
             self.chat.restore_journal(reopened);
         }
+        self.footer.rehydrate(&reopened.history);
         let mut points = Vec::new();
         let rows = transcript(
             &reopened.records,
@@ -1999,6 +2012,7 @@ impl Conversation {
     }
 
     pub fn reset_session(&mut self) {
+        self.footer.clear();
         self.session_name = None;
         self.session_color = None;
         self.session_title = None;
@@ -2229,7 +2243,7 @@ impl Conversation {
 
     /// Whether a Turn is running.
     pub fn busy(&self) -> bool {
-        self.running.is_some() || self.operation.is_some()
+        self.running.is_some() || self.operation.is_some() || self.user_shell.is_some()
     }
 
     /// A finished task stays in Actions until its notification starts a Turn, also when its
@@ -2362,6 +2376,32 @@ impl Conversation {
 
     pub fn rewind_open(&self) -> bool {
         matches!(self.panel, Some(Panel::Rewind(_)))
+    }
+
+    /// The running Turn's tool call as the screen-reader mode names it, `Bash (mkdir made)`, and
+    /// its state: `Waiting…` until it runs, `Running…` and `Done`
+    /// (fixtures/terminal/screen-reader-120x40.json).
+    pub fn reader_call(&self) -> Option<(String, &'static str)> {
+        let call = self.running.as_ref()?.call.as_ref()?;
+        let state = match call.phase {
+            Phase::Running => "Running…",
+            Phase::Ran => "Done",
+            Phase::Streaming | Phase::Stopped | Phase::Asking | Phase::PlanEntered => "Waiting…",
+            _ => return None,
+        };
+        Some((call.reader_name(), state))
+    }
+
+    /// Whether the open panel answers with a numbered choice: a permission prompt, whose lines
+    /// above its question the screen-reader mode quotes, or the plan dialog.
+    pub fn numbered_panel(&self) -> Option<bool> {
+        match &self.panel {
+            Some(Panel::Permission(prompt)) if prompt.call.name != tools::plan::ENTER.name => {
+                Some(true)
+            }
+            Some(Panel::Plan(_)) => Some(false),
+            _ => None,
+        }
     }
 
     pub fn undrawn_prompt(&self) -> bool {
@@ -2528,6 +2568,10 @@ impl Conversation {
     /// When the shell next looks for a running Turn's events, or for the end of a background
     /// command that runs, or for a queued notification to start its Turn.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        let demo = match &self.panel {
+            Some(Panel::Powerup(panel)) => panel.deadline(),
+            _ => None,
+        };
         if let Some(Panel::Plan(dialog)) = &self.panel {
             if let Some(until) = dialog.editor_deadline().filter(|until| *until > now) {
                 return Some(until.min(now + POLL));
@@ -2546,7 +2590,12 @@ impl Conversation {
         {
             return Some(now + POLL);
         }
-        self.usage.dismissed_until.filter(|until| *until > now)
+        self.usage
+            .dismissed_until
+            .filter(|until| *until > now)
+            .into_iter()
+            .chain(demo)
+            .min()
     }
 
     /// Whether each Provider has a credential, saved or from the environment.

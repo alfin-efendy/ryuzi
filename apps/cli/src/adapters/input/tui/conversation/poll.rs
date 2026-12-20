@@ -44,7 +44,11 @@ impl Conversation {
         }
         self.show_waiting_prompt();
         self.refresh_background(now);
-        let mut took = self.poll_catalogs();
+        let mut took = self.poll_user_shell(now, transcript);
+        took |= self.poll_catalogs();
+        if let Some(Panel::Powerup(panel)) = &mut self.panel {
+            panel.advance(now);
+        }
         took |= self.poll_agents(transcript);
         if let Some(Panel::Connect(panel)) = &mut self.panel {
             took |= panel.poll();
@@ -546,6 +550,7 @@ impl Conversation {
                 };
             }
         }
+        self.footer.scan(self.chat.history());
         self.chat.remember_context(context_anchor);
         took
     }

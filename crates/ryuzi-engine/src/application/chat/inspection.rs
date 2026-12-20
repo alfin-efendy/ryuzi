@@ -87,6 +87,7 @@ pub(super) fn text(message: &Message) -> String {
                     serde_json::Value::Object(call.input.clone())
                 ),
                 Content::ToolResult(result) => result.content.clone(),
+                Content::Image(_) => String::new(),
             })
             .collect::<Vec<_>>()
             .join("\n"),

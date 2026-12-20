@@ -132,6 +132,22 @@ impl Colours {
     pub fn panel_palette(&self) -> Option<&Palette> {
         self.palette.as_ref().filter(|_| self.level != Level::None)
     }
+
+    /// The name of the theme the colours are of, a custom theme's base and `auto` as the
+    /// terminal shows it, as the reference's `currentTheme` gives it to its reply highlighter.
+    pub fn theme_name(&self) -> &'static str {
+        self.palette.map_or(DEFAULT, |palette| palette.name)
+    }
+
+    /// The theme's error colour, including any override (misspelled words take it by default:
+    /// fixtures/terminal/draft-spelling-120x40.json, auto-all and theme-light); none without
+    /// colours (nocolor).
+    pub fn error(&self) -> Option<Color> {
+        let palette = self.panel_palette()?;
+        palette
+            .custom_error
+            .or_else(|| custom::colour(custom::preset(palette.name, custom::token("error")?)))
+    }
 }
 
 /// The colour levels the comparator draws on the Windows pseudo console
@@ -345,6 +361,7 @@ fn custom_palette(theme: &Custom) -> Palette {
             "text" => palette.text = colour,
             "userMessageBackground" => palette.submitted = colour,
             "success" => palette.success = colour,
+            "error" => palette.custom_error = Some(colour),
             "suggestion" => palette.suggestion = colour,
             "permission" if palette.code.is_some() => palette.code = Some(colour),
             "promptBorder" => palette.border = colour,
@@ -449,6 +466,8 @@ pub struct Palette {
     submitted: Color,
     /// A successful tool call's '●' and the picker's check mark.
     success: Color,
+    /// The override of the base theme's error colour for misspelled words.
+    custom_error: Option<Color>,
     /// The picker's highlighted row.
     suggestion: Color,
     /// The composer's rules.
@@ -632,6 +651,7 @@ const DARK: Palette = Palette {
     text: rgb(0xffffff),
     submitted: rgb(0x373737),
     success: rgb(0x4eba65),
+    custom_error: None,
     suggestion: rgb(0xb1b9f9),
     border: rgb(0x888888),
     session: SESSION_TRUE,
@@ -658,6 +678,7 @@ const LIGHT: Palette = Palette {
     text: rgb(0x000000),
     submitted: rgb(0xf0f0f0),
     success: rgb(0x2c7a39),
+    custom_error: None,
     suggestion: rgb(0x5769f7),
     border: rgb(0x8a8a8a),
     session: SESSION_TRUE,
@@ -754,6 +775,7 @@ const DARK_ANSI: Palette = Palette {
     text: Color::Indexed(15),
     submitted: Color::Indexed(8),
     success: Color::Indexed(10),
+    custom_error: None,
     suggestion: Color::Indexed(12),
     border: Color::Indexed(7),
     session: indexed([9, 12, 10, 11, 13, 9, 13, 14]),
@@ -773,6 +795,7 @@ const LIGHT_ANSI: Palette = Palette {
     text: Color::Indexed(0),
     submitted: Color::Indexed(7),
     success: Color::Indexed(2),
+    custom_error: None,
     suggestion: Color::Indexed(4),
     border: Color::Indexed(7),
     session: indexed([1, 4, 2, 3, 5, 9, 13, 6]),
@@ -1352,6 +1375,7 @@ pub(super) fn paint(
     colours: Colours,
     bar: Option<&str>,
 ) {
+    paint_hidden(buf, area, roles, marks);
     let Some(palette) = colours.palette else {
         return;
     };
@@ -1448,6 +1472,30 @@ fn paint_edits(buf: &mut Buffer, area: Rect, roles: &[Role], marks: &[Vec<Marked
 
 /// Paints the rows of `area` by their `roles` and the reply cells' `marks` in `palette`'s
 /// colours.
+/// A reply's hidden-character markers in inverse video, with or without colours
+/// (fixtures/terminal/hidden-characters-120x40.json, case 1).
+fn paint_hidden(buf: &mut Buffer, area: Rect, roles: &[Role], marks: &[Vec<Marked>]) {
+    for (y, role) in roles.iter().enumerate() {
+        let (Role::Reply(index) | Role::Prose(index), Ok(row)) = (role, u16::try_from(y)) else {
+            continue;
+        };
+        if row >= area.height {
+            break;
+        }
+        for &(from, to, mark) in marks.get(*index).into_iter().flatten() {
+            if mark != Mark::Hidden {
+                continue;
+            }
+            for x in from..to.min(usize::from(area.width)) {
+                if let Ok(x) = u16::try_from(x) {
+                    buf[(area.x + x, area.y + row)]
+                        .set_style(Style::new().add_modifier(Modifier::REVERSED));
+                }
+            }
+        }
+    }
+}
+
 fn paint_roles(
     buf: &mut Buffer,
     area: Rect,
@@ -1529,9 +1577,12 @@ fn paint_roles(
                         (Mark::Code, Some(code)) => set(from, to, fg(code)),
                         (Mark::Code, None) => {}
                         (Mark::Language, _) => set(from, to, DIM),
+                        (Mark::Syntax(style), _) => set(from, to, style),
                         (Mark::Struck, _) => {
                             set(from, to, Style::new().add_modifier(Modifier::CROSSED_OUT));
                         }
+                        // Drawn in every colour level, by [`paint_hidden`].
+                        (Mark::Hidden, _) => {}
                         (Mark::Edit(_), _) => {}
                     }
                 }
@@ -1765,6 +1816,27 @@ mod tests {
         ];
         paint(&mut buf, area, &roles, &marks, colours, None);
         buf
+    }
+
+    #[test]
+    fn hidden_markers_are_inverse_without_colours() {
+        let area = Rect::new(0, 0, 30, 2);
+        let mut buf = Buffer::empty(area);
+        buf.set_string(0, 0, "● Mint<U+200B>Bee", Style::new());
+        buf.set_string(0, 1, "<U+200B>", Style::new());
+        paint(
+            &mut buf,
+            area,
+            &[Role::Reply(0), Role::Plain],
+            &[vec![(6, 14, Mark::Hidden)]],
+            Colours::default(),
+            None,
+        );
+        let inverse: Vec<(u16, u16)> = (0..2)
+            .flat_map(|y| (0..30).map(move |x| (x, y)))
+            .filter(|&(x, y)| buf[(x, y)].modifier.contains(Modifier::REVERSED))
+            .collect();
+        assert_eq!(inverse, (6..14).map(|x| (x, 0)).collect::<Vec<_>>());
     }
 
     #[test]
@@ -2278,6 +2350,42 @@ mod tests {
         }
         assert_eq!(palette_256(Color::Indexed(9)), Color::Indexed(9));
         assert_eq!(palette_256(Color::Reset), Color::Reset);
+    }
+
+    #[test]
+    fn spelling_uses_the_custom_error_colour() {
+        let mut mine = Custom::new("Mine", "dark", &[]);
+        mine.set(custom::token("error").unwrap(), "#123456".into());
+        let theme = Theme {
+            level: Level::TrueColour,
+            ..theme("custom:mine", vec![mine])
+        };
+        assert_eq!(theme.colours(None).error(), Some(rgb(0x123456)));
+    }
+
+    /// The error colour misspelled words take: the dark theme's under `auto` and the light
+    /// theme's (fixtures/terminal/draft-spelling-120x40.json, auto-all and theme-light), none
+    /// without colours (nocolor).
+    #[test]
+    fn the_error_colour_follows_the_theme() {
+        let colours = |palette: Palette, level: Level| Colours {
+            palette: Some(palette),
+            level,
+            struck: false,
+        };
+        assert_eq!(
+            colours(DARK, Level::TrueColour).error(),
+            Some(rgb(0xff6b80))
+        );
+        assert_eq!(
+            colours(LIGHT, Level::TrueColour).error(),
+            Some(rgb(0xab2b3f))
+        );
+        assert_eq!(
+            colours(DARK_ANSI, Level::TrueColour).error(),
+            Some(Color::Indexed(9))
+        );
+        assert_eq!(colours(DARK, Level::None).error(), None);
     }
 
     /// The attributes of a cell in `style`, as the recordings write them, sorted.
