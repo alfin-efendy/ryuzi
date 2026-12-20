@@ -12,6 +12,7 @@ use ratatui::widgets::Widget;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::draft::{self, Draft};
+use super::grouped;
 use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
@@ -768,8 +769,8 @@ pub enum Entry {
     /// a background command's end (fixtures/terminal/composer-shell-background-120x40.json, the
     /// row of the command's end).
     Wrapped(String),
-    /// Consecutive Grep and Glob calls in a Turn.
-    Searches(usize),
+    /// Consecutive calls of a Turn that ran, folded into one row ([`grouped`]).
+    Group(Vec<grouped::Folded>),
     /// Rows drawn as they are, with no blank row between them.
     Rows(Vec<String>),
     /// A successful tool call followed by its result. The outcome determines the bullet colour.
@@ -927,8 +928,7 @@ impl Entry {
                 }
                 rows
             }
-            Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
-            Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
+            Entry::Group(members) => grouped::rows(members, width, verbose, classic),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) => rows
                 .iter()
                 .flat_map(|row| expand_result_row(row.as_str(), width))
@@ -1044,6 +1044,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
             }
         }
         Entry::Tool { .. }
+        | Entry::Group(_)
         | Entry::Row(_)
         | Entry::Wrapped(_)
         | Entry::Rows(_)
@@ -1070,12 +1071,11 @@ pub fn export(
             Entry::Notice(text) => Entry::Notice(redact(text)),
             Entry::Refusal(text) => Entry::Refusal(redact(text)),
             Entry::Pasted(text) => Entry::Pasted(redact(text)),
-            Entry::Tool { .. } => {
+            Entry::Tool { .. } | Entry::Group(_) => {
                 Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
             }
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
-            Entry::Searches(_) => entry.clone(),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) => {
                 Entry::Rows(rows.iter().map(|row| redact(row)).collect())
             }

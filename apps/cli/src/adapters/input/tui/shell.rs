@@ -2194,7 +2194,7 @@ impl Shell<'_> {
             transcript: if agent.is_some() {
                 &[]
             } else {
-                &self.transcript
+                &self.transcript[..self.drawn_entries()]
             },
             draft: shown.draft.clone(),
             menu: shown.menu.clone(),
@@ -2223,6 +2223,15 @@ impl Shell<'_> {
             panel_styles: shown.panel_styles.clone(),
         };
         (shown, frame)
+    }
+
+    /// How many transcript entries are drawn: all but a group that the running call joins, which
+    /// that call's rows stand for until the group ends (fixtures/terminal/grouped-bash-120x40.json,
+    /// m4-active). The classic renderer prints the group once it ended.
+    fn drawn_entries(&self) -> usize {
+        let open =
+            self.conversation.folding() && matches!(self.transcript.last(), Some(Entry::Group(_)));
+        self.transcript.len() - usize::from(open)
     }
 
     /// `footer` under the notice of a prefilled draft, on the row below the draft's lower rule
@@ -2375,11 +2384,14 @@ impl Shell<'_> {
                 } else {
                     Vec::new()
                 };
+                let entry_count = self.drawn_entries();
                 let entries = match (was_detailed, frame.detailed) {
                     (false, true) => &self.transcript[..drawing.printed],
                     (true, true) => &[][..],
-                    (true, false) => &self.transcript[..],
-                    (false, false) => &self.transcript[drawing.printed..],
+                    (true, false) => &self.transcript[..entry_count],
+                    (false, false) => {
+                        &self.transcript[drawing.printed.min(entry_count)..entry_count]
+                    }
                 };
                 printed.extend(
                     entries
@@ -2429,7 +2441,7 @@ impl Shell<'_> {
                     }
                 }
                 self.announcement_layout = layout;
-                drawing.printed = self.transcript.len();
+                drawing.printed = entry_count;
             }
         }
         if self.conversation.history_frame().is_some() {

@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 use super::connect::{self, accounts as account_panel};
 use super::draft::Draft;
 use super::effort_panel;
+use super::grouped;
 use super::hooks_panel;
 use super::keys::Key;
 use super::mcp_panel;
@@ -2683,6 +2684,18 @@ impl Conversation {
         if let Some(running) = &mut self.running {
             running.redrawn = now;
         }
+    }
+
+    /// Whether the running Turn's call joins a group once it ran, while it runs or ran: a group
+    /// ending the transcript is then drawn as this call's rows alone until it ends
+    /// (fixtures/terminal/grouped-bash-120x40.json, m4-active and g1-active).
+    pub fn folding(&self) -> bool {
+        self.running
+            .as_ref()
+            .and_then(|running| running.call.as_ref())
+            .is_some_and(|call| {
+                matches!(call.phase, Phase::Running | Phase::Ran) && call.kind().is_some()
+            })
     }
 
     /// The running Turn's thinking group on a screen `width` columns wide at `now`, once its

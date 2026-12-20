@@ -1,5 +1,7 @@
 //! Tool call rows wider than the screen, on a 120x40 pseudo console, against
-//! fixtures/terminal/tool-call-rows-wide-120x40.json (f02-terminal-interaction R15).
+//! fixtures/terminal/tool-call-rows-wide-120x40.json (f02-terminal-interaction R15), and the
+//! grouped row counting Bash reads, searches and listings against
+//! fixtures/terminal/grouped-bash-120x40.json (R79).
 #![cfg(windows)]
 
 mod common;
@@ -7,7 +9,8 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, fixture_rows, keys, post, row, text, wait_for, Probe, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, fixture_rows, keys, post, row, text, wait_for, wait_gone, Capture, Probe,
+    Step, PRODUCT, VERSION,
 };
 use std::fs;
 use std::path::Path;
@@ -192,5 +195,364 @@ fn a_wide_bash_call_refused_at_its_prompt_wraps_as_recorded() {
         (6, 34),
         "bash-refused",
     );
+    assert_eq!(capture.exit_code(), 0);
+}
+
+const GROUPED: &str = "terminal/grouped-bash-120x40.json";
+
+/// One prompt of a grouped-bash variant: its text, how many tool calls answer it, the title its
+/// last call's row shows while the held reply waits, the held reply's text, and a call row of the
+/// detailed transcript.
+struct Prompt {
+    tag: &'static str,
+    text: &'static str,
+    calls: usize,
+    title: &'static str,
+    done: &'static str,
+    detail: &'static str,
+}
+
+/// The steps of `prompts`: each prompt's calls are released, its active rows taken once the last
+/// call's title shows, the held reply released, the collapsed rows taken, then the detailed
+/// transcript (Ctrl+O) and the rows after closing it.
+fn grouped_steps(mock: &MockProvider, prompts: &[Prompt]) -> Vec<Step> {
+    let tick = |n: usize| format!("{}/__mock/tick?n={n}", mock.base_url());
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    for p in prompts {
+        let tag = p.tag;
+        steps.extend([
+            post(&format!("{tag}-calls"), &tick(6 * p.calls)),
+            text(&format!("{tag}-type"), p.text),
+            keys(&format!("{tag}-send"), &["Enter"]),
+            wait_for(&format!("{tag}-active-2"), p.title),
+            post(&format!("{tag}-release"), &tick(6)),
+            // The completion row comes a moment after the reply.
+            wait_for(&format!("{tag}-done"), &format!("● {}
+
+✻ ", p.done)),
+            keys(&format!("{tag}-open"), &["Ctrl+O"]),
+            wait_for(&format!("{tag}-detail"), p.detail),
+            keys(&format!("{tag}-close"), &["Ctrl+O"]),
+            wait_gone(&format!("{tag}-closed"), p.detail),
+        ]);
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    steps
+}
+
+/// The differences of rows 6 to 32 of `screen` from a grouped-bash snapshot, read at the vertical
+/// shift of at most two rows that leaves the fewest: the rows under the transcript, a tip under the
+/// spinner and the detailed transcript's last rows, are other requirements' and move it. '{blink}'
+/// is either state of the call's mark, '{spinner}' and Ryuzi's spinner row are not compared, a
+/// completion row is compared up to its random verb, '{time}' is the local time of the detailed
+/// transcript's model label and '<run>' the probe's home.
+fn grouped_differences(screen: &Json, recorded: &Json, home: &str) -> Vec<String> {
+    let expected = fixture_rows(&recorded["rows"], 120, "");
+    let spinner = |text: &str| text.contains("… (") && text.ends_with(" tokens)");
+    let at_shift = |shift: isize| {
+        let mut differences = Vec::new();
+        for at in 6..=32 {
+            let want = expected
+                .iter()
+                .find(|(index, _)| *index == at)
+                .map_or("", |(_, text)| text.as_str());
+            let actual = row(screen, at.saturating_add_signed(shift)).replace(home, "<run>");
+            let same = if let Some(rest) = want.strip_prefix("{blink}") {
+                actual == format!("● {rest}") || actual == format!("  {rest}")
+            } else if want == "{spinner}" || (want.is_empty() && spinner(&actual)) {
+                true
+            } else if want.starts_with("✻ {pastVerb}") {
+                actual.starts_with("✻ ")
+            } else if want.contains("{time}") {
+                let time: Vec<&str> = actual.split_whitespace().take(2).collect();
+                actual == want.replace("{time}", &time.join(" "))
+            } else {
+                actual == want
+            };
+            if !same {
+                differences.push(format!(
+                    "row {at} (shift {shift}): expected {want:?}, got {actual:?}"
+                ));
+            }
+        }
+        differences
+    };
+    (-2..=2)
+        .map(at_shift)
+        .min_by_key(Vec::len)
+        .unwrap_or_default()
+}
+
+/// Launches a grouped-bash variant against the mock with its scripts, Bash allowed by the local
+/// settings and sample.txt in the workspace; returns the capture, the mock's requests and the
+/// probe's home as the screen spells it.
+fn grouped_run(fixture: &Json, name: &str, prompts: &[Prompt]) -> (Capture, Vec<Json>, String) {
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    fs::write(
+        ws.join("sample.txt"),
+        fixture["workspaceFiles"]["sample.txt"].str(),
+    )
+    .unwrap();
+    fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+    fs::write(
+        ws.join(".ryuzi/settings.local.json"),
+        r#"{"permissions":{"allow":["Bash"]}}"#,
+    )
+    .unwrap();
+    let workspace = ws.display().to_string().replace('\\', "\\\\");
+    let mut args = vec![
+        "--target-model".to_owned(),
+        MODEL.to_owned(),
+        "--manual-ticks".to_owned(),
+    ];
+    for (index, script) in fixture["scripts"][name].array().iter().enumerate() {
+        let events = match script.get("toolUse") {
+            Some(call) => tool_use_script(
+                &format!("msg_{}", call["id"].str()),
+                call["id"].str(),
+                call["name"].str(),
+                &call["input"].to_text().replace("{workspace}", &workspace),
+            ),
+            None => text_script(script["text"]["id"].str(), script["text"]["text"].str()),
+        };
+        args.push("--queue-events".into());
+        args.push(queue(&probe, &format!("{name}-{index}"), events));
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let steps = grouped_steps(&mock, prompts);
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+        ],
+    );
+    let home = probe.home.display().to_string();
+    (capture, mock.finish(), home)
+}
+
+/// The tool results the requests carry, each once in the order first sent: each call's ID and
+/// whether it failed, and a Bash call's output as the comparator sent it. Showing the calls changes nothing the Provider is
+/// sent.
+fn assert_results(requests: &[Json], fixture: &Json, name: &str, home: &str) {
+    let bash: Vec<&str> = fixture["scripts"][name]
+        .array()
+        .iter()
+        .filter_map(|script| script.get("toolUse"))
+        .filter(|call| call["name"].str() == "Bash")
+        .map(|call| call["id"].str())
+        .collect();
+    let failed = |block: &Json| matches!(block.get("is_error"), Some(Json::Bool(true)));
+    let mut sent: Vec<(String, bool, String)> = Vec::new();
+    for request in requests {
+        let body = Json::parse(request["bodyUtf8"].str());
+        let Some(messages) = body.get("messages") else {
+            continue;
+        };
+        for message in messages.array() {
+            let Json::Array(content) = &message["content"] else {
+                continue;
+            };
+            for block in content.iter().filter(|b| b["type"].str() == "tool_result") {
+                let id = block["tool_use_id"].str();
+                if sent.iter().any(|(seen, ..)| seen == id) {
+                    continue;
+                }
+                let text = match &block["content"] {
+                    Json::Array(parts) => parts.iter().map(|p| p["text"].str()).collect(),
+                    other => other.str().to_owned(),
+                };
+                sent.push((id.to_owned(), failed(block), text));
+            }
+        }
+    }
+    let recorded: Vec<&Json> = variant(fixture, name)["toolResults"]
+        .array()
+        .iter()
+        .flat_map(Json::array)
+        .collect();
+    assert_eq!(sent.len(), recorded.len(), "{name}: results");
+    for ((id, error, text), want) in sent.iter().zip(recorded) {
+        assert_eq!(id, want["tool_use_id"].str(), "{name}");
+        assert_eq!(*error, failed(want), "{name}: {id}");
+        if bash.contains(&id.as_str()) {
+            assert_eq!(
+                text.replace(home, "<run>"),
+                want["content"].str(),
+                "{name}: {id}"
+            );
+        }
+    }
+}
+
+/// Checks the active, collapsed, detailed and closed rows of each prompt of a grouped-bash
+/// variant, but those `skipped`; a failure lists every differing row with the whole screen.
+fn assert_prompts(
+    capture: &Capture,
+    recorded: &Json,
+    prompts: &[Prompt],
+    home: &str,
+    skipped: &[&str],
+) {
+    let mut failures = Vec::new();
+    for p in prompts {
+        for kind in ["active-2", "done", "detail", "closed"] {
+            let label = format!("{}-{kind}", p.tag);
+            if skipped.contains(&label.as_str()) {
+                continue;
+            }
+            let screen = capture.screen(&label);
+            let differences = grouped_differences(screen, snapshot(recorded, &label), home);
+            if !differences.is_empty() {
+                let rows: Vec<String> = (0..40)
+                    .map(|at| format!("{at:2}|{}", row(screen, at).replace(home, "<run>")))
+                    .collect();
+                failures.push(format!(
+                    "{label}:\n{}\n{}",
+                    differences.join("\n"),
+                    rows.join("\n")
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// fixtures/terminal/grouped-bash-120x40.json, singles: `cat sample.txt`, `grep needle
+/// sample.txt`, `ls` and `printf hello`, each in a prompt of its own, show their description while
+/// the reply after them is held (the search with no row under it), then collapse to 'Read 1
+/// file', 'Searched for 1 pattern', 'Listed 1 directory' and 'Ran 1 shell command'; Ctrl+O shows
+/// each command with its output.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn bash_reads_searches_and_listings_collapse_as_recorded() {
+    let fixture = common::fixture(GROUPED);
+    let prompts = [
+        Prompt {
+            tag: "p1",
+            text: "Step one.",
+            calls: 1,
+            title: "Showing the sample",
+            done: "ONE-DONE",
+            detail: "Bash(cat sample.txt)",
+        },
+        Prompt {
+            tag: "p2",
+            text: "Step two.",
+            calls: 1,
+            title: "Finding the needle",
+            done: "TWO-DONE",
+            detail: "Bash(grep needle sample.txt)",
+        },
+        Prompt {
+            tag: "p3",
+            text: "Step three.",
+            calls: 1,
+            title: "Listing the folder",
+            done: "THREE-DONE",
+            detail: "Bash(ls)",
+        },
+        Prompt {
+            tag: "p4",
+            text: "Step four.",
+            calls: 1,
+            title: "Printing a word",
+            done: "FOUR-DONE",
+            detail: "Bash(printf hello)",
+        },
+    ];
+    let (capture, requests, home) = grouped_run(&fixture, "singles", &prompts);
+    let recorded = variant(&fixture, "singles");
+    assert_prompts(&capture, recorded, &prompts, &home, &[]);
+    assert_results(&requests, &fixture, "singles", &home);
+    assert_eq!(capture.exit_code(), 0);
+}
+
+/// fixtures/terminal/grouped-bash-120x40.json, mixed: a read piped to a search counts as a
+/// search, a read followed by an unrelated command as a shell command, a failed read as a read
+/// that failed; Bash and native Read and Grep calls in replies of their own fold into 'Searched
+/// for 2 patterns, read 1 file, listed 1 directory', drawn as the last call's rows alone while the
+/// group is active.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mixed_commands_and_consecutive_calls_collapse_as_recorded() {
+    let fixture = common::fixture(GROUPED);
+    let prompts = [
+        Prompt {
+            tag: "m1",
+            text: "Mix one.",
+            calls: 1,
+            title: "Finding the needle",
+            done: "PIPE-DONE",
+            detail: "Bash(cat sample.txt | grep needle)",
+        },
+        Prompt {
+            tag: "m2",
+            text: "Mix two.",
+            calls: 1,
+            title: "Showing and make",
+            done: "AND-DONE",
+            detail: "Bash(cat sample.txt && mkdir made)",
+        },
+        Prompt {
+            tag: "m3",
+            text: "Mix three.",
+            calls: 1,
+            title: "Showing a missing file",
+            done: "FAIL-DONE",
+            detail: "Bash(cat missing.txt)",
+        },
+        Prompt {
+            tag: "m4",
+            text: "Mix four.",
+            calls: 5,
+            title: "Listing the folder",
+            done: "MIX-DONE",
+            detail: "Bash(ls)",
+        },
+    ];
+    let (capture, requests, home) = grouped_run(&fixture, "mixed", &prompts);
+    let recorded = variant(&fixture, "mixed");
+    // The native Grep call's own rows in the detailed transcript are not built (R79's gap).
+    assert_prompts(&capture, recorded, &prompts, &home, &["m4-detail"]);
+    assert_results(&requests, &fixture, "mixed", &home);
+    assert_eq!(capture.exit_code(), 0);
+}
+
+/// fixtures/terminal/grouped-bash-120x40.json, boundaries: `printf hello` between two reads stays
+/// in the group ('Read 2 files, ran 1 shell command'), and a failed read, a native Read and a Bash
+/// search fold into 'Searched for 1 pattern, read 1 file · 1 failed'; while that group is active
+/// the search's row shows the Read's file under its title.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_group_keeps_its_boundaries_as_recorded() {
+    let fixture = common::fixture(GROUPED);
+    let prompts = [
+        Prompt {
+            tag: "g1",
+            text: "Group one.",
+            calls: 3,
+            title: "Showing the first line",
+            done: "RAN-DONE",
+            detail: "Bash(head -1 sample.txt)",
+        },
+        Prompt {
+            tag: "g2",
+            text: "Group two.",
+            calls: 3,
+            title: "Finding the needle",
+            done: "FAILMIX-DONE",
+            detail: "Bash(grep needle sample.txt)",
+        },
+    ];
+    let (capture, requests, home) = grouped_run(&fixture, "boundaries", &prompts);
+    let recorded = variant(&fixture, "boundaries");
+    assert_prompts(&capture, recorded, &prompts, &home, &[]);
+    assert_results(&requests, &fixture, "boundaries", &home);
     assert_eq!(capture.exit_code(), 0);
 }

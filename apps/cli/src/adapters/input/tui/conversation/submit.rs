@@ -925,6 +925,7 @@ pub(super) fn start(
         thinking: None,
         thought: None,
         said: None,
+        group_hint: None,
         keep_prompt: false,
     }
 }

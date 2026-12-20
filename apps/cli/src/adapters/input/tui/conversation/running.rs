@@ -56,6 +56,9 @@ pub(super) struct Running {
     pub(super) thought: Option<(Instant, Duration)>,
     /// The words the user added to a Yes, drawn as a prompt row once the call's row collapses.
     pub(super) said: Option<String>,
+    /// What the active row of the group ending the transcript shows under its title after the
+    /// calls folded into it: the latest command, file or pattern one of them named.
+    pub(super) group_hint: Option<String>,
     /// Stopped by Esc or Ctrl+C with a draft waiting: the Turn ends with its interruption row and keeps
     /// its prompt even before any reply content (fixtures/terminal/ctrlc-during-turn-120x40.json,
     /// ctrlc-turn-draft).
@@ -411,6 +414,9 @@ impl Running {
             next.declined = previous.declined;
         }
         self.collapse_call(transcript);
+        if let Some(Entry::Group(_)) = transcript.last() {
+            next.hint.clone_from(&self.group_hint);
+        }
         self.call = Some(next);
     }
 
@@ -690,7 +696,14 @@ impl Running {
             return;
         }
         if let Some(call) = self.call.take_if(|call| call.phase == Phase::Ran) {
+            let joins = matches!(transcript.last(), Some(Entry::Group(_)));
             call.record_run(transcript);
+            if let Some(Entry::Group(_)) = transcript.last() {
+                let hint = call.group_hint();
+                if !joins || hint.is_some() {
+                    self.group_hint = hint;
+                }
+            }
             if let Some(line) = self.said.take() {
                 transcript.push(Entry::Submitted {
                     line,
@@ -746,6 +759,9 @@ pub(super) struct Call {
     pub(super) hunks: Vec<Hunk>,
     /// Whether it ran with an error result.
     pub(super) failed: bool,
+    /// The latest hint of the group this call may join, which a Bash search shows under its row
+    /// for want of its own ([`Running::group_hint`]).
+    hint: Option<String>,
 }
 
 /// The interruption a call that did not end in a result leaves.
@@ -829,6 +845,7 @@ impl Call {
             change: None,
             hunks: Vec::new(),
             failed: false,
+            hint: None,
         }
     }
 
@@ -1015,13 +1032,58 @@ impl Call {
             rows.push(format!("  ⎿ \u{a0}{}", not_run_count(*count)));
         }
         if self.phase != Phase::Streaming {
+            // A Bash search that runs or ran names no target and shows the group's hint
+            // (fixtures/terminal/grouped-bash-120x40.json, p2-active and g2-active).
+            let target = match self.phase {
+                Phase::Running | Phase::Ran
+                    if self.tool == "Bash" && self.kind() == Some(grouped::Kind::Search) =>
+                {
+                    self.hint.clone()
+                }
+                _ => self.target(),
+            };
             rows.extend(
-                self.target()
+                target
                     .into_iter()
                     .flat_map(|target| wrapped(&format!("  ⎿  {target}"), 5, width)),
             );
         }
         rows
+    }
+
+    /// What the call counts as in a group once it ran, if it joins one: a Bash call by what its
+    /// command does, a Read, Grep or Glob call that did not fail, and no Read that attached files.
+    pub(super) fn kind(&self) -> Option<grouped::Kind> {
+        if self.server.is_some() {
+            return None;
+        }
+        match self.tool.as_str() {
+            "Bash" => Some(grouped::bash_kind(self.command.as_deref())),
+            "Read" if !self.failed && self.loaded.is_empty() => Some(grouped::Kind::Read),
+            _ if self.pattern.is_some() && !self.failed => Some(grouped::Kind::Search),
+            _ => None,
+        }
+    }
+
+    /// The call as a member of its group: its kind, the file a Read read, whether it failed, and
+    /// its row and result in the detailed transcript.
+    fn folded(&self) -> Option<grouped::Folded> {
+        let kind = self.kind()?;
+        Some(grouped::Folded {
+            kind,
+            path: self.read_path.clone().filter(|_| self.tool == "Read"),
+            failed: self.failed,
+            detail: self.expanded_result(),
+        })
+    }
+
+    /// What the call leaves for its group's active row: its command, file or pattern. A Bash
+    /// search names none and keeps the one before it (chunk-xghz0rbr.js, `latestDisplayHint`).
+    fn group_hint(&self) -> Option<String> {
+        match (self.tool.as_str(), self.kind()?) {
+            ("Bash", grouped::Kind::Search) => None,
+            _ => self.target(),
+        }
     }
 
     /// The rows a call refused without words leaves after calls of its group were refused with
@@ -1203,18 +1265,19 @@ impl Call {
         })
     }
 
-    /// Consecutive successful searches share a row both live and on reopening
-    /// (fixtures/authorization/grep-glob-default-mode-120x40.json, inside).
+    /// Consecutive calls that ran share a row both live and on reopening, counted by what they do
+    /// (fixtures/authorization/grep-glob-default-mode-120x40.json, inside;
+    /// fixtures/terminal/grouped-bash-120x40.json).
     pub(super) fn record_run(&self, transcript: &mut Vec<Entry>) {
         if let ("Skill", Some(name), false) = (self.tool.as_str(), &self.skill, self.failed) {
             transcript.push(Entry::SuccessfulCall(vec![
                 format!("● Skill({name})"),
                 "  ⎿ \u{a0}Loaded skill".into(),
             ]));
-        } else if self.pattern.is_some() && !self.failed {
+        } else if let Some(member) = self.folded() {
             match transcript.last_mut() {
-                Some(Entry::Searches(n)) => *n += 1,
-                _ => transcript.push(Entry::Searches(1)),
+                Some(Entry::Group(members)) => members.push(member),
+                _ => transcript.push(Entry::Group(vec![member])),
             }
         } else if let Some((title, result)) = self.expanded_result() {
             transcript.push(Entry::Tool {
@@ -1237,6 +1300,13 @@ impl Call {
     }
 
     pub(super) fn keep_result(&mut self, content: &str) {
+        // A failed command's error stays for the detailed transcript
+        // (fixtures/terminal/grouped-bash-120x40.json, m3-detail: 'Error: Exit code 1').
+        if self.failed && self.tool == "Bash" {
+            let error = format!("Error: {content}");
+            self.result = Some(web_permission_text(&error, true).into_owned());
+            return;
+        }
         if self.failed {
             return;
         }
