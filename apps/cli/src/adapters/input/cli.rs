@@ -779,15 +779,25 @@ fn without_screen_reader<'a>(args: &[&'a str]) -> Vec<&'a str> {
     {
         return args.to_vec();
     }
-    let end = args
-        .iter()
-        .position(|word| *word == "--")
-        .unwrap_or(args.len());
-    args.iter()
-        .enumerate()
-        .filter(|(index, word)| *index >= end || **word != SCREEN_READER)
-        .map(|(_, word)| *word)
-        .collect()
+    let mut rest = Vec::with_capacity(args.len());
+    let mut words = args.iter().copied();
+    while let Some(word) = words.next() {
+        match word {
+            SCREEN_READER => continue,
+            // As in split_combined, the draft can itself look like an option or the separator.
+            "--prefill" | "--prefill-b64" => {
+                rest.push(word);
+                rest.extend(words.next());
+            }
+            "--" => {
+                rest.push(word);
+                rest.extend(words);
+                break;
+            }
+            _ => rest.push(word),
+        }
+    }
+    rest
 }
 
 /// The options of a shell launch with `args` that the resume command printed at exit repeats, as
@@ -2119,6 +2129,19 @@ mod tests {
         assert!(matches!(
             parsed(&["-p", "hi", "--ax-screen-reader"]),
             Ok(Invocation::Print(_))
+        ));
+    }
+
+    #[test]
+    fn the_screen_reader_flag_can_be_literal_draft_text() {
+        let args = ["--prefill", "--ax-screen-reader"];
+        let Ok(Invocation::Interactive { prefill, .. }) = parsed(&args) else {
+            panic!("expected a shell with a draft");
+        };
+        assert_eq!(prefill.as_deref(), Some("--ax-screen-reader"));
+        assert!(!screen_reader(&args.map(OsString::from)));
+        assert!(screen_reader(
+            &["--prefill", "--", "--ax-screen-reader"].map(OsString::from)
         ));
     }
 

@@ -290,6 +290,16 @@ impl Shell<'_> {
             }
         }
         self.conversation.summary_notice = None;
+        self.sync_effort_levels();
+        if !input.cancels()
+            && (self
+                .conversation
+                .dropping_page_input(before_prompt.is_some())
+                || !self.conversation.route_input(&input, before_prompt)
+                || (before_prompt.is_some() && input == Input::Key(Key::CtrlB)))
+        {
+            return Vec::new();
+        }
         if let Some(state) = self.reader.as_mut() {
             // A key ends the startup quiet. A numbered prompt takes digits on its answer line
             // and answers with them on Enter; Enter alone does nothing
@@ -320,16 +330,6 @@ impl Shell<'_> {
                     _ => {}
                 }
             }
-        }
-        self.sync_effort_levels();
-        if !input.cancels()
-            && (self
-                .conversation
-                .dropping_page_input(before_prompt.is_some())
-                || !self.conversation.route_input(&input, before_prompt)
-                || (before_prompt.is_some() && input == Input::Key(Key::CtrlB)))
-        {
-            return Vec::new();
         }
         if input.paging() {
             let Input::Key(key) = input else {
@@ -1454,6 +1454,15 @@ impl Shell<'_> {
         publish: impl FnOnce(&mut Self) -> io::Result<Option<u64>>,
     ) -> io::Result<()> {
         if let Some(frame) = publish(self)? {
+            // The reader can have written only the cursor park, or still be holding the
+            // previous frame. Keep routing earlier keys to the composer until the redraw.
+            if self
+                .reader
+                .as_ref()
+                .is_some_and(|state| state.deadline.is_some())
+            {
+                return Ok(());
+            }
             self.conversation.drawn_at(frame);
         }
         Ok(())

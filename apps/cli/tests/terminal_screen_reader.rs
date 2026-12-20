@@ -211,10 +211,11 @@ fn workspace(probe: &Probe) -> PathBuf {
 
 /// The recorded base launch: a reply, a Bash call answered at its prompt with 1 and Enter, the
 /// mode cycled with Shift+Tab, a key typed and erased, and a resize to 80x24.
-fn base_steps(held: &str) -> Vec<Step> {
+fn base_steps(held: &str, start: &str) -> Vec<Step> {
     let mut steps = vec![
-        wait_for("start", &format!("{PRODUCT} v{VERSION}")),
-        text("typed-p1", "Say hello."),
+        wait_for("start", start),
+        text("type-p1", "Say hello."),
+        wait_for("typed-p1", "Say hello."),
         keys("submit-p1", &["Enter"]),
         wait_for("p1", " · done "),
         text("type-p2", "Make a folder."),
@@ -280,7 +281,14 @@ fn base(args: &[&str], extra: &[(&'static str, &str)]) -> (Capture, PathBuf) {
     );
     let mut launch = vec!["--permission-mode", "default"];
     launch.extend(args);
-    let capture = probe.launch_with(&launch, &ws, SIZE, &base_steps(held), &variables);
+    // The quiet launch types the first prompt while only the banner is on screen.
+    let header = format!("{PRODUCT} v{VERSION}");
+    let start = if extra.contains(&("RYUZI_AX_STARTUP_QUIET_MS", "8000")) {
+        BANNER_FLAG
+    } else {
+        &header
+    };
+    let capture = probe.launch_with(&launch, &ws, SIZE, &base_steps(held, start), &variables);
     assert_eq!(capture.exit_code(), 0);
     (capture, ws)
 }
@@ -309,9 +317,25 @@ fn assert_base(capture: &Capture, name: &str, ws: &Path) {
 /// without the banner: the recorded 80x24 screen from its first line of ours on.
 fn assert_resized(capture: &Capture, name: &str, ws: &Path) {
     let fixture = fixture();
-    let snapshot = snapshot(recorded(&fixture, name), "resized");
+    let launch = recorded(&fixture, name);
+    let snapshot = snapshot(launch, "resized");
     let screen = capture.screen("resized");
     assert_eq!(screen["size"]["columns"].integer() as usize, 80);
+    // The host reflows the old cells first. The program then writes the flat header and
+    // the first exchange again, with line breaks and without a second banner.
+    let redraw = launch["chunks"]
+        .array()
+        .iter()
+        .find(|chunk| {
+            chunk["step"].str() == "resize" && chunk["text"].str().starts_with("{productName}")
+        })
+        .expect("recorded redraw");
+    let prefix = redraw["text"].str().split_once("{pastVerb}").unwrap().0;
+    let raw = [capture.raw_of("resize"), capture.raw_of("resized")].concat();
+    assert!(
+        String::from_utf8_lossy(&raw).contains(&ours(prefix, ws)),
+        "{name}: the recorded flat lines are written again after resize"
+    );
     let expected = expected_rows(snapshot, ws);
     let rows = screen["rows"].array();
     // The lines redrawn after the reflow: the recorded bottom rows, from the header's first.
@@ -406,6 +430,7 @@ fn the_variable_draws_flat_lines_and_names_itself() {
     let (capture, ws) = base(&[], &[("RYUZI_AX_SCREEN_READER", "1")]);
     assert_banner_first(&capture, BANNER_ENV);
     assert_base(&capture, "env", &ws);
+    assert_resized(&capture, "env", &ws);
 }
 
 /// The flag wins over the variable set to 0, and the accessibility, native-cursor and editor
@@ -441,12 +466,16 @@ fn the_mode_wins_over_the_other_variables() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_cursor_variables_show_the_terminal_cursor() {
     let fixture = fixture();
-    for (name, variable) in [
-        ("accessibility", "RYUZI_ACCESSIBILITY"),
-        ("native-cursor", "RYUZI_NATIVE_CURSOR"),
-        ("from-editor-alone", "RYUZI_AX_SCREEN_READER_FROM_EDITOR"),
+    for (name, variables) in [
+        ("plain", &[][..]),
+        ("accessibility", &[("RYUZI_ACCESSIBILITY", "1")]),
+        ("native-cursor", &[("RYUZI_NATIVE_CURSOR", "1")]),
+        (
+            "from-editor-alone",
+            &[("RYUZI_AX_SCREEN_READER_FROM_EDITOR", "1")],
+        ),
     ] {
-        let (capture, _) = base(&[], &[(variable, "1")]);
+        let (capture, _) = base(&[], variables);
         let launch = recorded(&fixture, name);
         for label in ["start", "typed-p1", "p1", "ask", "p2", "erased"] {
             let snapshot = snapshot(launch, label);
@@ -566,7 +595,7 @@ fn the_first_frame_waits_for_the_startup_quiet() {
 fn a_rewriting_frame_waits_after_the_park() {
     let (capture, ws) = base(&["--ax-screen-reader"], &[("RYUZI_AX_PREPARK_MS", "2000")]);
     assert_base(&capture, "prepark", &ws);
-    let typed = capture.input_times("typed-p1")[0];
+    let typed = capture.input_times("type-p1")[0];
     let echo = capture
         .output_time_of("Say hello.", typed)
         .expect("the typed text");
@@ -585,6 +614,23 @@ fn a_rewriting_frame_waits_after_the_park() {
     );
 }
 
+/// A mode change by Shift+Tab, unlike plan approval, does not hold the next key's echo.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_mode_cycle_does_not_hold_the_next_key() {
+    for (name, variable, value) in [
+        ("quiet", "RYUZI_AX_STARTUP_QUIET_MS", "8000"),
+        ("hold", "RYUZI_AX_ANNOUNCEMENT_HOLD_MS", "4000"),
+        ("rewrite", "RYUZI_AX_REWRITE_HELD_ANNOUNCEMENT", "1"),
+    ] {
+        let (capture, ws) = base(&["--ax-screen-reader"], &[(variable, value)]);
+        assert_base(&capture, name, &ws);
+        let typed = capture.input_times("mode-on")[0];
+        let echo = capture.output_time_of("x", typed).expect("the typed key");
+        assert!(echo - typed < 1_000, "{name}: the key was held");
+    }
+}
+
 /// The plan exit's announcement is held: nothing is drawn over it for
 /// `RYUZI_AX_ANNOUNCEMENT_HOLD_MS` (1000 ms by default); the next frame drops it, or keeps it
 /// below the new lines with `RYUZI_AX_REWRITE_HELD_ANNOUNCEMENT`.
@@ -592,7 +638,18 @@ fn a_rewriting_frame_waits_after_the_park() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_plan_exit_announcement_is_held() {
     let fixture = fixture();
-    for (hold, rewrite, name) in [(4_000, false, "plan-hold"), (1_000, true, "plan-rewrite")] {
+    for (name, extra) in [
+        ("plan-flag", &[][..]),
+        ("plan-hold", &[("RYUZI_AX_ANNOUNCEMENT_HOLD_MS", "4000")]),
+        (
+            "plan-rewrite",
+            &[("RYUZI_AX_REWRITE_HELD_ANNOUNCEMENT", "1")],
+        ),
+        ("plan-prepark", &[("RYUZI_AX_PREPARK_MS", "2000")]),
+        ("plan-quiet", &[("RYUZI_AX_STARTUP_QUIET_MS", "1000")]),
+    ] {
+        let hold = if name == "plan-hold" { 4_000 } else { 1_000 };
+        let rewrite = name == "plan-rewrite";
         let probe = Probe::new();
         let ws = workspace(&probe);
         let plan = queue(
@@ -622,12 +679,7 @@ fn the_plan_exit_announcement_is_held() {
             ("ANTHROPIC_BASE_URL", mock.base_url()),
             ("ANTHROPIC_MODEL", MODEL.to_owned()),
         ];
-        if hold != 1_000 {
-            variables.push(("RYUZI_AX_ANNOUNCEMENT_HOLD_MS", hold.to_string()));
-        }
-        if rewrite {
-            variables.push(("RYUZI_AX_REWRITE_HELD_ANNOUNCEMENT", "1".to_owned()));
-        }
+        variables.extend(extra.iter().map(|&(name, value)| (name, value.to_owned())));
         let mut steps = vec![
             wait_for("start", &format!("{PRODUCT} v{VERSION}")),
             text("prompt", "Plan it."),
