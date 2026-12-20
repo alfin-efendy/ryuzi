@@ -32,6 +32,38 @@ pub fn append<'a>(
         .write_all(line.as_bytes())
 }
 
+/// The shell commands of the history of `workspace`, newest first, each once, at most 50: the
+/// entries whose display starts with '!', without it and trimmed (chunk-7efwbsvy.js, `aTo`).
+pub fn shell_commands(workspace: &Path) -> Vec<String> {
+    let Some(dir) = profile::profile_dir() else {
+        return Vec::new();
+    };
+    let Ok(text) = std::fs::read_to_string(dir.join("history.jsonl")) else {
+        return Vec::new();
+    };
+    let project = workspace.to_string_lossy();
+    let mut commands: Vec<String> = Vec::new();
+    for line in text.lines().rev() {
+        let Ok(entry) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if entry["project"].as_str() != Some(project.as_ref()) {
+            continue;
+        }
+        let Some(command) = entry["display"].as_str().and_then(|d| d.strip_prefix('!')) else {
+            continue;
+        };
+        let command = command.trim();
+        if !command.is_empty() && !commands.iter().any(|known| known == command) {
+            commands.push(command.to_owned());
+        }
+        if commands.len() >= 50 {
+            break;
+        }
+    }
+    commands
+}
+
 fn record<'a>(
     display: &str,
     pastes: impl Iterator<Item = (usize, &'a str)>,

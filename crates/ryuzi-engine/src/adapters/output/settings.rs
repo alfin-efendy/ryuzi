@@ -1212,10 +1212,15 @@ impl StatusLine {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalSettings {
     pub status_line: Option<StatusLine>,
+    /// `subagentStatusLine.command` when its `type` is `command`; none while all hooks are off.
+    pub subagent_status_line: Option<String>,
     /// `terminalTitleFromRename`: whether `/rename` sets the terminal title; true unless false.
     pub title_from_rename: bool,
     /// `terminalProgressBarEnabled`: whether progress sequences are written; true unless false.
     pub progress_bar: bool,
+    /// `respondToBashCommands`: whether a command run in the composer's shell mode is sent to the
+    /// Model at once; true unless false.
+    pub respond_to_bash: bool,
 }
 
 pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
@@ -1234,16 +1239,24 @@ pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
             .find_map(|value| value[key].as_bool())
             .unwrap_or(true)
     };
+    let hooks_off = values.iter().find_map(|v| v["disableAllHooks"].as_bool()) == Some(true);
     TerminalSettings {
-        status_line: if values.iter().find_map(|v| v["disableAllHooks"].as_bool()) == Some(true) {
+        status_line: if hooks_off {
             None
         } else {
             values
                 .iter()
                 .find_map(|v| StatusLine::read(&v["statusLine"]))
         },
+        subagent_status_line: values
+            .iter()
+            .filter(|_| !hooks_off)
+            .map(|v| &v["subagentStatusLine"])
+            .find(|line| line["type"] == "command")
+            .and_then(|line| Some(line["command"].as_str()?.to_owned())),
         title_from_rename: flag("terminalTitleFromRename"),
         progress_bar: flag("terminalProgressBarEnabled"),
+        respond_to_bash: flag("respondToBashCommands"),
     }
 }
 

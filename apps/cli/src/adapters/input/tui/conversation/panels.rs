@@ -39,7 +39,7 @@ impl Conversation {
     ) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
             Panel::Background(panel) => Some(panel.rows(width)),
-            Panel::BackgroundExit(dialog) => Some(dialog.rows(width, &self.footer_shells)),
+            Panel::BackgroundExit(dialog) => Some(dialog.rows(width)),
             Panel::Offer(offer) => Some(offer.rows(width)),
             Panel::Status {
                 picker: Some(picker),

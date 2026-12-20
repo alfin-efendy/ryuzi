@@ -607,6 +607,9 @@ impl Conversation {
                 _ => {}
             },
             None => {
+                if self.user_shell_key(key) {
+                    return true;
+                }
                 if key == Key::CtrlB {
                     if let Some(running) = &mut self.running {
                         if let Some(call) = &mut running.call {

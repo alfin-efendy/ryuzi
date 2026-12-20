@@ -1,7 +1,9 @@
 use super::super::glyphs::glyphs;
+use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, Input};
 use super::*;
 use std::collections::HashMap;
+use unicode_segmentation::UnicodeSegmentation;
 
 impl Conversation {
     // A Turn holds the Actions lock across Provider requests. Never wait on it from input.
@@ -31,7 +33,9 @@ impl Conversation {
         if self.footer_shells.is_empty() {
             return false;
         }
-        self.panel = Some(Panel::BackgroundExit(Default::default()));
+        self.panel = Some(Panel::BackgroundExit(
+            super::super::background_exit::Dialog::open(&self.footer_shells),
+        ));
         true
     }
 
@@ -190,6 +194,10 @@ pub(super) struct Agents {
     events: Receiver<(String, Event)>,
     pub(super) asking: Option<String>,
     pub(super) deferred: Option<Panel>,
+    /// Command input survives the removal of a row without retaining a copy of its prompt.
+    known: Vec<AgentTask>,
+    /// What `subagentStatusLine` printed for a row, by Task id.
+    decorations: HashMap<String, String>,
 }
 
 impl Default for Agents {
@@ -208,7 +216,22 @@ impl Default for Agents {
             events,
             asking: None,
             deferred: None,
+            known: Vec::new(),
+            decorations: HashMap::new(),
         }
+    }
+}
+
+impl AgentTask {
+    fn ended(&mut self, agent: Option<&tools::agent::Launched>) {
+        self.status = match agent.and_then(|a| a.end.as_ref()) {
+            Some(Ok(report)) => {
+                self.tokens = report.tokens;
+                "completed"
+            }
+            Some(Err(_)) => "failed",
+            None => "killed",
+        };
     }
 }
 
@@ -238,6 +261,9 @@ impl Agents {
         {
             self.failed_elapsed.insert(task.task.id.clone(), elapsed);
         }
+        if let Some(known) = self.known.iter_mut().find(|t| t.id == task.task.id) {
+            known.ended(task.launched.as_ref());
+        }
         self.finished.push(task);
     }
 
@@ -250,6 +276,7 @@ impl Agents {
         }
         self.failed_elapsed.clear();
         self.finished.clear();
+        self.known.clear();
     }
 
     fn viewing_failed(&self) -> bool {
@@ -270,6 +297,13 @@ impl Agents {
                     || self.failed_elapsed.contains_key(&task.task.id)
             }))
             .chain(&self.stopped)
+            // Empty content hides a row from both drawing and selection (Mg).
+            .filter(|task| {
+                !self
+                    .decorations
+                    .get(&task.task.id)
+                    .is_some_and(String::is_empty)
+            })
     }
 
     pub(super) fn footer(
@@ -332,6 +366,15 @@ impl Agents {
             } else {
                 glyphs().circle
             };
+            if let Some(content) = self.decorations.get(&task.task.id) {
+                let room = width.saturating_sub(subagent_line::MARGIN);
+                rows.push_str(&format!(
+                    "\n{} {icon} {}",
+                    pointer(index + 1),
+                    decoration(content, room)
+                ));
+                continue;
+            }
             let elapsed = duration(task.shell.started.elapsed());
             let status = match &agent.end {
                 Some(Ok(report)) => format!("{elapsed} · ↑ {} tokens", report.tokens),
@@ -349,7 +392,51 @@ impl Agents {
     }
 }
 
+/// A row's decoration as one line of at most `room` cells: escape sequences and other controls
+/// left out, cut with an ellipsis (fixtures/terminal/subagent-status-line-120x40.json `main`).
+fn decoration(content: &str, room: usize) -> String {
+    let mut plain = String::new();
+    let mut chars = content.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if chars.next_if_eq(&'[').is_some() {
+                while chars.next().is_some_and(|c| !c.is_ascii_alphabetic()) {}
+            }
+        } else if !c.is_control() {
+            plain.push(c);
+        }
+    }
+    if wrap::cells(&plain) <= room {
+        return plain;
+    }
+    let mut left = room.saturating_sub(1);
+    let mut cut: String = plain
+        .graphemes(true)
+        .take_while(|g| {
+            let Some(n) = left.checked_sub(wrap::cells(g)) else {
+                return false;
+            };
+            left = n;
+            true
+        })
+        .collect();
+    cut.push('…');
+    cut
+}
+
 impl Conversation {
+    /// The background agents `subagentStatusLine` reads, in launch order.
+    pub(in super::super) fn agent_tasks(&self) -> &[AgentTask] {
+        &self.agents.known
+    }
+
+    /// What `subagentStatusLine` printed for each row, by Task id.
+    pub(in super::super) fn decorate_agents(&mut self, decorations: &HashMap<String, String>) {
+        if &self.agents.decorations != decorations {
+            self.agents.decorations = decorations.clone();
+        }
+    }
+
     pub(in super::super) fn agent_view(&self) -> Option<&tools::Background> {
         let id = self.agents.view.as_ref()?;
         self.agents.visible().find(|a| &a.task.id == id)
@@ -367,6 +454,9 @@ impl Conversation {
         };
         for agent in self.agents.active.drain(..) {
             if let Some(task) = actions.agents.stop(&agent.task.id) {
+                if let Some(known) = self.agents.known.iter_mut().find(|t| t.id == task.task.id) {
+                    known.status = "killed";
+                }
                 self.agents.stopped.push(task);
             }
         }
@@ -422,6 +512,7 @@ impl Conversation {
                 if let Some(id) = agents.selected().map(|task| task.task.id.clone()) {
                     if agents.failed_elapsed.remove(&id).is_some() {
                         agents.finished.retain(|task| task.task.id != id);
+                        agents.known.retain(|task| task.id != id);
                     } else if let Some((shared, _)) = &self.actions {
                         if let Ok(mut actions) = shared.try_lock() {
                             actions.agents.stop(&id);
@@ -494,6 +585,22 @@ impl Conversation {
                 Some((folder, cwd, agent, mask, meta))
             });
             titles.push(web_permission_text(&task.shell.description, false).into_owned());
+            // The sub-agent starts now: Ryuzi launches it once the Turn that called it ends.
+            let start = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+            if let Some(agent) = &task.launched {
+                self.agents.known.push(AgentTask {
+                    id: id.clone(),
+                    kind: agent.kind.clone(),
+                    status: "running",
+                    description: task.shell.description.clone(),
+                    start,
+                    model: Some(outgoing.model().id),
+                    context_window: self.chat.context_window(),
+                    tokens: 0,
+                });
+            }
             self.agents.active.push(task);
             let parent = Arc::downgrade(shared);
             let send = self.agents.send.clone();
@@ -641,6 +748,16 @@ impl Conversation {
                     .active
                     .retain(|task| actions.agents.active().any(|a| a.task.id == task.task.id));
                 changed = count != self.agents.active.len();
+                if changed {
+                    // A stop removes a Task without queuing a notification.
+                    for task in &mut self.agents.known {
+                        if task.status == "running"
+                            && !self.agents.active.iter().any(|a| a.task.id == task.id)
+                        {
+                            task.ended(actions.pending_agent(&task.id));
+                        }
+                    }
+                }
             }
         }
         if changed {

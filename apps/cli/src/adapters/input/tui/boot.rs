@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use super::building::session;
 use super::terminal::{Console, Event};
-use super::{cli, glyphs, view};
+use super::{cli, glyphs, reader, view};
 use crate::adapters::input::debug::{self, Level};
 use crate::adapters::input::session::Opened;
 use crate::adapters::output::{frame_timing, mcp, process, profile, settings, temporary};
@@ -43,7 +43,13 @@ pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
     temporary::create_directory();
     glyphs::select(terminal::unicode(|name| env::var(name).ok()));
     start_frame_timing();
-    let (renderer, mut boot) = start_renderer();
+    // The screen-reader mode draws on the main screen, as the classic renderer does, and leaves
+    // the boot record of the fullscreen renderer alone.
+    let (renderer, mut boot) =
+        match reader::Settings::read(launch.screen_reader, |name| env::var(name).ok()) {
+            Some(_) => (Renderer::Classic, Boot::default()),
+            None => start_renderer(),
+        };
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
         console.close(&ending.message, ending.spare_row)?;
@@ -276,4 +282,6 @@ pub struct Launched {
     pub resume_flags: String,
     /// The text of `--prefill`, the draft at launch.
     pub prefill: Option<String>,
+    /// `--ax-screen-reader`.
+    pub screen_reader: bool,
 }

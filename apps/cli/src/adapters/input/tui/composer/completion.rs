@@ -216,7 +216,9 @@ impl Composer {
     /// selection is kept when the list is the same, unless the text was `edited`. `now` is when.
     pub(super) fn refresh(&mut self, edited: bool, now: Instant) {
         let old = self.list.take();
-        if self.dismissed {
+        // A shell draft opens no list (fixtures/terminal/composer-shell-completion-120x40.json,
+        // the lone @).
+        if self.dismissed || self.shell {
             return;
         }
         let text = self.draft.text();

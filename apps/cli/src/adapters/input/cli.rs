@@ -365,6 +365,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
 fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
     let words = split_combined(args.iter().map(|word| (*word).to_owned()).collect());
     let args: Vec<&str> = words.iter().map(String::as_str).collect();
+    let args = without_screen_reader(&args);
     let Some((rest, text)) = hidden::prefill(&args) else {
         return parse_split(&args);
     };
@@ -755,7 +756,49 @@ const SHELL_OPTIONS: &[(&[&str], Values, bool)] = &[
     (&["-r", "--resume"], Values::Optional, false),
     (&["--session-id"], Values::One, false),
     (&["--fork-session"], Values::None, false),
+    (&[SCREEN_READER], Values::None, true),
 ];
+
+/// The screen-reader option, which the reference reads wherever it stands in its own arguments
+/// (chunk-74vjqhew.js, `zk("--ax-screen-reader")`).
+const SCREEN_READER: &str = "--ax-screen-reader";
+
+/// Whether a launch with `args` asks for the screen-reader mode: `--ax-screen-reader` before any
+/// `--`, in a launch that does not start with a command word.
+pub fn screen_reader(args: &[OsString]) -> bool {
+    let words: Vec<&str> = args.iter().filter_map(|arg| arg.to_str()).collect();
+    without_screen_reader(&words).len() < words.len()
+}
+
+/// `args` without the screen-reader option, which a launch that starts with a command word keeps
+/// for the command, and which no word after `--` is.
+fn without_screen_reader<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    if args
+        .first()
+        .is_some_and(|word| hidden::may_name_command(word))
+    {
+        return args.to_vec();
+    }
+    let mut rest = Vec::with_capacity(args.len());
+    let mut words = args.iter().copied();
+    while let Some(word) = words.next() {
+        match word {
+            SCREEN_READER => continue,
+            // As in split_combined, the draft can itself look like an option or the separator.
+            "--prefill" | "--prefill-b64" => {
+                rest.push(word);
+                rest.extend(words.next());
+            }
+            "--" => {
+                rest.push(word);
+                rest.extend(words);
+                break;
+            }
+            _ => rest.push(word),
+        }
+    }
+    rest
+}
 
 /// The options of a shell launch with `args` that the resume command printed at exit repeats, as
 /// one text: every option and its values as typed and in the order typed, without the Session
@@ -2053,6 +2096,53 @@ mod tests {
             assert!(matches!(parsed(&command), Ok(Invocation::Combo(words)) if words == args));
         }
         assert!(matches!(parsed(&["usage"]), Ok(Invocation::Usage(words)) if words.is_empty()));
+    }
+
+    #[test]
+    fn the_screen_reader_option_opens_the_shell_wherever_it_stands() {
+        // fixtures/terminal/screen-reader-120x40.json: the option starts the shell, and the exit's
+        // resume command repeats it in its place.
+        for args in [
+            &["--ax-screen-reader"][..],
+            &["--model", "claude-opus-5-5", "--ax-screen-reader"][..],
+            &["--ax-screen-reader", "--permission-mode", "default"][..],
+        ] {
+            let Ok(Invocation::Interactive { .. }) = parsed(args) else {
+                panic!("expected an interactive launch for {args:?}");
+            };
+            let words: Vec<OsString> = args.iter().map(OsString::from).collect();
+            assert!(screen_reader(&words), "{args:?}");
+        }
+        let words = |args: &[&str]| args.iter().map(OsString::from).collect::<Vec<_>>();
+        assert!(!screen_reader(&words(&["--model", "m"])));
+        assert!(!screen_reader(&words(&["--", "--ax-screen-reader"])));
+        assert_eq!(
+            resume_flags(&words(&[
+                "--model",
+                "claude-opus-5-5",
+                "--permission-mode",
+                "default",
+                "--ax-screen-reader"
+            ])),
+            "--model claude-opus-5-5 --permission-mode default --ax-screen-reader"
+        );
+        assert!(matches!(
+            parsed(&["-p", "hi", "--ax-screen-reader"]),
+            Ok(Invocation::Print(_))
+        ));
+    }
+
+    #[test]
+    fn the_screen_reader_flag_can_be_literal_draft_text() {
+        let args = ["--prefill", "--ax-screen-reader"];
+        let Ok(Invocation::Interactive { prefill, .. }) = parsed(&args) else {
+            panic!("expected a shell with a draft");
+        };
+        assert_eq!(prefill.as_deref(), Some("--ax-screen-reader"));
+        assert!(!screen_reader(&args.map(OsString::from)));
+        assert!(screen_reader(
+            &["--prefill", "--", "--ax-screen-reader"].map(OsString::from)
+        ));
     }
 
     #[test]

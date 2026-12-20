@@ -12,6 +12,7 @@ use ratatui::widgets::Widget;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::draft::{self, Draft};
+use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
 use super::theme::{self, Colours, Role, Span};
@@ -714,6 +715,25 @@ impl DraftView {
         self
     }
 
+    /// The view of a draft in shell mode: '!' in the pointer's place
+    /// (fixtures/terminal/composer-shell-mode-120x40.json, bang-mode), and the rest of the
+    /// history's `suggestion` after a one-row draft, the drawn cursor on its first cell
+    /// (fixtures/terminal/composer-shell-tab-and-silent-120x40.json, ec).
+    pub fn with_shell(mut self, shell: bool, suggestion: Option<String>) -> DraftView {
+        if !shell {
+            return self;
+        }
+        if let Some(first) = self.rows.first_mut() {
+            if let Some(rest) = first.strip_prefix(super::glyphs::glyphs().pointer) {
+                *first = format!("!{rest}");
+            }
+        }
+        if let (Some(rest), [row]) = (suggestion, self.rows.as_mut_slice()) {
+            row.push_str(&rest);
+        }
+        self
+    }
+
     /// The view with a command's argument `hint` one cell after the drawn cursor, at the end of
     /// a one-row draft (fixtures/discovery/filter-and-help.json).
     pub fn with_hint(mut self, hint: Option<String>) -> DraftView {
@@ -744,6 +764,10 @@ pub enum Entry {
     Notice(String),
     /// A row drawn as it is.
     Row(String),
+    /// A row broken at its words when it is wider than the screen, its later rows two cells in:
+    /// a background command's end (fixtures/terminal/composer-shell-background-120x40.json, the
+    /// row of the command's end).
+    Wrapped(String),
     /// Consecutive Grep and Glob calls in a Turn.
     Searches(usize),
     /// Rows drawn as they are, with no blank row between them.
@@ -780,6 +804,13 @@ pub enum Entry {
     /// wraps as a notice does, in a column that starts [`RESULT_INDENT`] cells in and ends at the
     /// right edge (fixtures/selection/effort-command-120x40.json rows 14-15 and 27-28).
     Submitted {
+        line: String,
+        result: Vec<String>,
+    },
+    /// A command run in shell mode: '!' and an ordinary space before it, wrapped as a submitted
+    /// line is, and the rows of its result under it as a submitted line's
+    /// (fixtures/terminal/composer-shell-mode-120x40.json, cx-bang and cx-bang-fail).
+    Shell {
         line: String,
         result: Vec<String>,
     },
@@ -884,6 +915,18 @@ impl Entry {
                 rows
             }
             Entry::Row(row) => vec![row.clone()],
+            Entry::Wrapped(row) => {
+                let mut rows = wrap::words(row, width);
+                if rows.len() > 1 {
+                    let rest = rows.split_off(1).join(" ");
+                    rows.extend(
+                        wrap::words(&rest, width.saturating_sub(2))
+                            .into_iter()
+                            .map(|row| format!("  {row}")),
+                    );
+                }
+                rows
+            }
             Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
             Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) => rows
@@ -916,6 +959,16 @@ impl Entry {
                 }
             }
             Entry::Answered { row, result } => std::iter::once(row.clone())
+                .chain(result_rows(result, width))
+                .collect(),
+            Entry::Shell { line, result } => line
+                .split('\n')
+                .flat_map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)))
+                .enumerate()
+                .map(|(index, row)| match index {
+                    0 => format!("! {row}"),
+                    _ => format!("  {row}"),
+                })
                 .chain(result_rows(result, width))
                 .collect(),
             Entry::Reply { text, .. } => reply_rows(text, width, MAX_PROSE_WIDTH.get()),
@@ -990,9 +1043,11 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
                 results.fill(Role::Calls);
             }
         }
-        Entry::Tool { .. } | Entry::Row(_) | Entry::Rows(_) | Entry::Answered { .. } => {
-            roles.fill(Role::Calls)
-        }
+        Entry::Tool { .. }
+        | Entry::Row(_)
+        | Entry::Wrapped(_)
+        | Entry::Rows(_)
+        | Entry::Answered { .. } => roles.fill(Role::Calls),
         _ => {}
     }
     roles
@@ -1019,6 +1074,7 @@ pub fn export(
                 Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
             }
             Entry::Row(row) => Entry::Row(redact(row)),
+            Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
             Entry::Searches(_) => entry.clone(),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) => {
                 Entry::Rows(rows.iter().map(|row| redact(row)).collect())
@@ -1034,6 +1090,10 @@ pub fn export(
             Entry::RejectedPlan { preceding, text } => Entry::RejectedPlan {
                 preceding: preceding.iter().map(|row| redact(row)).collect(),
                 text: redact(text),
+            },
+            Entry::Shell { line, result } => Entry::Shell {
+                line: redact(line),
+                result: result.iter().map(|row| redact(row)).collect(),
             },
             Entry::Submitted { line, result } => Entry::Submitted {
                 line: redact(line),
@@ -1601,6 +1661,22 @@ impl Frame<'_> {
         Vec<Role>,
         Vec<Vec<Marked>>,
     ) {
+        self.above_with(width, hidden::shown())
+    }
+
+    /// [`Frame::above`], with a reply's hidden characters shown as markers when `reveal`.
+    #[allow(clippy::type_complexity)]
+    fn above_with(
+        &self,
+        width: usize,
+        reveal: bool,
+    ) -> (
+        Vec<String>,
+        Vec<usize>,
+        Vec<usize>,
+        Vec<Role>,
+        Vec<Vec<Marked>>,
+    ) {
         let mut above = vec![String::new()];
         let header = header(width, self.workspace, self.model.as_deref());
         let mut roles: Vec<Role> = std::iter::once(Role::Plain)
@@ -1665,11 +1741,27 @@ impl Frame<'_> {
                         let padding = width.saturating_sub(1 + wrap::cells(label));
                         above.push(format!("{}{label}", " ".repeat(padding)));
                     }
-                    // A reply's rows with the marks of their cells, two cells in.
+                    // A reply's rows with the marks of their cells, two cells in; with hidden
+                    // characters shown, each as its marker in inverse video.
                     let width = width.saturating_sub(2);
                     let prose = MAX_PROSE_WIDTH.get().unwrap_or(width);
-                    let (rows, row_marks) =
-                        markdown::marked(text, width, prose, self.colours.struck, self.plain_code);
+                    let revealed = reveal.then(|| hidden::reveal(text));
+                    let text = revealed.as_deref().unwrap_or(text);
+                    let code = markdown::Code {
+                        theme: (!self.plain_code).then(|| self.colours.theme_name()),
+                        level: self.colours.level,
+                    };
+                    let (rows, mut row_marks) =
+                        markdown::marked_with(text, width, prose, self.colours.struck, code);
+                    if revealed.is_some() {
+                        for (row, runs) in rows.iter().zip(&mut row_marks) {
+                            runs.extend(
+                                hidden::marker_cells(row)
+                                    .into_iter()
+                                    .map(|(from, to)| (from, to, markdown::Mark::Hidden)),
+                            );
+                        }
+                    }
                     roles.resize(above.len(), Role::Plain);
                     marks.resize(above.len(), Vec::new());
                     for (index, (row, runs)) in
@@ -1967,7 +2059,8 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             transcript: &frame.transcript[start..],
             ..frame.clone()
         };
-        let (mut rows, ..) = capped.above(width);
+        // The classic renderer's hidden characters are not measured: no markers there.
+        let (mut rows, ..) = capped.above_with(width, false);
         rows.remove(0);
         if hidden > 0 {
             let action = if frame.show_all { "hide" } else { "show" };
@@ -2042,6 +2135,12 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     }
     rows.extend(frame.status_rows.iter().map(super::status_line::classic));
     let left = frame.footer.as_deref().unwrap_or_default();
+    // The agent panel's rows follow the footer's first row and the notice beside or under it
+    // (fixtures/terminal/subagent-status-line-120x40.json `classic`).
+    let (left, panel) = left.split_once('\n').unwrap_or((left, ""));
+    let panel = panel
+        .split_terminator('\n')
+        .map(|row| row.chars().take(width).collect::<String>());
     let left_only = || manual_row(left, width).unwrap_or_else(|| left.to_owned());
     let footer = match &frame.notice {
         Some(notice) => {
@@ -2059,6 +2158,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         None => left_only(),
     };
     rows.push(footer);
+    rows.extend(panel);
     rows
 }
 
