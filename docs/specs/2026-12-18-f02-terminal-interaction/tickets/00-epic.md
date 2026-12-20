@@ -91,6 +91,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 4 | 32 The footer shows the mode row, the badges and its items | story | 04 | M | low | review |
 | 4 | 44 Vim motions and finds move through the draft | story | 11 | M | medium | review |
 | 4 | 61 Run the published highlighter on demand within time and memory bounds | task | 55 | M | high | review |
+| 4 | 68 Ctrl+C asks before cancelling a dialog and Esc cancels at once | story | 04 | M | medium | review |
 | 5 | 25 The /focus command toggles focus view | story | 03, 24 | S | low | review |
 | 5 | 27 The mouse selects and copies text in the fullscreen renderer | story | 03, 26 | M | medium | review |
 | 5 | 31 subagentStatusLine draws a line for each background agent | story | 30 | M | medium | review |
@@ -170,7 +171,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R54 | 43 |
 | R55 | 12 |
 | R56 | 02 |
-| R57 | 03, 04, 60 |
+| R57 | 03, 04, 60, 68 |
 | R58 | 05 |
 | R59 | 14 |
 | R60 | 01 |
