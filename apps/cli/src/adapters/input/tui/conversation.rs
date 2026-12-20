@@ -17,6 +17,7 @@ mod spinner;
 mod submit;
 mod summarize;
 mod usage;
+mod user_shell;
 
 #[cfg(test)]
 mod sign_in;
@@ -194,6 +195,10 @@ pub struct Conversation {
     /// How many prompts were started on this journal, the next [`Point::index`].
     prompts: usize,
     pub(super) restored_prompt: Option<String>,
+    /// A command typed in shell mode that runs.
+    user_shell: Option<user_shell::UserShell>,
+    /// The command Esc stopped, to come back as a shell draft.
+    pub(super) restored_shell: Option<String>,
     pub(super) blocked_draft: Option<Draft>,
     pub(super) summary_notice: Option<&'static str>,
     /// The answer to the fullscreen offer, until the shell acts on it.
@@ -1711,6 +1716,8 @@ impl Conversation {
             omitted: Vec::new(),
             prompts: 0,
             restored_prompt: None,
+            user_shell: None,
+            restored_shell: None,
             blocked_draft: None,
             summary_notice: None,
             offer_answer: None,
@@ -2215,7 +2222,7 @@ impl Conversation {
 
     /// Whether a Turn is running.
     pub fn busy(&self) -> bool {
-        self.running.is_some() || self.operation.is_some()
+        self.running.is_some() || self.operation.is_some() || self.user_shell.is_some()
     }
 
     /// A finished task stays in Actions until its notification starts a Turn, also when its

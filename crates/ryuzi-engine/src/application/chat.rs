@@ -1209,6 +1209,11 @@ impl Chat {
         self.session.note(message);
     }
 
+    /// Keeps `message` in the Session's history without a request: it goes with the next one.
+    pub fn append_local(&mut self, message: Message) {
+        self.session.append(message);
+    }
+
     /// Preserve the instruction and git reminders while restoring the tool list.
     pub fn refresh_tool_reminders(&mut self) {
         let offers_bash = self.offered().iter().any(|tool| tool.name == "Bash");

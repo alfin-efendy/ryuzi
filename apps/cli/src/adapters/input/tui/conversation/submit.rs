@@ -244,7 +244,7 @@ impl Conversation {
                 }
                 self.agents.finish(ended.ended.clone(), elapsed);
             }
-            transcript.push(Entry::Row(summary));
+            transcript.push(Entry::Wrapped(summary));
         }
         self.placeholder = None;
         let recorded = if batch.len() == 1 {
@@ -796,7 +796,7 @@ impl Conversation {
 /// answer, and reports each call as it runs and ends, with the Turn's tool hooks around each call
 /// when it has any. The Turn's messages go to the journal as they come (ADR 0010, part 4).
 #[allow(clippy::too_many_arguments)]
-fn start(
+pub(super) fn start(
     turns: &mut Turns,
     outgoing: Outgoing,
     fallback: Option<&ModelRef>,

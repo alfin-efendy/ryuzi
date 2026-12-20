@@ -1198,6 +1198,9 @@ pub struct TerminalSettings {
     pub title_from_rename: bool,
     /// `terminalProgressBarEnabled`: whether progress sequences are written; true unless false.
     pub progress_bar: bool,
+    /// `respondToBashCommands`: whether a command run in the composer's shell mode is sent to the
+    /// Model at once; true unless false.
+    pub respond_to_bash: bool,
 }
 
 pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
@@ -1226,6 +1229,7 @@ pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
         },
         title_from_rename: flag("terminalTitleFromRename"),
         progress_bar: flag("terminalProgressBarEnabled"),
+        respond_to_bash: flag("respondToBashCommands"),
     }
 }
 

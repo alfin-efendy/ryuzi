@@ -44,7 +44,8 @@ impl Conversation {
         }
         self.show_waiting_prompt();
         self.refresh_background(now);
-        let mut took = self.poll_catalogs();
+        let mut took = self.poll_user_shell(now, transcript);
+        took |= self.poll_catalogs();
         took |= self.poll_agents(transcript);
         if let Some(Panel::Connect(panel)) = &mut self.panel {
             took |= panel.poll();
