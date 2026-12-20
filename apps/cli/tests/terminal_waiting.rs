@@ -477,18 +477,23 @@ fn check_blocks(content: &Json, expected: &Json, ran: bool) {
 
 const MODEL: &str = "claude-opus-5-5";
 
-fn queue_frame(screen: &Json, step: &Json, port: u16) {
+/// Rows 6 to 39, below the header: the listed rows, and every other row blank. Row 35 is left
+/// out, as the recordings leave out the reference's transient effort notice there.
+fn queue_frame(screen: &Json, rows: &[(usize, String)], cursor: &Json, port: u16) {
     use common::shell::{assert_drawn_cursor, DEFAULT_FOOTER, DRAFT_FOOTER};
 
-    let cursor = &step["drawnCursor"];
     assert_drawn_cursor(
         screen,
         cursor["row"].integer() as usize,
         cursor["column"].integer() as usize,
         "queue",
     );
-    for (at, want) in fixture_rows(&step["rows"], 120, "") {
+    for at in (6..40).filter(|&at| at != 35) {
         let actual = row(screen, at).trim_end().replace('\u{a0}', " ");
+        let Some((_, want)) = rows.iter().find(|(listed, _)| *listed == at) else {
+            assert_eq!(actual, "", "queue row {at} is blank");
+            continue;
+        };
         // ADR 0025: manual mode and no timed agents suffix (as in terminal_renderer).
         let want = want
             .replace("Claude", PRODUCT)
@@ -707,7 +712,12 @@ fn replay_chord(case: &Json) {
     );
     assert_eq!(capture.exit_code(), 0, "{id}");
     for step in case["steps"].array() {
-        queue_frame(capture.screen(step["label"].str()), step, mock.port());
+        queue_frame(
+            capture.screen(step["label"].str()),
+            &fixture_rows(&step["rows"], 120, ""),
+            &step["drawnCursor"],
+            mock.port(),
+        );
     }
     queue_requests(
         mock,
@@ -852,7 +862,25 @@ fn replay_queued_prompt(case: &Json) {
         ],
     );
     assert_eq!(capture.exit_code(), 0, "{id}");
-    let check = |label, index| queue_frame(capture.screen(label), &frames[index], mock.port());
+    // A step lists the rows that changed since the step before it: compare the state it leaves
+    // below the header.
+    let check = |label, index: usize| {
+        let mut rows: Vec<(usize, String)> = Vec::new();
+        for frame in &frames[..=index] {
+            for (at, text) in fixture_rows(&frame["rows"], 120, "") {
+                rows.retain(|(listed, _)| *listed != at);
+                if at >= 6 && !text.is_empty() {
+                    rows.push((at, text));
+                }
+            }
+        }
+        queue_frame(
+            capture.screen(label),
+            &rows,
+            &frames[index]["drawnCursor"],
+            mock.port(),
+        );
+    };
     check(if failed { "retry" } else { "alpha" }, 1);
     check("typed", 2);
     check("queued", 3);
@@ -861,9 +889,7 @@ fn replay_queued_prompt(case: &Json) {
         check("first-done", 5);
         check("resubmitted", 6);
     } else if !failed {
-        if id == "send-now" {
-            check("replaced", 4);
-        }
+        // Send-now's step 4 is the frame right after the chord; the state of step 5 keeps its rows.
         check("replaced", if id == "send-now" { 5 } else { 4 });
     }
     check("done", frames.len() - 3);
