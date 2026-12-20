@@ -211,16 +211,9 @@ pub(in crate::adapters::output) const PUBLIC_KEY: &str = "public";
 pub(in crate::adapters::output) const FREE_USER_AGENT: &str = "opencode/latest/2.0.26/cli";
 
 pub(in crate::adapters::output) fn free_headers(session: &str) -> [(&'static str, &str); 7] {
-    let (agent, client) = (FREE_USER_AGENT, "cli");
-    #[cfg(feature = "testing")]
-    let (agent, client) = if std::env::var_os("RYUZI_TEST_FREE_MODELS").is_some() {
-        (USER_AGENT, COMMAND)
-    } else {
-        (agent, client)
-    };
     [
-        ("User-Agent", agent),
-        ("x-opencode-client", client),
+        ("User-Agent", FREE_USER_AGENT),
+        ("x-opencode-client", "cli"),
         ("x-opencode-session", session),
         ("x-opencode-session-id", session),
         ("x-session-affinity", session),

@@ -169,11 +169,18 @@ impl Script {
     fn answer(&mut self, mut socket: TcpStream) {
         socket.set_nonblocking(false).unwrap();
         let (path, head, body) = request(&socket);
-        assert!(
-            head.contains(&format!("User-Agent: ryuzi/{VERSION}")),
-            "{path}"
-        );
         let paid = path.starts_with("/inference/go/");
+        // Free inference keeps the product's lane identity (ADR 0017), which the live
+        // lane needs. Catalogs and every Go request carry Ryuzi's own.
+        let identity = if paid || path.ends_with("/models") {
+            vec![format!("User-Agent: ryuzi/{VERSION}")]
+        } else {
+            vec![
+                "User-Agent: opencode/latest/2.0.26/cli\r\n".into(),
+                "x-opencode-client: cli\r\n".into(),
+            ]
+        };
+        assert!(identity.iter().all(|line| head.contains(line)), "{path}");
         if path.ends_with("/models") {
             assert!(!head.contains(KEY));
             if !paid && self.catalog_error {
