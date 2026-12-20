@@ -242,10 +242,22 @@ pub(super) fn free_answer(
 
 /// A personal Go key establishes local access only. Never offer arbitrary
 /// Model IDs or delegate paid requests to the public Free adapter.
-pub struct OpenCodeGo;
+pub struct OpenCodeGo {
+    effort: catalog::Effort,
+}
 
 impl OpenCodeGo {
     pub const ID: &'static str = "opencode-go";
+
+    pub fn new(effort: catalog::Effort) -> Self {
+        Self { effort }
+    }
+
+    pub fn for_print(effort: catalog::Effort) -> Result<Self, String> {
+        let models = effort.discover_go(&Interrupt::default())?;
+        effort.refresh_go(models);
+        Ok(Self::new(effort))
+    }
 }
 
 impl Provider for OpenCodeGo {
@@ -263,19 +275,31 @@ impl Provider for OpenCodeGo {
 
     fn connect(&self, _: &Credential) -> Result<Catalog, String> {
         Ok(Catalog {
-            models: Some(Vec::new()),
+            models: Some(self.effort.go_ids()),
             default: None,
         })
     }
 
+    fn model_limits(&self, model: &str, _: &Credential) -> crate::domain::turn::ModelLimits {
+        self.effort
+            .go_model(model)
+            .map(|m| m.limits)
+            .unwrap_or_default()
+    }
+
     fn stream(
         &self,
-        _: &Request,
+        request: &Request,
         _: &Credential,
         _: &mut dyn FnMut(Delta),
         _: &mut dyn FnMut(Event),
         _: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        if self.effort.go_model(&request.model).is_none() {
+            return Err(TurnError::Invalid(
+                "OpenCode Go model unavailable. Reload /model.".into(),
+            ));
+        }
         Err(TurnError::Invalid(
             "OpenCode Go inference is unavailable in this build.".into(),
         ))

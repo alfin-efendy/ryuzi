@@ -549,7 +549,10 @@ impl Conversation {
         let Some(model) = self.chat.active() else {
             return Vec::new();
         };
-        if !matches!(model.provider.as_str(), "anthropic" | "openai") {
+        if !matches!(
+            model.provider.as_str(),
+            "anthropic" | "openai" | OpenCodeGo::ID
+        ) {
             return Vec::new();
         }
         self.effort.levels(&model.provider, &model.id).choices
@@ -581,7 +584,9 @@ impl Conversation {
             Some(model) => {
                 let (provider, id) = (&model.provider, &model.id);
                 let choices = self.effort.levels(provider, id).choices;
-                if !matches!(provider.as_str(), "anthropic" | "openai") || choices.is_empty() {
+                if !matches!(provider.as_str(), "anthropic" | "openai" | OpenCodeGo::ID)
+                    || choices.is_empty()
+                {
                     format!("Effort not supported for {id}")
                 } else if level.is_empty() {
                     let current = self.effort.selected(provider, id);

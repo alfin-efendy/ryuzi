@@ -6,25 +6,116 @@ use serde_json::{json, Value};
 mod combo_builder;
 
 #[test]
-fn go_catalog_reload_keeps_free_active_for_an_identical_id() {
-    let free=Recording::new("opencode-free","OpenCode Free",&["shared"], Some("shared")).shared();
-    let go=Recording::new("opencode-go","OpenCode Go",&["shared"],None).shared();
-    let store=Memory::default().with("opencode-go",Credential::api_key("test-go-key-0001"));
-    let mut chat=Chat::new(vec![go],Box::new(store));
-    chat.register_public(free);
-    chat.login("opencode-go").unwrap();
-    let (mut conversation,saves)=talk(chat);
-    conversation.script_catalogs(|p,_|Some(vec![format!("{p}::shared")]));
-    let mut boot=Boot::default();
-    let mut shell=shell(&mut boot,conversation);
+fn go_catalog_waits_for_explicit_discovery_after_sign_in() {
+    use crate::adapters::output::opencode::OpenCodeGo;
+    let effort = Effort::default();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    effort.go_loopback(listener.local_addr().unwrap().port());
+    let store = Memory::default().with(OpenCodeGo::ID, Credential::api_key("test-go-key-0001"));
+    let mut chat = Chat::new(
+        vec![Arc::new(OpenCodeGo::new(effort.clone()))],
+        Box::new(store),
+    );
+    chat.login(OpenCodeGo::ID).unwrap();
+    let (conversation, _) = talk(chat);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation.with_effort(effort));
+    shell.conversation.open_models(Some(OpenCodeGo::ID));
+    let screen = shell.screen().join("\n");
+    assert!(
+        screen.contains("Catalog not loaded") && !screen.contains("Reloading"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn go_catalog_discovery_and_reload_show_names_and_select_exact_ids() {
+    use crate::adapters::output::opencode::OpenCodeGo;
+    use std::io::{BufRead, BufReader, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let effort = Effort::default();
+    effort.go_loopback(server.local_addr().unwrap().port());
+    let worker = thread::spawn(move || {
+        for data in [
+            json!([{"id":"old","name":"Earlier"}]),
+            json!([{"id":"z/2::exact","name":"Current"},{"id":"a"}]),
+            json!([]),
+        ] {
+            let (mut socket, _) = server.accept().unwrap();
+            let mut request = BufReader::new(&socket).lines().map(Result::unwrap);
+            assert_eq!(
+                request.next().unwrap(),
+                "GET /inference/go/v1/models HTTP/1.1"
+            );
+            for header in request.take_while(|s| !s.is_empty()) {
+                assert!(
+                    matches!(
+                        header.split_once(':').unwrap().0,
+                        "User-Agent" | "Host" | "Connection" | "Accept"
+                    ),
+                    "{header}"
+                );
+            }
+            let body = json!({"object":"list","data":data}).to_string();
+            let size = body.len();
+            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {size}\r\n\r\n{body}").unwrap();
+        }
+    });
+    let store = Memory::default().with(OpenCodeGo::ID, Credential::api_key("test-go-key-0001"));
+    let mut chat = Chat::new(
+        vec![Arc::new(OpenCodeGo::new(effort.clone()))],
+        Box::new(store),
+    );
+    chat.login(OpenCodeGo::ID).unwrap();
+    let (conversation, saves) = talk(chat);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation.with_effort(effort));
+    open(&mut shell);
+    shell.wait(|s| s.screen().join("\n").contains("1. Earlier"));
+    shell.key(Key::Char('r'));
+    shell.wait(|s| s.screen().join("\n").contains("1. Current"));
+    let screen = shell.screen().join("\n");
+    assert!(!screen.contains("Earlier") && screen.contains("2. a"));
+    shell.key(Key::Char('1'));
+    assert_eq!(saved(&saves), ["opencode-go::z/2::exact"]);
     open(&mut shell);
     shell.key(Key::Char('r'));
-    shell.wait(|s|!s.screen().join("\n").contains("Reloading"));
-    let rows=shell.screen().join("\n");
-    assert!(rows.contains("OpenCode Free") && rows.contains("OpenCode Go"),"{rows}");
-    assert!(rows.contains("1. shared ✔") && rows.contains("2. shared"),"{rows}");
+    shell.wait(|s| s.screen().join("\n").contains("Catalog unavailable"));
+    worker.join().unwrap();
+}
+
+#[test]
+fn go_catalog_reload_keeps_free_active_for_an_identical_id() {
+    let free = Recording::new(
+        "opencode-free",
+        "OpenCode Free",
+        &["shared"],
+        Some("shared"),
+    )
+    .shared();
+    let go = Recording::new("opencode-go", "OpenCode Go", &["shared"], None).shared();
+    let store = Memory::default().with("opencode-go", Credential::api_key("test-go-key-0001"));
+    let mut chat = Chat::new(vec![go], Box::new(store));
+    chat.register_public(free);
+    chat.login("opencode-go").unwrap();
+    let (mut conversation, saves) = talk(chat);
+    conversation.script_catalogs(|p, _| Some(vec![format!("{p}::shared")]));
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    open(&mut shell);
+    shell.key(Key::Char('r'));
+    shell.wait(|s| !s.screen().join("\n").contains("Reloading"));
+    let rows = shell.screen().join("\n");
+    assert!(
+        rows.contains("OpenCode Free") && rows.contains("OpenCode Go"),
+        "{rows}"
+    );
+    assert!(
+        rows.contains("1. shared ✔") && rows.contains("2. shared"),
+        "{rows}"
+    );
     shell.key(Key::Char('2'));
-    assert_eq!(saved(&saves),["opencode-go::shared"]);
+    assert_eq!(saved(&saves), ["opencode-go::shared"]);
 }
 
 const IDS: [&str; 5] = ["example-model-primary", "two", "three", "four", "five"];

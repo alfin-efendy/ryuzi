@@ -158,7 +158,7 @@ fn main() -> ExitCode {
                 let mut antigravity = Antigravity::new();
                 antigravity.effort = effort.clone();
                 let providers: Vec<Arc<dyn Provider>> =
-                    vec![anthropic, openai, Arc::new(antigravity), Arc::new(OpenCodeGo)];
+                    vec![anthropic, openai, Arc::new(antigravity), Arc::new(OpenCodeGo::new(effort.clone()))];
                 // The engine builds the shell's Chat before the launch dialogs, with no key applied
                 // and no sign-in run: the shell applies the keys the user approves and signs in.
                 let store = enrollment::Revoking::new(Protected::open());
@@ -740,7 +740,7 @@ pub(crate) fn access_chat() -> Chat {
         anthropic,
         openai,
         Arc::new(Antigravity::new()),
-        Arc::new(OpenCodeGo),
+        Arc::new(OpenCodeGo::new(Default::default())),
     ];
     // Logging out of a Claude or ChatGPT subscription account revokes it first.
     let store = enrollment::Revoking::new(Protected::open());
@@ -803,6 +803,7 @@ fn headless_access(
     if let Some(credential) = key(Anthropic::PROVIDER)? {
         store = store.with(Anthropic::PROVIDER, credential);
     }
+    let effort = anthropic.effort.clone();
     let mut providers: Vec<Arc<dyn Provider>> = vec![anthropic];
     if let Some(credential) = key(OpenAi::PROVIDER)? {
         store = store.with(OpenAi::PROVIDER, credential);
@@ -815,6 +816,10 @@ fn headless_access(
         providers.push(antigravity);
     } else if requested == Some("combo") {
         providers.push(antigravity);
+    }
+    if let Some(credential) = key(OpenCodeGo::ID)? {
+        store = store.with(OpenCodeGo::ID, credential);
+        providers.push(Arc::new(OpenCodeGo::for_print(effort)?));
     }
     if matches!(requested, Some(OpenCode::ID | "combo")) {
         if account.is_some() {

@@ -2,6 +2,11 @@
 
 use crate::identity::USER_AGENT;
 
+pub(in crate::adapters::output) const GO_BASE: &str = "https://opencode.ai/inference/go";
+pub(in crate::adapters::output) const GO_MODELS: &str = "/v1/models";
+pub(in crate::adapters::output) const GO_CATALOG_HEADERS: [(&str, &str); 2] =
+    [("Accept", "application/json"), ("User-Agent", USER_AGENT)];
+
 pub(in crate::adapters::output) const ZEN_BASE: &str = "https://opencode.ai/zen/v1";
 pub(super) const MESSAGES_BASE: &str = "https://opencode.ai/inference";
 pub(in crate::adapters::output) const FREE_BASE: &str = "https://opencode.ai/inference/v1";

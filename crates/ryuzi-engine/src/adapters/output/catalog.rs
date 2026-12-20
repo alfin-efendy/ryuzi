@@ -1,5 +1,7 @@
 //! Provider model listings and isolated connection and inference checks.
 
+pub mod go;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fmt::Write as _;
@@ -243,6 +245,9 @@ pub struct Effort(Arc<Mutex<EffortState>>);
 
 #[derive(Default)]
 struct EffortState {
+    go: Vec<go::Model>,
+    #[cfg(any(test, feature = "testing"))]
+    go_port: Option<u16>,
     settings: BTreeMap<String, Levels>,
     listed: BTreeMap<String, Levels>,
     codex: BTreeMap<String, CodexCatalog>,
@@ -267,6 +272,11 @@ pub fn codex_account(key: &Credential) -> Option<&str> {
 }
 
 impl Effort {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn go_loopback(&self, port: u16) {
+        self.0.lock().unwrap().go_port = Some(port);
+    }
+
     pub fn user() -> Self {
         super::settings::user_settings_file()
             .and_then(|file| std::fs::read(file).ok())
@@ -351,6 +361,15 @@ impl Effort {
     fn lookup(state: &EffortState, provider: &str, model: &str, account: Option<&str>) -> Levels {
         let key = format!("{provider}::{model}");
         let mut settings = state.settings.get(&key).cloned().unwrap_or_default();
+        if provider == "opencode-go" {
+            let row = state.go.iter().find(|row| row.id == model);
+            return Levels {
+                choices: row.map(|m| m.effort.clone()).unwrap_or_default(),
+                max_output_tokens: row.and_then(|m| m.limits.max_output_tokens),
+                saved: settings.saved,
+                ..Levels::default()
+            };
+        }
         let listing = match (provider, account) {
             ("openai", Some(id)) => state.codex.get(id).and_then(|c| c.entries.get(model)),
             _ => state.listed.get(&key),

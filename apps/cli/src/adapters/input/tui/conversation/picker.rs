@@ -9,6 +9,7 @@ use super::{
     Conversation, Entry, Interrupt, Levels, ModelRef, Panel, PromptFrame, Switch, SwitchReason,
 };
 use super::{Instant, Key};
+use crate::adapters::output::opencode::OpenCodeGo;
 use crate::adapters::output::{catalog, credentials::Protected};
 use crate::application::chat::{Chat, Source};
 
@@ -56,7 +57,9 @@ impl Switch {
     }
 }
 
+#[derive(Default)]
 struct Listing {
+    go: Option<Vec<catalog::go::Model>>,
     options: Vec<String>,
     effort: BTreeMap<String, Levels>,
     codex_account: Option<String>,
@@ -232,7 +235,7 @@ impl Conversation {
             let extra = configured
                 .iter()
                 .chain(current)
-                .filter(|m| m.provider == *p)
+                .filter(|m| m.provider == *p && p != OpenCodeGo::ID)
                 .map(|m| m.id.as_str());
             let ids = catalog
                 .models
@@ -255,7 +258,7 @@ impl Conversation {
                 if current.is_some_and(|m| m.provider == *p && m.id == id) {
                     active = Some(models.len());
                 }
-                let levels = if matches!(p.as_str(), "anthropic" | "openai") {
+                let levels = if matches!(p.as_str(), "anthropic" | "openai" | OpenCodeGo::ID) {
                     self.effort.levels(p, id).choices
                 } else {
                     Vec::new()
@@ -267,10 +270,17 @@ impl Conversation {
                 let default = level.clone().filter(|_| {
                     self.effort.saved(p, id).is_none() && self.effort.selected(p, id).is_none()
                 });
+                let label = if p == OpenCodeGo::ID {
+                    self.effort
+                        .go_model(id)
+                        .map(|row| self.credential_mask().redact(&row.name))
+                } else {
+                    None
+                };
                 let row = Model {
                     heading: heading.clone(),
                     selector: Some(selector),
-                    label: id.into(),
+                    label: label.unwrap_or_else(|| id.into()),
                     current: carried.cloned().or(level),
                     default,
                     levels,
@@ -345,6 +355,19 @@ impl Conversation {
             picker.focus_provider(p);
         }
         self.panel = Some(Panel::ModelPicker(picker));
+        // Login and launch stay local. Opening the picker discovers Go without
+        // also refreshing other Providers or retrying a failed listing in a loop.
+        if provider.is_none()
+            && !self.picker.listed.contains_key(OpenCodeGo::ID)
+            && !self.picker.failed.contains(OpenCodeGo::ID)
+            && self
+                .chat
+                .catalogs()
+                .iter()
+                .any(|(p, c)| p == OpenCodeGo::ID && c.models.as_ref().is_some_and(Vec::is_empty))
+        {
+            self.reload_catalogs(Some(OpenCodeGo::ID));
+        }
     }
 
     pub(super) fn switch_catalog(&mut self, provider: &str, account: Option<&str>) {
@@ -360,7 +383,7 @@ impl Conversation {
         }
     }
 
-    fn reload_catalogs(&mut self) {
+    fn reload_catalogs(&mut self, only: Option<&str>) {
         let Some(Panel::ModelPicker(panel)) = &mut self.panel else {
             return;
         };
@@ -368,8 +391,19 @@ impl Conversation {
             .chat
             .catalogs()
             .iter()
-            .map(|(p, _)| (p.clone(), self.chat.catalog_credential(p)))
+            .filter(|(p, _)| only.is_none_or(|id| id == p))
+            .map(|(p, _)| {
+                (
+                    p.clone(),
+                    if p == OpenCodeGo::ID {
+                        Ok(None)
+                    } else {
+                        self.chat.catalog_credential(p)
+                    },
+                )
+            })
             .collect();
+        let catalogs = self.effort.clone();
         let (tx, results) = std::sync::mpsc::channel();
         let stop = Interrupt::default();
         self.picker.reload = Some(Reload {
@@ -397,7 +431,19 @@ impl Conversation {
                     let listing = list(&provider, &stop).map(|options| Listing {
                         codex_account,
                         options,
-                        effort: BTreeMap::new(),
+                        ..Listing::default()
+                    });
+                    batch.push((provider, listing));
+                    continue;
+                }
+                if provider == OpenCodeGo::ID {
+                    let listing = catalogs.discover_go(&stop).ok().map(|rows| Listing {
+                        options: rows
+                            .iter()
+                            .map(|row| format!("{provider}::{}", row.id))
+                            .collect(),
+                        go: Some(rows),
+                        ..Listing::default()
                     });
                     batch.push((provider, listing));
                     continue;
@@ -415,6 +461,7 @@ impl Conversation {
                                 .map(str::to_owned)
                                 .collect();
                             Listing {
+                                go: None,
                                 codex_account,
                                 options,
                                 effort,
@@ -447,16 +494,26 @@ impl Conversation {
         self.picker.reload = None;
         for (provider, listing) in batch {
             let Some(Listing {
+                go,
                 options,
                 effort,
                 codex_account,
             }) = listing
             else {
+                if provider == OpenCodeGo::ID {
+                    self.effort.refresh_go(Vec::new());
+                    self.chat.update_listing(&provider, Vec::new());
+                    self.picker.listed.remove(&provider);
+                }
                 self.picker.failed.insert(provider);
                 continue;
             };
             self.picker.failed.remove(&provider);
-            if provider == "antigravity" {
+            if let Some(rows) = go {
+                self.chat
+                    .update_listing(&provider, rows.iter().map(|m| m.id.clone()).collect());
+                self.effort.refresh_go(rows);
+            } else if provider == "antigravity" {
                 self.chat.update_listing(
                     &provider,
                     options
@@ -495,7 +552,7 @@ impl Conversation {
                 return;
             }
             Decision::Reload => {
-                self.reload_catalogs();
+                self.reload_catalogs(None);
                 return;
             }
             Decision::Stop => {

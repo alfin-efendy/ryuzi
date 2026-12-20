@@ -114,6 +114,12 @@ impl SelectedModel {
         };
         if let Some(named) = &self.provider {
             return match offers.iter().find(|offer| offer.provider == named) {
+                // Go accepts only the exact IDs from its public catalog (ADR 0084).
+                Some(offer)
+                    if offer.connected && named == "opencode-go" && !offer.lists(&self.id) =>
+                {
+                    Err(Unresolved::Unknown(model(named).qualified()))
+                }
                 Some(offer) if offer.connected => Ok(model(named)),
                 Some(_) => Err(unconnected(vec![named])),
                 None => Err(Unresolved::NoProvider(named.clone())),
