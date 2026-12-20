@@ -2031,3 +2031,63 @@ fn other_editor_modes_type_vim_keys() {
 fn vim_modes_in_the_classic_renderer_follow_the_recording() {
     replay_vim_case("modes-classic", 0, |gap| gap);
 }
+
+fn replay_emoji(name: &str) {
+    let fixture = common::fixture("terminal/emoji-completion-120x40.json");
+    let case = &fixture["expected"]["cases"][name];
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(&case["settings"].to_text());
+    let mut steps = vec![composer()];
+    let mut previous = "";
+    for step in case["steps"].array() {
+        let label = step["after"].str();
+        let action = format!("input-{label}");
+        steps.push(if let Some(input) = step.get("text") {
+            text(&action, input.str())
+        } else {
+            keys(&action, &[step["keys"][0].str()])
+        });
+        let draft = step["draft"].str();
+        steps.push(if draft == "❯" {
+            wait_gone(label, previous)
+        } else if label == "esc" && name == "enabled" {
+            wait_gone(label, ":smirk:")
+        } else if label == "down" && name == "enabled" {
+            wait_for(label, "❯ 😏")
+        } else {
+            wait_for(label, draft.trim_start_matches('❯').trim())
+        });
+        previous = draft.trim_start_matches('❯').trim();
+    }
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    for step in case["steps"].array() {
+        let label = step["after"].str();
+        let screen = capture.screen(label);
+        let menu: Vec<_> = (31..36)
+            .map(|i| row(screen, i).trim_end().to_owned())
+            .filter(|r| r.ends_with(':'))
+            .collect();
+        assert_eq!(menu, step["menu"].strings(), "{name} {label}");
+        assert_eq!(
+            row(screen, 37).trim_end().replace('\u{a0}', " "),
+            step["draft"].str().replace('\u{a0}', " "),
+            "{name} {label}"
+        );
+        assert_drawn_cursor(screen, 37, step["cursor"].integer() as usize, label);
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn emoji_completion() {
+    replay_emoji("enabled");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn emoji_completion_disabled() {
+    replay_emoji("disabled");
+}

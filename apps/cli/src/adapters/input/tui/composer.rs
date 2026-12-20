@@ -10,6 +10,7 @@
 
 mod completion;
 mod editor_helpers;
+mod emoji;
 mod enter_run_menu;
 mod hints_paste;
 mod history_search;
@@ -88,6 +89,7 @@ pub struct Composer {
     /// The agents the @ list offers.
     agents: Vec<Agent>,
     list: Option<List>,
+    pub(super) emoji_disabled: bool,
     /// Esc closed the list; it stays closed until the draft's text changes.
     dismissed: bool,
     /// An edit ended the armed clearing by drawing an argument list again; Esc closing that list
@@ -161,6 +163,80 @@ mod tests {
         for c in text.chars() {
             press(composer, Key::Char(c), at);
         }
+    }
+
+    #[test]
+    fn emoji_suffixes_and_inline_replacement() {
+        let now = Instant::now();
+        for (input, expected) in [
+            (":x:", "❌"),
+            ("a :+1:", "a 👍"),
+            (":-1:", "👎"),
+            (":thumbs_up:", "👍"),
+            ("a:smile:", "a:smile:"),
+            (":Smile:", ":Smile:"),
+            (":none_here:", ":none_here:"),
+        ] {
+            let mut composer = fresh();
+            typed(&mut composer, input, now);
+            assert_eq!(composer.draft().text(), expected, "{input}");
+        }
+        for (input, open) in [
+            (":s", false),
+            (":sm", true),
+            ("a :sm", true),
+            ("a:sm", false),
+            (":Sm", false),
+            (":sm.", false),
+        ] {
+            let mut composer = fresh();
+            typed(&mut composer, input, now);
+            assert_eq!(composer.menu().is_some(), open, "{input}");
+        }
+    }
+
+    #[test]
+    fn emoji_prefixes_then_shortest_in_table_order_and_twenty_results() {
+        let now = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, ":smile", now);
+        let rows = composer.menu().unwrap().fullscreen(120);
+        assert_eq!(
+            rows.iter()
+                .map(|row| row.split_whitespace().last().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                ":smile:",
+                ":smiley:",
+                ":smile_cat:",
+                ":smiley_cat:",
+                ":sweat_smile:"
+            ]
+        );
+        let mut composer = fresh();
+        typed(&mut composer, ":ma", now);
+        let first = composer.menu().unwrap();
+        for _ in 1..20 {
+            press(&mut composer, Key::Down, now);
+            assert_ne!(composer.menu().unwrap(), first);
+        }
+        press(&mut composer, Key::Down, now);
+        assert_eq!(composer.menu().unwrap(), first);
+    }
+
+    #[test]
+    fn emoji_choice_keeps_text_after_the_cursor() {
+        let now = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "ok tail", now);
+        for _ in 0..4 {
+            press(&mut composer, Key::Left, now);
+        }
+        typed(&mut composer, ":smi", now);
+        press(&mut composer, Key::Down, now);
+        press(&mut composer, Key::Enter, now);
+        assert_eq!(composer.draft().text(), "ok 😏 tail");
+        assert_eq!(composer.draft().cursor(), 5);
     }
 
     #[test]

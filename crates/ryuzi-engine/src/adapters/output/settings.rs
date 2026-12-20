@@ -1173,6 +1173,8 @@ pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
 /// The draft's editor settings, with the precedence of Model selection.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EditorSettings {
+    /// Only an explicit false disables shortcode suggestions and replacement.
+    pub emoji_disabled: bool,
     /// `editorMode` is `vim` in the first file that sets it to a string: Vim modes are on. Any
     /// other string, `normal` or not, leaves them off (fixtures/terminal/vim-modes-120x40.json,
     /// literal-normal and literal-invalid).
@@ -1192,6 +1194,10 @@ pub fn editor_settings(workspace: &Path) -> EditorSettings {
     .filter_map(|file| serde_json::from_slice(&fs::read(file).ok()?).ok())
     .collect();
     EditorSettings {
+        emoji_disabled: values
+            .iter()
+            .find_map(|value| value["emojiCompletionEnabled"].as_bool())
+            == Some(false),
         vim: values
             .iter()
             .find_map(|value| value["editorMode"].as_str())

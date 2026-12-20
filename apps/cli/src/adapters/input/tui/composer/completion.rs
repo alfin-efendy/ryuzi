@@ -36,6 +36,27 @@ impl Composer {
                 self.dismiss_list(now);
                 Some((Vec::new(), false))
             }
+            (
+                Key::Up | Key::Down,
+                List::Emoji {
+                    matches, selected, ..
+                },
+            ) => {
+                *selected = step(Some(*selected), matches.len(), down);
+                Some((Vec::new(), false))
+            }
+            (
+                Key::Tab | Key::Enter,
+                List::Emoji {
+                    start,
+                    matches,
+                    selected,
+                },
+            ) => {
+                self.draft
+                    .replace_before_cursor(*start, &format!("{} ", matches[*selected].1));
+                Some((Vec::new(), true))
+            }
             (Key::Up | Key::Down, List::Commands { found, selected }) => {
                 *selected = Some(step(*selected, found.len(), down));
                 Some((Vec::new(), false))
@@ -193,6 +214,12 @@ impl Composer {
             return;
         }
         let text = self.draft.text();
+        if !self.emoji_disabled && text.contains(':') {
+            if let Some(list) = emoji::suggestions(&self.draft, old.as_ref()) {
+                self.list = Some(list);
+                return;
+            }
+        }
         let open = matches!(old, Some(List::Mentions { .. }));
         // A trailing space keeps a partial name's matches (/he ), but an
         // exact command owns the space for its choices or argument hint.

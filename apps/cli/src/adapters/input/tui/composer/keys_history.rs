@@ -205,7 +205,12 @@ impl Composer {
             Key::Enter => return self.enter(),
             Key::Newline => draft.insert("\n"),
             Key::CtrlG => return vec![Effect::EditDraft],
-            Key::Char(c) => draft.insert(c.encode_utf8(&mut [0; 4])),
+            Key::Char(c) => {
+                draft.insert(c.encode_utf8(&mut [0; 4]));
+                if c == ':' && !self.emoji_disabled {
+                    emoji::replace(draft);
+                }
+            }
             Key::CtrlA => draft.move_to_line_start(),
             Key::CtrlU => {
                 let start = draft.line_start();

@@ -616,6 +616,7 @@ pub(super) fn session<P: Profile>(
     composer.set_renderer(renderer);
     composer.set_terminal_setup(terminal_setup::description_here());
     let editor = settings::editor_settings(&workspace);
+    composer.emoji_disabled = editor.emoji_disabled;
     if editor.vim {
         composer.set_vim(&editor.insert_remaps);
     }
