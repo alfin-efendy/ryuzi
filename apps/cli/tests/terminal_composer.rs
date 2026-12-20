@@ -3496,7 +3496,7 @@ fn replay_history_keys(name: &str) {
     let replies: Vec<&str> = replies.iter().map(String::as_str).collect();
     let probe = Probe::new();
     let mock = mock_replying(&probe, &replies);
-    let mut steps = vec![composer(), sleep("start", 1500)];
+    let mut steps = vec![composer(), wait_for("start", "❯")];
     let seeds: [&[&str]; 3] = [
         &["alpha one"],
         &["bravo top", "bravo bottom row"],
