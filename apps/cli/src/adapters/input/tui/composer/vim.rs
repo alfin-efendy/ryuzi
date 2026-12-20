@@ -6,6 +6,7 @@
 //! text objects (46), registers, repeat and undo (47) are not built.
 
 use std::collections::HashSet;
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
@@ -13,7 +14,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Composer, Draft, Effect, Key};
-use crate::domain::turn::{is_control_or_format, is_whitespace};
+use crate::domain::turn::is_whitespace;
 
 /// How long after a remap's first key its second still completes it (chunk-d3cxpte3.js `Gt`):
 /// gaps of 316 and 901 ms remapped, 1108 and 1314 ms did not.
@@ -160,13 +161,12 @@ impl Vim {
     /// LINE their whole lines, one cell on an empty line (vim-modes-120x40.json, v and V).
     fn selection(&self, draft: &Draft) -> Option<(usize, usize)> {
         let text = draft.chars();
-        let (low, high) = (
-            self.anchor.min(draft.cursor()),
-            self.anchor.max(draft.cursor()),
-        );
+        // A draft key such as Ctrl+C can shorten the text while the selection is active.
+        let anchor = self.anchor.min(text.len());
+        let (low, high) = (anchor.min(draft.cursor()), anchor.max(draft.cursor()));
         match self.mode {
             Mode::Visual => {
-                let rest: String = text[high.min(text.len())..].iter().collect();
+                let rest: String = text[high..].iter().collect();
                 let next = rest.graphemes(true).next().map_or(0, |g| g.chars().count());
                 Some((low, high + next))
             }
@@ -189,9 +189,10 @@ impl Vim {
 /// The remaps INSERT acts on (chunk-d3cxpte3.js `hn`): an entry whose target is `<Esc>` in any
 /// case, keyed by its key after NFC, when that is two code points outside Unicode categories C
 /// and Z making two graphemes. The reference counts graphemes, not cells: a full-width pair is
-/// kept (vim-modes-120x40.json, remap-wide). An unassigned code point is not told apart from an
-/// assigned one.
+/// kept (vim-modes-120x40.json, remap-wide).
 fn insert_remaps(settings: &Map<String, Value>) -> HashSet<String> {
+    static PAIR: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\A[^\p{C}\p{Z}]{2}\z").unwrap());
     settings
         .iter()
         .filter(|(_, target)| {
@@ -200,24 +201,8 @@ fn insert_remaps(settings: &Map<String, Value>) -> HashSet<String> {
                 .is_some_and(|target| target.to_lowercase() == "<esc>")
         })
         .map(|(key, _)| key.nfc().collect::<String>())
-        .filter(|key| {
-            key.chars().count() == 2
-                && !key.chars().any(other_or_separator)
-                && key.graphemes(true).count() == 2
-        })
+        .filter(|key| PAIR.is_match(key) && key.graphemes(true).count() == 2)
         .collect()
-}
-
-/// Whether `c` is in Unicode category C (a control, format or private-use character) or Z (a
-/// space or a line or paragraph separator).
-fn other_or_separator(c: char) -> bool {
-    const SPACES: &str = " \u{A0}\u{1680}\u{202F}\u{205F}\u{3000}\u{2028}\u{2029}";
-    is_control_or_format(c)
-        || SPACES.contains(c)
-        || ('\u{2000}'..='\u{200A}').contains(&c)
-        || ('\u{E000}'..='\u{F8FF}').contains(&c)
-        || ('\u{F0000}'..='\u{FFFFD}').contains(&c)
-        || ('\u{100000}'..='\u{10FFFD}').contains(&c)
 }
 
 impl Composer {
@@ -528,12 +513,27 @@ mod tests {
     }
 
     #[test]
+    fn clearing_a_visual_line_keeps_the_selection_inside_the_draft() {
+        let mut composer = composer_for(&serde_json::json!({"editorMode": "vim"}));
+        let now = Instant::now();
+        for key in [Key::Char('a'), Key::Char('b'), Key::Esc, Key::Char('V')] {
+            press(&mut composer, key, now);
+        }
+        assert_eq!(composer.vim_selection(), Some((0, 2)));
+        press(&mut composer, Key::CtrlC, now);
+        assert!(composer.draft().is_empty());
+        assert_eq!(composer.vim_selection(), Some((0, 1)));
+        press(&mut composer, Key::Char('v'), now);
+        assert_eq!(composer.vim_selection(), Some((0, 0)));
+    }
+
+    #[test]
     fn the_remap_filter_follows_hn() {
         let settings: Value = serde_json::from_str(
             r#"{"jj": "<Esc>", "jK": "<ESC>", "kk": "x", "q": "<Esc>", "qqq": "<Esc>",
                 "ww": "Esc", "  ": "<Esc>", "a\u00a0": "<Esc>", "\uff4a\uff4a": "<esc>",
                 "e\u0301e\u0301": "<Esc>", "q\u0307": "<Esc>", "a\u200b": "<Esc>",
-                "a\ue000": "<Esc>", "dd": 5}"#,
+                "a\ue000": "<Esc>", "a\u0378": "<Esc>", "dd": 5}"#,
         )
         .unwrap();
         let mut kept: Vec<_> = insert_remaps(settings.as_object().unwrap())

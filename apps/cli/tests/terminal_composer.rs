@@ -1677,13 +1677,24 @@ fn jj_remaps_to_esc_within_its_window() {
     });
 }
 
-/// fixtures/terminal/vim-modes-120x40.json, literal-normal and literal-invalid: with editorMode
-/// normal or emacs, Vim's keys and a jj remap are typed and no indicator shows. Each step waits
+/// The rejected keys and targets stay literal. The full-width pair, NFC equivalent and
+/// mixed-case <Esc> target enter NORMAL as recorded in vim-modes-120x40.json.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_remap_filter_follows_the_recording() {
+    replay_vim_case("remap-invalid", 1500, |gap| gap);
+    replay_vim_case("remap-wide", 1500, |gap| gap);
+    replay_vim_case("remap-nfd", 1500, |gap| gap);
+}
+
+/// fixtures/terminal/vim-modes-120x40.json, literal cases: with editorMode normal, absent
+/// or emacs, Vim's keys and a jj remap are typed and no indicator shows. Each step waits
 /// the recording's 1500 ms first, so its two Esc presses stay out of the clearing window.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn other_editor_modes_type_vim_keys() {
     replay_vim_case("literal-normal", 1500, |gap| gap);
+    replay_vim_case("literal-absent", 1500, |gap| gap);
     replay_vim_case("literal-invalid", 1500, |gap| gap);
 }
 
