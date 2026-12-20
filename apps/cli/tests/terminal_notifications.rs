@@ -465,7 +465,10 @@ fn nudge_settings(spec: &Json) -> String {
     let mut text = spec["userSettings"].to_text();
     while let Some(start) = text.find("{clock") {
         let end = start + text[start..].find("min}").expect("a {clock±Nmin}") + 4;
-        let offset: i64 = text[start + 6..end - 4].trim_start_matches('+').parse().unwrap();
+        let offset: i64 = text[start + 6..end - 4]
+            .trim_start_matches('+')
+            .parse()
+            .unwrap();
         let at = (now + offset).rem_euclid(24 * 60);
         text.replace_range(start..end, &format!("{:02}:{:02}", at / 60, at % 60));
     }
@@ -512,7 +515,11 @@ fn other_rows(capture: &Capture, labels: &[String]) -> Vec<String> {
         for row in capture.screen(label)["rows"].array() {
             let row = row.str().trim_end();
             let is_header = header.iter().any(|logo| row.trim_start().starts_with(logo));
-            if !row.is_empty() && !is_header && !ordinary.is_match(row) && !other.iter().any(|seen| seen == row) {
+            if !row.is_empty()
+                && !is_header
+                && !ordinary.is_match(row)
+                && !other.iter().any(|seen| seen == row)
+            {
                 other.push(row.to_owned());
             }
         }
@@ -564,7 +571,11 @@ fn replay_nudges(name: &str, plans: &[&[Part]]) -> Vec<NudgeLaunch> {
         for turn in *first..first + count {
             let reply = format!("REPLY-{}{turn}", tag.to_uppercase());
             let path = root.join(format!("{tag}{turn}.sse"));
-            fs::write(&path, text_script(&format!("msg_nudge_{tag}{turn}"), &reply)).unwrap();
+            fs::write(
+                &path,
+                text_script(&format!("msg_nudge_{tag}{turn}"), &reply),
+            )
+            .unwrap();
             args.extend(["--queue-events".to_owned(), path.display().to_string()]);
         }
     }
@@ -592,7 +603,8 @@ fn replay_nudges(name: &str, plans: &[&[Part]]) -> Vec<NudgeLaunch> {
                     Part::Turns(tag, first, count, gap) => {
                         first_turn.get_or_insert(format!("type-{tag}{first}"));
                         for turn in *first..first + count {
-                            snapshots.extend([format!("{tag}{turn}"), format!("{tag}{turn}-after")]);
+                            snapshots
+                                .extend([format!("{tag}{turn}"), format!("{tag}{turn}-after")]);
                         }
                         steps.extend(nudge_turns(tag, *first, *count, *gap));
                     }
@@ -609,15 +621,24 @@ fn replay_nudges(name: &str, plans: &[&[Part]]) -> Vec<NudgeLaunch> {
             let after_settings_ms = built.elapsed().as_millis() as i64;
             let capture = probe.launch_with(&argv, &workspace, SIZE, &steps, &extra);
             let expected = recorded["otherRows"].strings();
-            assert_eq!(other_rows(&capture, &snapshots), expected, "{name}: the other rows");
+            assert_eq!(
+                other_rows(&capture, &snapshots),
+                expected,
+                "{name}: the other rows"
+            );
             assert_eq!(
                 capture.exit_code(),
                 recorded["exitCode"].integer(),
                 "{name}: the exit"
             );
-            let written = String::from_utf8_lossy(capture.output_after(first_turn.as_deref().unwrap()))
-                .into_owned();
-            for text in message.iter().map(String::as_str).chain(["quiet hours", "Quiet hours"]) {
+            let written =
+                String::from_utf8_lossy(capture.output_after(first_turn.as_deref().unwrap()))
+                    .into_owned();
+            for text in message
+                .iter()
+                .map(String::as_str)
+                .chain(["quiet hours", "Quiet hours"])
+            {
                 assert!(!written.contains(text), "{name}: wrote {text:?}");
             }
             NudgeLaunch {
