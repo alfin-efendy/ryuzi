@@ -86,6 +86,11 @@ fn panel(command: &str, title: &str) -> Vec<Step> {
         steps.push(quick(keys("tabs", &["Tab", "Tab"])));
         steps.push(see("Tab, Tab", USAGE));
     }
+    if command == "/model" {
+        // /model loads the catalogs as it opens, the public one through the proxy of `run`,
+        // which refuses the tunnel: the picker is closed once that load has ended.
+        steps.push(see("the catalogs load", "Catalog unavailable"));
+    }
     steps.push(quick(keys("close", &["Esc"])));
     steps.push(if command == "/model" {
         see("Esc", &format!("Kept model as {MODEL}"))
@@ -324,6 +329,8 @@ fn run(report: &mut Report, yolo: bool) {
     let ws = probe.dir("ws");
     probe.seed_profile(&[&ws]);
     let mock = provider(&probe, yolo);
+    // The public catalog that /model loads goes through this proxy and ends at its refusal.
+    let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
     let (args, stages) = if yolo {
         (&["--yolo"][..], bypass())
     } else {
@@ -352,6 +359,7 @@ fn run(report: &mut Report, yolo: bool) {
         &[
             ("ANTHROPIC_BASE_URL", mock.base_url()),
             ("ANTHROPIC_MODEL", MODEL.into()),
+            ("HTTPS_PROXY", proxy.base_url()),
         ],
         |record| {
             if record["outcome"].get("matched").is_some() {
@@ -367,6 +375,8 @@ fn run(report: &mut Report, yolo: bool) {
         },
     );
     assert!(ends.next().is_none());
+    // Only the manual walk opens /model.
+    proxy.assert_opencode_tunnels(usize::from(!yolo));
     probe.assert_no_provider_request();
 }
 

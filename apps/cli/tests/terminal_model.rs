@@ -42,10 +42,12 @@ fn model_picker_offers_opencode_free_before_connect() {
     let probe = Probe::new();
     let ws = probe.dir("ws");
     probe.seed_profile(&[&ws]);
+    let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
     let mut steps = vec![
         wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
         raw("open", "/model\r"),
         wait_for("picker", "Select model"),
+        wait_for("unavailable", "Catalog unavailable"),
         keys("cancel", &["Esc"]),
         raw("status", "/status\r"),
         wait_for("empty", "No model selected"),
@@ -57,9 +59,10 @@ fn model_picker_offers_opencode_free_before_connect() {
         &ws,
         (COLUMNS, ROWS),
         &steps,
-        (&[], &["ANTHROPIC_API_KEY"]),
+        (&[("HTTPS_PROXY", proxy.base_url())], &["ANTHROPIC_API_KEY"]),
     );
     assert_eq!(capture.exit_code(), 0);
+    proxy.assert_opencode_tunnels(1);
     probe.assert_no_provider_request();
     let picker = capture.screen("picker")["rows"].strings().join("\n");
     assert!(picker.contains("OpenCode Free · Public"), "{picker}");
@@ -72,6 +75,7 @@ fn model_picker_routes_only_the_two_submitted_prompts() {
 
     for renderer in ["fullscreen", "default"] {
         let probe = Probe::new();
+        let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
         let ws = probe.dir("ws");
         probe.seed_profile(&[&ws]);
         probe.write_settings(&format!(
@@ -89,7 +93,7 @@ fn model_picker_routes_only_the_two_submitted_prompts() {
         let mut steps = vec![
             wait_for("ready", "original"),
             raw("open", "/model\r"),
-            wait_for("picker", "Select model"),
+            wait_for("picker", "Catalog unavailable"),
             keys("cancel", &["Down", "Esc"]),
             wait_for("kept", "Kept model as original"),
             raw("first", "First prompt.\r"),
@@ -111,8 +115,12 @@ fn model_picker_routes_only_the_two_submitted_prompts() {
             &ws,
             (COLUMNS, ROWS),
             &steps,
-            &[("ANTHROPIC_BASE_URL", mock.base_url())],
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("HTTPS_PROXY", proxy.base_url()),
+            ],
         );
+        proxy.assert_opencode_tunnels(1);
         assert_eq!(capture.exit_code(), 0);
         // classic-renderer-panels-80x24.json records /model at 80x24. Here we
         // check the same plain rule at 120x40 alongside model-picker-empty-120x40.
@@ -129,7 +137,9 @@ fn model_picker_routes_only_the_two_submitted_prompts() {
                 "{renderer} {label}: /model picker rule"
             );
         }
-        let requests = mock.finish();
+        let mut requests = mock.finish();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests.remove(0)["path"].str(), "/v1/models");
         let models: Vec<_> = requests
             .iter()
             .map(|r| Json::parse(r["bodyUtf8"].str())["model"].str().to_owned())
@@ -528,5 +538,141 @@ fn a_login_keeps_a_configured_model_the_provider_serves() {
     assert_eq!(requests.len(), 1, "{requests:?}");
     let body = Json::parse(requests[0]["bodyUtf8"].str());
     assert_eq!(body["model"].str(), "claude-haiku-4-5");
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn catalog_on_open_reaches_the_loopback_provider() {
+    use common::shell::{exit_by_ctrl_c_twice, raw};
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "unused");
+    let mut steps = vec![
+        wait_for("ready", "for shortcuts"),
+        raw("open", "/model\r"),
+        wait_for("picker", "Select model"),
+        keys("dismiss", &["Esc"]),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &[],
+        &ws,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    let requests = mock.finish();
+    assert_eq!(
+        requests.len(),
+        1,
+        "{:?}",
+        capture.screen("picker")["rows"].strings()
+    );
+    assert_eq!(requests[0]["path"].str(), "/v1/models");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn catalog_on_open_restores_effort_before_the_loopback_reply() {
+    use common::shell::{exit_by_ctrl_c_twice, raw};
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    fn reply(server: &TcpListener, id: &str) {
+        use std::time::{Duration, Instant};
+        let until = Instant::now() + Duration::from_secs(5);
+        let mut socket = loop {
+            if let Ok((socket, _)) = server.accept() {
+                socket.set_nonblocking(false).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                break BufReader::new(socket);
+            }
+            assert!(Instant::now() < until, "missing catalog GET");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let mut line = String::new();
+        socket.read_line(&mut line).unwrap();
+        assert!(line.starts_with("GET /v1/models "));
+        while line != "\r\n" {
+            line.clear();
+            assert_ne!(socket.read_line(&mut line).unwrap(), 0);
+        }
+        let body = serde_json::json!({"data":[{
+            "id":id, "effortLevels":["low","high"], "defaultEffort":"high", "betas":["unused"]
+        }]})
+        .to_string();
+        write!(socket.get_mut(), "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    }
+
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    server.set_nonblocking(true).unwrap();
+    let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
+    let extra = [
+        (
+            "ANTHROPIC_BASE_URL",
+            format!("http://{}", server.local_addr().unwrap()),
+        ),
+        ("HTTPS_PROXY", proxy.base_url()),
+    ];
+    for id in ["previous", "replacement"] {
+        let mut steps = vec![
+            wait_for("ready", "for shortcuts"),
+            raw("open", "/model\r"),
+            wait_for("picker", "Select model"),
+            wait_for("loaded", id),
+            keys("dismiss", &["Esc"]),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture = probe.launch_observed(&[], &ws, (120, 40), &steps, &extra, |record| {
+            if record["label"].str() == "picker" {
+                reply(&server, id);
+            }
+        });
+        let before = capture.screen("picker")["rows"].strings().join("\n");
+        assert!(before.contains("Reloading"), "{before}");
+        if id == "replacement" {
+            assert!(
+                before.contains(". previous") && before.contains("High effort (default)"),
+                "{before}"
+            );
+            assert!(!capture.screen("loaded")["rows"]
+                .strings()
+                .join("\n")
+                .contains(". previous"));
+        }
+        assert!(server.accept().is_err());
+        let cache = fs::read_to_string(probe.profile.join("model-catalogs.json")).unwrap();
+        assert!(!cache.contains("unused"));
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&cache).unwrap()["anthropic"]["fetchedAt"]
+                .as_u64()
+                .unwrap()
+                > 0
+        );
+    }
+    proxy.assert_opencode_tunnels(2);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn configured_and_typed_models_do_not_request_a_catalog() {
+    use common::shell::{exit_by_ctrl_c_twice, raw};
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(r#"{"model":"anthropic::configured"}"#);
+    let mut steps = vec![
+        wait_for("ready", "configured"),
+        raw("choose", "/model anthropic::typed\r"),
+        wait_for("selected", "Set model to typed"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    probe.launch(&ws, (120, 40), &steps);
     probe.assert_no_provider_request();
 }
