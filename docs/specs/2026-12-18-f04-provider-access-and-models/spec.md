@@ -4,8 +4,8 @@ spec_id: f04-provider-access-and-models
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (owner ruling 2026-12-18: live lane on OpenCode Free, ADR 0080)"
-approved_digest: "sha256:98c4c834784cfc67e1bb4c41d03e759eaa2ce75647ee1979b7418a2f8ed7b1b3"
+approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: the OpenCode Go Provider, its account sign-in and the live lane's fallback, owner 2026-12-20, ADR 0084)"
+approved_digest: "sha256:c13a0a98d16c002b0490609c830bb032d0b222bde01f27c9b9639a4b988bd84e"
 language: id
 published: []
 tickets: ""
@@ -97,6 +97,16 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R55** | `switchModelsOnFlag` switches to a different Model when safeguards flag a message, and without it the Session pauses. | chunk-w5hzhzjk.js: "switchModelsOnFlag:()=>M().optional().describe("When safeguards flag a message, automatically switch to a different model" | in |
 | **R56** | Internal switches of the Provider connection and sign-in that change no behaviour a user or a script can observe: the third-party default probes, request compression and incremental bodies, connection pooling and certificate repairs, the identity and email a host hands down, and the credential store's folder. | chunk-gw03y702.js: "CLAUDE_CODE_3P_PROBE_WROTE_HAIKU_DEFAULT:()=>pP" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
 | **R57** | Requests to the Provider follow the proxy variables (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` and their `CLAUDE_CODE_` forms), the extra CA certificates (`NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CLAUDE_CODE_CERT_STORE`), the client certificate for mTLS and the proxy authentication helper (`proxyAuthHelper`). | chunk-w5hzhzjk.js: ",proxyAuthHelper:()=>n().optional().describe("Shell command that outputs a Proxy-Authorization header value (E" | in |
+| **R58** | `/connect` saves an OpenCode Go personal API key in Ryuzi's DPAPI store and account removal or `/logout` deletes the selected key locally. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
+| **R59** | `/model` lists the available OpenCode Go text Models from `GET https://opencode.ai/inference/go/v1/models` under their own Provider. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
+| **R60** | A Turn on `opencode-go::<id>` streams through the API selected by the Model metadata among the four Ryuzi speaks (Chat Completions, Responses, Messages, GenerateContent), defaulting to Messages for Claude and Qwen and Chat Completions otherwise when metadata names no API. Interactions is not spoken yet: a Model that also declares one of the four uses it, and a Model that declares only Interactions is not offered. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
+| **R61** | OpenCode Go reports HTTP 401 as an authentication problem, 403 `EntitlementError` as a subscription problem and 429 as a limit with any reported wait. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
+| **R62** | `/usage` and `ryuzi usage` show the 5-hour, weekly and monthly meters of each connected Go account. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
+| **R63** | The live terminal lane names each Provider and Model and replays a Free scenario once on Go only after HTTP 429 `FreeUsageLimitError` with a lane key supplied. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
+| **R64** | `/connect` offers OpenCode account device sign-in for OpenCode Go and saves a protected grant for the selected organization. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
+| **R65** | OpenCode Go renews an expiring account grant under lock and persists the rotated pair before use. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
+| **R66** | Signing out of an OpenCode account removes only the selected Go grant locally and ends its access. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
+| **R67** | A revoked or expired OpenCode session stops dispatch and asks the user to reconnect through `/connect`. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
 
 Acceptance examples:
 
@@ -107,6 +117,13 @@ Acceptance examples:
 - R24: Given a populated Session, when the user picks a Model of the same Provider in `/model` and confirms "Switch model?", then the next prompt goes to that Model and no history is sent before it.
 - R50: Given a Session whose history went to Anthropic, when the user selects an OpenAI Model and declines the transfer, then the Active Model is unchanged and nothing is sent; when the user accepts, then nothing is sent until the next submitted prompt, which goes to OpenAI with the history.
 - R49: Given two connected Providers that both list `m1` and neither active, when `ryuzi -p --model m1` runs, then the candidates are listed, the exit status is 1 and no inference request is sent.
+
+- R58 and R59: Given a saved Free selection, when a user connects Go and reloads `/model`, then the picker separates identical IDs by Provider and Free remains selected.
+- R60 and R61: Given a Qwen Model advertising `responses`, when its first prompt gets HTTP 403 `EntitlementError`, then the request used Responses and the user sees "OpenCode Go subscription required." without another dispatch.
+- R62: Given a limited weekly meter, when the account refreshes, then both usage surfaces identify that window and its reset alongside the other two.
+- R63: Given a Free limit on the second Turn and a lane key, when the test restarts, then the Go journal contains all three original prompts and the third uses a different Go Model.
+- R64 and R65: Given two organizations and a scoped grant, when the user signs in and later refreshes, then the next request uses the rotated token for the selected organization.
+- R66 and R67: Given a rejected refresh, when the user sees the reconnect instruction and logs out offline, then the other Go account remains saved and receives no Turn.
 
 Notes on the rows:
 
@@ -134,8 +151,8 @@ The survey of 2026-12-17 traced 57 capabilities over F04, F05 and F06 (notes in 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
-- The routing, access and consent rules of the root spec (product-parity, "Routing, access and consent") bind R46 to R53.
-- Live Provider proof uses OpenCode Free with a Model chosen from the free catalog at run time (ADR 0080). A subscription Provider is checked only until login succeeds and one prompt gets a reply (ADR 0014, ADR 0017).
+- The routing, access and consent rules of the root spec (product-parity, "Routing, access and consent") bind R46 to R53 and R58 to R67.
+- Live Provider proof starts on OpenCode Free with a Model chosen at run time (ADR 0080). Only the live terminal scenarios can replay on Go under R63 (ADR 0084). Separate subscription sign-in checks stop after login and one reply (ADR 0014, ADR 0017).
 
 ## Approaches considered
 
@@ -155,6 +172,105 @@ The survey of 2026-12-17 traced 57 capabilities over F04, F05 and F06 (notes in 
 - Sign-in through an organization's cloud gateway belongs to F04 (R21); the gateway itself, its subcommand and its own variables (`CLAUDE_GATEWAY_*`) belong to F14.
 - Model variables of sub-agents, background classifiers, workflows and auto mode (`CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_BG_CLASSIFIER_MODEL`, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL`, `CLAUDE_CODE_AUTO_MODE_MODEL` and the like) belong to the families of those features (F12, F08).
 
+### OpenCode Go
+
+[ADR 0084](../../adr/0084-add-opencode-go-and-fall-back-in-live-terminal-tests.md) adds the paid Provider `opencode-go`. The paths below start at `packages/` in OpenCode v2.5.1 (MIT), except for the Console pages under `services/site/src/docs/content/console/`. The secondary sources, read on 2026-12-20, are [Harnesses](https://opencode.ai/docs/console/harnesses/), [Go](https://opencode.ai/docs/console/go/) and [Inference](https://opencode.ai/docs/console/api/inference/). Harnesses allows paid and Go access from other clients. It warns that free chat Models can return 403 even with a key (`harnesses/index.mdx:6–19,81–104`). Console can translate across APIs. Ryuzi selects one native route per Model.
+
+#### Access and removal (R58)
+
+Under `/connect` choose OpenCode Go. Offer `OpenCode account` first and `API key` last. Enter a personal key created in OpenCode Console in the existing masked form. Cancel or reject blank input without saving. Save a labelled API-key account through Ryuzi's user-bound DPAPI store. A protection failure leaves the previous accounts intact. Never read another client's credentials, including OpenCode's `auth.json`. Neither `OPENCODE_API_KEY` nor the live test variable signs a user in.
+
+Follow ADR 0061 for account activation and opening the picker. Keep the current usable Active Model until a selection changes it. Apply R50 before sending history, even between Free and Go. Remove the named account through `/connect` or `/logout opencode-go LABEL`. Without a label, `/logout opencode-go` removes only the account in use. Clear its access and any dependent Active Model, preserve the Session and leave other accounts untouched. No remote revocation.
+
+OpenCode ranks Go separately and classifies its payer as Go (`app/src/providers/catalog/order.ts L1–6`, `app/src/providers/models/picker-sections.ts L82`, `app/src/providers/models/presets.ts L197`). Its login picker hides Go without an existing saved credential. Its key method reads a secret and calls `integration.connect.key` (`cli/src/commands/handlers/auth/login.ts L81–89,158–169`, `shared.ts L20–23,48–51` in that directory). Core stores a key value in its credential table (`core/src/integration.ts L801–819`, `core/src/credential.ts L200–216`). Ryuzi exposes Go from the first connection and keeps its own store.
+
+#### OpenCode account (R64)
+
+OpenCode signs in under `opencode` (`core/src/plugin/provider/opencode.ts L104–120,465–477`). The saved-key filter in the CLI concerns the separate `opencode-go` integration. It does not require a key before device login. The paths in this section are relative to `https://opencode.ai/console` (`core/src/console-access.ts L7–23`). Use `Accept: application/json`, JSON POST bodies and Ryuzi's User-Agent on every Console request. Never forward a grant through a redirect.
+
+1. At login and once per Session when an OpenCode account becomes active, show ADR 0084's nonblocking terms and Extra Usage warning unless disabled. Send `POST /auth/device/code` with `{"client_id":"opencode-cli","supports_org_scope":true}`. Read `device_code`, `user_code`, `verification_uri_complete`, `expires_in` and `interval`. Resolve the link relative to the server with a trailing slash. Show the HTTPS Console link and user code only on the pending login screen. Ask the user to open the link and enter the code. Keep the device code private (`core/src/plugin/provider/opencode.ts L36–54,121–145,197–199,859–878`).
+2. Wait `interval` seconds before each `POST /auth/device/token`. Send `client_id: "opencode-cli"`, `device_code` and `grant_type: "urn:ietf:params:oauth:grant-type:device_code"`. Read OAuth errors even on HTTP 400. Keep waiting on `authorization_pending`. On each `slow_down` add five seconds to all subsequent waits. Stop on cancellation, denial, device expiry or any other failure. Ignore late replies and leave existing accounts intact. Reject missing codes, nonpositive durations, unsafe links or incomplete token pairs (`core/src/plugin/provider/opencode.ts L795–818`). Enforcing the device's own deadline and HTTPS origin is Ryuzi's choice.
+3. On success take `access_token`, `refresh_token`, positive `expires_in` seconds from receipt and optional nullable `org_id`. With `Authorization: Bearer <access_token>` fetch `GET /api/user` (id, email) and `GET /api/orgs` (array of id, name). Match a supplied org ID exactly. Otherwise take the first organization sorted by name then ID as in `core/src/plugin/provider/opencode.ts L820–857`. Report an unmatched ID or empty membership and stop. OpenCode permits no organization in the unscoped case. Ryuzi requires one for Go. Never try another organization for better access.
+4. With the same Bearer and `x-org-id: <selected id>`, read `GET /api/v2/config`. OpenCode applies the returned providers to the signed-in connection (`core/src/plugin/provider/opencode.ts L228–255,319–335,473–477,590–621`, `core/src/config/plugin/provider.ts L173–217`). The resolver takes the current connection's access token directly (`core/src/model-resolver.ts L527–542,341–346,456–477`). No request creates or fetches a Go key. A successful identity check alone proves no Go entitlement.
+5. For Ryuzi, require a `providers["opencode-go"]` entry with a usable text Model in common with R59. For example, `{"providers":{"opencode-go":{"models":{"m1":{}}}}}` permits catalog ID `m1`. Match by exact Model ID, using `modelID` if set and the map key otherwise (`core/src/config/plugin/provider.ts L175–181,233–247`). A 404, absent Go provider or empty intersection means no usable Go grant. Say so before dispatch. On success save the pair, expiry, server, user ID, org ID and org name together as one labelled DPAPI grant. Discard the email. Follow the activation and consent rules of R58. Recheck config on account discovery, after refresh and on R67's challenge. Scope the allowed ID set to the account revision and org. Invalidate it on change or failure. Never import workspace settings, keys, code, instructions or endpoints.
+
+The client source describes a dynamic config, not a captured production Go response. Use the fixed Go routes below. For signed-in inference copy only an advertised `x-opencode-org-id` or `x-org-id` matching the selected org from provider or Model headers. Reject a mismatch. Add neither by default. Config headers are overlays (`core/src/config/plugin/provider.ts L214–217`, `core/src/model.ts L265`, `core/src/model-resolver.ts L345`). The unconditional workspace header on Go **usage** is separate. Check these assumptions during the owner's small login proof.
+
+#### Renewal, sign-out and recovery (R65–R67)
+
+- **R65.** Before authenticated work, including usage, refresh a grant expiring within five minutes. Under the account lock reread the revision and use a concurrent winner. POST JSON to `/auth/device/token` with `grant_type: "refresh_token"`, the saved `refresh_token` and `client_id: "opencode-cli"`. Commit both rotated tokens and the new expiry atomically before discovery. Keep the organization if `org_id` is absent or null. A new ID replaces the old binding and clears its name and cached access. Verify membership again before use. Persist a reconnect requirement across restart for that change. Block both inference and usage until a new device login. A transient failure or failed write stops the operation without replacing good data or changing payment method (`core/src/credential.ts L33–34`, `core/src/integration.ts L793–800`, `core/src/plugin/provider/opencode.ts L146–178`).
+- **R66.** The same removal actions as R58 and `ryuzi auth logout opencode-go` delete that grant, its access and cached meters locally, even offline. Keep other accounts and the Session. Never select another account automatically. A late refresh cannot restore a removed or replaced grant. OpenCode registers no revoke method here (`core/src/integration.ts L841–858`, `core/src/plugin/provider/opencode.ts L104–181`).
+- **R67.** Refresh HTTP 400 with `error: "invalid_grant"` or config HTTP 401 with `_tag: "Unauthorized"` means `OpencodeConsole.SignedOut`. Mark that revision signed out, stop renewal and dispatch, and show “Reconnect OpenCode Console to continue.” with `/connect` until a new device login succeeds. On a signed-in inference 401 or 403 recheck config once without resending the prompt. Keep R61's original refusal unless Console confirms a session problem. Config 403 with `_tag: "SsoRequired"` asks for SSO again. A timeout or untyped denial alone never revokes a grant (`core/src/plugin/provider/opencode.ts L57–65,84–102,153–156,538–565,597–609,662–674`).
+
+#### Catalog and routing (R59, R60)
+
+The Go base is `https://opencode.ai/inference/go`. The three text API bases and five SDK entrypoints come from `core/src/models-dev/snapshot.txt:1`, under `opencode-go.models.<id>.api`. Core bundles this snapshot and refreshes the catalog from `https://models.opencode.ai/experimental/v2.0/api.json` with type and inclusion filters (`core/src/models-dev.ts L842–845,951–956,1055–1071`). The separate AI package builds its bundled `opencode` list from models.dev. Its literal `/inference` URLs are pay-as-you-go (`ai/script/catalog.ts L13–49`, `ai/src/providers/opencode.ts L24–56`). Never send a Go key there.
+
+Ryuzi uses the public Go list directly. Send a keyless `GET /inference/go/v1/models` to `https://opencode.ai` on discovery and reload, with Ryuzi's User-Agent and no Session data (`go.mdx:202–225`, `api/models.mdx:156–196`). The earlier keyless GET on 2026-12-20 returned HTTP 200 and confirmed the list shape. It proves neither entitlement nor inference.
+
+| Field | Meaning for Ryuzi |
+|---|---|
+| `object: "list"`, `data[]` | Preserve the order of the array. Each `object: "model"` carries `id`, `created`, `owned_by` and `name`. Display the name or ID. Use the exact nonblank `id` for selection and inference, never `canonical_id`. |
+| `type`, `status`, `family`, `modalities.input/output` | Offer text chat. Skip deprecated, explicitly free (`-free` or zero input and output prices), non-chat and non-text entries. Keep sparse rows when optional metadata is missing. |
+| `capabilities.tools.supported`, `capabilities.reasoning.effort`, `limit.context/input/output` | Respect advertised support and token limits. Do not infer capabilities from another Provider's same ID. |
+| `cost.text.input.price`, `cost.text.output.price`, `go.monthly_usage` | Base prices per million tokens and separate monthly allowances keyed by plan (`go`, `go-plus`, `go-teams`). Keep missing values unknown. `go.training`, `go.zdr` and `go.limited_regions` describe policy. The allowances do not measure consumption. |
+| `recommended_api`, `api.<protocol>.base_url`, `sdk.opencodeai`, `compatibility`, `capabilities` within each API | Prefer the recommended eligible entry, then the first eligible entry in declaration order. Respect per-API reasoning and token field names. |
+
+Core decodes entries separately (`core/src/models-dev.ts L70–84,103–129,242–260,394–447`, `core/src/model.ts L288–298`). Match each protocol to the fixed Go base and path below. Reject a conflicting base or SDK. Never follow an arbitrary host, path or redirect with a key. Skip an explicitly unsupported route set. A supported `recommended_api` alone names the route when the API map is missing. Only if no API is declared, use Messages for a Claude or Qwen family or ID prefix (case insensitive), otherwise Chat Completions (`api/inference.mdx:54–88`). This owner default differs from the AI package's generic Chat default. Report an empty, invalid or unreachable list and refuse an unavailable ID before inference.
+
+For a declared `api` map check the following pairs against `core/src/models-dev/snapshot.txt:1`. Base suffixes extend the Go base and SDK names extend `@opencode/ai/providers/`. A missing field takes the value in the table. No dynamic package loading.
+
+| API | Base suffix | SDK |
+|---|---|---|
+| `chat-completions` | `/openai/v1` | `openai-compatible` |
+| `responses` | `/openai/v1` | `openai/responses` |
+| `messages` | `/anthropic/v1` | `anthropic` |
+| `generate-content` | `/google/v1beta` | `google` |
+| `interactions` | `/google/v1beta` | `google/interactions` |
+
+For Chat use the chosen API's `compatibility.max_tokens_field` (`max_tokens` or `max_completion_tokens`) and `compatibility.reasoning_field` when present (`core/src/models-dev.ts L88–89,430–435`, `ai/src/protocols/openai-chat.ts L853–855`). Without an override use the protocol defaults.
+
+#### Requests (R60)
+
+Append the following paths to the Go base. POST JSON and read server-sent events. Paths in the last column are relative to `ai/src/protocols/`. For a personal key Core passes `apiKey` (`core/src/model-resolver.ts L328–346,456–459`). For personal keys, the source overrides the documentation's generic Bearer examples for Anthropic and Google. For an OpenCode account replace `<key>` with the current access token. Messages alone uses `Authorization: Bearer <access_token>` instead of `x-api-key` because the Anthropic SDK takes `authToken` for OAuth. Google still uses `x-goog-api-key` (`core/src/model-resolver.ts L456–477`, `ai/src/provider.ts L278–288`, `ai/src/providers/anthropic.ts L9–19`, `ai/src/providers/google.ts L24–34`). Send exactly one authentication header (`ai/src/route/auth.ts L139–149`, `ai/src/providers/opencode.ts L24–55`).
+
+| API | Path | Header | Body and source |
+|---|---|---|---|
+| `chat-completions` | `/openai/v1/chat/completions` | `Authorization: Bearer <key>` | `model`, `messages`, `stream: true`, `stream_options.include_usage: true` unless disabled (`openai-compatible-chat.ts L9`, `openai-chat.ts L39,840–855`). |
+| `responses` | `/openai/v1/responses` | `Authorization: Bearer <key>` | `model`, `input`, `stream: true`, `store: false`, include `reasoning.encrypted_content` (`openai-responses.ts L26,398–404`, `open-responses.ts L35,780–806`, `open-responses-channel.ts L150–161`, `ai/src/providers/open-responses-options.ts L7–10`). |
+| `messages` | `/anthropic/v1/messages` | `x-api-key: <key>` | `model`, `messages`, `max_tokens`, `stream: true` (`anthropic-messages.ts L39,970–978,1568–1579`). |
+| `generate-content` | `/google/v1beta/models/<id>:streamGenerateContent?alt=sse` | `x-goog-api-key: <key>` | `contents`, optional `systemInstruction` and `generationConfig` (`gemini.ts L438–452,871–875`). The docs show non-streaming `:generateContent`. |
+| `interactions` (deferred: ticket 39, draft) | `/google/v1beta/interactions` | `x-goog-api-key: <key>` | `model`, `input`, `stream: true`, `store: false` (`google-interactions.ts L476–484,977`, `ai/src/providers/google/interactions.ts L1–6`). Only when selected by metadata. |
+
+- The SDK bindings agree (`ai/src/providers/openai-compatible.ts L23`, `openai.ts L73–85`, `anthropic.ts L13–19`, `google.ts L24–34` in the same directory). Use the exact Model ID as a single safe path segment for Gemini.
+- Send `Content-Type: application/json`. Core defaults Go to gzip. Set `Content-Encoding: gzip` only for a gzip body (`core/src/model-resolver.ts L304–324`, `ai/src/protocols/shared.ts L542–562`).
+- Messages sends `anthropic-version: 2023-06-01` and `anthropic-beta: interleaved-thinking-2025-05-14`. Append only the feature betas triggered by the body (`ai/src/protocols/anthropic-messages.ts L1516–1578`, `ai/src/protocols/utils/claude-model.ts L3`). Compaction requests or replay add `compact-2026-01-12`. System output configuration adds `mid-conversation-output-config-2026-07-01`. System tool changes add `inline-tools-2026-09-15`. Speed adds `fast-mode-2026-02-01`. Enabled thinking with block binding adds `thinking-binding-controls-2026-08-01`. Go keeps the plain path because the Provider is `opencode-go` (`core/src/model-resolver.ts L257–259`).
+- Use `User-Agent: ryuzi/<version>` and `x-opencode-client: ryuzi`. Set `x-opencode-project` and `x-opencode-session-id` to Ryuzi's opaque project and Session IDs. Put the same stable affinity value in `x-session-affinity`, `X-Session-Id` and `x-opencode-session`. Only a child sends `x-opencode-parent-session-id` and `x-parent-session-id` with its parent ID (`core/src/session/model-request.ts L497–511`). Keep wire identity in the Provider's module, with Ryuzi's prose and tools. Omit Free's public key, aliases, prompt markers and fingerprint (ADR 0017, ADR 0025, ADR 0071, ADR 0079).
+
+#### Answers and usage (R61, R62)
+
+Name OpenCode Go and the HTTP status in the shell and CLI. Keep structured error types distinct (`core/src/session/to-session-error.ts L55–67,141–166`, `go.mdx:317–322`).
+
+- 401 means a missing or invalid key on key access or refused authentication on account access (R67). Direct the user to `/connect`. Missing local access stops dispatch before HTTP.
+- For 403 with `error.type` equal to `EntitlementError`, show "OpenCode Go subscription required." when that is the reason. A different 403 is an access refusal without an invented subscription diagnosis.
+- For 429 show the rate or usage limit. Preserve `GoUsageLimitError`, a supplied `limitName` and any safe wait or reset. Read `retry-after-ms` before `Retry-After` (seconds or HTTP date, `ai/src/route/executor.ts L56–69`). Never invent a wait.
+
+Report only safe details. Never dump a raw body, headers or credential fragments. No refusal changes the saved key or silently changes billing, enables Extra Usage or selects Free.
+
+For signed-in usage follow OpenCode's Console reader. It requires an `opencode` connection with `metadata.orgID`. It sends `GET https://opencode.ai/zen/go/v1/usage` with `Accept: application/json`, `Authorization: Bearer <access_token>` and `x-opencode-org-id`, and treats 403 as absent (`core/src/usage-limits.ts L35–46,148–183`). On this 403 clear any saved reading and show unavailable for the selected organization. Preserve an explicit entitlement reason under R61. Its key-only integration supplies no such workspace ID (`core/src/plugin/models-dev.ts L49–60`, `core/src/integration.ts L810–818`). There is no corresponding personal-key-only request in that reader. For this case follow the key example shipped in `go.mdx:286–322`. Send `GET https://opencode.ai/inference/go/v1/usage` with `Accept: application/json`, `Authorization: Bearer <key>` and Ryuzi's User-Agent. Omit the org header and surface refusals under R61. Never probe both endpoints.
+
+Read `usage.rolling` (5 hours), `usage.weekly` and `usage.monthly` in that order (`core/src/usage-limits.ts L98–103,171–187`, `app/src/usage/limits.ts L129–149`). Each has `status` (`ok` or `rate-limited`), `percent` used (0–100) and ISO 8601 `resetsAt`. Mark each limited window even if its percent is below 100. Include Go personal keys in the subscription usage list. Show all three on the Usage tab and in `ryuzi usage`, including `ryuzi usage opencode-go --account LABEL`. Use ADR 0060's shared `AccountUsage` renderer. Head each block `OpenCode Go subscription · LABEL` without an active mark. Floor percentages in text, keep the existing two-decimal JSON precision and show reset dates. Show `Limit reached.` under each limited window. Refresh off the drawing thread. No Go reset credits. Other failed or malformed reads keep only that account revision's last reading marked stale, or show unavailable. Never show a fabricated zero.
+
+Keep `--json` as an array of `provider`, `label`, `active`, `windows` objects. Name the three windows `OpenCode Go 5 hour`, `OpenCode Go weekly`, `OpenCode Go monthly`. Supply `usedPercent`, `remainingPercent` (100 minus used) and `resetsAt` in UTC. Exclude stale and expired windows.
+
+#### Live terminal proof (R63)
+
+Keep ADR 0080's Free catalog order and format preferences. Only a final Free inference HTTP 429 whose structured error type is `FreeUsageLimitError` qualifies, on any Turn. Message text alone, a generic 429, a 403, a catalog failure or a timeout cannot qualify. Report the refusal and wait. If `RYUZI_LIVE_OPENCODE_GO_KEY` is absent or blank, fail without contacting Go. Pass the owner's key only in memory to the replay. Stop the Free run at the refused Turn. Use a typed test result for the HTTP status and normalized refusal code. Never infer eligibility from rendered text. The terminal harness serializes environment overrides. Inherit only by variable name for the replay child. Keep values out of arguments, steps, scenario files, captures, journals and subprocesses launched by tools. Never use the credential store, another application or a normal sign-in variable for the lane.
+
+Fetch the Go list at that point. Consider only the selected R60 route of each priced, eligible Model. Prefer the requested format even if only a larger Model matches. Within that pool (or all priced Models if none match), prefer small Models. Case-fold family and ID tokens. Use Core's small families (`gpt-luna`, `gemini-flash-lite`, `gemini-flash`, `claude-haiku`, `core/src/model.ts L377–388`) and Flash, Mini, Lite, Haiku or Small family or ID tokens. Rank by the sum of the two nonnegative base token prices, breaking ties in catalog order. Skip unknown prices for live spending. Exclude the first ID when choosing the switch target.
+
+Restart once in a clean profile and Session with the identical prompts, including the full three-prompt sequence on Models A, A, B. Never forward Free replies. Preserve screen and journal checks. Print each attempted Provider, Model and format, including missing formats. Fail with both causes if Go lacks enough eligible Models or fails. This exception belongs only to `apps/cli/tests/terminal_live.rs`. The other live callers and product routing remain unchanged.
+
 ### Files of the family
 
 - `spec.md`: this file. It changes only when the reference or a decision changes.
@@ -172,7 +288,8 @@ The survey of 2026-12-17 traced 57 capabilities over F04, F05 and F06 (notes in 
 
 ## Testing decisions
 
-- The seams are those of the root spec. AS1 for `auth`, `setup-token` and print mode's `--model` and `--effort`. AS2 on conhost for the Login panel, the picker, the Effort panel, `/status` and `/usage` (ADR 0001). AS3 with recording Provider endpoints for the destination, the exact Model ID, consent and non-dispatch (R22, R49, R50). AS6 for the protected store under DPAPI (R15) and for the live Model switch on OpenCode Free (R47, ADR 0080).
+- The seams are those of the root spec. AS1 for `auth`, `setup-token` and print mode's `--model` and `--effort`. AS2 on conhost for the Login panel, the picker, the Effort panel, `/status` and `/usage` (ADR 0001). AS3 with recording Provider endpoints for the destination, the exact Model ID, consent and non-dispatch (R22, R49, R50). AS6 for the protected store under DPAPI (R15) and for the live Model switch on Free or the authorized Go replay (R47, R63, ADR 0080, ADR 0084).
+- Prove R58 to R62 and R64 to R67 offline with isolated profiles and synthetic credentials. Use Windows DPAPI for the store and loopback for discovery, requests, replies and meters. Prove both branches of R63 offline before an owner-authorized live batch. Record which Provider and Models actually ran. A Free success alone leaves live Go unverified.
 - A subscription sign-in is proven live only until login succeeds and one prompt gets a reply (ADR 0014).
 - This spec itself is checked by `spec.mjs check`, `make docs-check` and the verification sample.
 
@@ -198,6 +315,14 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D12 | The Model-access fallback (R29) belongs to F04 (Model selection); the overload fallback (`--fallback-model`) stays with F05 | split; all to F05 | split | agent's call |
 | D13 | `autoContinueAtUsageLimit` (R54) and `switchModelsOnFlag` (R55) are `in`, apart from R43: ADR 0038 covers commands, not these settings, and both act in the client of a user signed in to a Claude subscription (R47), by the reasoning of D3 | `in`; withdrawn with R43 | `in` | agent's call (R10 verification, 2026-12-18) |
 | D14 | The `/login` row (R6) and the two `/model` rows (R24, R25) cite the deviation of ADR 0013 and state it in their capability, because the records of those commands never reach a Provider request; F06 has no row on what a request carries after a command | state and mark them; leave them at ADR 0061 and `in` | state and mark them | agent's call |
+| D15 | Offer a separate Go Provider with a personal key or account device sign-in and replay a refused live terminal scenario only on the owner's opt-in (R58 to R67, ADR 0084) | explicit paid opt-in or fail on Free | explicit paid opt-in | owner, 2026-12-20 |
+| D16 | Use the personal-key usage endpoint because the Console reader requires workspace metadata. Preserve the existing CLI JSON shape and show limited status in the text views | key-only endpoint or require Console login | key-only endpoint | agent's call |
+| D17 | Keep the catalog keyless, fix each API to the Go origin and exclude free-only and unsupported rows | public listing or account-filtered listing | public listing | agent's call |
+| D18 | Restart the entire live scenario to preserve consent. Use small-family hints and equal input and output weights to compare base prices, with catalog order for ties | fresh Session or transfer prior replies | fresh Session | agent's call |
+| D19 | Use OpenCode's device client ID only for Go, with local removal and the subscription warning of ADR 0084 | device login alongside keys or keys only | both | owner, 2026-12-20 (device login), agent's call (warning and removal) |
+| D20 | Require org membership and intersect the Console Go grant with the public list. Reconnect on a changed organization. Restrict links and wire headers to the documented contract | bound grant or unrestricted config | bound grant | agent's call |
+| D21 | Split the routing proof by protocol, require a typed refusal and inherit the live key by name only | separate protocol tests or one combined change | separate tests | agent's call |
+| D22 | Use the effective Model ID from Console, drop stale usage on lost entitlement and rank by selected format before size | require exact access and format or accept any public Model | exact access and format preference | agent's call |
 
 ## Left to the builder
 
@@ -207,7 +332,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 ## Out of scope
 
 - The stream-json record shapes (F01) and the control protocol subtypes (F11).
-- Retries, rate limits, the overload fallback and budgets (F05).
+- General retry policy, rate limits, the overload fallback and budgets (F05). F04 owns Go's refusal messages and the live terminal test rule.
 - The keybinding actions of the picker and the panels (F02).
 - The vendor's hosted gateway, privacy settings and referral passes (F14).
 
@@ -220,4 +345,4 @@ None.
 - Root spec: [product-parity](../2026-12-17-product-parity/spec.md)
 - Ledger: [ledger.md](ledger.md); surface list: [research/surface.md](research/surface.md)
 - Register part: [research/register.md](research/register.md); interaction contract part: [research/interaction-contract.md](research/interaction-contract.md)
-- ADRs: [0004](../../adr/0004-own-profile-and-environment-namespace.md), [0010](../../adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md), [0013](../../adr/0013-command-records-are-not-turns.md), [0014](../../adr/0014-providers-and-subscription-login.md), [0017](../../adr/0017-live-proof-against-a-local-ollama-server.md), [0018](../../adr/0018-show-the-model-origin-with-the-active-model.md), [0020](../../adr/0020-require-a-configured-model-in-print-mode.md), [0035](../../adr/0035-log-out-of-the-active-provider-only.md), [0036](../../adr/0036-one-model-resolver-for-print-and-interactive-modes.md), [0038](../../adr/0038-keep-hidden-commands-hidden-and-report-hosted-ones-unavailable.md), [0060](../../adr/0060-show-subscription-quota-and-reset-credits-in-usage.md), [0061](../../adr/0061-open-provider-access-and-model-selection-from-two-commands.md), [0062](../../adr/0062-pass-over-a-refused-account-and-remember-a-confirmed-limit-in-a-combo.md), [0069](../../adr/0069-revoke-a-chatgpt-subscription-sign-in-at-logout-and-always-delete-locally.md), [0080](../../adr/0080-run-live-proof-on-opencode-free.md)
+- ADRs: [0004](../../adr/0004-own-profile-and-environment-namespace.md), [0010](../../adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md), [0013](../../adr/0013-command-records-are-not-turns.md), [0014](../../adr/0014-providers-and-subscription-login.md), [0017](../../adr/0017-live-proof-against-a-local-ollama-server.md), [0018](../../adr/0018-show-the-model-origin-with-the-active-model.md), [0020](../../adr/0020-require-a-configured-model-in-print-mode.md), [0035](../../adr/0035-log-out-of-the-active-provider-only.md), [0036](../../adr/0036-one-model-resolver-for-print-and-interactive-modes.md), [0038](../../adr/0038-keep-hidden-commands-hidden-and-report-hosted-ones-unavailable.md), [0060](../../adr/0060-show-subscription-quota-and-reset-credits-in-usage.md), [0061](../../adr/0061-open-provider-access-and-model-selection-from-two-commands.md), [0062](../../adr/0062-pass-over-a-refused-account-and-remember-a-confirmed-limit-in-a-combo.md), [0069](../../adr/0069-revoke-a-chatgpt-subscription-sign-in-at-logout-and-always-delete-locally.md), [0080](../../adr/0080-run-live-proof-on-opencode-free.md), [0084](../../adr/0084-add-opencode-go-and-fall-back-in-live-terminal-tests.md)
