@@ -82,8 +82,9 @@ impl GoIdentity {
 
 const ORG_MISMATCH: &str = "OpenCode Go organization mismatch. Check access with /connect.";
 
-/// Validate both overlays, including differently cased duplicates. Only retain
-/// canonical names. The grant itself supplies the value at dispatch.
+/// Model headers overlay provider headers, and a later name wins regardless of case
+/// (`core/src/model.ts L265`, `mergeHeaders`). Only retain canonical names whose
+/// effective value is the grant's organization. The grant itself supplies the value at dispatch.
 pub(super) fn org_headers(
     provider: &Value,
     id: &str,
@@ -92,21 +93,15 @@ pub(super) fn org_headers(
     let mut names = Vec::new();
     let overlays = [provider, &provider["models"][id]];
     for allowed in ["x-opencode-org-id", "x-org-id"] {
-        let mut advertised = false;
-        for (name, value) in overlays
+        let effective = overlays
             .iter()
             .filter_map(|s| s["headers"].as_object())
             .flatten()
-        {
-            if name.eq_ignore_ascii_case(allowed) {
-                if value != org {
-                    return Err(ORG_MISMATCH);
-                }
-                advertised = true;
-            }
-        }
-        if advertised {
-            names.push(allowed);
+            .rfind(|(name, _)| name.eq_ignore_ascii_case(allowed));
+        match effective {
+            Some((_, value)) if value != org => return Err(ORG_MISMATCH),
+            Some(_) => names.push(allowed),
+            None => {}
         }
     }
     Ok(names)

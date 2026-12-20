@@ -45,8 +45,13 @@ impl OpenCodeGo {
             let tag = device::grant_tag(grant);
             if model.as_ref().and_then(|m| m.grant_tag.as_ref()) != Some(&tag) {
                 // Rotation, failed renewal and disk-cached listings all require fresh access.
-                let rows =
-                    device::reload(&self.effort, key, interrupt).map_err(TurnError::Invalid)?;
+                let rows = device::reload(&self.effort, key, interrupt).map_err(|why| {
+                    if interrupt.is_set() {
+                        TurnError::Interrupted
+                    } else {
+                        TurnError::Invalid(why)
+                    }
+                })?;
                 self.effort.refresh_go_for(key, rows);
                 model = self.effort.go_model_for(key, &request.model);
             }

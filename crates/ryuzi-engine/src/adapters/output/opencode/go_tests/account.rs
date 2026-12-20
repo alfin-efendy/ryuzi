@@ -62,9 +62,18 @@ fn account(
 }
 
 fn send(go: &OpenCodeGo, key: &Credential, id: &str) -> Result<Reply, TurnError> {
+    send_with(go, key, id, &Interrupt::default())
+}
+
+fn send_with(
+    go: &OpenCodeGo,
+    key: &Credential,
+    id: &str,
+    stop: &Interrupt,
+) -> Result<Reply, TurnError> {
     let mut req = request(id);
     req.messages.truncate(1);
-    go.stream(&req, key, &mut |_| {}, &mut |_| {}, &Interrupt::default())
+    go.stream(&req, key, &mut |_| {}, &mut |_| {}, stop)
 }
 
 fn check_access(wire: &WireRequest, path: &str, auth: &str) {
@@ -175,6 +184,44 @@ fn renewed_grant_rechecks_workspace_even_when_access_token_is_unchanged() {
 }
 
 #[test]
+fn account_interrupted_during_the_access_recheck_is_an_interrupted_turn() {
+    use std::io::{BufRead, BufReader, Write};
+    let (_dir, go, key, worker) = account(u64::MAX, json!({}), vec![]);
+    worker.join().unwrap();
+    // A listing restored from the disk cache names no checked grant, so the Turn rechecks access.
+    let mut rows = vec![go.effort.go_model_for(&key, "m").unwrap()];
+    rows[0].grant_tag = None;
+    go.effort.refresh_go_for(&key, rows);
+    let console = TcpListener::bind("127.0.0.1:0").unwrap();
+    go.effort.go_loopback(console.local_addr().unwrap().port());
+    let stop = Interrupt::default();
+    let result = std::thread::scope(|scope| {
+        let user = stop.clone();
+        let listener = &console;
+        scope.spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&socket);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert!(line.starts_with("GET /zen/go/v1/usage "), "{line}");
+            while line != "\r\n" {
+                line.clear();
+                assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+            }
+            // The user presses Esc while Console checks the workspace.
+            user.set();
+            let _ = write!(
+                &socket,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}"
+            );
+        });
+        send_with(&go, &key, "m", &stop)
+    });
+    assert_eq!(result.unwrap_err(), TurnError::Interrupted);
+    no_connection(&console);
+}
+
+#[test]
 fn account_parent_and_child_copy_only_matching_workspace_headers() {
     for (provider, model, expected) in [
         (
@@ -191,6 +238,12 @@ fn account_parent_and_child_copy_only_matching_workspace_headers() {
             json!({"x-opencode-org-id":"test-org"}),
             json!({}),
             "x-opencode-org-id: test-org\r\n",
+        ),
+        // Model headers overlay provider headers by name, ignoring case.
+        (
+            json!({"x-org-id":"test-other"}),
+            json!({"X-Org-Id":"test-org"}),
+            "x-org-id: test-org\r\n",
         ),
     ] {
         let config = json!({"providers":{"opencode-go":{
@@ -215,10 +268,7 @@ fn account_parent_and_child_omit_unadvertised_workspace_headers() {
 #[test]
 fn account_rejects_mismatched_workspace_before_parent_or_child_dispatch() {
     for (provider, model) in [
-        (
-            json!({"x-org-id":"test-other"}),
-            json!({"x-org-id":"test-org"}),
-        ),
+        (json!({"x-org-id":"test-other"}), json!({})),
         (
             json!({"x-org-id":"test-org"}),
             json!({"X-OpenCode-Org-Id":"test-other"}),
