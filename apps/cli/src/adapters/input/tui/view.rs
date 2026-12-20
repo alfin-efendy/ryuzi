@@ -593,7 +593,7 @@ pub(super) fn shortcut_rows(width: usize, columns: [&[&str]; 3]) -> Vec<String> 
     rows
 }
 
-/// The draft as drawn: its rows, the first after '❯' and a no-break space and the others
+/// The draft as drawn: its rows, the first after the pointer ('❯', or '>' without Unicode) and a no-break space and the others
 /// indented by two spaces, and the drawn cursor's row and cell column.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DraftView {
@@ -612,9 +612,13 @@ impl DraftView {
         let rows = rows
             .iter()
             .enumerate()
-            .map(|(index, row)| {
-                let prompt = if index == 0 { "❯\u{a0}" } else { "  " };
-                format!("{prompt}{}", draft.row_text(*row))
+            .map(|(index, row)| match index {
+                0 => format!(
+                    "{}\u{a0}{}",
+                    super::glyphs::glyphs().pointer,
+                    draft.row_text(*row)
+                ),
+                _ => format!("  {}", draft.row_text(*row)),
             })
             .collect();
         DraftView {
@@ -661,7 +665,7 @@ impl DraftView {
     /// (fixtures/terminal/error-401-120x40.json, connection-error-120x40.json).
     pub fn with_placeholder(mut self, placeholder: Option<&str>) -> DraftView {
         if let (Some(placeholder), [row]) = (placeholder, self.rows.as_mut_slice()) {
-            if row == "❯\u{a0}" {
+            if *row == format!("{}\u{a0}", super::glyphs::glyphs().pointer) {
                 row.push_str(placeholder);
             }
         }
@@ -803,7 +807,7 @@ impl Entry {
                     .flat_map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)))
                     .enumerate()
                     .map(|(index, row)| match index {
-                        0 => format!("❯ {row}"),
+                        0 => format!("{} {row}", super::glyphs::glyphs().pointer),
                         _ => format!("  {row}"),
                     });
                 if line.split_whitespace().next() == Some("/compact") {
@@ -968,7 +972,7 @@ pub fn export_text(text: &str, mask: &CredentialMask) -> String {
 /// (fixtures/terminal/tui-noops-120x40.json).
 pub fn already_using(command: &str, renderer: &str) -> Entry {
     Entry::Rows(vec![
-        format!("❯ {command}"),
+        format!("{} {command}", super::glyphs::glyphs().pointer),
         format!("  ⎿ \u{a0}Already using the {renderer} renderer."),
     ])
 }
@@ -1562,7 +1566,10 @@ pub fn classic_header(
 
 /// The command and blank row above the busy classic frame at the switch.
 pub fn echo(command: &str) -> [String; 2] {
-    [format!("❯ {command}"), String::new()]
+    [
+        format!("{} {command}", super::glyphs::glyphs().pointer),
+        String::new(),
+    ]
 }
 
 /// The classic renderer's frame on a screen `width` columns wide and `height` rows high, drawn
@@ -2822,6 +2829,31 @@ pub(super) mod tests {
                 "     Windows account",
             ]
         );
+    }
+
+    /// fixtures/terminal/terminal-setup-120x40.json case none and key-decoding-120x40.json
+    /// launch altgr-no-wt: without a Unicode marker the draft's prompt and a submitted line's
+    /// echo take '>' where '❯' stands, in the same cell.
+    #[test]
+    fn the_prompt_and_echo_rows_take_the_fallback_pointer() {
+        let echo = Entry::Submitted {
+            line: "/terminal-setup".into(),
+            result: vec!["Terminal setup can't run from your current terminal.".into()],
+        };
+        super::super::glyphs::with_fallback(|| {
+            let view = DraftView::new(&draft("hello world"), 120);
+            assert_eq!(view.rows, [">\u{a0}hello world"]);
+            assert_eq!(view.cursor, (0, 13));
+            let empty = DraftView::new(&draft(""), 120).with_placeholder(Some("Try"));
+            assert_eq!(empty.rows, [">\u{a0}Try"]);
+            assert_eq!(trimmed(&echo, 120)[0], "> /terminal-setup");
+            assert_eq!(
+                already_using("/tui fullscreen", "fullscreen").rows(120)[0],
+                "> /tui fullscreen"
+            );
+            assert_eq!(super::echo("/tui classic")[0], "> /tui classic");
+        });
+        assert_eq!(trimmed(&echo, 120)[0], "❯ /terminal-setup");
     }
 
     #[test]
