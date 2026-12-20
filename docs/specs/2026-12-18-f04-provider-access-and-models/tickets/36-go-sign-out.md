@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/36
 type: story
 title: "Sign out of the selected OpenCode Go account locally"
-status: ready-for-agent
+status: done
 blocked_by: [35]
 covers: [R66]
 areas: [access/go-sign-out]
