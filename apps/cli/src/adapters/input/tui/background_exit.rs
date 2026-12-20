@@ -41,7 +41,7 @@ impl Dialog {
         match key {
             Key::Up => self.focus = Choice::Exit,
             Key::Down => self.focus = Choice::Stay,
-            Key::Esc | Key::CtrlC => return true,
+            Key::Esc => return true,
             Key::Enter if self.focus == Choice::Stay => return true,
             Key::Char('1') if self.focus == Choice::Exit => self.confirmed = true,
             Key::Enter => self.confirmed = true,

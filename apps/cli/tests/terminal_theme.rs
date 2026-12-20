@@ -251,6 +251,15 @@ fn open_picker() -> Vec<Step> {
     ]
 }
 
+/// The picker is gone and the composer has the keys again. A Ctrl+C that
+/// reaches a picker still open asks before cancelling it instead of exiting.
+fn closed() -> [Step; 2] {
+    [
+        wait_gone("esc-gone", PICKER),
+        wait_for("esc-back", "for shortcuts"),
+    ]
+}
+
 fn prompt(label: &str) -> Vec<Step> {
     vec![
         text(&format!("type-{label}"), "Run the tool."),
@@ -530,6 +539,7 @@ fn auto_follows_colorfgbg() {
         let mut steps = start();
         steps.extend(open_picker());
         steps.push(keys("esc", &["Esc"]));
+        steps.extend(closed());
         steps.extend(exit_by_ctrl_c_twice());
         let extra: Vec<(&'static str, String)> = match case.get("COLORFGBG") {
             Some(Json::String(value)) => vec![("COLORFGBG", value.clone())],
@@ -559,6 +569,7 @@ fn esc_restores_the_saved_theme() {
         steps.extend(open_picker());
         steps.push(keys("down", &["Down"]));
         steps.push(keys("esc", &["Esc"]));
+        steps.extend(closed());
         steps.extend(exit_by_ctrl_c_twice());
         let capture = launch(&probe, &ws, &steps, &[]);
         let shots = case["steps"].array();
@@ -600,6 +611,7 @@ fn unset_and_custom_themes_draw_dark() {
         let mut steps = start();
         steps.extend(open_picker());
         steps.push(keys("esc", &["Esc"]));
+        steps.extend(closed());
         steps.extend(exit_by_ctrl_c_twice());
         let colours = [("COLORFGBG", case["COLORFGBG"].str().to_owned())];
         let capture = launch(&probe, &ws, &steps, &colours);
@@ -628,6 +640,7 @@ fn picker_rows_without_colours() {
     steps.extend(open_picker());
     steps.push(keys("down", &["Down"]));
     steps.push(keys("esc", &["Esc"]));
+    steps.extend(closed());
     steps.extend(exit_by_ctrl_c_twice());
     let capture = probe.launch_with(&[], &ws, SIZE, &steps, &[]);
     assert_eq!(capture.exit_code(), 0);
@@ -910,6 +923,7 @@ fn the_themes_folder_lists_only_the_files_that_read() {
         }
         steps.extend(recorded_steps(shots));
         steps.push(keys("close", &["Esc"]));
+        steps.extend(closed());
         steps.extend(exit_by_ctrl_c_twice());
         let capture = launch(&probe, &ws, &steps, &[]);
         for shot in shots {
@@ -2102,6 +2116,142 @@ fn continue_brings_the_colour_back() {
     );
     for record in records.iter().filter(|r| r["type"].str() == "agent-color") {
         assert_eq!(record["sessionId"].str(), id);
+    }
+}
+
+/// Each press starts in a fresh process so no previous hint can satisfy a wait.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn theme_dialog_cancellation() {
+    use common::shell::quick;
+
+    let fixture = common::fixture("terminal/dialog-cancellation-120x40.json");
+    for (name, guide) in [
+        ("colour-theme-fullscreen", 39),
+        ("colour-theme-classic", 28),
+    ] {
+        let case = &fixture["expected"][name];
+        let frames = &case["frames"];
+        let hint = frames["single"]["rows"][guide.to_string().as_str()].str();
+        for pair in [false, true] {
+            for run in 1..=7 {
+                let context = format!("{name}, pair={pair}, launch {run}");
+                let probe = Probe::new();
+                let ws = workspace(&probe);
+                probe.write_settings(&case["settings"].to_text());
+                let mut steps = start();
+                steps.extend(open_picker());
+                steps.extend([
+                    keys("down", &["Down"]),
+                    wait_for("preview", "❯   Dark mode"),
+                    quick(keys("first", &["Ctrl+C"])),
+                    quick(wait_for("single", hint)),
+                ]);
+                if pair {
+                    steps.push(quick(keys("second", &["Ctrl+C"])));
+                }
+                steps.push(wait_gone("gone", hint));
+                if !pair {
+                    steps.push(wait_for("single-expired", "Esc to cancel"));
+                    steps.push(keys("dismiss", &["Esc"]));
+                }
+                steps.extend([
+                    wait_gone("closed", PICKER),
+                    wait_for("back", "for shortcuts"),
+                ]);
+                steps.extend(exit_by_ctrl_c_twice());
+                let capture = launch(&probe, &ws, &steps, &[]);
+                if pair {
+                    let gap = capture.input_times("second")[0] - capture.input_times("first")[0];
+                    assert!((1..800).contains(&gap), "{context}: {gap} ms");
+                }
+                // The classic header differs in height. Keep the guide at its
+                // recorded distance from the moved highlight. The extra colour
+                // recording in classic kept Auto selected, so use it for styles.
+                let moved = &fixture["expected"][name.trim_start_matches("colour-")]["frames"];
+                let preview = (0..SIZE.1)
+                    .find(|&i| row(capture.screen("preview"), i) == "  ❯   Dark mode")
+                    .unwrap();
+                for label in ["single"]
+                    .into_iter()
+                    .chain((!pair).then_some("single-expired"))
+                {
+                    let shot = &frames[label];
+                    let screen = capture.screen(label);
+                    let focus = &moved[label]["focus"]["selected"];
+                    let line = preview + guide - focus[0].integer() as usize;
+                    assert_eq!(row(screen, preview), focus[1].str(), "{context}");
+                    assert_eq!(
+                        row(screen, line),
+                        shot["rows"][guide.to_string().as_str()].str(),
+                        "{context}"
+                    );
+                    assert_eq!(
+                        cell_styles(screen, line),
+                        fixture_cells(shot, guide),
+                        "{context}"
+                    );
+                }
+                let back = capture.screen("back");
+                assert_eq!(
+                    cell_styles(back, 1),
+                    cell_styles(capture.screen("start"), 1),
+                    "{context}"
+                );
+                probe.assert_no_provider_request();
+            }
+        }
+    }
+}
+
+/// A second dialog in the same Session has a different verb and its own window.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn theme_dialog_cancellation_close_hint() {
+    use common::shell::{quick, raw};
+
+    let fixture = common::fixture("terminal/dialog-cancellation-120x40.json");
+    for name in ["colour-help-fullscreen", "colour-help-classic"] {
+        let case = &fixture["expected"][name];
+        let probe = Probe::new();
+        let ws = workspace(&probe);
+        probe.write_settings(&case["settings"].to_text());
+        let mut steps = start();
+        steps.extend(open_picker());
+        steps.extend([
+            quick(keys("arm", &["Ctrl+C"])),
+            quick(wait_for("armed", "Press Ctrl-C again to cancel")),
+            quick(keys("dismiss", &["Esc"])),
+            quick(wait_gone("closed", PICKER)),
+            quick(text("help", "/help")),
+            quick(wait_for("typed-help", "/help")),
+            quick(keys("show", &["Enter"])),
+            quick(wait_for("guide", "Esc to close")),
+            quick(raw("kitty", "\x1b[99;5u")),
+            quick(wait_for("close", "Press Ctrl-C again to close")),
+            keys("confirm", &["Ctrl+C"]),
+            wait_gone("gone", "Press Ctrl-C again to close"),
+            wait_gone("dismissed", "Esc to close"),
+            wait_for("restored", "for shortcuts"),
+        ]);
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture = launch(&probe, &ws, &steps, &[]);
+        let screen = capture.screen("close");
+        let recorded = &case["frames"]["single"];
+        let line = (0..SIZE.1)
+            .find(|&i| row(screen, i).contains("Press Ctrl-C"))
+            .unwrap();
+        let index = recorded["styles"][0][0].integer() as usize;
+        assert_eq!(
+            row(screen, line),
+            recorded["rows"][index.to_string().as_str()].str()
+        );
+        assert_eq!(
+            cell_styles(screen, line),
+            fixture_cells(recorded, index),
+            "{name}"
+        );
+        assert!(capture.input_times("confirm")[0] - capture.input_times("kitty")[0] < 800);
     }
 }
 

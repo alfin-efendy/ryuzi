@@ -11,6 +11,7 @@ use ratatui::Terminal;
 
 use super::boot::{count_offer, Boot};
 use super::building::Housekeeping;
+use super::cancellation::{Action, Cancellation, Dismiss};
 use super::composer::{self, Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
@@ -83,6 +84,7 @@ pub(super) struct Shell<'a> {
     pub(super) skills: Option<Skills>,
     pub(super) conversation: Conversation,
     pub(super) export: Option<export::Dialog>,
+    pub(super) cancellation: Cancellation,
     /// Run at the first submitted prompt, then gone.
     pub(super) housekeeping: Option<Housekeeping>,
     pub(super) queue: Queue,
@@ -92,6 +94,7 @@ pub(super) struct Shell<'a> {
     pub(super) info: Option<String>,
     /// How many rows the fullscreen transcript is scrolled up from its bottom.
     pub(super) scroll: usize,
+    pub(super) anchor: Option<view::ScrollAnchor>,
     pub(super) panel_scroll: usize,
     pub(super) list_start: Option<usize>,
     pub(super) boot: &'a mut Boot,
@@ -146,6 +149,8 @@ enum Ran {
     Input(Input),
     /// The action has no effect here.
     Nothing,
+    /// Its effect is the shell's; the key goes no further.
+    Effect(Effect),
 }
 
 /// A queued command separates batches. Never send through it.
@@ -230,6 +235,39 @@ pub(super) struct Shown {
 }
 
 impl Shell<'_> {
+    fn toggle_focus(&mut self, line: String) {
+        let prefs = &mut self.conversation.preferences;
+        let classic = self.composer.classic;
+        let configured = prefs.mode == settings::transcript::ViewMode::Focus;
+        let advice = "Focus view needs the fullscreen renderer. Run /tui fullscreen to switch (this restarts and resumes your session), or set RYUZI_NO_FLICKER=1 and restart.";
+        let result = if classic && configured {
+            vec![format!(
+                r#"Focus view is set by "viewMode": "focus" in settings.json — remove it there and restart Ryuzi to turn it off. {advice}"#
+            )]
+        } else if classic && !prefs.focus {
+            vec![advice.into()]
+        } else {
+            prefs.focus = !prefs.focus;
+            if let Some(path) = profile::state_file() {
+                let _ = profile::update_object(&path, |state| {
+                    if prefs.focus {
+                        state.insert("briefTranscript".into(), true.into());
+                    } else {
+                        state.remove("briefTranscript");
+                    }
+                });
+            }
+            if classic {
+                vec![format!("Focus view disabled. {advice}")]
+            } else if prefs.focus {
+                vec!["Focus view enabled".into()]
+            } else {
+                vec!["Focus view disabled".into()]
+            }
+        };
+        self.transcript.push(Entry::Submitted { line, result });
+    }
+
     pub(super) fn can_resume(&self) -> bool {
         self.queue.is_empty() && !self.checking_skills() && self.conversation.can_resume()
     }
@@ -264,38 +302,50 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
+        let dialog = self.dismissal();
+        let effects = self.dispatch(before_prompt, input, now, width, height);
+        if dialog != self.dismissal() {
+            self.cancellation = Cancellation::default();
+        }
+        effects
+    }
+
+    fn dispatch(
+        &mut self,
+        before_prompt: Option<u64>,
+        input: Input,
+        now: Instant,
+        width: usize,
+        height: usize,
+    ) -> Vec<Effect> {
         let read = self.composer.key_read.take().unwrap_or(now);
-        let Some(mut input) = self.bind(input, read, now) else {
-            return Vec::new();
+        let mut input = match self.bind(input, read, now, width, height) {
+            Ok(input) => input,
+            Err(effects) => return effects,
         };
         if self.composer.searching() && self.export.is_none() && !self.conversation.modal() {
             self.composer.search_input(input, now);
             return Vec::new();
         }
         let panel = self.export.is_some() || self.conversation.panel_open();
-        if input == Input::Key(Key::CtrlC) {
-            if self.conversation.powerup_open() {
+        if input == Input::Key(Key::CtrlC) && self.conversation.powerup_open() {
+            return Vec::new();
+        }
+        if input == Input::Key(Key::CtrlC)
+            && self.dismissal().is_none()
+            && self.export.is_none()
+            && !self.conversation.local_interrupt()
+        {
+            if before_prompt.is_none() && self.conversation.prompt_owns_interrupt() {
                 return Vec::new();
             }
-            if let Some(offer) = self.conversation.fullscreen_offer() {
-                if !offer.interrupt(read) {
-                    return Vec::new();
-                }
-                input = Input::Key(Key::Esc);
-            }
-        }
-        if input == Input::Key(Key::CtrlC) && !self.conversation.background_exit_open() {
             let modal = panel || self.conversation.detailed();
-            let switching = self.conversation.switch_interrupt(now);
-            if self.composer.interrupt(read, modal && !switching) {
-                if switching {
-                    input = Input::Key(Key::Esc);
-                } else if self.conversation.ask_background_exit() {
+            if self.composer.interrupt(read, modal) {
+                if self.conversation.ask_background_exit() {
                     return Vec::new();
-                } else {
-                    return vec![Effect::Exit];
                 }
-            } else if switching {
+                return vec![Effect::Exit];
+            } else if self.conversation.exit_on_interrupt() {
                 return Vec::new();
             } else if panel {
                 input = Input::Key(Key::Esc);
@@ -517,6 +567,7 @@ impl Shell<'_> {
                     | Effect::Permissions { .. }
                     | Effect::AddDirectory { .. }
                     | Effect::TerminalSetup(_)
+                    | Effect::Focus(_)
                     | Effect::Switch(..)
                     | Effect::Transcript(_)
             ) {
@@ -525,6 +576,7 @@ impl Shell<'_> {
             match effect {
                 Effect::Exit if ctrl_c && self.conversation.ask_background_exit() => {}
                 Effect::Transcript(entry) => self.transcript.push(entry),
+                Effect::Focus(line) => self.toggle_focus(line),
                 Effect::Resume(Resume::Picker(line) | Resume::Argument { line, .. })
                     if !self.can_resume() =>
                 {
@@ -634,13 +686,21 @@ impl Shell<'_> {
             .send_now(&mut self.queue, interrupted, now, &mut self.transcript);
     }
 
-    /// The contexts whose bindings a key is read against: Global always; Chat, with
-    /// Autocomplete while a list is open and Task while a Turn runs, when the composer has the
-    /// keys (no panel, export dialog or detailed transcript stands in its place); Transcript
-    /// while the detailed transcript has them.
+    fn dismissal(&self) -> Option<Dismiss> {
+        match &self.export {
+            Some(export) => export.dismissal(),
+            None => self.conversation.dialog_action(),
+        }
+    }
+
+    /// Shared dialogs take Confirmation ahead of panel fallbacks. The composer
+    /// and Transcript regain their contexts as soon as the dialog closes. Both fullscreen views
+    /// also use Scroll.
     fn focused_contexts(&self) -> Vec<Context> {
         let mut focused = vec![Context::Global];
-        if self.export.is_none() && !self.conversation.modal() && self.composer.searching() {
+        if self.dismissal().is_some() {
+            focused.push(Context::Confirmation);
+        } else if self.export.is_none() && !self.conversation.modal() && self.composer.searching() {
             focused.push(Context::HistorySearch);
         } else if self.export.is_none() && !self.conversation.modal() {
             focused.push(Context::Chat);
@@ -656,37 +716,82 @@ impl Shell<'_> {
         {
             focused.push(Context::Transcript);
         }
+        if !self.composer.classic
+            && (focused.contains(&Context::Chat) || focused.contains(&Context::Transcript))
+        {
+            focused.push(Context::Scroll);
+        }
         focused
     }
 
     /// Reads `input` through the key action table (keybindings.rs) before any handler: runs the
     /// effect of the action the focused contexts bind the key to, and returns the input the
-    /// handlers get, if any. A key whose action has no effect here goes on to its own handler, as
-    /// in the reference (chunk-b91r404j.js); a key that starts, ends or completes a chord goes no
-    /// further (fixtures/terminal/key-chords-120x40.json). A paste ends a waiting chord.
-    fn bind(&mut self, input: Input, read: Instant, now: Instant) -> Option<Input> {
+    /// handlers get, or else the shell's effects. A key whose action has no effect here goes on to
+    /// its own handler, as in the reference (chunk-b91r404j.js); a key that starts, ends or
+    /// completes a chord goes no further (fixtures/terminal/key-chords-120x40.json). A paste ends
+    /// a waiting chord.
+    fn bind(
+        &mut self,
+        input: Input,
+        read: Instant,
+        now: Instant,
+        width: usize,
+        height: usize,
+    ) -> Result<Input, Vec<Effect>> {
         let Input::Key(key) = input else {
             self.composer.cancel_chord();
-            return Some(input);
+            return Ok(input);
         };
         let Some(decoded) = key.decoded() else {
-            return Some(input);
+            return Ok(input);
         };
         // A key with no key of its own reaches no handler.
-        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key.unbound()));
+        let pass = |key: Key| match key {
+            Key::Other(_) => Err(Vec::new()),
+            key => Ok(Input::Key(key.unbound())),
+        };
         let focused = self.focused_contexts();
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
         }
-        match self.composer.bind(&focused, decoded, read) {
-            Resolved::Started | Resolved::Cancelled => None,
+        let resolved = self.composer.bind(&focused, decoded, read);
+        if let Some(dialog) = self.dismissal() {
+            let action = match resolved {
+                Resolved::Action { action, .. } => Action::from_binding(action),
+                Resolved::Unbound if key == Key::Esc => return Err(Vec::new()),
+                _ => None,
+            };
+            match action {
+                Some(Action::Exit) if dialog != Dismiss::Switch => {}
+                Some(action) => {
+                    return self
+                        .cancellation
+                        .resolve(dialog, action, read)
+                        .map(Input::Key)
+                        .ok_or_else(Vec::new);
+                }
+                None => {}
+            }
+        }
+        match resolved {
+            Resolved::Started | Resolved::Cancelled => Err(Vec::new()),
             Resolved::Unbound => pass(key),
+            // Page keys and wheel events also serve panels and keep their existing route.
+            Resolved::Action { action, .. }
+                if focused.contains(&Context::Scroll)
+                    && action.starts_with("scroll:")
+                    && !Input::Key(key).paging() =>
+            {
+                self.scroll_transcript(action, width, height);
+                Err(Vec::new())
+            }
             Resolved::Action { action, chord } => {
                 match self.run_action(action, key, chord, read, now) {
-                    Ran::Done => None,
+                    Ran::Done => Err(Vec::new()),
+                    Ran::Effect(effect) => Err(vec![effect]),
                     Ran::Key(bound) => pass(bound),
-                    Ran::Input(input) => Some(input),
-                    Ran::Nothing if chord => None,
+                    Ran::Input(input) => Ok(input),
+                    Ran::Nothing if chord => Err(Vec::new()),
                     Ran::Nothing => pass(key),
                 }
             }
@@ -781,6 +886,10 @@ impl Shell<'_> {
                 return Ran::Done;
             }
             "chat:imagePaste" => return self.paste_image(now),
+            // One handler for both keys in the reference: it forces a redraw of the whole screen
+            // and leaves the draft as it is (chunk-7efwbsvy.js,
+            // fixtures/terminal/composer-clear-keys-120x40.json).
+            "chat:clearInput" | "chat:clearScreen" => return Ran::Effect(Effect::ForceRedraw),
             // The picker /model opens (fixtures/terminal/composer-model-key-120x40.json).
             "chat:modelPicker" => {
                 if self.queue.is_empty()
@@ -1295,6 +1404,40 @@ impl Shell<'_> {
         format!("Reloaded skills: {count} {noun} available ({changes}).")
     }
 
+    fn scroll_transcript(&mut self, action: &str, width: usize, height: usize) {
+        let (_, frame) = self.frame(None, width, height);
+        let Some((rows, limit)) = frame.scroll_bounds(width, height) else {
+            return;
+        };
+        let offset = limit - frame.scroll_start(limit);
+        // A full page keeps one row of overlap (transcript-keys-120x40.json).
+        let full = rows.saturating_sub(1);
+        let offset = match action {
+            "scroll:top" => limit,
+            "scroll:bottom" => 0,
+            "scroll:lineUp" => offset.saturating_add(1).min(limit),
+            "scroll:lineDown" => offset.saturating_sub(1),
+            "scroll:halfPageUp" => offset.saturating_add(rows / 2).min(limit),
+            "scroll:halfPageDown" => offset.saturating_sub(rows / 2),
+            "scroll:fullPageUp" => offset.saturating_add(full).min(limit),
+            "scroll:fullPageDown" => offset.saturating_sub(full),
+            _ => offset,
+        };
+        self.set_scroll(offset, limit);
+    }
+
+    fn set_scroll(&mut self, offset: usize, limit: usize) {
+        let entries = self
+            .anchor
+            .filter(|_| self.scroll > 0)
+            .map_or(self.transcript.len(), |anchor| anchor.entries);
+        self.scroll = offset;
+        self.anchor = (offset > 0 && !self.conversation.detailed()).then_some(view::ScrollAnchor {
+            first: limit - offset,
+            entries,
+        });
+    }
+
     /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
     /// than its top; Ctrl+End goes back to its bottom (fixtures/terminal/reply-rendering-120x40.json,
     /// reply-rendering-80x24.json and three-prompts-120x40.json).
@@ -1318,13 +1461,13 @@ impl Shell<'_> {
             self.list_start = key.scroll(first, height, limit);
             return true;
         };
-        let offset = if panel {
-            &mut self.panel_scroll
+        let start = frame.scroll_start(limit);
+        let offset = limit - key.scroll(start, rows, limit).unwrap_or(limit);
+        if panel {
+            self.panel_scroll = offset;
         } else {
-            &mut self.scroll
-        };
-        let start = limit.saturating_sub(*offset);
-        *offset = limit - key.scroll(start, rows, limit).unwrap_or(limit);
+            self.set_scroll(offset, limit);
+        }
         true
     }
 
@@ -1336,6 +1479,7 @@ impl Shell<'_> {
     }
 
     pub(super) fn poll(&mut self, now: Instant, input_pending: bool) -> bool {
+        let expired = !input_pending && self.cancellation.expire(now);
         let running = self.conversation.turn_running();
         if let Some(done) = self.conversation.poll_stop(
             now,
@@ -1348,7 +1492,8 @@ impl Shell<'_> {
         }
         let took =
             self.conversation
-                .poll(now, &mut self.transcript, &mut self.queue, input_pending);
+                .poll(now, &mut self.transcript, &mut self.queue, input_pending)
+                || expired;
         if let Some(mut draft) = self.conversation.blocked_draft.take() {
             if !self.composer.draft().is_empty() {
                 draft = draft::Draft::join(&[draft, self.composer.draft().clone()]);
@@ -1641,6 +1786,7 @@ impl Shell<'_> {
         }
         let deadline = [
             self.composer.deadline(),
+            self.cancellation.deadline(),
             self.conversation.deadline(Instant::now()),
             self.status.as_ref().and_then(terminal::Status::deadline),
             self.status_line.as_ref().and_then(StatusLine::deadline),
@@ -1785,7 +1931,12 @@ impl Shell<'_> {
                         | Effect::EditPlan
                         | Effect::Clear(_)
                         | Effect::Resume(_)
-                        | Effect::Redraw => {
+                        | Effect::Redraw
+                        | Effect::ForceRedraw => {
+                            let force_redraw = effect == Effect::ForceRedraw;
+                            if force_redraw {
+                                drawing.invalidate()?;
+                            }
                             if effect == Effect::EditDraft {
                                 let text = self.composer.draft().text();
                                 let result = editor::edit_draft(console, &text);
@@ -1819,7 +1970,12 @@ impl Shell<'_> {
                             }
                             drawing.shown = None;
                             if matches!(drawing.screen, Screen::Classic(_)) {
-                                terminal::write("\x1b[2J\x1b[H")?;
+                                // Classic redraw keys repaint from home without erasing the screen.
+                                if force_redraw {
+                                    terminal::write("\x1b[H")?;
+                                } else {
+                                    terminal::write("\x1b[2J\x1b[H")?;
+                                }
                                 drawing = self.open(console, Renderer::Classic, drawing.message)?;
                                 drawing.printed = 0;
                             }
@@ -1856,6 +2012,7 @@ impl Shell<'_> {
                         | Effect::Logout { .. }
                         | Effect::Model { .. }
                         | Effect::Permissions { .. }
+                        | Effect::Focus(_)
                         | Effect::TerminalSetup(_)
                         | Effect::AddDirectory { .. } => {}
                     }
@@ -2116,8 +2273,29 @@ impl Shell<'_> {
             }
             _ => (panel, panel_cursor, panel_inverse),
         };
-        if let (Some(rows), Some(hint)) = (&mut panel, self.composer.interrupt_hint()) {
-            rows.push(hint.to_owned());
+        let mut panel_styles = match &self.export {
+            Some(_) => Vec::new(),
+            None => self.conversation.panel_styles(width),
+        };
+        if let Some(rows) = &mut panel {
+            let hint = if let Some(dialog) = self.dismissal() {
+                self.cancellation.hint(dialog)
+            } else if self.conversation.background_exit_open() {
+                self.composer.interrupt_hint()
+            } else {
+                if let Some(hint) = self.composer.interrupt_hint() {
+                    rows.push(hint.to_owned());
+                }
+                None
+            };
+            if let (Some(hint), Some(index)) = (hint, rows.iter().rposition(|row| !row.is_empty()))
+            {
+                rows[index] = hint.to_owned();
+                panel_styles.retain(|(row, ..)| *row != index);
+                if let Some(palette) = self.conversation.colours().panel_palette() {
+                    panel_styles.push((index, 2, hint.len(), palette.secondary));
+                }
+            }
         }
         let mut group = self.conversation.group(Instant::now(), width);
         let mut placeholder = self.conversation.placeholder();
@@ -2270,10 +2448,7 @@ impl Shell<'_> {
             colours: self.conversation.colours(),
             bar: self.conversation.session_color.clone(),
             plain_code: self.conversation.plain_code(),
-            panel_styles: match &self.export {
-                Some(_) => Vec::new(),
-                None => self.conversation.panel_styles(width),
-            },
+            panel_styles,
         };
         shown.draft.agent = agent.map(|task| {
             conversation::web_permission_text(&task.shell.description, false).into_owned()
@@ -2296,6 +2471,7 @@ impl Shell<'_> {
             info: self.info.clone(),
             startup: shown.startup.clone(),
             announcement: self.conversation.announcement.clone(),
+            hidden_notice: self.conversation.hidden_notice.clone(),
             spinner: shown.spinner.clone(),
             tip: shown.tip.clone(),
             panel: shown.panel.clone(),
@@ -2304,8 +2480,13 @@ impl Shell<'_> {
             panel_inverse: shown.panel_inverse,
             detailed: shown.detailed,
             show_all: shown.show_all,
-            verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose,
+            focus: !self.composer.classic && self.conversation.preferences.focus,
+            verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose
+                && !self.conversation.preferences.focus,
             scroll: shown.scroll,
+            anchor: self
+                .anchor
+                .filter(|_| self.scroll > 0 && shown.panel.is_none() && !shown.detailed),
             group: shown.group.clone(),
             colours: shown.colours,
             bar: shown.bar.clone(),

@@ -1,0 +1,976 @@
+{
+  "case": "focus-view-120x40",
+  "evidenceId": "f02-25",
+  "build": "2.1.337",
+  "pin": "22c67de30d21ccd5",
+  "size": [
+    120,
+    40
+  ],
+  "coverage": [
+    "conhost, scripted completed Turns. Selected transcript and system rows. Windows run prefix replaced by <run>. Null briefTranscript means absent.",
+    "No 80x24 or in-progress recording. No source-only cases used."
+  ],
+  "cases": {
+    "full": {
+      "run": "f02-25/full/run-1",
+      "settings": {
+        "theme": "auto",
+        "tui": "fullscreen"
+      },
+      "initialBriefTranscript": null,
+      "launches": [
+        [
+          {
+            "label": "start",
+            "input": "launch",
+            "rows": {}
+          },
+          {
+            "label": "turn1",
+            "input": "Read sample 1 Enter",
+            "rows": {
+              "10": "❯ Read sample 1",
+              "12": "  Read 1 file",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "toggle",
+            "input": "/focus Enter",
+            "rows": {
+              "10": "❯ Read sample 1",
+              "12": "  Read 1 file",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock}",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled"
+            }
+          },
+          {
+            "label": "turn2",
+            "input": "Read sample 2 Enter",
+            "rows": {
+              "10": "❯ Read sample 1",
+              "12": "  Read 1 file",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock}",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled",
+              "21": "❯ Read sample 2",
+              "23": "  Read 1 file",
+              "25": "● DONE-2",
+              "27": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "detail",
+            "input": "Ctrl+O",
+            "rows": {
+              "10": "❯ Read sample 1",
+              "12": "● Read(<run>\\ws\\sample.txt)",
+              "13": "  ⎿  Read 1 line",
+              "16": "● DONE-1",
+              "18": "✻ {duration and clock}",
+              "20": "❯ /focus",
+              "21": "  ⎿  Focus view enabled",
+              "23": "❯ Read sample 2",
+              "25": "● Read(<run>\\ws\\sample.txt)",
+              "26": "  ⎿  Read 1 line",
+              "29": "● DONE-2",
+              "31": "✻ {duration and clock}",
+              "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+            }
+          },
+          {
+            "label": "back",
+            "input": "Ctrl+O",
+            "rows": {
+              "10": "❯ Read sample 1",
+              "12": "  Read 1 file",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock}",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled",
+              "21": "❯ Read sample 2",
+              "23": "  Read 1 file",
+              "25": "● DONE-2",
+              "27": "✻ {duration and clock}"
+            }
+          }
+        ],
+        [
+          {
+            "label": "start",
+            "input": "launch",
+            "rows": {}
+          },
+          {
+            "label": "turn3",
+            "input": "Read sample 3 Enter",
+            "rows": {
+              "6": "❯ Read sample 3",
+              "8": "  Read 1 file",
+              "10": "● DONE-3",
+              "12": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "again",
+            "input": "/focus Enter",
+            "rows": {
+              "6": "❯ Read sample 3",
+              "8": "  Read 1 file",
+              "10": "● DONE-3",
+              "12": "✻ {duration and clock}",
+              "14": "❯ /focus",
+              "15": "  ⎿  Focus view disabled"
+            }
+          }
+        ]
+      ],
+      "script": "Read <run>\\ws\\sample.txt (hidden result plus LF)",
+      "briefTranscript": null
+    },
+    "configured": {
+      "run": "f02-25/configured/run-2",
+      "settings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "viewMode": "focus"
+      },
+      "initialBriefTranscript": null,
+      "launches": [
+        [
+          {
+            "label": "start",
+            "input": "launch",
+            "rows": {}
+          },
+          {
+            "label": "turn1",
+            "input": "Read sample 1 Enter",
+            "rows": {
+              "10": "❯ Read sample 1",
+              "12": "  Read 1 file",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "toggle",
+            "input": "/focus Enter",
+            "rows": {
+              "10": "❯ Read sample 1",
+              "12": "  Read 1 file",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock}",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view disabled"
+            }
+          }
+        ]
+      ],
+      "script": "Read <run>\\ws\\sample.txt (hidden result plus LF)",
+      "briefTranscript": null
+    },
+    "classic": {
+      "run": "f02-25/classic/run-1",
+      "settings": {
+        "theme": "auto",
+        "tui": "default"
+      },
+      "initialBriefTranscript": null,
+      "launches": [
+        [
+          {
+            "label": "start",
+            "input": "launch",
+            "rows": {}
+          },
+          {
+            "label": "turn1",
+            "input": "Read sample 1 Enter",
+            "rows": {
+              "9": "❯ Read sample 1",
+              "11": "  Read 1 file (ctrl+o to expand)",
+              "13": "● DONE-1",
+              "15": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "toggle",
+            "input": "/focus Enter",
+            "rows": {
+              "9": "❯ Read sample 1",
+              "11": "  Read 1 file (ctrl+o to expand)",
+              "13": "● DONE-1",
+              "15": "✻ {duration and clock}",
+              "17": "❯ /focus",
+              "18": "  ⎿  Focus view needs the fullscreen renderer. Run /tui fullscreen to switch (this restarts and resumes your session),",
+              "19": "     or set CLAUDE_CODE_NO_FLICKER=1 and restart."
+            }
+          }
+        ]
+      ],
+      "script": "Read <run>\\ws\\sample.txt (hidden result plus LF)",
+      "briefTranscript": null
+    },
+    "classic-focus": {
+      "run": "f02-25/classic-focus/run-1",
+      "settings": {
+        "theme": "auto",
+        "tui": "default",
+        "viewMode": "focus"
+      },
+      "initialBriefTranscript": null,
+      "launches": [
+        [
+          {
+            "label": "start",
+            "input": "launch",
+            "rows": {}
+          },
+          {
+            "label": "turn1",
+            "input": "Read sample 1 Enter",
+            "rows": {
+              "9": "❯ Read sample 1",
+              "11": "  Read 1 file (ctrl+o to expand)",
+              "13": "● DONE-1",
+              "15": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "toggle",
+            "input": "/focus Enter",
+            "rows": {
+              "9": "❯ Read sample 1",
+              "11": "  Read 1 file (ctrl+o to expand)",
+              "13": "● DONE-1",
+              "15": "✻ {duration and clock}",
+              "17": "❯ /focus",
+              "18": "  ⎿  Focus view is set by \"viewMode\": \"focus\" in settings.json — remove it there and restart Claude Code to turn it off.",
+              "19": "     Focus view needs the fullscreen renderer. Run /tui fullscreen to switch (this restarts and resumes your session),",
+              "20": "     or set CLAUDE_CODE_NO_FLICKER=1 and restart."
+            }
+          }
+        ]
+      ],
+      "script": "Read <run>\\ws\\sample.txt (hidden result plus LF)",
+      "briefTranscript": null
+    },
+    "classic-saved": {
+      "run": "f02-25/classic-saved/run-1",
+      "settings": {
+        "theme": "auto",
+        "tui": "default"
+      },
+      "initialBriefTranscript": true,
+      "launches": [
+        [
+          {
+            "label": "start",
+            "input": "launch",
+            "rows": {}
+          },
+          {
+            "label": "turn1",
+            "input": "Read sample 1 Enter",
+            "rows": {
+              "9": "❯ Read sample 1",
+              "11": "  Read 1 file (ctrl+o to expand)",
+              "13": "● DONE-1",
+              "15": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "toggle",
+            "input": "/focus Enter",
+            "rows": {
+              "9": "❯ Read sample 1",
+              "11": "  Read 1 file (ctrl+o to expand)",
+              "13": "● DONE-1",
+              "15": "✻ {duration and clock}",
+              "17": "❯ /focus",
+              "18": "  ⎿  Focus view disabled. Focus view needs the fullscreen renderer. Run /tui fullscreen to switch (this restarts and",
+              "19": "     resumes your session), or set CLAUDE_CODE_NO_FLICKER=1 and restart."
+            }
+          }
+        ]
+      ],
+      "script": "Read <run>\\ws\\sample.txt (hidden result plus LF)",
+      "briefTranscript": null
+    },
+    "write": {
+      "run": "f02-25/write/run-1",
+      "settings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "permissions": {
+          "allow": [
+            "Write"
+          ]
+        }
+      },
+      "initialBriefTranscript": null,
+      "launches": [
+        [
+          {
+            "label": "start",
+            "input": "launch",
+            "rows": {}
+          },
+          {
+            "label": "turn1",
+            "input": "Write file 1 Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "● Write(out1.txt)",
+              "13": "  ⎿  Wrote 1 line to out1.txt",
+              "14": "      1 secret row",
+              "16": "● DONE-1",
+              "18": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "toggle",
+            "input": "/focus Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "  Edited 1 file +2",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock} · 1 message hidden (/focus to show)",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled"
+            }
+          },
+          {
+            "label": "turn2",
+            "input": "Write file 2 Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "  Edited 1 file +2",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock} · 1 message hidden (/focus to show)",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled",
+              "21": "❯ Write file 2",
+              "23": "  Edited 1 file +2",
+              "25": "● DONE-2",
+              "27": "✻ {duration and clock} · 1 message hidden (/focus to show)"
+            }
+          },
+          {
+            "label": "detail",
+            "input": "Ctrl+O",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "● Write(<run>\\ws\\out1.txt)",
+              "13": "  ⎿  Wrote 1 line to <run>\\ws\\out1.txt",
+              "14": "      1 secret row",
+              "17": "● DONE-1",
+              "19": "✻ {duration and clock}",
+              "21": "❯ /focus",
+              "22": "  ⎿  Focus view enabled",
+              "24": "❯ Write file 2",
+              "26": "● Write(<run>\\ws\\out2.txt)",
+              "27": "  ⎿  Wrote 1 line to <run>\\ws\\out2.txt",
+              "28": "      1 secret row",
+              "31": "● DONE-2",
+              "33": "✻ {duration and clock}",
+              "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+            }
+          },
+          {
+            "label": "back",
+            "input": "Ctrl+O",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "  Edited 1 file +2",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock} · 1 message hidden (/focus to show)",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled",
+              "21": "❯ Write file 2",
+              "23": "  Edited 1 file +2",
+              "25": "● DONE-2",
+              "27": "✻ {duration and clock} · 1 message hidden (/focus to show)"
+            }
+          }
+        ]
+      ],
+      "script": "Write <run>\\ws\\outN.txt (secret row plus LF)",
+      "briefTranscript": true
+    },
+    "round": {
+      "run": "f02-25/round/run-1",
+      "settings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "permissions": {
+          "allow": [
+            "Write"
+          ]
+        }
+      },
+      "initialBriefTranscript": null,
+      "launches": [
+        [
+          {
+            "label": "start",
+            "input": "launch",
+            "rows": {}
+          },
+          {
+            "label": "turn1",
+            "input": "Write file 1 Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "● Write(out1.txt)",
+              "13": "  ⎿  Wrote 1 line to out1.txt",
+              "14": "      1 secret row",
+              "16": "● DONE-1",
+              "18": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "toggle",
+            "input": "/focus Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "  Edited 1 file +2",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock} · 1 message hidden (/focus to show)",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled"
+            }
+          },
+          {
+            "label": "turn2",
+            "input": "Write file 2 Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "  Edited 1 file +2",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock} · 1 message hidden (/focus to show)",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled",
+              "21": "❯ Write file 2",
+              "23": "  Edited 1 file +2",
+              "25": "● DONE-2",
+              "27": "✻ {duration and clock} · 1 message hidden (/focus to show)"
+            }
+          },
+          {
+            "label": "detail",
+            "input": "Ctrl+O",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "● Write(<run>\\ws\\out1.txt)",
+              "13": "  ⎿  Wrote 1 line to <run>\\ws\\out1.txt",
+              "14": "      1 secret row",
+              "17": "● DONE-1",
+              "19": "✻ {duration and clock}",
+              "21": "❯ /focus",
+              "22": "  ⎿  Focus view enabled",
+              "24": "❯ Write file 2",
+              "26": "● Write(<run>\\ws\\out2.txt)",
+              "27": "  ⎿  Wrote 1 line to <run>\\ws\\out2.txt",
+              "28": "      1 secret row",
+              "31": "● DONE-2",
+              "33": "✻ {duration and clock}",
+              "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+            }
+          },
+          {
+            "label": "back",
+            "input": "Ctrl+O",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "  Edited 1 file +2",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock} · 1 message hidden (/focus to show)",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled",
+              "21": "❯ Write file 2",
+              "23": "  Edited 1 file +2",
+              "25": "● DONE-2",
+              "27": "✻ {duration and clock} · 1 message hidden (/focus to show)"
+            }
+          },
+          {
+            "label": "off",
+            "input": "/focus Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "● Write(out1.txt)",
+              "13": "  ⎿  Wrote 1 line to out1.txt",
+              "14": "      1 secret row",
+              "16": "● DONE-1",
+              "18": "✻ {duration and clock}",
+              "20": "❯ /focus",
+              "21": "  ⎿  Focus view enabled",
+              "23": "❯ Write file 2",
+              "25": "● Write(out2.txt)",
+              "26": "  ⎿  Wrote 1 line to out2.txt",
+              "27": "      1 secret row",
+              "29": "● DONE-2",
+              "31": "✻ {duration and clock}",
+              "33": "❯ /focus",
+              "34": "  ⎿  Focus view disabled"
+            }
+          }
+        ]
+      ],
+      "script": "Write <run>\\ws\\outN.txt (secret row plus LF)",
+      "briefTranscript": null
+    },
+    "setting": {
+      "run": "f02-25/setting/run-2",
+      "settings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "viewMode": "focus",
+        "permissions": {
+          "allow": [
+            "Write"
+          ]
+        }
+      },
+      "initialBriefTranscript": null,
+      "launches": [
+        [
+          {
+            "label": "start",
+            "input": "launch",
+            "rows": {}
+          },
+          {
+            "label": "turn1",
+            "input": "Write file 1 Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "  Edited 1 file +2",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock} · 1 message hidden (/focus to show)"
+            }
+          },
+          {
+            "label": "toggle",
+            "input": "/focus Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "● Write(out1.txt)",
+              "13": "  ⎿  Wrote 1 line to out1.txt",
+              "14": "      1 secret row",
+              "16": "● DONE-1",
+              "18": "✻ {duration and clock}",
+              "20": "❯ /focus",
+              "21": "  ⎿  Focus view disabled"
+            }
+          }
+        ]
+      ],
+      "script": "Write <run>\\ws\\outN.txt (secret row plus LF)",
+      "briefTranscript": null
+    },
+    "saved": {
+      "run": "f02-25/saved/run-1",
+      "settings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "permissions": {
+          "allow": [
+            "Write"
+          ]
+        }
+      },
+      "initialBriefTranscript": true,
+      "launches": [
+        [
+          {
+            "label": "start",
+            "input": "launch",
+            "rows": {}
+          },
+          {
+            "label": "turn1",
+            "input": "Write file 1 Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "  Edited 1 file +2",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock} · 1 message hidden (/focus to show)"
+            }
+          },
+          {
+            "label": "toggle",
+            "input": "/focus Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "● Write(out1.txt)",
+              "13": "  ⎿  Wrote 1 line to out1.txt",
+              "14": "      1 secret row",
+              "16": "● DONE-1",
+              "18": "✻ {duration and clock}",
+              "20": "❯ /focus",
+              "21": "  ⎿  Focus view disabled"
+            }
+          },
+          {
+            "label": "turn2",
+            "input": "Write file 2 Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "● Write(out1.txt)",
+              "13": "  ⎿  Wrote 1 line to out1.txt",
+              "14": "      1 secret row",
+              "16": "● DONE-1",
+              "18": "✻ {duration and clock}",
+              "20": "❯ /focus",
+              "21": "  ⎿  Focus view disabled",
+              "23": "❯ Write file 2",
+              "25": "● Write(out2.txt)",
+              "26": "  ⎿  Wrote 1 line to out2.txt",
+              "27": "      1 secret row",
+              "29": "● DONE-2",
+              "31": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "detail",
+            "input": "Ctrl+O",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "● Write(<run>\\ws\\out1.txt)",
+              "13": "  ⎿  Wrote 1 line to <run>\\ws\\out1.txt",
+              "14": "      1 secret row",
+              "17": "● DONE-1",
+              "19": "✻ {duration and clock}",
+              "21": "❯ /focus",
+              "22": "  ⎿  Focus view disabled",
+              "24": "❯ Write file 2",
+              "26": "● Write(<run>\\ws\\out2.txt)",
+              "27": "  ⎿  Wrote 1 line to <run>\\ws\\out2.txt",
+              "28": "      1 secret row",
+              "31": "● DONE-2",
+              "33": "✻ {duration and clock}",
+              "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+            }
+          },
+          {
+            "label": "back",
+            "input": "Ctrl+O",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "● Write(out1.txt)",
+              "13": "  ⎿  Wrote 1 line to out1.txt",
+              "14": "      1 secret row",
+              "16": "● DONE-1",
+              "18": "✻ {duration and clock}",
+              "20": "❯ /focus",
+              "21": "  ⎿  Focus view disabled",
+              "23": "❯ Write file 2",
+              "25": "● Write(out2.txt)",
+              "26": "  ⎿  Wrote 1 line to out2.txt",
+              "27": "      1 secret row",
+              "29": "● DONE-2",
+              "31": "✻ {duration and clock}"
+            }
+          }
+        ],
+        [
+          {
+            "label": "start",
+            "input": "launch",
+            "rows": {}
+          },
+          {
+            "label": "turn3",
+            "input": "Write file 3 Enter",
+            "rows": {
+              "6": "❯ Write file 3",
+              "8": "● Write(out3.txt)",
+              "9": "  ⎿  Wrote 1 line to out3.txt",
+              "10": "      1 secret row",
+              "12": "● DONE-3",
+              "14": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "again",
+            "input": "/focus Enter",
+            "rows": {
+              "6": "❯ Write file 3",
+              "8": "  Edited 1 file +2",
+              "10": "● DONE-3",
+              "12": "✻ {duration and clock} · 1 message hidden (/focus to show)",
+              "14": "❯ /focus",
+              "15": "  ⎿  Focus view enabled"
+            }
+          }
+        ]
+      ],
+      "script": "Write <run>\\ws\\outN.txt (secret row plus LF)",
+      "briefTranscript": true
+    },
+    "both": {
+      "run": "f02-25/both/run-1",
+      "settings": {
+        "theme": "auto",
+        "tui": "default",
+        "viewMode": "focus",
+        "permissions": {
+          "allow": [
+            "Write"
+          ]
+        }
+      },
+      "initialBriefTranscript": true,
+      "launches": [
+        [
+          {
+            "label": "start",
+            "input": "launch",
+            "rows": {}
+          },
+          {
+            "label": "turn1",
+            "input": "Write file 1 Enter",
+            "rows": {
+              "9": "❯ Write file 1",
+              "11": "● Write(out1.txt)",
+              "12": "  ⎿  Wrote 1 line to out1.txt",
+              "13": "      1 secret row",
+              "15": "● DONE-1",
+              "17": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "toggle",
+            "input": "/focus Enter",
+            "rows": {
+              "9": "❯ Write file 1",
+              "11": "● Write(out1.txt)",
+              "12": "  ⎿  Wrote 1 line to out1.txt",
+              "13": "      1 secret row",
+              "15": "● DONE-1",
+              "17": "✻ {duration and clock}",
+              "19": "❯ /focus",
+              "20": "  ⎿  Focus view is set by \"viewMode\": \"focus\" in settings.json — remove it there and restart Claude Code to turn it off.",
+              "21": "     Focus view needs the fullscreen renderer. Run /tui fullscreen to switch (this restarts and resumes your session),",
+              "22": "     or set CLAUDE_CODE_NO_FLICKER=1 and restart."
+            }
+          }
+        ]
+      ],
+      "script": "Write <run>\\ws\\outN.txt (secret row plus LF)",
+      "briefTranscript": true
+    },
+    "mixed": {
+      "run": "f02-25/mixed/run-1",
+      "settings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "permissions": {
+          "allow": [
+            "Write",
+            "Edit"
+          ]
+        }
+      },
+      "initialBriefTranscript": null,
+      "launches": [
+        [
+          {
+            "label": "start",
+            "input": "launch",
+            "rows": {}
+          },
+          {
+            "label": "turn1",
+            "input": "Write file 1 Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "● Write(out1.txt)",
+              "13": "  ⎿  Wrote 1 line to out1.txt",
+              "14": "      1 first",
+              "16": "● Write(out2.txt)",
+              "17": "  ⎿  Wrote 1 line to out2.txt",
+              "18": "      1 second",
+              "20": "● DONE-1",
+              "22": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "toggle",
+            "input": "/focus Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "  Edited 2 files +2",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock} · 3 messages hidden (/focus to show)",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled"
+            }
+          },
+          {
+            "label": "turn2",
+            "input": "Write file 2 Enter",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "  Edited 2 files +2",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock} · 3 messages hidden (/focus to show)",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled",
+              "21": "❯ Write file 2",
+              "23": "  Edited 1 file +1 -1",
+              "25": "● DONE-2",
+              "27": "✻ {duration and clock} · 1 message hidden (/focus to show)"
+            }
+          },
+          {
+            "label": "detail",
+            "input": "Ctrl+O",
+            "rows": {
+              "6": "❯ Write file 1",
+              "8": "● Write(<run>\\ws\\out1.txt)",
+              "9": "  ⎿  Wrote 1 line to <run>\\ws\\out1.txt",
+              "10": "      1 first",
+              "12": "● Write(<run>\\ws\\out2.txt)",
+              "13": "  ⎿  Wrote 1 line to <run>\\ws\\out2.txt",
+              "14": "      1 second",
+              "17": "● DONE-1",
+              "19": "✻ {duration and clock}",
+              "21": "❯ /focus",
+              "22": "  ⎿  Focus view enabled",
+              "24": "❯ Write file 2",
+              "26": "● Update(<run>\\ws\\out1.txt)",
+              "27": "  ⎿  Added 1 line, removed 1 line",
+              "28": "      1 -first",
+              "30": "      1 +updated",
+              "34": "● DONE-2",
+              "36": "✻ {duration and clock}",
+              "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+            }
+          },
+          {
+            "label": "back",
+            "input": "Ctrl+O",
+            "rows": {
+              "10": "❯ Write file 1",
+              "12": "  Edited 2 files +2",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock} · 3 messages hidden (/focus to show)",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled",
+              "21": "❯ Write file 2",
+              "23": "  Edited 1 file +1 -1",
+              "25": "● DONE-2",
+              "27": "✻ {duration and clock} · 1 message hidden (/focus to show)"
+            }
+          }
+        ]
+      ],
+      "script": "Write out1.txt (first), Write out2.txt (second), next Turn Edit out1.txt (first -> updated)",
+      "briefTranscript": true
+    },
+    "bash": {
+      "run": "f02-25/bash/run-1",
+      "settings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "permissions": {
+          "allow": [
+            "Bash"
+          ]
+        }
+      },
+      "initialBriefTranscript": null,
+      "launches": [
+        [
+          {
+            "label": "start",
+            "input": "launch",
+            "rows": {}
+          },
+          {
+            "label": "turn1",
+            "input": "Print numbers 1 Enter",
+            "rows": {
+              "10": "❯ Print numbers 1",
+              "12": "  Ran 1 shell command",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "toggle",
+            "input": "/focus Enter",
+            "rows": {
+              "10": "❯ Print numbers 1",
+              "12": "  Ran 1 shell command",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock}",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled"
+            }
+          },
+          {
+            "label": "turn2",
+            "input": "Print numbers 2 Enter",
+            "rows": {
+              "10": "❯ Print numbers 1",
+              "12": "  Ran 1 shell command",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock}",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled",
+              "21": "❯ Print numbers 2",
+              "23": "  Ran 1 shell command",
+              "25": "● DONE-2",
+              "27": "✻ {duration and clock}"
+            }
+          },
+          {
+            "label": "detail",
+            "input": "Ctrl+O",
+            "rows": {
+              "10": "● DONE-1",
+              "12": "✻ {duration and clock}",
+              "14": "❯ /focus",
+              "15": "  ⎿  Focus view enabled",
+              "17": "❯ Print numbers 2",
+              "19": "● Bash(seq 1 12)",
+              "20": "  ⎿  1",
+              "34": "● DONE-2",
+              "36": "✻ {duration and clock}",
+              "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+            }
+          },
+          {
+            "label": "back",
+            "input": "Ctrl+O",
+            "rows": {
+              "10": "❯ Print numbers 1",
+              "12": "  Ran 1 shell command",
+              "14": "● DONE-1",
+              "16": "✻ {duration and clock}",
+              "18": "❯ /focus",
+              "19": "  ⎿  Focus view enabled",
+              "21": "❯ Print numbers 2",
+              "23": "  Ran 1 shell command",
+              "25": "● DONE-2",
+              "27": "✻ {duration and clock}"
+            }
+          }
+        ]
+      ],
+      "script": "Bash seq 1 12 (Print numbers)",
+      "briefTranscript": true
+    }
+  }
+}

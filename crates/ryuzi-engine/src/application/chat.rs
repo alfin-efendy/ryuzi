@@ -1629,10 +1629,13 @@ impl Chat {
                 let named = |provider: &Arc<dyn Provider>| {
                     (provider.id().to_owned(), provider.name().to_owned())
                 };
+                // Public access needs no sign-in and cannot identify an account to log out.
                 let mut connected: Vec<(String, String)> = self
                     .providers
                     .iter()
-                    .filter(|provider| self.has_access(provider.id()))
+                    .filter(|provider| {
+                        provider.id() != "opencode-free" && self.has_access(provider.id())
+                    })
                     .map(named)
                     .collect();
                 if connected.is_empty() {

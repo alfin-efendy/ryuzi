@@ -673,13 +673,6 @@ fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
     rows.push(format!("  {} 1. Yes, switch to {}", marker(0), target.id));
     rows.push(format!("  {} 2. No, go back", marker(1)));
     rows.push(String::new());
-    rows.push(
-        match panel.cancel {
-            Some((Key::CtrlC, _)) => "  Press Ctrl-C again to cancel",
-            Some(_) => "  Press Ctrl-D again to cancel",
-            None => "  Enter to confirm · Esc to cancel",
-        }
-        .to_owned(),
-    );
+    rows.push("  Enter to confirm · Esc to cancel".into());
     rows
 }

@@ -47,7 +47,7 @@ use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::input::{accounts, combos, debug, failure, selection};
 use crate::adapters::output::assembly::Disk;
-use crate::adapters::output::catalog::{codex_account, Effort, Levels};
+use crate::adapters::output::catalog::{codex_account, Effort};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
 use crate::adapters::output::settings::{transcript::Preferences, ModelEdit};
@@ -214,6 +214,8 @@ pub struct Conversation {
     origin: Option<(String, String)>,
     /// The company announcement shown under the header for the launch.
     pub(super) announcement: Option<String>,
+    /// The notice under the header that only the detailed transcript shows.
+    pub(super) hidden_notice: Option<String>,
     /// Why the launch's configured Model named no Model, which a prompt is refused with until a
     /// Model is selected (ADR 0036).
     launch_error: Option<String>,
@@ -1096,7 +1098,6 @@ fn antigravity_listing_updates_bare_model_resolution() {
     let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
     conversation.script_catalogs(|_, _| Some(vec!["antigravity::listed".into()]));
     conversation.open_model_picker();
-    conversation.pick_model(super::model_picker::Decision::Reload, &mut vec![]);
     let until = Instant::now() + Duration::from_secs(5);
     while !conversation.poll_catalogs() {
         assert!(Instant::now() < until);
@@ -1195,8 +1196,6 @@ enum SwitchReason {
 struct Switch {
     drawn: PromptFrame,
     reason: SwitchReason,
-    cancel: Option<(Key, Instant)>,
-    last_ctrl_d: Option<Instant>,
     target: ModelRef,
     line: String,
     selector: String,
@@ -1736,6 +1735,7 @@ impl Conversation {
             debug_log: None,
             origin: None,
             announcement: None,
+            hidden_notice: None,
             launch_error: None,
             fallback: None,
             pin,
@@ -2180,6 +2180,15 @@ impl Conversation {
         self
     }
 
+    /// Offers the lessons in a notice that only the detailed transcript shows
+    /// (fixtures/terminal/powerup-120x40.json, b-banner).
+    pub fn with_powerup_banner(mut self, offered: bool) -> Conversation {
+        if offered {
+            self.hidden_notice = Some(super::powerup::BANNER.to_owned());
+        }
+        self
+    }
+
     /// Adds the notice under the header that the Session's Model came from `file`.
     pub fn with_origin(mut self, file: &str) -> Conversation {
         self.origin = self.chat.model_id().map(|id| {
@@ -2285,24 +2294,51 @@ impl Conversation {
         self.panel = Some(Panel::Offer(Default::default()));
     }
 
-    pub(super) fn fullscreen_offer(&mut self) -> Option<&mut super::fullscreen_offer::Offer> {
-        match &mut self.panel {
-            Some(Panel::Offer(offer)) => Some(offer),
+    /// Once published, these prompts keep their own answer keys. An interrupt
+    /// read before publication still belongs to the running Turn.
+    pub(super) fn prompt_owns_interrupt(&self) -> bool {
+        matches!(
+            self.panel,
+            Some(Panel::Permission(_) | Panel::Collect(_) | Panel::Plan(_))
+        ) && !self.undrawn_prompt()
+    }
+
+    pub(super) fn dialog_action(&self) -> Option<super::cancellation::Dismiss> {
+        use super::cancellation::Dismiss::*;
+        match self.panel.as_ref()? {
+            Panel::Offer(_) | Panel::Effort(_) => Some(Cancel),
+            Panel::Switch(_) => Some(Switch),
+            Panel::Theme(picker) if picker.on_list() => Some(Cancel),
+            Panel::Rewind(picker) if !picker.exit_on_interrupt() => Some(Cancel),
+            Panel::Background(_) => Some(Close),
+            Panel::Help(_)
+            | Panel::Plugins(_)
+            | Panel::Skills(_)
+            | Panel::Status { picker: None, .. } => Some(Close),
+            Panel::Memory(browser) if browser.on_list() => Some(Close),
+            Panel::ModelPicker(picker) if picker.on_list() => Some(Close),
+            Panel::Hooks(panel) => Some(if panel.detail { Back } else { Close }),
+            Panel::Mcp(panel) => panel.dismissal(),
+            Panel::Permissions { panel, .. } => panel.dismissal(),
             _ => None,
         }
     }
 
-    pub(super) fn background_exit_open(&self) -> bool {
-        matches!(self.panel, Some(Panel::BackgroundExit(_)))
+    pub(super) fn local_interrupt(&self) -> bool {
+        match &self.panel {
+            Some(Panel::Theme(picker)) => !picker.on_list(),
+            Some(Panel::Permissions { panel, .. }) => panel.editing(),
+            _ => false,
+        }
     }
 
-    pub(super) fn switch_interrupt(&mut self, at: Instant) -> bool {
-        if let Some(Panel::Switch(switch)) = &mut self.panel {
-            switch.last_ctrl_d = None;
-            switch.cancel = Some((Key::CtrlC, at + super::EXIT_WINDOW));
-            return true;
-        }
-        false
+    pub(super) fn exit_on_interrupt(&self) -> bool {
+        self.background_exit_open()
+            || matches!(&self.panel, Some(Panel::Rewind(picker)) if picker.exit_on_interrupt())
+    }
+
+    pub(super) fn background_exit_open(&self) -> bool {
+        matches!(self.panel, Some(Panel::BackgroundExit(_)))
     }
 
     pub(super) fn panel_open(&self) -> bool {
@@ -2547,18 +2583,12 @@ impl Conversation {
             Some(Panel::Powerup(panel)) => panel.deadline(),
             _ => None,
         };
-        if let Some(Panel::Offer(offer)) = &self.panel {
-            if let Some(until) = offer.cancel_until {
-                return Some(until.min(now + POLL));
-            }
-        }
         if let Some(Panel::Plan(dialog)) = &self.panel {
             if let Some(until) = dialog.editor_deadline().filter(|until| *until > now) {
                 return Some(until.min(now + POLL));
             }
         }
-        if matches!(&self.panel, Some(Panel::Switch(s)) if s.cancel.is_some())
-            || self.picker.reloading()
+        if self.picker.reloading()
             || self.mcp_startup.is_some()
             || self.notification_pending() != Some(false)
         {

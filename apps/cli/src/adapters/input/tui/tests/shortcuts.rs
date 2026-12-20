@@ -165,6 +165,158 @@ fn windows_terminal_modified_return_does_not_confirm_trust() {
 }
 
 #[test]
+fn dialog_cancellation_window_uses_read_time() {
+    // A read at 800 ms is late whether or not the expiry ran before it was handled.
+    for (gap, tick, dismissed) in [
+        (799, false, true),
+        (799, true, true),
+        (800, false, false),
+        (800, true, false),
+        (801, false, false),
+    ] {
+        let mut boot = Boot::default();
+        let mut shell = shell(&mut boot, talk(chat(&[])).0);
+        shell.conversation.show_theme();
+        shell.key(Key::Down);
+        let before = shell.screen();
+        let start = Instant::now();
+        let key = Input::Key(Key::CtrlC);
+        assert!(shell.input(key.clone(), start, WIDTH, HEIGHT).is_empty());
+        let armed = shell.screen();
+        assert_eq!(&armed[..39], &before[..39]);
+        assert_eq!(armed[39], "  Press Ctrl-C again to cancel");
+        if tick {
+            shell.tick(start + Duration::from_millis(799));
+            assert_eq!(shell.screen(), armed);
+            shell.tick(start + Duration::from_millis(800));
+            assert_eq!(shell.screen(), before);
+        }
+        let read = start + Duration::from_millis(gap);
+        shell.composer.key_read = Some(read);
+        assert!(shell
+            .input(key, read + Duration::from_secs(1), WIDTH, HEIGHT)
+            .is_empty());
+        assert_eq!(
+            shell.conversation.modal(),
+            !dismissed,
+            "{gap} ms, tick {tick}"
+        );
+        if !dismissed {
+            assert_eq!(shell.screen(), armed);
+        }
+    }
+}
+
+#[test]
+fn dialog_cancellation_is_local_across_esc_reopen_and_a_draft() {
+    for (interrupt, escape) in [("\x03", "\x1b"), ("\x1b[99;5u", "\x1b[27u")] {
+        let mut boot = Boot::default();
+        let mut shell = shell(&mut boot, talk(chat(&[])).0);
+        send(&mut shell, "kept");
+        for _ in 0..2 {
+            shell.conversation.show_theme();
+            send(&mut shell, interrupt);
+            assert_eq!(shell.screen()[39], "  Press Ctrl-C again to cancel");
+            send(&mut shell, escape);
+            assert!(!shell.conversation.modal());
+            assert_eq!(shell.composer.draft().text(), "kept");
+        }
+        send(&mut shell, interrupt);
+        assert!(shell.composer.draft().is_empty());
+        assert_eq!(shell.screen()[39], "  Press Ctrl-C again to exit");
+        shell.conversation.show_theme();
+        send(&mut shell, interrupt);
+        assert_eq!(shell.screen()[39], "  Press Ctrl-C again to cancel");
+        send(&mut shell, escape);
+        assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+    }
+}
+
+#[test]
+fn dialog_cancellation_keeps_custom_inputs_local() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    for (command, path, guide) in [
+        ("/export", vec![Key::Down, Key::Enter], "Enter to save"),
+        (
+            "/permissions",
+            vec![Key::Down, Key::Enter],
+            "Enter to continue",
+        ),
+        (
+            "/theme",
+            [vec![Key::Down; 7], vec![Key::Enter]].concat(),
+            "New custom theme",
+        ),
+    ] {
+        shell.enter(command);
+        for key in path {
+            shell.key(key);
+        }
+        let screen = shell.screen();
+        assert!(screen.iter().any(|row| row.contains(guide)), "{command}");
+        shell.key(Key::CtrlC);
+        assert_eq!(shell.screen(), screen, "{command}");
+        shell.key(Key::Esc);
+        shell.key(Key::Esc);
+    }
+}
+
+#[test]
+fn dialog_cancellation_in_permissions_search_and_destination() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.enter("/permissions");
+    send(&mut shell, "Bash");
+    let query = shell.screen();
+    shell.key(Key::Esc);
+    assert!(shell.conversation.modal());
+    assert_ne!(shell.screen(), query);
+    send(&mut shell, "Bash");
+    shell.key(Key::CtrlC);
+    assert!(shell
+        .screen()
+        .contains(&"  Press Ctrl-C again to close".into()));
+    shell.key(Key::CtrlC);
+    assert!(!shell.conversation.modal());
+    shell.enter("/permissions");
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.enter("Bash(ls:*)");
+    shell.key(Key::CtrlC);
+    assert!(shell
+        .screen()
+        .contains(&"  Press Ctrl-C again to cancel".into()));
+    shell.key(Key::CtrlC);
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("Add a new rule")));
+}
+
+#[test]
+fn dialog_cancellation_follows_confirmation_bindings() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    let mut table = keybindings::table().to_vec();
+    let binding = table
+        .iter_mut()
+        .find(|b| b.context == keybindings::Context::Confirmation && b.action == "confirm:no")
+        .unwrap();
+    binding.keys = "z";
+    shell.composer.bindings = Some(table);
+    shell.conversation.show_theme();
+    shell.key(Key::Esc);
+    assert!(shell.conversation.modal());
+    shell.key(Key::CtrlC);
+    assert_eq!(shell.screen()[39], "  Press Ctrl-C again to cancel");
+    shell.key(Key::Char('z'));
+    assert!(!shell.conversation.modal());
+    shell.key(Key::Char('z'));
+    assert_eq!(shell.composer.draft().text(), "z");
+}
+
+#[test]
 fn running_turn_keeps_the_prompt_with_a_draft() {
     for key in [Key::CtrlC, Key::Esc] {
         let mut boot = Boot::default();
@@ -217,6 +369,8 @@ fn waiting_chord_ends_when_a_question_opens() {
     send(&mut shell, "\x18");
     shell.wait(|s| s.conversation.modal());
     shell.key(Key::CtrlC);
+    assert!(shell.conversation.modal());
+    shell.key(Key::Esc);
     assert!(!shell.conversation.modal());
 }
 
@@ -239,9 +393,13 @@ fn running_turn_dialogs_get_control_c_first() {
         let mut shell = make(&mut boot);
         shell.conversation.drawn();
         assert!(shell.conversation.turn_running());
+        let before = shell.screen();
         send(&mut shell, "\x1b[99;5u");
+        assert_eq!(shell.screen(), before);
+        assert!(shell.conversation.turn_running());
+        assert!(!shell.composer.exit_armed(Instant::now()));
+        shell.key(Key::Esc);
         assert!(!shell.conversation.modal());
-        assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
     }
     let mut boot = Boot::default();
     let (mut shell, _hold) = scripted(&mut boot, vec![Delta::Text("late".into())], None);
@@ -249,8 +407,15 @@ fn running_turn_dialogs_get_control_c_first() {
     shell.enter("/status");
     assert!(shell.conversation.modal());
     send(&mut shell, "\x1b[99;5u");
+    assert!(shell
+        .screen()
+        .contains(&"  Press Ctrl-C again to close".into()));
+    assert!(shell.conversation.turn_running());
+    send(&mut shell, "\x1b[99;5u");
     assert!(!shell.conversation.modal());
     assert!(shell.conversation.turn_running());
+    assert!(shell.key(Key::CtrlC).is_empty());
+    assert!(!shell.conversation.turn_running());
 }
 
 #[test]
