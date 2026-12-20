@@ -125,7 +125,7 @@ impl Composer {
                 },
             ) => {
                 let found = found[*at].clone();
-                Some((self.choose(found), false))
+                Some((self.choose(found, now), false))
             }
             (Key::Tab, List::Mentions { .. }) => Some(self.complete_mention(true)),
             (Key::Enter, List::Mentions { selected, .. }) if selected.is_some() => {
@@ -137,7 +137,7 @@ impl Composer {
 
     /// Enter on a menu entry: runs the command, or, for one Ryuzi does not run yet, leaves its
     /// name in the draft with the menu closed.
-    fn choose(&mut self, found: Found) -> Vec<Effect> {
+    fn choose(&mut self, found: Found, now: Instant) -> Vec<Effect> {
         let command = self.catalog.get(found.index).clone();
         // The /plugin menu offers "plugins" even on an exact match. Keep
         // the submitted spelling for history and the Session echo.
@@ -146,7 +146,7 @@ impl Composer {
             && command_query(&self.draft.text())
                 .is_some_and(|name| self.command_for_draft(name) == Some(&command))
         {
-            return self.enter();
+            return self.enter(now);
         }
         let typed = self.typed(&found);
         let history = vec![Effect::History(format!("/{typed}").as_str().into())];

@@ -385,21 +385,37 @@ fn the_engine_has_no_host_bindings() {
     }
 }
 
-/// A grammar Ryuzi does not carry, such as the reference's own `cedar`, returns the text plain
-/// with an error and starts no engine.
+/// A grammar Ryuzi does not carry, such as `1c`, which ADR 0085 leaves out, returns the text
+/// plain with an error and starts no engine.
 #[test]
 fn a_grammar_ryuzi_does_not_carry_is_an_error_before_any_engine() {
     let mut tokenizer = Tokenizer::new(BOUNDS, grammars::script);
-    let tokens = tokenizer.tokenize(
-        "permit(principal, action, resource);\n",
-        "cedar",
-        &["cedar"],
-    );
+    let tokens = tokenizer.tokenize("Сообщить(1);\n", "1c", &["1c"]);
     assert!(
-        matches!(&tokens, Tokens::Plain { text, reason: Reason::Error(_) } if text == "permit(principal, action, resource);\n"),
+        matches!(&tokens, Tokens::Plain { text, reason: Reason::Error(_) } if text == "Сообщить(1);\n"),
         "{tokens:?}"
     );
     assert_eq!(tokenizer.starts, 0);
+}
+
+/// The core registers Ryuzi's Cedar grammar as each engine starts (chunk-zy0nrb0r.js `xe.core`):
+/// a Cedar call loads nothing after the core, and once a bound ends the engine, the next engine
+/// has Cedar again.
+#[test]
+fn each_engine_starts_with_cedar() {
+    let mut tokenizer = Tokenizer::new(BOUNDS, grammars::script);
+    let first = tokenizer.tokenize("permit", "cedar", &["cedar"]);
+    assert_eq!(leaves(&first), [("permit", vec!["keyword"])]);
+    assert_eq!(tokenizer.loads, ["core"]);
+    let expired = Bounds {
+        time: Duration::ZERO,
+        ..BOUNDS
+    };
+    let (tokens, _) = bounded(&mut tokenizer, expired, "permit", "cedar", &["cedar"]);
+    assert_eq!(tokens, exhausted("permit", Bound::Time));
+    assert_eq!(tokenizer.tokenize("permit", "cedar", &["cedar"]), first);
+    assert_eq!(tokenizer.starts, 2);
+    assert_eq!(tokenizer.loads, ["core", "core"]);
 }
 
 /// A warm call can finish between interrupt checks. Its deadline still applies.

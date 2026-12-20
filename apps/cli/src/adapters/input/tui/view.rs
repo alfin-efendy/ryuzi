@@ -12,6 +12,7 @@ use ratatui::widgets::Widget;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::draft::{self, Draft};
+use super::grouped;
 use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
@@ -769,8 +770,8 @@ pub enum Entry {
     /// a background command's end (fixtures/terminal/composer-shell-background-120x40.json, the
     /// row of the command's end).
     Wrapped(String),
-    /// Consecutive Grep and Glob calls in a Turn.
-    Searches(usize),
+    /// Consecutive calls of a Turn that ran, folded into one row ([`grouped`]).
+    Group(Vec<grouped::Folded>),
     /// Rows drawn as they are, with no blank row between them.
     Rows(Vec<String>),
     /// A successful tool call followed by its result. The outcome determines the bullet colour.
@@ -934,8 +935,7 @@ impl Entry {
                 }
                 rows
             }
-            Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
-            Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
+            Entry::Group(members) => grouped::rows(members, width, verbose, classic),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
                 rows.iter()
                     .flat_map(|row| expand_result_row(row.as_str(), width))
@@ -966,9 +966,19 @@ impl Entry {
                     echo.chain(result_rows(result, width)).collect()
                 }
             }
-            Entry::Answered { row, result } => std::iter::once(row.clone())
-                .chain(result_rows(result, width))
-                .collect(),
+            Entry::Answered { row, result } => {
+                // The images an answer sent follow it, each chip with its own marker
+                // (fixtures/terminal/question-attachments-120x40.json, keep2).
+                let text = result.iter().take_while(|line| !image_chip(line)).count();
+                std::iter::once(row.clone())
+                    .chain(result_rows(&result[..text], width))
+                    .chain(
+                        result[text..]
+                            .chunks(1)
+                            .flat_map(|chip| result_rows(chip, width)),
+                    )
+                    .collect()
+            }
             Entry::Shell { line, result } => line
                 .split('\n')
                 .flat_map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)))
@@ -1017,6 +1027,14 @@ fn expand_result_row(row: &str, width: usize) -> Vec<String> {
         .collect()
 }
 
+/// Whether `line` is an image's chip, `[Image #N]`.
+fn image_chip(line: &str) -> bool {
+    (line
+        .strip_prefix("[Image #")
+        .and_then(|rest| rest.strip_suffix(']')))
+    .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// The rows of a `result` under the row it belongs to, the first after '⎿', a space and a
 /// no-break space, the others five cells in, each wrapping in a column that starts
 /// [`RESULT_INDENT`] cells in and ends at the right edge.
@@ -1052,6 +1070,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
             }
         }
         Entry::Tool { .. }
+        | Entry::Group(_)
         | Entry::Row(_)
         | Entry::Wrapped(_)
         | Entry::Rows(_)
@@ -1078,12 +1097,11 @@ pub fn export(
             Entry::Notice(text) => Entry::Notice(redact(text)),
             Entry::Refusal(text) => Entry::Refusal(redact(text)),
             Entry::Pasted(text) => Entry::Pasted(redact(text)),
-            Entry::Tool { .. } => {
+            Entry::Tool { .. } | Entry::Group(_) => {
                 Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
             }
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
-            Entry::Searches(_) => entry.clone(),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
                 Entry::Rows(rows.iter().map(|row| redact(row)).collect())
             }
@@ -2200,24 +2218,32 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             .iter()
             .enumerate()
             .rev()
-            .filter(|(_, entry)| {
-                matches!(
-                    entry,
+            .flat_map(|(index, entry)| {
+                let count = match entry {
+                    Entry::Group(members) => members.len(),
                     Entry::Submitted { .. }
-                        | Entry::Reply { .. }
-                        | Entry::Tool { .. }
-                        | Entry::Agent { .. }
-                )
+                    | Entry::Reply { .. }
+                    | Entry::Tool { .. }
+                    | Entry::Agent { .. } => 1,
+                    _ => 0,
+                };
+                (0..count).rev().map(move |offset| (index, offset))
             })
             .collect::<Vec<_>>();
         let hidden = messages.len().saturating_sub(30);
-        let start = if hidden > 0 && !frame.show_all {
-            messages[29].0
+        let (start, offset) = if hidden > 0 && !frame.show_all {
+            messages[29]
         } else {
-            0
+            (0, 0)
         };
+        let mut transcript = std::borrow::Cow::Borrowed(&frame.transcript[start..]);
+        if offset > 0 {
+            if let Entry::Group(members) = &mut transcript.to_mut()[0] {
+                members.drain(..offset);
+            }
+        }
         let capped = Frame {
-            transcript: &frame.transcript[start..],
+            transcript: &transcript,
             ..frame.clone()
         };
         // The classic renderer's hidden characters are not measured: no markers there.
@@ -3978,6 +4004,29 @@ pub(super) mod tests {
         );
         assert_eq!(row(17), "  suggestion and the arguments both run long");
         assert_eq!(row(18), "");
+    }
+
+    #[test]
+    fn detailed_classic_cap_counts_calls_in_a_group() {
+        let member = grouped::Folded {
+            kind: grouped::Kind::Read,
+            path: None,
+            failed: false,
+            detail: Some(("● Bash(cat x)".into(), vec!["x".into()])),
+        };
+        let mut transcript = vec![Entry::reply("old".into()), Entry::Group(vec![member; 2])];
+        transcript.extend((0..29).map(|i| Entry::reply(format!("reply-{i}"))));
+        let frame = Frame {
+            detailed: true,
+            verbose: true,
+            transcript: &transcript,
+            ..Default::default()
+        };
+        let rows = classic_frame(120, 100, &frame);
+        assert!(rows
+            .iter()
+            .any(|r| r.contains("ctrl+e to show 2 previous messages")));
+        assert_eq!(rows.iter().filter(|r| r.contains("Bash(cat x)")).count(), 1);
     }
 
     #[test]

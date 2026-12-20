@@ -13,6 +13,7 @@ use std::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
+use super::prompt_cleaning::{self, Removed};
 use crate::domain::action::Image;
 
 /// One drawn row of the draft: the characters `start..end` of its text.
@@ -49,6 +50,38 @@ struct Paste {
     end: usize,
     number: usize,
     text: Arc<str>,
+}
+
+/// Text a deletion took out of the draft, with the pastes whose placeholders it took, at
+/// character indexes in the text, so that Ctrl+Y puts a placeholder back with its paste
+/// (chunk-vd2jpngb.js killRange, chunk-ph6xccwn.js keepPastes;
+/// fixtures/terminal/composer-kill-yank-120x40.json, paste).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Killed {
+    text: Vec<char>,
+    pastes: Vec<Paste>,
+}
+
+impl Killed {
+    pub fn text(&self) -> String {
+        self.text.iter().collect()
+    }
+
+    /// Adds `more` after this text, or before it when `before`.
+    pub fn join(&mut self, more: Killed, before: bool) {
+        let (mut first, second) = match before {
+            true => (more, std::mem::take(self)),
+            false => (std::mem::take(self), more),
+        };
+        let offset = first.text.len();
+        first.text.extend(second.text);
+        first.pastes.extend(second.pastes.into_iter().map(|mut p| {
+            p.start += offset;
+            p.end += offset;
+            p
+        }));
+        *self = first;
+    }
 }
 
 /// Reserve the literal closing tags as well as the ids assigned to earlier blocks.
@@ -400,22 +433,115 @@ impl Draft {
         self.replace(self.cursor, end, "");
     }
 
-    /// Deletes from the cursor to the end of the word after it (meta-d).
-    pub fn delete_word_after(&mut self) {
+    /// Deletes from the cursor to the end of the word after it (meta-d), and returns what it
+    /// deleted.
+    pub fn delete_word_after(&mut self) -> Killed {
         let start = self.cursor;
         self.word_right();
-        self.replace(start, self.cursor, "");
+        self.kill(start, self.cursor)
     }
 
     /// Ctrl and Meta Backspace use the previous alphanumeric word, skipping
     /// trailing separators (chunk-vd2jpngb.js backwardKillWord and wordsOf).
-    pub fn delete_word_before(&mut self) {
+    pub fn delete_word_before(&mut self) -> Killed {
         let end = self.cursor;
         let start = self.placeholder_ending_at(end).unwrap_or_else(|| {
             let before: String = self.text[..end].iter().collect();
             before[..previous_word_start(&before)].chars().count()
         });
+        self.kill(start, end)
+    }
+
+    /// Ctrl+K: deletes the line break under the cursor, or else to the end of the cursor's row
+    /// at `width` cells, a wrapped row's last space included (chunk-vd2jpngb.js deleteToLineEnd
+    /// and pastEndOfLine; fixtures/terminal/composer-kill-yank-120x40.json, ctrl-k and wrap).
+    pub fn kill_to_row_end(&mut self, width: usize) -> Killed {
+        if self.text.get(self.cursor) == Some(&'\n') {
+            return self.kill(self.cursor, self.cursor + 1);
+        }
+        let rows = self.rows(width);
+        let end = rows[self.position(&rows).0].end.max(self.cursor);
+        self.kill(self.cursor, end)
+    }
+
+    /// Ctrl+U: deletes the line break before the cursor, or else back to where Home goes
+    /// (chunk-vd2jpngb.js deleteToLineStart and startOfLine; composer-kill-yank-120x40.json,
+    /// ctrl-u and wrap).
+    pub fn kill_to_row_start(&mut self, width: usize) -> Killed {
+        let end = self.cursor;
+        if self.before_cursor() == Some('\n') {
+            return self.kill(end - 1, end);
+        }
+        self.home(width);
+        let start = self.cursor;
+        self.cursor = end;
+        self.kill(start, end)
+    }
+
+    /// Ctrl+W: deletes back over blanks and then to the start of the run of other characters,
+    /// a grapheme being blank when its first character is (chunk-vd2jpngb.js deleteWORDBefore,
+    /// prevWORD and isOverWhitespace; composer-kill-yank-120x40.json, ctrl-w and combining).
+    pub fn kill_word_before(&mut self) -> Killed {
+        let end = self.cursor;
+        // JavaScript's \s includes U+FEFF and excludes U+0085.
+        let blank = |at: usize| {
+            self.text
+                .get(at)
+                .is_some_and(|&c| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+        };
+        let mut at = end;
+        if at > 0 && blank(self.left_of(at)) {
+            at = self.left_of(at);
+        }
+        while at > 0 && blank(at) {
+            at = self.left_of(at);
+        }
+        if !blank(at) {
+            while at > 0 && !blank(self.left_of(at)) {
+                at = self.left_of(at);
+            }
+        }
+        self.kill(at, end)
+    }
+
+    /// Deletes the characters `start..end`, widened to whole placeholders, leaves the cursor at
+    /// the start and returns what it deleted with the pastes of its placeholders
+    /// (chunk-vd2jpngb.js killRange and snapOutOfPlaceholder).
+    fn kill(&mut self, start: usize, end: usize) -> Killed {
+        let start = self
+            .placeholder_containing(start)
+            .map_or(start, |(from, _)| from);
+        let end = self.placeholder_containing(end).map_or(end, |(_, to)| to);
+        let pastes = self
+            .pastes
+            .iter()
+            .filter(|p| p.start >= start && p.end <= end)
+            .map(|p| Paste {
+                start: p.start - start,
+                end: p.end - start,
+                ..p.clone()
+            })
+            .collect();
+        let killed = Killed {
+            text: self.text[start..end].to_vec(),
+            pastes,
+        };
         self.replace(start, end, "");
+        killed
+    }
+
+    /// Ctrl+Y: inserts `killed` at the cursor, its placeholders standing for their pastes again,
+    /// and moves the cursor after it (chunk-vd2jpngb.js `Wr`).
+    pub fn put_back(&mut self, killed: &Killed) {
+        let at = self.cursor;
+        self.insert(&killed.text());
+        for paste in &killed.pastes {
+            let index = self.pastes.partition_point(|p| p.start < at + paste.start);
+            let mut paste = paste.clone();
+            paste.start += at;
+            paste.end += at;
+            self.pastes.insert(index, paste);
+        }
     }
 
     /// Replaces the characters `start..end` with `text` and moves the cursor after it.
@@ -440,30 +566,40 @@ impl Draft {
         (placeholder_length(&self.text[start..]) == Some(end - start)).then_some(start)
     }
 
-    /// The end of the placeholder the character index `at` is inside of, if any: after its
-    /// start and before its end.
-    fn placeholder_around(&self, at: usize) -> Option<usize> {
+    /// The start and end of the placeholder the character index `at` is inside of, if any.
+    fn placeholder_containing(&self, at: usize) -> Option<(usize, usize)> {
         self.text[..at]
             .iter()
             .enumerate()
             .filter(|(_, c)| **c == '[')
             .find_map(|(start, _)| {
                 let end = start + placeholder_length(&self.text[start..])?;
-                (end > at).then_some(end)
+                (end > at).then_some((start, end))
             })
+    }
+
+    /// The end of the placeholder the character index `at` is inside of, if any: after its
+    /// start and before its end.
+    fn placeholder_around(&self, at: usize) -> Option<usize> {
+        self.placeholder_containing(at).map(|(_, end)| end)
     }
 
     /// To the start of the grapheme before the cursor, or of the placeholder that ends there
     /// (fixtures/terminal/image-paste-120x40.json, explore and keys2).
     pub fn left(&mut self) {
-        if let Some(start) = self.placeholder_ending_at(self.cursor) {
-            self.cursor = start;
-            return;
+        self.cursor = self.left_of(self.cursor);
+    }
+
+    /// Where Left goes from the character index `at`.
+    fn left_of(&self, at: usize) -> usize {
+        if let Some(start) = self.placeholder_ending_at(at) {
+            return start;
         }
-        let before: String = self.text[..self.cursor].iter().collect();
-        if let Some(last) = before.graphemes(true).next_back() {
-            self.cursor -= last.chars().count();
-        }
+        let before: String = self.text[..at].iter().collect();
+        before
+            .graphemes(true)
+            .next_back()
+            .map_or(at, |last| at - last.chars().count())
     }
 
     /// To the end of the grapheme after the cursor, or of the placeholder that starts there.
@@ -586,6 +722,51 @@ impl Draft {
     fn position_at(&self, rows: &[Row], at: usize) -> (usize, usize) {
         let row = rows.iter().rposition(|row| row.start <= at).unwrap_or(0);
         (row, span_cells(&self.text, rows[row].start, at))
+    }
+
+    /// The draft without the invisible characters of its text and of its pastes' texts, the
+    /// cursor at its end, and what was removed (chunk-19h2agpx.js `Xpt`). A paste whose line
+    /// breaks change gets the placeholder of its new count. With nothing removed the draft is
+    /// returned as it is.
+    pub fn without_invisible(&self) -> (Draft, Removed) {
+        let cleaned = prompt_cleaning::clean(&self.text);
+        let mut removed = cleaned.removed;
+        let moved = |at: usize| at - cleaned.dropped.partition_point(|dropped| *dropped < at);
+        let mut draft = Draft {
+            text: cleaned.text,
+            cursor: 0,
+            pastes: Vec::new(),
+            images: self.images.clone(),
+        };
+        // Each placeholder is put back at its moved place, shifted by the placeholders before
+        // it that changed length.
+        let mut shift = 0isize;
+        for paste in &self.pastes {
+            let text: Vec<char> = paste.text.chars().collect();
+            let pasted = prompt_cleaning::clean(&text);
+            removed.add(&pasted.removed);
+            let start = moved(paste.start).saturating_add_signed(shift);
+            let mut end = moved(paste.end).saturating_add_signed(shift);
+            let breaks = |text: &[char]| text.iter().filter(|c| **c == '\n').count();
+            let now = breaks(&pasted.text);
+            if now != breaks(&text) {
+                let marker: Vec<char> = placeholder(paste.number, now).chars().collect();
+                shift += marker.len() as isize - (end - start) as isize;
+                draft.text.splice(start..end, marker.iter().copied());
+                end = start + marker.len();
+            }
+            draft.pastes.push(Paste {
+                start,
+                end,
+                number: paste.number,
+                text: pasted.text.iter().collect::<String>().into(),
+            });
+        }
+        if removed.total == 0 {
+            return (self.clone(), removed);
+        }
+        draft.cursor = draft.text.len();
+        (draft, removed)
     }
 
     /// Moves the cursor to the character index `at`, at most the text's end.
@@ -866,6 +1047,25 @@ mod tests {
     }
 
     #[test]
+    fn a_deletion_that_ends_inside_a_placeholder_takes_it_whole_with_its_paste() {
+        // chunk-vd2jpngb.js killRange: a wrapped row ends inside the placeholder, and Ctrl+K
+        // takes the whole placeholder; Ctrl+Y puts it back standing for its paste.
+        let mut draft = typed("ab ");
+        draft.insert_paste(1, 0, "PASTED".into());
+        draft.insert(" cd");
+        assert_eq!(shown(&draft, 12), ["ab [Pasted ", "text #1] cd"]);
+        draft.set_cursor(0);
+        let killed = draft.kill_to_row_end(12);
+        assert_eq!(killed.text(), "ab [Pasted text #1]");
+        assert_eq!((draft.text().as_str(), draft.cursor()), (" cd", 0));
+        assert_eq!(draft.pastes().count(), 0);
+        draft.put_back(&killed);
+        assert_eq!(draft.text(), "ab [Pasted text #1] cd");
+        assert_eq!(draft.pastes().collect::<Vec<_>>(), [(1, "PASTED")]);
+        assert_eq!(draft.paste_spans(), [(3, 19)]);
+    }
+
+    #[test]
     fn a_placeholder_goes_whole_by_backspace_after_it_or_delete_before_it() {
         // fixtures/terminal/paste-placeholder-keys-120x40.json.
         let placeholder = "[Pasted text #1 +4 lines]";
@@ -1110,6 +1310,60 @@ mod tests {
         draft.word_right();
         draft.backspace();
         assert_eq!(draft.text(), "ell world");
+    }
+
+    /// Enter cleans the draft and the texts of its pastes: the placeholder of a paste whose line
+    /// breaks change takes the new count, the spans after a removal move with the text and the
+    /// cursor goes to the end (fixtures/terminal/prompt-cleaning-120x40.json, paste-count).
+    #[test]
+    fn cleaning_renumbers_a_paste_whose_lines_change() {
+        let mut draft = typed("Re\u{200b}ad ");
+        draft.insert_paste(
+            1,
+            3,
+            "row one\nrow\u{202e}two\u{2028}half\nrow three\nrow four".into(),
+        );
+        draft.insert(" and \u{200b}");
+        draft.insert_paste(2, 2, "a\u{200b}\nb\nc".into());
+        draft.rewind();
+        let (cleaned, removed) = draft.without_invisible();
+        assert_eq!(
+            cleaned.text(),
+            "Read [Pasted text #1 +4 lines] and [Pasted text #2 +2 lines]"
+        );
+        assert_eq!(cleaned.cursor(), cleaned.chars().len());
+        assert_eq!(
+            removed,
+            Removed {
+                total: 5,
+                bidi: 1,
+                zero_width: 3,
+                other: 1,
+                ..Removed::default()
+            }
+        );
+        assert_eq!(
+            cleaned.pastes().collect::<Vec<_>>(),
+            [
+                (1, "row one\nrowtwo\nhalf\nrow three\nrow four"),
+                (2, "a\nb\nc")
+            ]
+        );
+        assert_eq!(
+            cleaned.paste_spans(),
+            [(5, 30), (35, cleaned.chars().len())]
+        );
+    }
+
+    /// A draft with nothing to remove comes back as it was, the cursor where it was.
+    #[test]
+    fn cleaning_leaves_a_clean_draft_as_it_is() {
+        let mut draft = typed("one \r\n two");
+        draft.insert_paste(1, 3, "a\nb\nc\nd".into());
+        draft.rewind();
+        let (cleaned, removed) = draft.without_invisible();
+        assert_eq!(removed, Removed::default());
+        assert_eq!(cleaned, draft);
     }
 
     #[test]

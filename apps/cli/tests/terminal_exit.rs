@@ -24,9 +24,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
-    assert_drawn_cursor, assert_restored, assert_rows, assert_shell_modes, composer_header, keys,
-    keys_apart, post, quick, row, sleep, substitute, terminate, terminate_when_raw, text,
-    wait_exit, wait_for, Capture, Probe, Step, PRODUCT, VERSION,
+    assert_drawn_cursor, assert_restored, assert_rows, assert_shell_modes, composer_header,
+    exit_after_first_ctrl_c, exit_pair_failure, keys, keys_apart, post, quick, row, sleep,
+    substitute, terminate, terminate_when_raw, text, wait_exit, wait_for, Capture, Probe, Step,
+    EXIT_FIRST, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -435,6 +436,67 @@ fn strikes(probe: &Probe) -> Option<Json> {
     probe.global_state().get("fullscreenBootStrikes").cloned()
 }
 
+/// The exit pair split over two steps, its presses read by the harness's input times: a pair
+/// written within the 800 ms window ends the program at the first wait, and a launch whose pair
+/// did not would fail whatever the pair written again did; a pair written further apart, delayed
+/// here at the test seam, does not end it, is written again, and the launch passes. The window at
+/// the reader is checked by `exit_window_uses_reads` (terminal/mode/tests/pair_reads.rs).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn late_ctrl_c_writes_are_told_from_a_broken_exit() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    for delay in [None, Some(1000)] {
+        let context = format!("Ctrl+C pair delayed by {delay:?} ms");
+        let mut steps = vec![
+            composer(),
+            wait_for("frame", common::shell::DEFAULT_FOOTER),
+            keys("ctrl-c-1", &["Ctrl+C"]),
+        ];
+        steps.extend(delay.map(|ms| sleep("late", ms)));
+        steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
+        let capture = probe.launch(&workspace, SIZE, &steps);
+        assert_eq!(capture.exit_code(), 0, "{context}");
+        let times = capture.exit_pair_times();
+        let gap = times[1] - times[0];
+        let exited = capture.waited(EXIT_FIRST);
+        println!("{context}: presses at {times:?} ms, exited at the first wait: {exited}");
+        assert_eq!(exited, gap <= 800, "{context}: written {gap} ms apart");
+        if delay.is_some() {
+            assert!(gap > 800, "{context}: written {gap} ms apart");
+            assert_eq!(capture.input_times("ctrl-c-twice-again").len(), 2);
+            assert_eq!(exit_pair_failure(exited, &times), None, "{context}");
+        } else {
+            // Had this pair not ended the program, the pair written again would not hide it.
+            assert!(exit_pair_failure(false, &times).is_some(), "{context}");
+        }
+    }
+    // The steps the tests had before: one required wait after the split pair, which fails on a
+    // pair written late as it would on an exit that is broken.
+    let before = [
+        composer(),
+        wait_for("frame", common::shell::DEFAULT_FOOTER),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        sleep("late", 1000),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        probe.launch(&workspace, SIZE, &before)
+    }));
+    let payload = failed.err().expect("a late pair fails the steps of before");
+    let message = payload
+        .downcast_ref::<String>()
+        .cloned()
+        .unwrap_or_default();
+    assert!(message.contains("required wait did not match"), "{message}");
+    // The rule on the harness's times: within the window means at most 800 ms apart.
+    assert!(exit_pair_failure(false, &[100, 900]).is_some());
+    assert_eq!(exit_pair_failure(false, &[100, 901]), None);
+    assert_eq!(exit_pair_failure(true, &[100, 400]), None);
+}
+
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn forced_termination_strikes_and_fallback() {
@@ -448,14 +510,25 @@ fn forced_termination_strikes_and_fallback() {
     let shown = workspace.to_string_lossy().into_owned();
     let host = host_name();
     let one_strike = Json::parse(&format!(r#"{{"count": 1, "version": "{VERSION}"}}"#));
-    let killed = || [composer(), sleep("running", 1500), terminate("kill")];
-    let ctrl_c_twice = || {
+    // The harness ends the job at once; the wait sees the exit before the cleanup can, which
+    // would take a program still running then for one it had to end itself.
+    let killed = || {
         [
             composer(),
-            keys("ctrl-c-1", &["Ctrl+C"]),
-            keys("ctrl-c-2", &["Ctrl+C"]),
-            wait_exit("exit"),
+            sleep("running", 1500),
+            terminate("kill"),
+            wait_exit("killed"),
         ]
+    };
+    // The Ctrl+C pair after the frame's footer; a strike notice is drawn before the frame.
+    let ctrl_c_twice = || {
+        let mut steps = vec![
+            composer(),
+            wait_for("frame", common::shell::DEFAULT_FOOTER),
+            keys("ctrl-c-1", &["Ctrl+C"]),
+        ];
+        steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
+        steps
     };
 
     // A fullscreen launch killed before its boot check is healthy.
@@ -553,14 +626,15 @@ fn forced_termination_strikes_and_fallback() {
     // fullscreen and leaves no boot key.
     let launch = &launches[5];
     let command = launch["keys"][0]["text"].str();
-    let steps = [
+    // The relaunched process's fullscreen frame shows the switch notice of launch 7.
+    let mut steps = vec![
         composer(),
         text("command", command),
-        keys("switch", &["Enter"]),
+        quick(keys("switch-key", &["Enter"])),
+        wait_for("switch", "  ✔ Using flicker-free rendering"),
         keys("ctrl-c-1", &["Ctrl+C"]),
-        keys("ctrl-c-2", &["Ctrl+C"]),
-        wait_exit("exit"),
     ];
+    steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
     let capture = probe.launch_under_cmd(&workspace, SIZE, &steps);
     assert_eq!(capture.screen("switch")["buffer"].str(), "alternate");
     assert_eq!(capture.exit_code(), 0);

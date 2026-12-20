@@ -52,13 +52,21 @@ fn main() -> ExitCode {
 fn answer(setting: &str, command: &str) -> (u8, String) {
     let (kind, value) = setting.split_once('=').unwrap_or((setting, ""));
     if command.contains("Clipboard]::GetImage()") {
-        if kind != "image" {
-            return (NO_IMAGE, "no image".into());
-        }
+        let file = match kind {
+            "image" => value,
+            "images" => {
+                let log = env::var("CLIPBOARD_STAND_IN_LOG").unwrap_or_default();
+                image_in_turn(
+                    value,
+                    saved_before(&fs::read_to_string(log).unwrap_or_default()),
+                )
+            }
+            _ => return (NO_IMAGE, "no image".into()),
+        };
         let Some(target) = save_target(command) else {
             return (1, "no save path".into());
         };
-        return match fs::copy(value, &target) {
+        return match fs::copy(file, &target) {
             Ok(_) => (0, "image saved".into()),
             Err(error) => (1, format!("copy failed: {error}")),
         };
@@ -80,6 +88,20 @@ fn answer(setting: &str, command: &str) -> (u8, String) {
         return (0, "set".into());
     }
     (1, "unknown command".into())
+}
+
+/// The image of `list` (files separated by `;`) for the read after `saved` earlier ones: each
+/// in turn, then the last again.
+fn image_in_turn(list: &str, saved: usize) -> &str {
+    let files: Vec<&str> = list.split(';').collect();
+    files[saved.min(files.len() - 1)]
+}
+
+/// How many images the call log `log` says were saved.
+fn saved_before(log: &str) -> usize {
+    log.lines()
+        .filter(|line| line.contains("\"answer\":\"image saved\""))
+        .count()
 }
 
 /// The path in `$img.Save('<path>', ...)`, a PowerShell single-quoted literal.
@@ -116,4 +138,17 @@ fn quote(text: &str) -> String {
     }
     out.push('"');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_of_images_answers_them_in_turn_and_then_repeats_the_last() {
+        assert_eq!(image_in_turn("a.png;b.png", 0), "a.png");
+        assert_eq!(image_in_turn("a.png;b.png", 1), "b.png");
+        assert_eq!(image_in_turn("a.png;b.png", 5), "b.png");
+        assert_eq!(saved_before("{\"answer\":\"image saved\"}\n{\"answer\":\"no text\"}\n{\"answer\":\"image saved\"}\n"), 2);
+    }
 }
