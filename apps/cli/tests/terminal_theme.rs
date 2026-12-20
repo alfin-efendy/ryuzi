@@ -1096,6 +1096,26 @@ fn edit_cells(screen: &Json, index: usize) -> Vec<String> {
     cells
 }
 
+fn compare_edit_foreground(style: &str, blank: bool, syntax_fg: bool) -> bool {
+    if blank {
+        return style
+            .split(',')
+            .any(|attr| matches!(attr, "inverse" | "underline" | "strike"));
+    }
+    !syntax_fg
+}
+
+#[test]
+fn edit_foregrounds_include_visibly_styled_spaces() {
+    assert!(compare_edit_foreground("fg=7", false, false));
+    assert!(!compare_edit_foreground("fg=7", false, true));
+    assert!(!compare_edit_foreground("dim,fg=7", true, false));
+    for style in ["inverse,fg=7", "underline,fg=7", "strike,fg=7"] {
+        assert!(compare_edit_foreground(style, true, false), "{style}");
+        assert!(compare_edit_foreground(style, true, true), "{style}");
+    }
+}
+
 /// The rows of the Update of `file` on `screen` against the recording's `shot`: from the row
 /// after its result row to its last diff row. Compare backgrounds and attributes even on
 /// spaces. Report raw foreground differences too, including the blank cells that vary with
@@ -1148,9 +1168,8 @@ fn assert_edit_rows(screen: &Json, shot: &Json, file: &str, highlighting: bool, 
         for (column, (actual, expected)) in captured.iter().zip(&wanted).enumerate() {
             let blank = matches!(text.get(column), None | Some(' '));
             let syntax_fg = syntax && column > marker && column < text.len();
-            let keep = |attr: &&str| {
-                !attr.is_empty() && !((syntax_fg || blank) && attr.starts_with("fg="))
-            };
+            let compare_fg = compare_edit_foreground(expected, blank, syntax_fg);
+            let keep = |attr: &&str| !attr.is_empty() && (compare_fg || !attr.starts_with("fg="));
             assert_eq!(
                 actual.split(',').filter(keep).collect::<Vec<_>>(),
                 expected.split(',').filter(keep).collect::<Vec<_>>(),
