@@ -196,13 +196,7 @@ fn parse(raw: &str, platform: Platform) -> Loaded {
         bindings: defaults(platform),
         diagnostics: Vec::new(),
     };
-    let mut actions = Vec::new();
-    for name in loaded.bindings.iter().filter_map(|b| b.action.as_deref()) {
-        if !actions.contains(&name) {
-            actions.push(name);
-        }
-    }
-    let diagnostics = diagnostics::validate(raw, blocks, &actions, platform);
+    let diagnostics = diagnostics::validate(raw, blocks, platform);
     let mut entries = vec![];
     for block in blocks {
         let name = block["context"].as_str();
@@ -213,7 +207,7 @@ fn parse(raw: &str, platform: Platform) -> Loaded {
             continue;
         };
         for (key, value) in block["bindings"].as_object().into_iter().flatten() {
-            entries.extend(entry(context, key, value.as_str(), &actions));
+            entries.extend(entry(context, key, value.as_str()));
         }
     }
     loaded.diagnostics = diagnostics;
@@ -241,19 +235,18 @@ fn valid_command(command: &str) -> bool {
 }
 
 /// The binding an entry adds, if it is valid. Its issues are the validator's.
-fn entry(context: Context, key: &str, action: Option<&str>, actions: &[&str]) -> Option<Binding> {
+fn entry(context: Context, key: &str, action: Option<&str>) -> Option<Binding> {
     if key != " " && key.split('+').any(|part| part.trim().is_empty()) {
         return None;
     }
-    if let Some(name) = action {
-        let valid = match name.strip_prefix("command:") {
-            Some(command) => context == Context::Chat && valid_command(command),
-            None => actions.contains(&name),
-        };
-        if !valid {
-            return None;
-        }
-    }
+    let action = match action {
+        None => None,
+        Some(name) => Some(match name.strip_prefix("command:") {
+            Some(command) if context == Context::Chat && valid_command(command) => name,
+            Some(_) => return None,
+            None => diagnostics::known_action(name)?,
+        }),
+    };
     Some(Binding {
         context,
         keys: normal(key),

@@ -10,6 +10,209 @@ use std::collections::HashSet;
 pub(super) const CONTEXTS:&str="Global, Chat, Autocomplete, Confirmation, HeldMessage, PermissionPrompt, Help, ProactivityMenu, Transcript, HistorySearch, Task, ThemePicker, Settings, Tabs, Attachments, Footer, AbovePrompt, AbovePromptInput, AbovePromptSelect, Pane, PaneField, MessageSelector, DiffDialog, DiffPanel, FeedbackSurvey, SessionTabs, ModelPicker, EffortSlider, Select, Plugin, Scroll, Agents";
 const NAMESPACES:&str="app:, strip:, history:, chat:, autocomplete:, confirm:, heldMessage:, permissionPrompt:, tabs:, transcript:, historySearch:, task:, theme:, help:, proactivityMenu:, attachments:, footer:, abovePrompt:, pane:, diff:, feedbackSurvey:, modelPicker:, effortSlider:, select:, plugin:, permission:, settings:, voice:, scroll:, selection:, agents:";
 
+/// The reference's action names (chunk-z0vtgbmd.js `ZLt`), also those without a default key.
+pub(super) const ACTIONS: [&str; 179] = [
+    "app:interrupt",
+    "app:exit",
+    "app:toggleTodos",
+    "app:toggleTranscript",
+    "app:toggleBrief",
+    "app:toggleReplTab",
+    "app:toggleDiffNoiseFilter",
+    "app:diffFileListUp",
+    "app:diffFileListDown",
+    "app:toggleDiffPreSession",
+    "app:cycleDiffBase",
+    "app:closeSession",
+    "app:toggleTerminal",
+    "app:redraw",
+    "app:openArtifact",
+    "strip:jump1",
+    "strip:jump2",
+    "strip:jump3",
+    "strip:jump4",
+    "strip:jump5",
+    "strip:jump6",
+    "strip:jump7",
+    "strip:jump8",
+    "strip:jump9",
+    "strip:next",
+    "strip:previous",
+    "strip:tabNext",
+    "strip:tabPrevious",
+    "strip:viewAll",
+    "strip:toggle",
+    "strip:new",
+    "history:search",
+    "history:previous",
+    "history:next",
+    "chat:cancel",
+    "chat:killAgents",
+    "chat:cycleMode",
+    "chat:cycleProactivity",
+    "chat:attentionUp",
+    "chat:attentionDown",
+    "chat:modelPicker",
+    "chat:increaseEffort",
+    "chat:decreaseEffort",
+    "chat:fastMode",
+    "chat:defaultToNewerModel",
+    "chat:thinkingToggle",
+    "chat:workflowKeywordToggle",
+    "chat:submit",
+    "chat:queueSubmit",
+    "chat:sendNow",
+    "chat:newline",
+    "chat:undo",
+    "chat:externalEditor",
+    "chat:stash",
+    "chat:imagePaste",
+    "chat:clearInput",
+    "chat:clearScreen",
+    "autocomplete:accept",
+    "autocomplete:dismiss",
+    "autocomplete:previous",
+    "autocomplete:next",
+    "confirm:yes",
+    "confirm:no",
+    "confirm:previous",
+    "confirm:next",
+    "confirm:nextField",
+    "confirm:previousField",
+    "confirm:cycleMode",
+    "heldMessage:alwaysDeliver",
+    "permissionPrompt:reportUnwanted",
+    "confirm:toggle",
+    "tabs:next",
+    "tabs:previous",
+    "transcript:toggleShowAll",
+    "transcript:exit",
+    "historySearch:next",
+    "historySearch:accept",
+    "historySearch:cancel",
+    "historySearch:execute",
+    "historySearch:cycleScope",
+    "task:background",
+    "theme:toggleSyntaxHighlighting",
+    "theme:editCustom",
+    "help:dismiss",
+    "proactivityMenu:previousMode",
+    "proactivityMenu:nextMode",
+    "attachments:next",
+    "attachments:previous",
+    "attachments:remove",
+    "attachments:exit",
+    "footer:up",
+    "footer:down",
+    "footer:next",
+    "footer:previous",
+    "footer:openSelected",
+    "footer:clearSelection",
+    "footer:close",
+    "footer:dismiss",
+    "abovePrompt:toggle",
+    "abovePrompt:focus",
+    "abovePrompt:next",
+    "abovePrompt:previous",
+    "abovePrompt:press",
+    "abovePrompt:leave",
+    "abovePrompt:highlightNext",
+    "abovePrompt:highlightPrevious",
+    "pane:scrollUp",
+    "pane:scrollDown",
+    "pane:pageUp",
+    "pane:pageDown",
+    "pane:top",
+    "pane:bottom",
+    "pane:grow",
+    "pane:shrink",
+    "pane:close",
+    "pane:next",
+    "pane:previous",
+    "diff:dismiss",
+    "diff:previousSource",
+    "diff:nextSource",
+    "diff:back",
+    "diff:previousFile",
+    "diff:nextFile",
+    "feedbackSurvey:bad",
+    "feedbackSurvey:fine",
+    "feedbackSurvey:good",
+    "modelPicker:decreaseEffort",
+    "modelPicker:increaseEffort",
+    "modelPicker:thisSessionOnly",
+    "effortSlider:decreaseEffort",
+    "effortSlider:increaseEffort",
+    "effortSlider:toggleUltracode",
+    "effortSlider:thisSessionOnly",
+    "effortSlider:adaptive",
+    "select:next",
+    "select:previous",
+    "select:pageUp",
+    "select:pageDown",
+    "select:first",
+    "select:last",
+    "select:accept",
+    "select:cancel",
+    "plugin:toggle",
+    "plugin:install",
+    "plugin:favorite",
+    "plugin:cycleMarketplace",
+    "permission:toggleDebug",
+    "settings:search",
+    "settings:retry",
+    "settings:periodDay",
+    "settings:periodWeek",
+    "settings:fixUsage",
+    "settings:sortByTokens",
+    "voice:pushToTalk",
+    "scroll:pageUp",
+    "scroll:pageDown",
+    "scroll:lineUp",
+    "scroll:lineDown",
+    "scroll:top",
+    "scroll:bottom",
+    "scroll:halfPageUp",
+    "scroll:halfPageDown",
+    "scroll:fullPageUp",
+    "scroll:fullPageDown",
+    "selection:copy",
+    "selection:clear",
+    "selection:extendLeft",
+    "selection:extendRight",
+    "selection:extendUp",
+    "selection:extendDown",
+    "selection:extendLineStart",
+    "selection:extendLineEnd",
+    "agents:switchView",
+    "agents:togglePin",
+    "agents:find",
+    "agents:nextGroup",
+    "agents:previousGroup",
+    "agents:rename",
+    "agents:setGroup",
+];
+
+/// Deprecated action names and the names they bind (chunk-z0vtgbmd.js `p` and `S`).
+const DEPRECATED: [(&str, &str); 6] = [
+    ("messageSelector:up", "select:previous"),
+    ("messageSelector:down", "select:next"),
+    ("messageSelector:top", "select:first"),
+    ("messageSelector:bottom", "select:last"),
+    ("messageSelector:select", "select:accept"),
+    ("diff:viewDetails", "select:accept"),
+];
+
+/// The action an entry's name binds, if the name is known.
+pub(super) fn known_action(name: &str) -> Option<&'static str> {
+    ACTIONS.into_iter().find(|a| *a == name).or_else(|| {
+        DEPRECATED
+            .into_iter()
+            .find(|(old, _)| *old == name)
+            .map(|(_, new)| new)
+    })
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Diagnostic {
     pub kind: &'static str,
@@ -103,12 +306,7 @@ impl Issues {
 /// The issues of blocks of the right shape (chunk-xp3vtj82.js O): property names repeated in a
 /// block (j), each block's context, keys and actions (Pn), a key bound again in a context ($n)
 /// and reserved keys (Ln), the last three over every entry, valid or not.
-pub(super) fn validate(
-    raw: &str,
-    blocks: &[Value],
-    actions: &[&str],
-    platform: Platform,
-) -> Vec<Diagnostic> {
+pub(super) fn validate(raw: &str, blocks: &[Value], platform: Platform) -> Vec<Diagnostic> {
     let mut issues = Issues::default();
     for (key, context, issue) in duplicates(raw) {
         issues.push(Some(&key), Some(&context), issue);
@@ -136,7 +334,7 @@ pub(super) fn validate(
         }
         let context = known(name).then_some(name);
         for (key, action) in block["bindings"].as_object().into_iter().flatten() {
-            check(&mut issues, context, key, action.as_str(), actions);
+            check(&mut issues, context, key, action.as_str());
         }
     }
     let mut bound: Vec<(&str, &str, &str)> = Vec::new();
@@ -185,13 +383,7 @@ pub(super) fn validate(
 }
 
 /// Pn's checks of one entry. `context` is the block's when it names a context.
-fn check(
-    issues: &mut Issues,
-    context: Option<&str>,
-    key: &str,
-    action: Option<&str>,
-    actions: &[&str],
-) {
+fn check(issues: &mut Issues, context: Option<&str>, key: &str, action: Option<&str>) {
     if key != " " && key.split('+').any(|part| part.trim().is_empty()) {
         issues.push(
             Some(key),
@@ -227,7 +419,7 @@ fn check(
                 .suggest(r#"Move this binding to a block with "context": "Chat""#),
             );
         }
-    } else if !actions.contains(&action) {
+    } else if known_action(action).is_none() {
         let place = context.map(|c| format!(" in {c}")).unwrap_or_default();
         issues.push(
             Some(key),
@@ -238,9 +430,26 @@ fn check(
                     r#"Unknown action "{action}" for "{key}"{place} — this binding is ignored"#
                 ),
             )
-            .suggest(suggestion(action, actions)),
+            .suggest(suggestion(action)),
+        );
+    } else if action == "voice:pushToTalk" && plain_letter(key) {
+        issues.push(
+            Some(key),
+            context,
+            Diagnostic::warning(
+                "invalid_action",
+                format!(
+                    r#"Binding "{key}" to voice:pushToTalk prints into the input during warmup; "#
+                ) + "use space or a modifier combo like meta+k",
+            ),
         );
     }
+}
+
+/// The first key of `keys` is a letter with no modifier.
+fn plain_letter(keys: &str) -> bool {
+    let first = keys.split_whitespace().next().unwrap_or_default();
+    first.len() == 1 && first.chars().all(|c| c.is_ascii_alphabetic())
 }
 
 /// Two key patterns name the same keys (chunk-z0vtgbmd.js C8t).
@@ -260,13 +469,15 @@ fn duplicates(raw: &str) -> Vec<(String, String, Diagnostic)> {
     static KEY: OnceLock<Regex> = OnceLock::new();
     let block = BLOCK.get_or_init(|| Regex::new(r#""bindings"\s*:\s*\{([^{}]*)\}"#).unwrap());
     let key = KEY.get_or_init(|| Regex::new(r#""((?:[^"\\]|\\.)*)"\s*:"#).unwrap());
+    // The block's context is the one written before its bindings, with no brace between.
+    static CONTEXT: OnceLock<Regex> = OnceLock::new();
+    let named = CONTEXT.get_or_init(|| Regex::new(r#""context"\s*:\s*"([^"]+)"[^{]*$"#).unwrap());
     let mut issues = vec![];
     for found in block.captures_iter(raw) {
         let before = &raw[..found.get(0).unwrap().start()];
-        let context = before
-            .rsplit_once("\"context\"")
-            .and_then(|(_, s)| s.split('"').nth(1))
-            .unwrap_or("unknown");
+        let context = named
+            .captures(before)
+            .map_or("unknown", |name| name.get(1).unwrap().as_str());
         let mut seen = HashSet::new();
         let mut reported = HashSet::new();
         for entry in key.captures_iter(&found[1]) {
@@ -287,9 +498,9 @@ fn duplicates(raw: &str) -> Vec<(String, String, Diagnostic)> {
     issues
 }
 
-pub(super) fn suggestion(name: &str, actions: &[&str]) -> String {
+pub(super) fn suggestion(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
-    let nearest = actions
+    let nearest = ACTIONS
         .iter()
         .filter(|a| a.len().abs_diff(name.len()) <= 2)
         .map(|a| {
@@ -303,7 +514,7 @@ pub(super) fn suggestion(name: &str, actions: &[&str]) -> String {
         return format!(r#"Did you mean "{action}"?"#);
     }
     let space = format!("{}:", name.split(':').next().unwrap());
-    let valid: Vec<_> = actions
+    let valid: Vec<_> = ACTIONS
         .iter()
         .copied()
         .filter(|a| a.starts_with(&space))

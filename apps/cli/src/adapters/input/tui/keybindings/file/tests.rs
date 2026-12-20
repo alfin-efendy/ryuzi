@@ -346,22 +346,12 @@ fn every_reserved_key_is_diagnosed_even_if_the_terminal_cannot_send_it() {
 fn combined_faults_follow_the_reference_validator() {
     let hardcoded =
         r#""ctrl+c" may not work: Cannot be rebound - used for interrupt/exit (hardcoded)"#;
-    let actions: Vec<&str> = {
-        let mut names = Vec::new();
-        for binding in table() {
-            let name = binding.action.as_deref().unwrap();
-            if !names.contains(&name) {
-                names.push(name);
-            }
-        }
-        names
-    };
     let unknown = |action: &str, key: &str, context: &str| {
         Diagnostic::error(
             "invalid_action",
             format!(r#"Unknown action "{action}" for "{key}"{context} — this binding is ignored"#),
         )
-        .suggest(diagnostics::suggestion(action, &actions))
+        .suggest(diagnostics::suggestion(action))
     };
     let cases = [
         (
@@ -428,5 +418,67 @@ fn combined_faults_follow_the_reference_validator() {
     assert_eq!(
         action(&loaded, Context::Chat, 'e'),
         Some("chat:externalEditor")
+    );
+}
+
+// chunk-xp3vtj82.js Pn and L: an action of the reference's list (chunk-z0vtgbmd.js ZLt) is
+// known even without a default key, and a deprecated name (p) binds the name it maps to (S).
+#[test]
+fn every_action_of_the_reference_list_is_known() {
+    let loaded = parse(
+        r#"{"bindings":[{"context":"Global","bindings":{
+        "ctrl+q":"app:redraw","ctrl+r":"selection:clear","ctrl+y":"messageSelector:up"}}]}"#,
+        Platform::Windows,
+    );
+    assert_eq!(loaded.diagnostics, []);
+    assert_eq!(action(&loaded, Context::Global, 'q'), Some("app:redraw"));
+    assert_eq!(
+        action(&loaded, Context::Global, 'r'),
+        Some("selection:clear")
+    );
+    assert_eq!(
+        action(&loaded, Context::Global, 'y'),
+        Some("select:previous")
+    );
+    // Sn looks for the nearest name over the whole list.
+    let loaded = parse(
+        r#"{"bindings":[{"context":"Global","bindings":{"ctrl+q":"app:redrw","x":"voice:pushToTalk"}}]}"#,
+        Platform::Windows,
+    );
+    assert_eq!(
+        loaded.diagnostics,
+        [
+            Diagnostic::error(
+                "invalid_action",
+                r#"Unknown action "app:redrw" for "ctrl+q" in Global — this binding is ignored"#
+            )
+            .suggest(r#"Did you mean "app:redraw"?"#),
+            Diagnostic::warning(
+                "invalid_action",
+                r#"Binding "x" to voice:pushToTalk prints into the input during warmup; use space or a modifier combo like meta+k"#.into()
+            ),
+        ]
+    );
+}
+
+// chunk-xp3vtj82.js j names the block's context only when "context" comes before its
+// "bindings" with no brace between them, and "unknown" otherwise.
+#[test]
+fn a_repeated_key_names_the_context_written_before_it() {
+    let loaded = parse(
+        r#"{"bindings":[{"context":"Chat","bindings":{"ctrl+g":null}},
+        {"bindings":{"ctrl+e":null,"ctrl+e":"chat:externalEditor"},"context":"Global"}]}"#,
+        Platform::Windows,
+    );
+    assert_eq!(
+        loaded.diagnostics,
+        [Diagnostic::warning(
+            "duplicate",
+            r#"Duplicate key "ctrl+e" in unknown bindings"#.into()
+        )
+        .suggest(
+            "This key appears multiple times in the same context. \
+             JSON uses the last value, earlier values are ignored."
+        )]
     );
 }
