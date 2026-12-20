@@ -32,19 +32,19 @@ pub(super) struct Screen {
 }
 
 /// A word character (`es`: letters, numbers, marks and `_`).
-fn word(grapheme: &[char]) -> bool {
+pub(super) fn word(grapheme: &[char]) -> bool {
     static WORD: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"\A[\p{L}\p{N}\p{M}_]+\z").unwrap());
     !grapheme.is_empty() && WORD.is_match(&grapheme.iter().collect::<String>())
 }
 
 /// A grapheme holding white space (`FUt`).
-fn blank(grapheme: &[char]) -> bool {
+pub(super) fn blank(grapheme: &[char]) -> bool {
     grapheme.iter().any(|c| is_whitespace(*c))
 }
 
 /// Neither a word character nor white space (`bTn`).
-fn punctuation(grapheme: &[char]) -> bool {
+pub(super) fn punctuation(grapheme: &[char]) -> bool {
     !grapheme.is_empty() && !blank(grapheme) && !word(grapheme)
 }
 

@@ -620,3 +620,639 @@ fn runs_count_cells_by_grapheme_width() {
         [(9, 15, line), (15, 17, word), (17, 33, line)]
     );
 }
+
+use super::super::runtime::{bounded_starts, Bound, Child};
+
+/// Edit `de`: the file's name or the part before its first dot (`ee`), then its extension, then
+/// its first line after a byte order mark; nothing else names a grammar.
+#[test]
+fn the_grammar_follows_the_name_then_the_extension_then_the_first_line() {
+    let cases: [(&str, Option<&str>, Option<&str>); 33] = [
+        ("Dockerfile", None, Some("dockerfile")),
+        ("src/Dockerfile.dev", None, Some("dockerfile")),
+        ("Makefile", None, Some("makefile")),
+        ("Rakefile", None, Some("ruby")),
+        ("Gemfile", None, Some("ruby")),
+        (r"C:\work\CMakeLists.txt", None, Some("cmake")),
+        // The name comes before the extension, the extension before the first line.
+        ("Makefile.py", None, Some("makefile")),
+        ("main.py", Some("#!/bin/bash"), Some("python")),
+        ("lib.rs", None, Some("rust")),
+        ("dir.d/app.TS", None, Some("typescript")),
+        ("view.html", None, Some("xml")),
+        ("rule.cedar", None, Some("cedar")),
+        // A name the table does not hold as written, and extensions that name no grammar.
+        ("dockerfile", None, None),
+        ("archive.tar.gz", None, None),
+        (".bashrc", None, None),
+        (".rs", Some("#!/bin/bash"), Some("bash")),
+        ("..rs", Some("#!/bin/bash"), Some("rust")),
+        ("notes.", None, None),
+        ("README", None, None),
+        ("README", Some(""), None),
+        // A first line: the shebang's names in order, '/sh' before 'python'.
+        ("run", Some("#!/bin/bash"), Some("bash")),
+        ("run", Some("#!/bin/sh -e"), Some("bash")),
+        ("run", Some("#!/usr/bin/env python3"), Some("python")),
+        ("run", Some("#!/opt/shiny/python"), Some("bash")),
+        ("run", Some("#!/usr/bin/env node"), Some("javascript")),
+        ("run", Some("#!/usr/bin/ruby -w"), Some("ruby")),
+        ("run", Some("#!/usr/bin/perl"), Some("perl")),
+        ("run", Some("\u{feff}#!/bin/bash"), Some("bash")),
+        ("run", Some("#!/usr/bin/fish"), None),
+        ("index", Some("<?php echo 1;"), Some("php")),
+        ("feed", Some("\u{feff}<?xml version=\"1.0\"?>"), Some("xml")),
+        ("feed", Some(" <?xml version=\"1.0\"?>"), None),
+        ("run", Some("# bash"), None),
+    ];
+    for (file, first_line, expected) in cases {
+        assert_eq!(
+            language(file, first_line),
+            expected,
+            "{file} {first_line:?}"
+        );
+    }
+}
+
+/// Every hunk of one Update gets the file's first line. The next Update starts afresh.
+#[test]
+fn a_shebang_in_the_first_hunk_colours_the_later_hunks_of_that_file() {
+    let rows = [
+        "● Update(run)",
+        "  ⎿ \u{a0}Added 2 lines",
+        "      1  #!/usr/bin/env python3",
+        "      2 +pass",
+        "     ...",
+        "      9 +pass",
+        "● Update(other)",
+        "  ⎿ \u{a0}Added 1 line",
+        "      9 +pass",
+    ]
+    .map(String::from);
+    let marks = runs(&rows, &theme("dark"), Level::TrueColour, true, 40);
+    let keyword = (9, 13, on(rgb(0xf92672), rgb(0x022800)));
+    assert_eq!(marks[3][1], keyword);
+    assert_eq!(marks[5][1], keyword);
+    assert_eq!(marks[8][1].2.fg, Some(rgb(0xf8f8f2)));
+}
+
+/// A scope tree of `pieces`: text leaves, each in a node of its scope if it has one.
+fn tree(pieces: &[(&str, Option<&str>)]) -> Node {
+    Node {
+        scope: None,
+        children: pieces
+            .iter()
+            .map(|&(text, scope)| match scope {
+                None => Child::Text(text.to_owned()),
+                Some(scope) => Child::Node(Node {
+                    scope: Some(scope.to_owned()),
+                    children: vec![Child::Text(text.to_owned())],
+                }),
+            })
+            .collect(),
+    }
+}
+
+/// A hunk of context, removed, added and context lines.
+fn traced() -> Hunk {
+    Hunk {
+        old_start: 4,
+        lines: vec![
+            line(Kind::Context, "fn main() {"),
+            line(Kind::Removed, "    let x = 1;"),
+            line(Kind::Added, "    let y = 2;"),
+            line(Kind::Context, "}"),
+        ],
+    }
+}
+
+/// The calls the rows of `hunk` make to the tokenizer, when it answers each with `answer` and
+/// the work of each line is `costs`' next value.
+fn calls(
+    hunk: &Hunk,
+    language: Option<&'static str>,
+    costs: &[usize],
+    mut answer: impl FnMut(usize, &str) -> Tokens,
+) -> (Vec<(String, String)>, Vec<Row>) {
+    let mut called = Vec::new();
+    let mut costed = costs.iter();
+    let rows = syntax_rows(
+        hunk,
+        language,
+        &theme("dark"),
+        Level::TrueColour,
+        false,
+        |_, _| costed.next().copied().unwrap_or(0),
+        |canonical, text| {
+            called.push((canonical.to_owned(), text.to_owned()));
+            answer(called.len() - 1, text)
+        },
+    );
+    (called, rows)
+}
+
+fn plain_tokens(text: &str, reason: Reason) -> Tokens {
+    Tokens::Plain {
+        text: text.to_owned(),
+        reason,
+    }
+}
+
+/// Edit `Q.buildRows`, `ge` and `Ie`: each context and added line goes to the tokenizer alone with
+/// a line end after it, in order, and never a removed line; no grammar makes no call.
+#[test]
+fn each_context_and_added_line_is_highlighted_alone() {
+    let (called, rows) = calls(&traced(), Some("rust"), &[], |_, text| {
+        Tokens::Tree(tree(&[(text, None)]))
+    });
+    let expected: Vec<(String, String)> = ["fn main() {\n", "    let y = 2;\n", "}\n"]
+        .iter()
+        .map(|text| ("rust".to_owned(), (*text).to_owned()))
+        .collect();
+    assert_eq!(called, expected);
+    assert!(rows[1].syntax.is_empty());
+    assert_eq!(rows[0].syntax, [(0..11, Color::Reset)]);
+    assert_eq!(rows[2].syntax, [(0..14, Color::Rgb(248, 248, 242))]);
+    let (called, rows) = calls(&traced(), None, &[], |_, _| unreachable!());
+    assert!(called.is_empty());
+    assert!(rows.iter().all(|row| row.syntax.is_empty()));
+}
+
+/// Edit results use whole lines. A missing final newline makes no backslash note, and a
+/// literal "[line break] " on an added line is code, not a broken-row continuation.
+#[test]
+fn a_long_addition_without_a_final_newline_is_one_call() {
+    let added = format!("[line break] {}", "x".repeat(2001));
+    let hunk = patch::hunks("old", &added).remove(0);
+    let (called, _) = calls(&hunk, Some("rust"), &[], |_, text| {
+        Tokens::Tree(tree(&[(text, None)]))
+    });
+    assert_eq!(called, [("rust".to_owned(), format!("{added}\n"))]);
+}
+
+/// A call that throws, runs out of a bound or loses text leaves its line and every later line of
+/// the hunk plain (`Ie` clears the language); a grammar Ryuzi lacks only its own line.
+#[test]
+fn a_failed_call_leaves_the_rest_of_the_hunk_plain() {
+    for reason in [
+        Reason::Error("Unknown language".into()),
+        Reason::Exhausted(Bound::Time),
+    ] {
+        let (called, rows) = calls(&traced(), Some("rust"), &[], |at, text| match at {
+            0 => plain_tokens(text, reason.clone()),
+            _ => Tokens::Tree(tree(&[(text, Some("keyword"))])),
+        });
+        assert_eq!(called.len(), 1, "{reason:?}");
+        assert!(rows.iter().all(|row| row.syntax.is_empty()), "{reason:?}");
+    }
+    let (called, rows) = calls(&traced(), Some("cedar"), &[], |at, text| match at {
+        0 => plain_tokens(text, Reason::Skipped),
+        _ => Tokens::Tree(tree(&[(text, Some("keyword"))])),
+    });
+    assert_eq!(called.len(), 3);
+    assert!(rows[0].syntax.is_empty());
+    assert_eq!(rows[3].syntax, [(0..1, Color::Rgb(249, 38, 114))]);
+}
+
+/// Edit `ge`: past 16,000,000 units of work over the hunk's lines a line of any work stays
+/// plain without a call, and a later line of none is still highlighted.
+#[test]
+fn work_past_sixteen_million_leaves_costly_lines_plain() {
+    let keyword = |_: usize, text: &str| Tokens::Tree(tree(&[(text, Some("keyword"))]));
+    let (called, rows) = calls(&traced(), Some("rust"), &[16_000_000, 1, 0], keyword);
+    assert_eq!(called.len(), 2);
+    assert_eq!(called[1].1, "}\n");
+    assert!(!rows[0].syntax.is_empty());
+    assert!(rows[2].syntax.is_empty());
+    assert!(!rows[3].syntax.is_empty());
+    let (called, _) = calls(&traced(), Some("rust"), &[15_999_999, 1, 1], keyword);
+    assert_eq!(called.len(), 2);
+}
+
+/// Edit `fe`: a leaf takes the scope of the innermost node around it, a `keyword` among `Ee`
+/// (trimmed) the storage colour, an unscoped leaf the theme's foreground; the line end takes no
+/// cell; leaves that split a grapheme give it to the leaf it starts in (`dAs`).
+#[test]
+fn leaves_take_their_innermost_scope_and_storage_words() {
+    let nested = Node {
+        scope: None,
+        children: vec![
+            Child::Node(Node {
+                scope: Some("function".into()),
+                children: vec![
+                    Child::Node(Node {
+                        scope: Some("keyword".into()),
+                        children: vec![Child::Text("fn ".into())],
+                    }),
+                    Child::Text("go".into()),
+                ],
+            }),
+            Child::Node(Node {
+                scope: Some("keyword".into()),
+                children: vec![Child::Text("return".into())],
+            }),
+            Child::Text("\n".into()),
+        ],
+    };
+    let code = "fn goreturn";
+    let colours = foregrounds(&nested, code, "dark", Mode::TrueColour, Kind::Added);
+    assert_eq!(
+        colours,
+        [
+            (0..3, Color::Rgb(102, 217, 239)),
+            (3..5, Color::Rgb(248, 248, 242)),
+            (5..11, Color::Rgb(249, 38, 114)),
+        ]
+    );
+    // 'e' and a combining acute accent split between a string and an unscoped leaf.
+    let split = tree(&[("\"e", Some("string")), ("\u{301}\"", None), ("\n", None)]);
+    let colours = foregrounds(
+        &split,
+        "\"e\u{301}\"",
+        "dark",
+        Mode::TrueColour,
+        Kind::Added,
+    );
+    assert_eq!(
+        colours,
+        [
+            (0..4, Color::Rgb(230, 219, 116)),
+            (4..5, Color::Rgb(248, 248, 242)),
+        ]
+    );
+}
+
+/// Edit `Le`, `ae`, `Ae` and `Re`: every scope of the inventory's Edit tables in each theme, then
+/// a dotted scope by its first part, and the foreground for no scope or an unknown one.
+#[test]
+fn every_scope_takes_the_colour_of_its_theme() {
+    let (u, c) = (Paint::Rgb, Paint::Index);
+    const SCOPES: [&str; 24] = [
+        "keyword",
+        "_storage",
+        "built_in",
+        "type",
+        "literal",
+        "number",
+        "string",
+        "title",
+        "title.function",
+        "title.class",
+        "title.class.inherited",
+        "params",
+        "comment",
+        "meta",
+        "attr",
+        "attribute",
+        "variable",
+        "variable.language",
+        "property",
+        "operator",
+        "punctuation",
+        "symbol",
+        "regexp",
+        "subst",
+    ];
+    let f = u(248, 248, 242);
+    let monokai = [
+        u(249, 38, 114),
+        u(102, 217, 239),
+        u(166, 226, 46),
+        u(166, 226, 46),
+        u(190, 132, 255),
+        u(190, 132, 255),
+        u(230, 219, 116),
+        u(166, 226, 46),
+        u(166, 226, 46),
+        u(166, 226, 46),
+        u(166, 226, 46),
+        u(253, 151, 31),
+        u(117, 113, 94),
+        u(117, 113, 94),
+        u(166, 226, 46),
+        u(166, 226, 46),
+        f,
+        f,
+        f,
+        u(249, 38, 114),
+        f,
+        u(190, 132, 255),
+        u(230, 219, 116),
+        f,
+    ];
+    let w = u(51, 51, 51);
+    let github = [
+        u(167, 29, 93),
+        u(167, 29, 93),
+        u(0, 134, 179),
+        u(0, 134, 179),
+        u(0, 134, 179),
+        u(0, 134, 179),
+        u(24, 54, 145),
+        u(121, 93, 163),
+        u(121, 93, 163),
+        w,
+        w,
+        u(0, 134, 179),
+        u(150, 152, 150),
+        u(150, 152, 150),
+        u(0, 134, 179),
+        u(0, 134, 179),
+        u(0, 134, 179),
+        u(0, 134, 179),
+        u(0, 134, 179),
+        u(167, 29, 93),
+        w,
+        u(0, 134, 179),
+        u(24, 54, 145),
+        w,
+    ];
+    // `Me` has twelve entries; 'title.class.inherited' takes 'title' by its first part, the
+    // others the foreground.
+    let ansi = |fg: Paint| {
+        [
+            c(13),
+            c(14),
+            c(14),
+            c(14),
+            c(12),
+            c(12),
+            c(10),
+            c(11),
+            c(11),
+            c(11),
+            c(11),
+            fg,
+            c(8),
+            c(8),
+            fg,
+            fg,
+            fg,
+            fg,
+            fg,
+            fg,
+            fg,
+            fg,
+            fg,
+            fg,
+        ]
+    };
+    // `Re`: Monokai Extended with these, for a dark theme's added lines below true colours.
+    let mut re = monokai;
+    for (scope, paint) in [
+        ("keyword", c(218)),
+        ("operator", c(218)),
+        ("literal", c(183)),
+        ("number", c(183)),
+        ("symbol", c(183)),
+        ("params", c(215)),
+        ("comment", c(250)),
+        ("meta", c(250)),
+    ] {
+        re[SCOPES.iter().position(|known| *known == scope).unwrap()] = paint;
+    }
+    let cases: [(&str, Mode, Kind, [Paint; 24], Paint); 12] = [
+        ("dark", Mode::TrueColour, Kind::Added, monokai, f),
+        ("dark", Mode::TrueColour, Kind::Context, monokai, f),
+        ("dark", Mode::Palette256, Kind::Added, re, f),
+        ("dark", Mode::Palette256, Kind::Context, monokai, f),
+        ("dark-daltonized", Mode::Palette256, Kind::Added, re, f),
+        ("dark-daltonized", Mode::TrueColour, Kind::Added, monokai, f),
+        ("light", Mode::TrueColour, Kind::Added, github, w),
+        ("light", Mode::Palette256, Kind::Added, github, w),
+        (
+            "light-daltonized",
+            Mode::TrueColour,
+            Kind::Context,
+            github,
+            w,
+        ),
+        ("dark-ansi", Mode::Ansi, Kind::Added, ansi(c(7)), c(7)),
+        ("light-ansi", Mode::Ansi, Kind::Context, ansi(c(0)), c(0)),
+        ("light-ansi", Mode::Ansi, Kind::Added, ansi(c(0)), c(0)),
+    ];
+    for (name, mode, kind, expected, foreground) in cases {
+        for (scope, paint) in SCOPES.iter().zip(expected) {
+            assert_eq!(
+                scope_paint(Some(scope), name, mode, kind),
+                paint,
+                "{name} {mode:?} {kind:?} {scope}"
+            );
+        }
+        let at = |scope: &str| SCOPES.iter().position(|known| *known == scope).unwrap();
+        let context = format!("{name} {mode:?} {kind:?}");
+        let paint = |scope| scope_paint(scope, name, mode, kind);
+        assert_eq!(
+            paint(Some("title.function.invoke")),
+            expected[at("title")],
+            "{context}"
+        );
+        assert_eq!(
+            paint(Some("meta.string")),
+            expected[at("meta")],
+            "{context}"
+        );
+        assert_eq!(paint(Some("function")), foreground, "{context}");
+        assert_eq!(paint(Some("language:css")), foreground, "{context}");
+        assert_eq!(paint(None), foreground, "{context}");
+    }
+}
+
+/// Edit `ke` and `G`: on a context line the theme's foreground, from a scope or none, is the
+/// terminal's own; on an added line it is written; below true colours a true colour goes to the
+/// palette (`we`) and a palette index stays.
+#[test]
+fn context_lines_show_the_foreground_as_the_terminals_own() {
+    let leaves = tree(&[
+        ("let", Some("keyword")),
+        (" x", Some("variable")),
+        (";\n", None),
+    ]);
+    let context = foregrounds(&leaves, "let x;", "dark", Mode::TrueColour, Kind::Context);
+    assert_eq!(
+        context,
+        [
+            (0..3, Color::Rgb(102, 217, 239)),
+            (3..5, Color::Reset),
+            (5..6, Color::Reset),
+        ]
+    );
+    let light = foregrounds(&leaves, "let x;", "light", Mode::TrueColour, Kind::Context);
+    assert_eq!(light[1], (3..5, Color::Rgb(0, 134, 179)));
+    assert_eq!(light[2], (5..6, Color::Reset));
+    let added = foregrounds(&leaves, "let x;", "dark", Mode::Palette256, Kind::Added);
+    assert_eq!(
+        added,
+        [
+            (0..3, Color::Indexed(81)),
+            (3..5, Color::Indexed(231)),
+            (5..6, Color::Indexed(231)),
+        ]
+    );
+    let ansi = foregrounds(&leaves, "let x;", "dark-ansi", Mode::Ansi, Kind::Context);
+    assert_eq!(ansi[2], (5..6, Color::Indexed(7)));
+    let keyword = tree(&[("return", Some("keyword")), ("\n", None)]);
+    let added = foregrounds(&keyword, "return", "dark", Mode::Palette256, Kind::Added);
+    assert_eq!(added, [(0..6, Color::Indexed(218))]);
+}
+
+/// A step of case (f) under `variant`.
+fn recorded_step(variant: &str, step: &str) -> serde_json::Value {
+    fixture()["codeHighlighting"]["variants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|shot| shot["variant"] == variant)
+        .unwrap()["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|shot| shot["step"] == step)
+        .unwrap()
+        .clone()
+}
+
+/// The cells of the rows of the Update of `step` under `variant` from its 'Update(…)' row on, as
+/// `runs` styles them, each with the number of its recorded row.
+fn recorded_cells(variant: &str, step: &str) -> Vec<(usize, Vec<Style>)> {
+    let shot = recorded_step(variant, step);
+    let file = match step {
+        "edit-rs" => "lib.rs",
+        "edit-ts" => "app.ts",
+        _ => "main.py",
+    };
+    let (_, hunk) = recorded_hunks()
+        .into_iter()
+        .find(|(name, _)| name == file)
+        .unwrap();
+    // The recording's rows end at their last glyph; the transcript's keep the marker's cell.
+    let mut rows = vec![
+        format!("● Update({file})"),
+        "  ⎿ \u{a0}Added 1 line, removed 1 line".to_owned(),
+    ];
+    rows.extend(
+        edit_base(&hunk, &theme("dark"), Level::TrueColour, false, false)
+            .iter()
+            .map(|line| format!("     {}{}{}", line.gutter, line.marker, line.code)),
+    );
+    let header = (0..40)
+        .find(|at| shot["rows"][at.to_string()].as_str() == Some(rows[0].as_str()))
+        .unwrap();
+    let name = match variant {
+        "light" => "light",
+        "dark-ansi" => "dark-ansi",
+        _ => "dark",
+    };
+    runs(
+        &rows,
+        &theme(name),
+        Level::TrueColour,
+        variant != "off",
+        120,
+    )
+    .into_iter()
+    .enumerate()
+    .map(|(offset, runs)| {
+        let mut cells = vec![Style::new(); 120];
+        for (from, to, style) in runs {
+            cells[from..to].fill(style);
+        }
+        (header + offset, cells)
+    })
+    .collect()
+}
+
+/// The recorded foreground of the cell at `row`, `column` of `step` under `variant`.
+fn recorded_foreground(variant: &str, step: &str, row: usize, column: usize) -> Option<Color> {
+    let shot = recorded_step(variant, step);
+    let mut found = None;
+    for run in shot["styles"].as_array().unwrap() {
+        let (at, from, to) = (run[0].as_u64(), run[1].as_u64(), run[2].as_u64());
+        if at == Some(row as u64) && (from.unwrap()..to.unwrap()).contains(&(column as u64)) {
+            found = run[3]
+                .as_str()
+                .unwrap()
+                .split(',')
+                .find_map(|attr| attr.strip_prefix("fg="))
+                .map(|fg| match fg.strip_prefix('#') {
+                    Some(hex) => rgb(u32::from_str_radix(hex, 16).unwrap()),
+                    None => Color::Indexed(fg.parse().unwrap()),
+                });
+        }
+    }
+    found
+}
+
+/// Measurements section 8: each space of case (f)'s Edit code whose recorded foreground is the
+/// cell's before it, the marker's for the indentation after '+', in every highlighted variant,
+/// and the context spaces of `dark-ansi`. Spaces that already matched keep their own: after a
+/// changed word on the line's background, inside a comment, and with highlighting off.
+#[test]
+fn a_space_takes_the_foreground_of_the_cell_before_it() {
+    // Each step's rows, each with the columns of its spaces.
+    type Spaces = (&'static str, &'static [(usize, &'static [usize])]);
+    let spaces: [Spaces; 3] = [
+        ("edit-rs", &[(28, &[9, 10, 11, 12, 16, 27])]),
+        ("edit-ts", &[(25, &[17]), (29, &[14, 28])]),
+        ("edit-py", &[(25, &[19])]),
+    ];
+    let ansi: [Spaces; 1] = [("edit-rs", &[(26, &[11])])];
+    let cases = ["dark", "light", "custom", "dark-ansi"]
+        .iter()
+        .flat_map(|variant| spaces.iter().map(move |space| (*variant, space)))
+        .chain(ansi.iter().map(|space| ("dark-ansi", space)));
+    for (variant, (step, rows)) in cases {
+        let cells = recorded_cells(variant, step);
+        for &(row, columns) in *rows {
+            let (_, styles) = cells.iter().find(|(at, _)| *at == row).unwrap();
+            for &column in columns {
+                let expected = recorded_foreground(variant, step, row, column);
+                assert!(expected.is_some(), "{variant} {step} {row},{column}");
+                assert_eq!(
+                    styles[column].fg, expected,
+                    "{variant} {step} {row},{column}"
+                );
+            }
+        }
+    }
+    let kept: [(&str, &str, usize, usize, Option<Color>); 5] = [
+        ("dark", "edit-rs", 28, 23, Some(rgb(0xf8f8f2))),
+        ("dark", "edit-rs", 28, 45, Some(rgb(0x75715e))),
+        ("light", "edit-ts", 29, 21, Some(rgb(0x333333))),
+        ("off", "edit-rs", 29, 9, None),
+        ("off", "edit-rs", 29, 12, None),
+    ];
+    for (variant, step, row, column, expected) in kept {
+        assert_eq!(
+            recorded_foreground(variant, step, row, column),
+            expected,
+            "the recording: {variant} {step} {row},{column}"
+        );
+        let cells = recorded_cells(variant, step);
+        let (_, styles) = cells.iter().find(|(at, _)| *at == row).unwrap();
+        let fg = styles[column].fg.filter(|fg| *fg != Color::Reset);
+        assert_eq!(fg, expected, "{variant} {step} {row},{column}");
+    }
+}
+
+/// With highlighting off an Edit result starts no engine; with it on the first one does.
+#[test]
+fn without_highlighting_no_line_is_tokenized() {
+    std::thread::spawn(|| {
+        let rows: Vec<String> = [
+            "● Update(lib.rs)",
+            "  ⎿ \u{a0}Added 1 line, removed 1 line",
+            "      1 -let x = 1;",
+            "      1 +let y = 2;",
+        ]
+        .map(String::from)
+        .to_vec();
+        runs(&rows, &theme("dark"), Level::TrueColour, false, 40);
+        assert_eq!(bounded_starts(), 0);
+        let runs = runs(&rows, &theme("dark"), Level::TrueColour, true, 40);
+        assert_eq!(bounded_starts(), 1);
+        assert_eq!(runs[3][1], (9, 13, on(rgb(0x66d9ef), rgb(0x022800))));
+    })
+    .join()
+    .unwrap();
+}

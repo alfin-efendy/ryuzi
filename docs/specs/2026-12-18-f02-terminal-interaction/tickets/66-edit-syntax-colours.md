@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/66
 type: story
 title: "Colour context and additions in Edit results by theme and colour level"
-status: ready-for-agent
+status: done
 blocked_by: [63, 65]
 covers: [R4]
 areas: [highlight/edit]

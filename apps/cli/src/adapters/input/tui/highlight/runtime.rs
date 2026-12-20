@@ -203,6 +203,12 @@ pub(crate) fn starts() -> usize {
     SHELL.with_borrow(|tokenizer| tokenizer.starts)
 }
 
+/// The engines of [`bounded`] calls the shell's thread has started.
+#[cfg(test)]
+pub(crate) fn bounded_starts() -> usize {
+    BOUNDED.with_borrow(|tokenizer| tokenizer.starts)
+}
+
 /// The scripts the shell's thread has loaded, in order: `core` for each engine's core, and each
 /// grammar by its name.
 #[cfg(test)]
