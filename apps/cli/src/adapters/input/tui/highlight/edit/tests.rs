@@ -1153,12 +1153,14 @@ fn recorded_foreground(variant: &str, step: &str, row: usize, column: usize) -> 
 /// changed word on the line's background, inside a comment, and with highlighting off.
 #[test]
 fn a_space_takes_the_foreground_of_the_cell_before_it() {
-    let spaces: [(&str, &[(usize, &[usize])]); 3] = [
+    // Each step's rows, each with the columns of its spaces.
+    type Spaces = (&'static str, &'static [(usize, &'static [usize])]);
+    let spaces: [Spaces; 3] = [
         ("edit-rs", &[(28, &[9, 10, 11, 12, 16, 27])]),
         ("edit-ts", &[(25, &[17]), (29, &[14, 28])]),
         ("edit-py", &[(25, &[19])]),
     ];
-    let ansi: [(&str, &[(usize, &[usize])]); 1] = [("edit-rs", &[(26, &[11])])];
+    let ansi: [Spaces; 1] = [("edit-rs", &[(26, &[11])])];
     let cases = ["dark", "light", "custom", "dark-ansi"]
         .iter()
         .flat_map(|variant| spaces.iter().map(move |space| (*variant, space)))

@@ -398,13 +398,16 @@ const ANSI_SCOPES: [(&str, Paint); 12] = [
     ("meta", Paint::Index(8)),
 ];
 
+/// A table of scope colours.
+type Scopes = &'static [(&'static str, Paint)];
+
 /// The colour of code in `scope` on a line of `kind` in the theme `name` written in `mode` (`ae`
 /// and `Ae`): the theme's colour of the whole scope, else of its part before the first dot, else
 /// the theme's foreground, which unscoped code takes too. A dark theme's added lines take
 /// [`MONOKAI_ADDED`] first below true colours.
 fn scope_paint(scope: Option<&str>, name: &str, mode: Mode, kind: Kind) -> Paint {
     let dark = name.contains("dark");
-    let (scopes, added, foreground): (&[(&str, Paint)], &[(&str, Paint)], Paint) = match mode {
+    let (scopes, added, foreground): (Scopes, Scopes, Paint) = match mode {
         Mode::Ansi => (&ANSI_SCOPES, &[], Paint::Index(if dark { 7 } else { 0 })),
         Mode::Palette256 if dark && kind == Kind::Added => (&MONOKAI, &MONOKAI_ADDED, MONOKAI_TEXT),
         _ if dark => (&MONOKAI, &[], MONOKAI_TEXT),
