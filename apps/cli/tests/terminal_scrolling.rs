@@ -4,10 +4,10 @@
 mod common;
 
 use common::json::Json;
-use common::mock::MockProvider;
+use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, fixture_rows, keys, quick, row, text, wait_for, wait_gone, wide_cells,
-    Capture, Probe, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, fixture_rows, keys, post, quick, row, text, wait_for, wait_gone,
+    wide_cells, Capture, Probe, Step, PRODUCT, VERSION,
 };
 use std::fs;
 
@@ -181,4 +181,194 @@ fn assert_hint(screen: &Json, label: &str, hint: &Json, expected: &[String]) {
         "{label}"
     );
     assert_eq!(cells[hint["blankAfter"].integer() as usize], " ", "{label}");
+}
+
+const TRANSCRIPT: &str = "terminal/transcript-keys-120x40.json";
+
+fn numbered(message: &str, range: &Json) -> String {
+    let lines = (range[0].integer()..=range[1].integer())
+        .map(|n| format!("Line{n:03}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    text_script(message, &lines)
+}
+
+fn recorded_launch(
+    probe: &Probe,
+    workspace: &std::path::Path,
+    scripts: &[String],
+    manual: bool,
+    scenario: impl FnOnce(&mut Vec<Step>, &str),
+) -> Capture {
+    let root = probe.dir("mock");
+    let mut args = vec!["--target-model".to_owned(), "claude-opus-5-5".into()];
+    if manual {
+        args.push("--manual-ticks".into());
+    }
+    for (i, script) in scripts.iter().enumerate() {
+        let path = root.join(format!("{i}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    scenario(&mut steps, &mock.base_url());
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        workspace,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    mock.finish();
+    capture
+}
+
+fn submit(steps: &mut Vec<Step>, label: &str, prompt: &Json) {
+    steps.push(text(&format!("{label}-text"), prompt.str()));
+    steps.push(quick(keys(&format!("{label}-enter"), &["Enter"])));
+}
+
+fn boundaries(capture: &Capture, label: &str, expected: &Json) {
+    let screen = capture.screen(label);
+    for (at, value) in fixture_rows(&expected["rows"], 120, "") {
+        // ADR 0025 omits the auto-mode choice below the question. The transcript
+        // above the panel still has the same visible boundaries.
+        let at = if value == " Do you want to proceed?" {
+            at + 1
+        } else {
+            at
+        };
+        let shown = row(screen, at);
+        match value.as_str() {
+            "{completion}" => assert!(
+                shown.starts_with("✻ ") && shown.contains(" · done "),
+                "{label} row {at}: {shown}"
+            ),
+            "{spinner}" => assert!(shown.contains('…'), "{label} row {at}: {shown}"),
+            _ => assert_eq!(shown, value, "{label} row {at}"),
+        }
+    }
+    let hint = expected["hint"].str();
+    let hints: Vec<_> = (0..40)
+        .map(|i| row(screen, i))
+        .filter(|s| s.contains("(ctrl+End)"))
+        .collect();
+    assert_eq!(hints.len(), usize::from(!hint.is_empty()), "{label}");
+    if !hint.is_empty() {
+        assert!(hints[0].ends_with(hint), "{label}");
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn transcript_keys_in_scroll_and_detailed_view() {
+    let f = &common::fixture(TRANSCRIPT)["keys"];
+    let probe = Probe::new();
+    let ws = probe.dir("home/workspace");
+    probe.seed_profile(&[&ws]);
+    let capture = recorded_launch(
+        &probe,
+        &ws,
+        &[numbered("msg_tall", &f["lines"])],
+        false,
+        |steps, _| {
+            submit(steps, "baseline", &f["prompt"]);
+            steps.push(wait_for("baseline", " · done "));
+            for step in f["steps"].array() {
+                let label = step["label"].str();
+                steps.push(quick(keys(&format!("{label}-key"), &[step["key"].str()])));
+                steps.push(match label {
+                    "a02" => wait_for(label, "Showing detailed transcript"),
+                    "a06" => wait_for(label, "Line120"),
+                    "a07" => wait_gone(label, "Line084"),
+                    "a25" => wait_gone(label, "Showing detailed transcript"),
+                    _ if step["rows"]["0"].str().is_empty() => wait_for(label, PRODUCT),
+                    _ if step["rows"]["0"].str() == "  Line086" => wait_for(label, " · done "),
+                    "a11" => wait_for(label, "Line086"),
+                    _ => wait_for(label, step["rows"]["0"].str().trim()),
+                });
+            }
+        },
+    );
+    boundaries(&capture, "baseline", &f["baseline"]);
+    for step in f["steps"].array() {
+        boundaries(&capture, step["label"].str(), step);
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn transcript_keys_single_row_above_permission() {
+    let f = &common::fixture(TRANSCRIPT)["single"];
+    let probe = Probe::new();
+    let ws = probe.dir_of_length(f["workspaceLength"].integer() as usize);
+    probe.seed_profile(&[&ws]);
+    let scripts = [
+        text_script("msg_single", f["reply"].str()),
+        numbered("msg_first", &f["lines"]),
+        tool_use_script(
+            "msg_toolu_ask",
+            "toolu_ask",
+            f["tool"].str(),
+            &f["input"].to_text(),
+        ),
+    ];
+    let capture = recorded_launch(&probe, &ws, &scripts, false, |steps, _| {
+        submit(steps, "one", &f["prompts"][0]);
+        steps.push(wait_for("first", " · done "));
+        submit(steps, "two", &f["prompts"][1]);
+        steps.push(wait_for("before", "Line010"));
+        submit(steps, "three", &f["prompts"][2]);
+        steps.push(wait_for("prompt", "Do you want to proceed?"));
+        steps.push(keys("reject", &[f["dismiss"].str()]));
+        steps.push(wait_gone("closed", "Do you want to proceed?"));
+    });
+    boundaries(&capture, "before", &f["before"]);
+    boundaries(&capture, "prompt", &f["prompt"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn transcript_keys_stream_at_bottom_and_while_scrolled() {
+    let f = &common::fixture(TRANSCRIPT)["stream"];
+    let scripts = [
+        numbered("msg_seed", &f["lines"][0]),
+        numbered("msg_bottom", &f["lines"][1]),
+        numbered("msg_away", &f["lines"][2]),
+    ];
+    for case in f["cases"].array() {
+        let probe = Probe::new();
+        let ws = probe.dir("home/workspace");
+        probe.seed_profile(&[&ws]);
+        probe.write_settings(&case["settings"].to_text());
+        let capture = recorded_launch(&probe, &ws, &scripts, true, |steps, url| {
+            // Each text script has six events. Release a whole held reply per stock tick.
+            let tick = |label| quick(post(label, &format!("{url}/__mock/tick?n=6")));
+            submit(steps, "seed", &f["prompts"][0]);
+            steps.push(tick("release-seed"));
+            steps.push(wait_for("seed", " · done "));
+            submit(steps, "bottom", &f["prompts"][1]);
+            steps.push(wait_for("bottom", "esc to interrupt"));
+            steps.push(tick("release-bottom"));
+            steps.push(wait_for("tick1", "Line072"));
+            submit(steps, "away", &f["prompts"][2]);
+            steps.push(wait_for("away", "esc to interrupt"));
+            steps.push(quick(keys("page", &["PageUp"])));
+            steps.push(wait_for("up", "Jump to bottom"));
+            steps.push(tick("release-away"));
+            steps.push(wait_gone("tick2", "esc to interrupt"));
+            steps.push(quick(keys("jump", &["Ctrl+End"])));
+            steps.push(wait_for("end", "Line084"));
+        });
+        for label in ["seed", "bottom", "tick1", "away", "up", "tick2", "end"] {
+            boundaries(&capture, label, &f["expected"][label]);
+        }
+    }
 }

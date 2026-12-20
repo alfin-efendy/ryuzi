@@ -1039,6 +1039,13 @@ fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String>
     bulleted(markdown::marked(text, column, max_prose.unwrap_or(column), false, false).0)
 }
 
+/// The first visible row and number of entries when the reader left the bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ScrollAnchor {
+    pub first: usize,
+    pub entries: usize,
+}
+
 /// What the composer shows: the Workspace, a message under the header, the transcript, the
 /// draft, the open list, the notice on the right and the hint on the left of the footer row; and
 /// the conversation's parts: the Active Model's label on header row 2, the notice under the
@@ -1069,6 +1076,7 @@ pub struct Frame<'a> {
     pub detailed: bool,
     /// How many rows the transcript is scrolled up from its bottom.
     pub scroll: usize,
+    pub(super) anchor: Option<ScrollAnchor>,
     /// The running Turn's thinking group, drawn after the transcript.
     pub group: Option<Vec<String>>,
     /// The theme's colours, their level and whether struck text is drawn struck through.
@@ -1136,14 +1144,14 @@ impl Frame<'_> {
                 }
             }
         };
-        let (above, prompts, entry_ends, above_roles, marks) = self.above(width);
+        let (above, prompts, entry_ends, above_roles, marks) = self.above(width, true);
         let height = usize::from(area.height);
         // The consent panel takes the place of the composer and its footer, showing its end when
         // it is taller than the screen ([`fitted`]); the detailed transcript leaves only the
         // lower rule and its own footer.
         let bottom = match (&self.panel, self.detailed) {
             (Some(panel), _) => Some(panel.clone()),
-            (None, true) => Some(vec![rule(width), DETAILED_FOOTER.to_owned()]),
+            (None, true) => Some(vec![String::new(), rule(width), DETAILED_FOOTER.to_owned()]),
             (None, false) => None,
         };
         if let Some(bottom) = bottom {
@@ -1249,11 +1257,8 @@ impl Frame<'_> {
         // keeps the last prompt above it on its first row and says how to go back down on its
         // last.
         let bottom = above.len().saturating_sub(room);
-        let scroll = self.scroll.min(bottom);
-        let skipped = bottom - scroll;
-        if let (Some(spinner), Some(row)) = (&self.spinner, top.checked_sub(3)) {
-            put(row, spinner, Role::Plain);
-        }
+        let skipped = self.scroll_start(bottom);
+        let scroll = bottom - skipped;
         let end = list
             .as_ref()
             .map_or(room, |(from, _)| from.saturating_sub(1).min(room));
@@ -1261,6 +1266,9 @@ impl Frame<'_> {
         let clipped = skipped > 0 && entry_ends.contains(&(skipped + 1));
         for (row, text) in (0..end).zip(&above[skipped..]).skip(usize::from(clipped)) {
             put(row, text, above_roles[skipped + row]);
+        }
+        if let (0, Some(spinner), Some(row)) = (scroll, &self.spinner, top.checked_sub(3)) {
+            put(row, spinner, Role::Plain);
         }
         if let (true, Some(last)) = (scroll > 0, end.checked_sub(1)) {
             // Pin the prompt even when its only row was clipped at row zero.
@@ -1272,11 +1280,23 @@ impl Frame<'_> {
                 );
             }
             // The hint clears one cell on each side of it.
+            let hint = if self.anchor.is_some_and(|anchor| {
+                self.transcript
+                    .iter()
+                    .skip(anchor.entries)
+                    .any(|entry| matches!(entry, Entry::Reply(_)))
+            }) {
+                "1 new message (ctrl+End) ↓"
+            } else {
+                SCROLLED
+            };
+            // Both labels start at column 47 at 120 columns, even though the
+            // new-message label has one fewer cell.
             let column = width.saturating_sub(wrap::cells(SCROLLED)) / 2;
             let under = above.get(skipped + last).map_or("", String::as_str);
             put(
                 last,
-                &overlay(under, column, &format!(" {SCROLLED} "), width),
+                &overlay(under, column, &format!(" {hint} "), width),
                 Role::Plain,
             );
         }
@@ -1382,6 +1402,7 @@ impl Frame<'_> {
     fn above(
         &self,
         width: usize,
+        fullscreen: bool,
     ) -> (
         Vec<String>,
         Vec<usize>,
@@ -1437,6 +1458,10 @@ impl Frame<'_> {
                     agent_label = Some(format!("{}{label}", " ".repeat(padding)));
                 }
                 Entry::Reply(text) => {
+                    // Reserve the detailed stamp row above the reply (R23, ticket 24).
+                    if fullscreen && self.detailed && above.last().is_some_and(String::is_empty) {
+                        above.push(String::new());
+                    }
                     // A reply's rows with the marks of their cells, two cells in.
                     let width = width.saturating_sub(2);
                     let prose = MAX_PROSE_WIDTH.get().unwrap_or(width);
@@ -1476,6 +1501,11 @@ impl Frame<'_> {
         if let Some(group) = &self.group {
             above.push(String::new());
             above.extend(group.iter().cloned());
+        }
+        // At the bottom the spinner and its preceding gap take two rows. Paging
+        // moves both out of view, so the hint can overlay the full viewport.
+        if !self.detailed && self.panel.is_none() && self.spinner.is_some() {
+            above.extend([String::new(), String::new()]);
         }
         roles.resize(above.len(), Role::Plain);
         marks.resize(above.len(), Vec::new());
@@ -1521,10 +1551,16 @@ impl Frame<'_> {
         let (shown, _, footer) = self.shown_draft(width, height);
         let lower = height.saturating_sub(footer.len() + 1);
         let top = lower.checked_sub(shown)?;
-        Some((
-            top,
-            top.saturating_sub(2 + usize::from(self.spinner.is_some())),
-        ))
+        Some((top, top.saturating_sub(2)))
+    }
+
+    /// Once new entries arrive, measuring from the bottom would move the text
+    /// under the reader. All three autoScrollEnabled cases keep the same top.
+    pub(super) fn scroll_start(&self, limit: usize) -> usize {
+        match self.anchor {
+            Some(anchor) if self.transcript.len() > anchor.entries => anchor.first.min(limit),
+            _ => limit.saturating_sub(self.scroll),
+        }
     }
 
     /// How many rows the transcript area of a screen `width` x `height` has, and how far it can
@@ -1534,11 +1570,11 @@ impl Frame<'_> {
             return (panel.len() > height).then(|| (height, panel.len() - height));
         }
         let room = if self.detailed {
-            height.saturating_sub(2)
+            height.saturating_sub(3)
         } else {
             self.room(width, height)?.1
         };
-        let (above, ..) = self.above(width);
+        let (above, ..) = self.above(width, true);
         Some((room, above.len().saturating_sub(room)))
     }
 }
@@ -1648,7 +1684,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         return rows;
     }
     if frame.detailed {
-        let (mut rows, ..) = frame.above(width);
+        let (mut rows, ..) = frame.above(width, false);
         let skip = rows.len().saturating_sub(height.saturating_sub(3));
         rows.drain(..skip);
         rows.push(rule(width));
