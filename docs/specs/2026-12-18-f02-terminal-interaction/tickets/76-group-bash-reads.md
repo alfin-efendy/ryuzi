@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/76
 type: story
 title: "Count Bash reads and searches in the grouped tool row"
-status: ready-for-agent
+status: done
 blocked_by: [23, 24]
 covers: [R79]
 areas: [screen/grouped-tool-rows]
