@@ -26,7 +26,7 @@
   "/wellbeing, the command that would set them, is not offered: typing it shows 'No commands match \"/wellbeing\"'.",
   "No active-time file was written to the profile in any launch."
  ],
- "coverage": "Recorded by the f02-35 case files f02_35_explore4.py (x-break-interval, x-break-idle, x-quiet-inside, x-quiet-outside), f02_35_explore6.py (x-break-long2), f02_35_explore3.py (the members) and f02_35_explore5.py (/wellbeing), one run each. A first long run (x-break-long: 20 Turns over about 10 minutes, quiet window opening 4 minutes in) was cut by the runner's time limit before its exit and is not kept; none of its 121 steps showed a nudge. A run longer than 8 minutes and the default interval of 30 minutes were not recorded.",
+ "coverage": "Recorded by the f02-35 case files f02_35_explore4.py (x-break-interval, x-break-idle, x-quiet-inside, x-quiet-outside), f02_35_explore6.py (x-break-long2), f02_35_explore3.py (the members) and f02_35_explore5.py (/wellbeing), one run each. A first long run (x-break-long: 20 Turns over about 10 minutes, quiet window opening 4 minutes in) was cut by the runner's time limit before its exit and is not kept; none of its 121 steps showed a nudge. A run longer than 8 minutes and the default interval of 30 minutes were not recorded. In build 2.1.337 the two settings draw nothing: neither breakReminder nor quietHours drew a nudge or any other row in a recorded launch, so Ryuzi draws none either (the orchestrator's ruling for ticket 35, under the owner's rulings of 2026-12-14 and 2026-12-17).",
  "cases": [
   {
    "name": "breakReminder, interval 1 minute",

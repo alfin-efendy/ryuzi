@@ -1,9 +1,10 @@
 //! Notifications and company announcements on a Windows pseudo console, driven through
 //! `tools/conpty-capture` and compared with fixtures/terminal/notifications-120x40.json and
-//! fixtures/terminal/company-announcements-120x40.json (seam S2): the OSC strings and bells each
+//! fixtures/terminal/company-announcements-120x40.json and
+//! fixtures/terminal/break-nudges-120x40.json (seam S2): the OSC strings and bells each
 //! `preferredNotifChannel` writes while a permission prompt waits and after a Turn, `auto` in
-//! the terminals the variables name, the presence variable under Ryuzi's name, and the
-//! announcement under the header.
+//! the terminals the variables name, the presence variable under Ryuzi's name, the
+//! announcement under the header, and no nudge for `breakReminder` or `quietHours`.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -17,7 +18,8 @@ use std::fs;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    keys, quick, sleep, text, wait_for, wait_for_within, Capture, Probe, Step, PRODUCT, VERSION,
+    keys, quick, sleep, text, wait_for, wait_for_within, wait_gone, Capture, Probe, Step, PRODUCT,
+    VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -449,4 +451,245 @@ fn auto_in_the_terminals_the_variables_name() {
     // ghostty by TERM, kitty by KITTY_WINDOW_ID, ghostty before WezTerm, and tmux, which writes
     // nothing; the unit test of the channel covers every recorded terminal.
     check(&["auto-25", "auto-41", "auto-57", "auto-34"]);
+}
+
+fn nudges() -> Json {
+    common::fixture("terminal/break-nudges-120x40.json")
+}
+
+/// The recorded case's settings with each `{clock±Nmin}` replaced by the local clock N minutes
+/// from now as HH:MM, as the recording built them a few seconds before its first launch.
+fn nudge_settings(spec: &Json) -> String {
+    let (hour, minute) = ryuzi_engine::adapters::output::process::local_time();
+    let now = i64::from(hour) * 60 + i64::from(minute);
+    let mut text = spec["userSettings"].to_text();
+    while let Some(start) = text.find("{clock") {
+        let end = start + text[start..].find("min}").expect("a {clock±Nmin}") + 4;
+        let offset: i64 = text[start + 6..end - 4].trim_start_matches('+').parse().unwrap();
+        let at = (now + offset).rem_euclid(24 * 60);
+        text.replace_range(start..end, &format!("{:02}:{:02}", at / 60, at % 60));
+    }
+    text
+}
+
+/// `count` Turns from number `first`, each typed, its reply waited for, then `gap_ms` idle: a
+/// snapshot after each reply and one after each idle gap, as the recording took them.
+fn nudge_turns(tag: &str, first: usize, count: usize, gap_ms: u64) -> Vec<Step> {
+    (first..first + count)
+        .flat_map(|turn| {
+            [
+                text(&format!("type-{tag}{turn}"), &format!("Say {tag}{turn}.")),
+                keys(&format!("submit-{tag}{turn}"), &["Enter"]),
+                wait_for_within(
+                    &format!("reply-{tag}{turn}"),
+                    &format!("REPLY-{}{turn}", tag.to_uppercase()),
+                    30_000,
+                ),
+                // The snapshot after the reply is taken once the Turn has ended.
+                wait_gone(&format!("{tag}{turn}"), "Working…"),
+                // The recording held the shell idle this long: the time itself is what it shows.
+                sleep(&format!("gap-{tag}{turn}"), gap_ms),
+                wait_for(
+                    &format!("{tag}{turn}-after"),
+                    &format!("REPLY-{}{turn}", tag.to_uppercase()),
+                ),
+            ]
+        })
+        .collect()
+}
+
+/// Every row of the snapshots `labels` (the composer's, one after each reply and one after each
+/// idle gap) that is not the header, a prompt, a reply, a completion row, the composer, its
+/// footer and effort rows, or the exit rows, once each: the fixture's `otherRows`.
+fn other_rows(capture: &Capture, labels: &[String]) -> Vec<String> {
+    let ordinary = regex::Regex::new(
+        r"^(❯[ \u00a0]Say [ab]\d+\.|● REPLY-[AB]\d+|✻ \S+ for \d+s · done \d+:\d\d [AP]M|─+|❯|  ⏸ manual mode on.*|.*/effort|  Press Ctrl-C again to exit|Resume this session with:|ryuzi --permission-mode default --resume [0-9a-f-]+)$",
+    )
+    .unwrap();
+    let header: Vec<&str> = common::shell::LOGO.iter().map(|logo| logo.trim()).collect();
+    let mut other: Vec<String> = Vec::new();
+    for label in labels {
+        for row in capture.screen(label)["rows"].array() {
+            let row = row.str().trim_end();
+            let is_header = header.iter().any(|logo| row.trim_start().starts_with(logo));
+            if !row.is_empty() && !is_header && !ordinary.is_match(row) && !other.iter().any(|seen| seen == row) {
+                other.push(row.to_owned());
+            }
+        }
+    }
+    other
+}
+
+/// A part of a replayed launch: Turns as [`nudge_turns`] takes them, or an idle gap.
+enum Part {
+    Turns(&'static str, usize, usize, u64),
+    Idle(u64),
+}
+
+/// A launch of a recorded nudge case, replayed.
+struct NudgeLaunch {
+    capture: Capture,
+    /// The time from the case's settings being written to the launch, in ms.
+    after_settings_ms: i64,
+}
+
+/// The launches of the recorded case `name` replayed into one profile with its settings, each
+/// as `plans` gives it, the clock times of its settings taken from the local clock as the
+/// recording took them. Each launch's other rows are compared with the recording's, which hold
+/// none, and neither the reminder's message nor a quiet-hours text is written.
+fn replay_nudges(name: &str, plans: &[&[Part]]) -> Vec<NudgeLaunch> {
+    let fixture = nudges();
+    let spec = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"));
+    let recorded = spec["launches"].array();
+    assert_eq!(recorded.len(), plans.len(), "{name}: the launches");
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let built = std::time::Instant::now();
+    probe.write_settings(&nudge_settings(spec));
+    if let Json::Object(state) = &spec["globalState"] {
+        let state = state.clone();
+        probe.edit_global_state(|members| members.extend(state));
+    }
+    let root = probe.dir("mock");
+    let mut args = vec!["--reply".to_owned(), "ok".to_owned()];
+    for part in plans.iter().flat_map(|plan| plan.iter()) {
+        let Part::Turns(tag, first, count, _) = part else {
+            continue;
+        };
+        for turn in *first..first + count {
+            let reply = format!("REPLY-{}{turn}", tag.to_uppercase());
+            let path = root.join(format!("{tag}{turn}.sse"));
+            fs::write(&path, text_script(&format!("msg_nudge_{tag}{turn}"), &reply)).unwrap();
+            args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+        }
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let argv = spec["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let message = spec["userSettings"]
+        .get("breakReminder")
+        .map(|reminder| reminder["message"].str().to_owned());
+    let launches: Vec<NudgeLaunch> = plans
+        .iter()
+        .zip(recorded)
+        .map(|(plan, recorded)| {
+            let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+            let mut idle = 0;
+            let mut first_turn = None;
+            let mut snapshots = vec!["composer".to_owned()];
+            for part in plan.iter() {
+                match part {
+                    Part::Turns(tag, first, count, gap) => {
+                        first_turn.get_or_insert(format!("type-{tag}{first}"));
+                        for turn in *first..first + count {
+                            snapshots.extend([format!("{tag}{turn}"), format!("{tag}{turn}-after")]);
+                        }
+                        steps.extend(nudge_turns(tag, *first, *count, *gap));
+                    }
+                    Part::Idle(ms) => {
+                        idle += 1;
+                        // The recorded idle gap: the time itself is what it shows.
+                        steps.push(sleep(&format!("idle-gap-{idle}"), *ms));
+                        steps.push(wait_for(&format!("idle-gap-end-{idle}"), "REPLY-"));
+                        snapshots.push(format!("idle-gap-end-{idle}"));
+                    }
+                }
+            }
+            steps.extend(common::shell::exit_by_ctrl_c_twice());
+            let after_settings_ms = built.elapsed().as_millis() as i64;
+            let capture = probe.launch_with(&argv, &workspace, SIZE, &steps, &extra);
+            let expected = recorded["otherRows"].strings();
+            assert_eq!(other_rows(&capture, &snapshots), expected, "{name}: the other rows");
+            assert_eq!(
+                capture.exit_code(),
+                recorded["exitCode"].integer(),
+                "{name}: the exit"
+            );
+            let written = String::from_utf8_lossy(capture.output_after(first_turn.as_deref().unwrap()))
+                .into_owned();
+            for text in message.iter().map(String::as_str).chain(["quiet hours", "Quiet hours"]) {
+                assert!(!written.contains(text), "{name}: wrote {text:?}");
+            }
+            NudgeLaunch {
+                capture,
+                after_settings_ms,
+            }
+        })
+        .collect();
+    drop(mock);
+    launches
+}
+
+/// The time from the case's settings being written to the Turn `label` being sent, at least.
+fn sent_after_settings(launch: &NudgeLaunch, label: &str) -> i64 {
+    launch.after_settings_ms + launch.capture.input_times(label)[0]
+}
+
+/// The recorded breakReminder launches draw no nudge (fixtures/terminal/break-nudges-120x40.json):
+/// Turns past the 1-minute interval, and an idle gap of 70 s across the 1-minute threshold with
+/// Turns after it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_break_reminder_draws_no_nudge() {
+    let interval = replay_nudges(
+        "breakReminder, interval 1 minute",
+        &[&[Part::Turns("a", 1, 5, 18_000)]],
+    );
+    let composer = interval[0].capture.snapshot_time("composer");
+    assert!(
+        interval[0].capture.input_times("submit-a5")[0] - composer > 60_000,
+        "the last Turn after the interval"
+    );
+    replay_nudges(
+        "breakReminder, threshold crossed by an idle gap",
+        &[&[
+            Part::Turns("a", 1, 2, 15_000),
+            Part::Idle(70_000),
+            Part::Turns("a", 3, 2, 15_000),
+        ]],
+    );
+}
+
+/// The recorded quiet-hours window that opens 3 minutes after the case is built, with the break
+/// reminder on, draws no nudge before or after it opens.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_quiet_hours_window_opening_draws_no_nudge() {
+    let launches = replay_nudges(
+        "breakReminder and a quiet-hours window opening during the launch",
+        &[&[Part::Turns("a", 1, 8, 28_000)]],
+    );
+    // The window opens at the case's clock minute plus 3, at most 180 s after it was built.
+    assert!(
+        sent_after_settings(&launches[0], "submit-a8") > 180_000,
+        "the last Turn after the window opened"
+    );
+}
+
+/// The recorded quiet-hours windows that hold the clock, over two launches, and that do not,
+/// draw nothing.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_quiet_hours_window_draws_nothing() {
+    replay_nudges(
+        "quietHours, a window that holds the clock",
+        &[
+            &[Part::Turns("a", 1, 2, 5_000)],
+            &[Part::Turns("b", 1, 1, 5_000)],
+        ],
+    );
+    replay_nudges(
+        "quietHours, a window that does not hold the clock",
+        &[&[Part::Turns("a", 1, 2, 5_000)]],
+    );
 }
