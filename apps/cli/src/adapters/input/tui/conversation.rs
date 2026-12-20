@@ -3461,7 +3461,10 @@ mod tests {
         ] {
             assert!(text.contains(part), "{text}");
         }
-        assert!(start.elapsed() < Duration::from_secs(1));
+        // A guard against work that grows faster than the input, not a speed test: a quadratic pass
+        // over a 1 MiB description or value takes minutes. One second failed a debug build under the
+        // parallel suite's load (1.09 s on 2026-12-20), so the bound leaves room for a busy machine.
+        assert!(start.elapsed() < Duration::from_secs(10));
     }
 
     #[test]
