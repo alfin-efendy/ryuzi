@@ -4,8 +4,9 @@
 //! the canonical names of the grammars (Names `q5t`, the 186 Ryuzi carries), then among the
 //! aliases of the reference's alias table (Names `kVn`). That table settles the two aliases two
 //! grammars declare: `ls` is livescript's, not lasso's, and `ml` sml's, not ocaml's. The
-//! reference's own grammar `cedar` and its alias `cedarpolicy`, which its engine registers at
-//! startup, resolve too; Ryuzi carries no Cedar grammar, so their text stays plain.
+//! reference's own grammar `cedar` and its alias `cedarpolicy` resolve too: they take Ryuzi's own
+//! Cedar grammar (registry/cedar.js), which the engine's core registers as it starts, as the
+//! reference's does (chunk-zy0nrb0r.js `xe.core`).
 //!
 //! [`highlight`] asks the tokenizer for the grammar with the grammars its sub-languages need
 //! (Names `VXd`), each once, in the order of Registry `ensureLanguage`: the grammar, then each of
@@ -267,7 +268,7 @@ pub(crate) fn resolve(name: &str) -> Option<&'static str> {
 
 /// Highlights `text` with the grammar `canonical`, registering it and the grammars it depends on
 /// the first time a call asks for them. The scope tree keeps the core's nodes and its leaves
-/// unmerged; a grammar Ryuzi does not carry, such as `cedar`, gives the text back plain.
+/// unmerged; a grammar Ryuzi does not carry, such as `1c`, gives the text back plain.
 pub(crate) fn highlight(canonical: &str, text: &str) -> Tokens {
     runtime::tokenize(text, canonical, &registrations(canonical))
 }

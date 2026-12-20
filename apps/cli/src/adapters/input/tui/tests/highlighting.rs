@@ -195,22 +195,22 @@ const SPACE_RESIDUALS: &[(&str, &str, usize, usize, &str, &str)] = &[
     ("custom", "go", 27, 6, "fg=12", "fg=3"),
 ];
 
-/// AC4 at the frame: each reply of case (f) of
-/// fixtures/terminal/custom-themes-and-highlighting-120x40.json, its fenced block and its last
-/// line, under `dark`, `light`, `dark-ansi`, `custom:my-theme` and `dark` with highlighting off,
-/// drawn alone at 120x40 and compared with the latest reply of its step, from the bullet to the
-/// last code row, cell by cell, spaces included. Only [`SPACE_RESIDUALS`] differ.
-#[test]
-fn replies_take_the_colours_case_f_records() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../../tests/fixtures/terminal/custom-themes-and-highlighting-120x40.json"
-    ))
-    .unwrap();
+/// A cell where a drawn reply differs from its recording: (variant, step, recorded row, column,
+/// recorded, drawn).
+type Difference = (String, String, usize, usize, String, String);
+
+/// Each reply of `fixture`'s `codeHighlighting`, its fenced block and its last line, drawn alone
+/// at 120x40 in its variant's theme and compared with the latest reply of its step, from the
+/// bullet to the last code row, cell by cell, spaces included: the cells that differ and the
+/// number of cells compared.
+fn reply_differences(fixture: &serde_json::Value) -> (Vec<Difference>, usize) {
     let code = &fixture["codeHighlighting"];
     let mut mine = Custom::new("my-theme", "dark", &[]);
-    for (token, value) in code["customThemeFile"]["overrides"].as_object().unwrap() {
-        let value = value.as_str().unwrap().to_owned();
-        mine.set(custom::token(token).unwrap(), value);
+    if let Some(overrides) = code["customThemeFile"]["overrides"].as_object() {
+        for (token, value) in overrides {
+            let value = value.as_str().unwrap().to_owned();
+            mine.set(custom::token(token).unwrap(), value);
+        }
     }
     let mut differences = Vec::new();
     let mut compared = 0;
@@ -272,7 +272,22 @@ fn replies_take_the_colours_case_f_records() {
             }
         }
     }
-    let expected: Vec<(String, String, usize, usize, String, String)> = SPACE_RESIDUALS
+    (differences, compared)
+}
+
+/// AC4 at the frame: each reply of case (f) of
+/// fixtures/terminal/custom-themes-and-highlighting-120x40.json, its fenced block and its last
+/// line, under `dark`, `light`, `dark-ansi`, `custom:my-theme` and `dark` with highlighting off,
+/// drawn alone at 120x40 and compared with the latest reply of its step, from the bullet to the
+/// last code row, cell by cell, spaces included. Only [`SPACE_RESIDUALS`] differ.
+#[test]
+fn replies_take_the_colours_case_f_records() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/terminal/custom-themes-and-highlighting-120x40.json"
+    ))
+    .unwrap();
+    let (differences, compared) = reply_differences(&fixture);
+    let expected: Vec<Difference> = SPACE_RESIDUALS
         .iter()
         .map(|&(variant, step, row, column, recorded, drawn)| {
             let text = |text: &str| text.to_owned();
@@ -288,6 +303,68 @@ fn replies_take_the_colours_case_f_records() {
         .collect();
     assert_eq!(differences, expected, "{differences:#?}");
     assert!(compared > 5 * 12 * 5 * 120, "{compared}");
+}
+
+/// The recording of ticket 77, fixtures/terminal/cedar-highlighting-120x40.json.
+fn cedar_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/terminal/cedar-highlighting-120x40.json"
+    ))
+    .unwrap()
+}
+
+/// AC4 of ticket 77 at the frame: the recorded Cedar policy in its `cedar` and its
+/// `cedarpolicy` fence, under `dark`, `light` and `dark` with highlighting off, drawn alone at
+/// 120x40: every cell from the bullet to the last code row is the recording's, spaces included.
+#[test]
+fn cedar_fences_take_the_colours_their_recording_shows() {
+    let (differences, compared) = reply_differences(&cedar_fixture());
+    assert_eq!(differences, [], "{differences:#?}");
+    // Three variants, two fences, six code rows each, and the label row with highlighting off.
+    assert_eq!(compared, (3 * 2 * 6 + 2) * 120);
+}
+
+/// A reply whose first block spends the message's allowance, then a Cedar block, and a second
+/// reply with a Cedar block under the alias.
+fn cedar_after_spent_replies() -> [Entry; 2] {
+    let reply = format!(
+        "```rust\n{}\n```\n\n```cedar\npermit(principal, action, resource);\n```\n\nDone.",
+        too_deep(50_000)
+    );
+    [
+        Entry::reply(reply),
+        Entry::reply("```cedarpolicy\nforbid(principal, action, resource);\n```".to_owned()),
+    ]
+}
+
+/// AC4 of ticket 77 under the message budget, 120x40 in `dark`: a Cedar block after a block that
+/// spends the reply's allowance is drawn plain after the notice; the next reply's Cedar block
+/// takes Cedar's colours. Drawn again, the frame is the same and reaches no engine.
+#[test]
+fn a_cedar_block_shares_the_message_allowance_and_is_drawn_again_from_the_cache() {
+    let entries = cedar_after_spent_replies();
+    let buf = reply_frame(&entries, "dark", Vec::new(), false);
+    let at = rows_of(&buf, &notice());
+    assert_eq!(at.len(), 1);
+    let y = at[0] + 1;
+    assert_eq!(
+        buffer_row(&buf, y),
+        "  permit(principal, action, resource);"
+    );
+    for x in 0..120u16 {
+        assert_eq!(cell_attributes(&buf, x, y), Vec::<String>::new(), "{x}");
+    }
+    let next = rows_of(&buf, "● forbid(principal, action, resource);");
+    assert_eq!(next.len(), 1);
+    // `forbid` is a keyword, `principal` a built-in, the punctuation between them plain.
+    assert_eq!(cell_attributes(&buf, 2, next[0]), ["fg=12"]);
+    assert_eq!(cell_attributes(&buf, 8, next[0]), Vec::<String>::new());
+    assert_eq!(cell_attributes(&buf, 9, next[0]), ["fg=6"]);
+
+    let calls = reply::engine_calls();
+    let again = reply_frame(&entries, "dark", Vec::new(), false);
+    assert_eq!(again, buf);
+    assert_eq!(reply::engine_calls(), calls);
 }
 
 /// The Rust block of case (f) in a reply, its fence closed and its last line after it.

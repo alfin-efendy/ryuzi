@@ -1,6 +1,7 @@
 //! The scripts the highlighter runs, compiled into the executable unchanged from
 //! `@highlightjs/cdn-assets` 11.11.2 (`apps/cli/vendor/highlight.js/README.md`): the core and the
-//! 186 grammars the reference also carries. The reference's own `cedar` has no upstream script.
+//! 186 grammars the reference also carries. The reference's own `cedar` has no upstream script:
+//! Ryuzi's is its own, outside this table (registry/cedar.js, registered by the runtime).
 
 /// The published core, an ES module whose default export is the highlighter.
 pub(super) const CORE: &str = include_str!(concat!(

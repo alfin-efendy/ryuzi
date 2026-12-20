@@ -353,20 +353,184 @@ fn names_are_lowercased_and_canonical_names_come_first() {
     }
 }
 
-/// The reference's own `cedar` and its alias resolve, and its text stays plain without starting
-/// an engine: Ryuzi carries no Cedar grammar.
+/// The Cedar policy of fixtures/terminal/cedar-highlighting-120x40.json.
+const CEDAR: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tests/fixtures/terminal/cedar-highlighting-120x40.json"
+));
+
+fn policy() -> String {
+    let fixture: serde_json::Value = serde_json::from_str(CEDAR).unwrap();
+    fixture["codeHighlighting"]["blocks"][0]["code"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// The text of a tree in runs of the same scope path, outermost first: adjacent leaves of one
+/// path are joined, so the runs show where each class starts and ends.
+fn runs(tokens: &Tokens) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for (text, path) in leaves(tokens) {
+        match out.last_mut() {
+            Some((run, last)) if *last == path => run.push_str(&text),
+            _ => out.push((text, path)),
+        }
+    }
+    out
+}
+
+/// `(text, scope)` pairs as runs: a scope of `""` is no scope, and `a>b` is `b` inside `a`.
+fn expected(pairs: &[(&str, &str)]) -> Vec<(String, Vec<String>)> {
+    pairs
+        .iter()
+        .map(|(text, scope)| {
+            let path = scope
+                .split('>')
+                .filter(|scope| !scope.is_empty())
+                .map(str::to_owned)
+                .collect();
+            ((*text).to_owned(), path)
+        })
+        .collect()
+}
+
+/// The reference's own `cedar` and its alias resolve to Ryuzi's original Cedar grammar. A first
+/// Cedar request starts one engine, whose core registers Cedar as it starts (chunk-zy0nrb0r.js
+/// `xe.core`), so no load follows the core's; a repeat through `cedarpolicy` registers nothing
+/// and gives the same tree, and a later grammar registers only itself: Cedar is registered once.
 #[test]
-fn cedar_is_recognised_and_its_text_stays_plain() {
+fn a_first_cedar_call_registers_it_with_the_core_and_its_alias_none() {
     assert_eq!(resolve("cedar"), Some("cedar"));
     assert_eq!(resolve("cedarpolicy"), Some("cedar"));
     assert_eq!(resolve("CedarPolicy"), Some("cedar"));
-    let text = "permit(principal, action, resource);\n";
-    let tokens = highlight("cedar", text);
-    assert!(
-        matches!(&tokens, Tokens::Plain { text: back, reason: Reason::Error(_) } if back == text),
-        "{tokens:?}"
+    let policy = policy();
+    let first = highlight("cedar", &policy);
+    assert_eq!(text(&first), policy);
+    assert_eq!(runtime::starts(), 1);
+    assert_eq!(runtime::loads(), ["core"]);
+
+    let again = highlight(resolve("cedarpolicy").unwrap(), &policy);
+    assert_eq!(again, first);
+    assert_eq!(runtime::loads(), ["core"]);
+
+    assert_eq!(text(&highlight("rust", "fn a() {}")), "fn a() {}");
+    assert_eq!(runtime::loads(), ["core", "rust"]);
+    assert_eq!(runtime::starts(), 1);
+}
+
+/// The recorded policy in Cedar's classes, as chunk-48dbct1s.js `sM` draws them: keywords, the
+/// built-ins, the booleans, the annotation, qualified types up to the `::` before a string,
+/// double-quoted strings, the number and the line comment; identifiers, operators and
+/// punctuation take no scope.
+#[test]
+fn the_recorded_policy_takes_each_class_of_the_cedar_grammar() {
+    let tokens = highlight("cedar", &policy());
+    assert_eq!(
+        runs(&tokens),
+        expected(&[
+            ("// docs policy", "comment"),
+            ("\n", ""),
+            ("@id", "meta"),
+            ("(", ""),
+            ("\"docs-read\"", "string"),
+            (")\n", ""),
+            ("permit", "keyword"),
+            ("(", ""),
+            ("principal", "built_in"),
+            (" ", ""),
+            ("in", "keyword"),
+            (" ", ""),
+            ("MyApp::Group", "type"),
+            ("::", ""),
+            ("\"eng\"", "string"),
+            (", ", ""),
+            ("action", "built_in"),
+            (" == ", ""),
+            ("Action", "type"),
+            ("::", ""),
+            ("\"read\"", "string"),
+            (", ", ""),
+            ("resource", "built_in"),
+            (")\n", ""),
+            ("when", "keyword"),
+            (" { ", ""),
+            ("resource", "built_in"),
+            (".public == ", ""),
+            ("true", "literal"),
+            (" && ", ""),
+            ("context", "built_in"),
+            (".level >= ", ""),
+            ("3", "number"),
+            (" };\n", ""),
+            ("forbid", "keyword"),
+            ("(", ""),
+            ("principal", "built_in"),
+            (", ", ""),
+            ("action", "built_in"),
+            (", ", ""),
+            ("resource", "built_in"),
+            (")\n", ""),
+            ("unless", "keyword"),
+            (" { ", ""),
+            ("context", "built_in"),
+            (".tags.", ""),
+            ("containsAny", "built_in"),
+            ("([", ""),
+            ("\"ok\"", "string"),
+            ("]) || ", ""),
+            ("false", "literal"),
+            (" };", ""),
+        ])
     );
-    assert_eq!(runtime::starts(), 0);
+}
+
+/// Near misses of each class: words are whole and case-sensitive (`permits`, `containsall`,
+/// `_true` and `ipv4` are plain; a capitalised word is a type, `Permit` and `TRUE` too); a type
+/// takes each `::` followed by a capital and stops before one that is not; `@` needs a word
+/// character; strings are double-quoted only, an escaped quote inside; numbers take C's forms; `/*` and `#`
+/// start no comment, `//` does to the line's end; the remaining punctuation is plain.
+#[test]
+fn near_misses_of_each_cedar_class() {
+    let cases: [(&str, &[(&str, &str)]); 12] = [
+        ("permits permit", &[("permits ", ""), ("permit", "keyword")]),
+        (
+            "Permit TRUE",
+            &[("Permit", "type"), (" ", ""), ("TRUE", "type")],
+        ),
+        (
+            "containsall containsAll ipv4 ip",
+            &[
+                ("containsall ", ""),
+                ("containsAll", "built_in"),
+                (" ipv4 ", ""),
+                ("ip", "built_in"),
+            ],
+        ),
+        ("_true true1 is", &[("_true true1 ", ""), ("is", "keyword")]),
+        ("A::B::C::d", &[("A::B::C", "type"), ("::d", "")]),
+        ("x::Y", &[("x::", ""), ("Y", "type")]),
+        ("@ @1x", &[("@ ", ""), ("@1x", "meta")]),
+        ("'a' \"b\\\"c\"", &[("'a' ", ""), ("\"b\\\"c\"", "string")]),
+        (
+            "0x1F 1.5e3 .5 -2",
+            &[
+                ("0x1F", "number"),
+                (" ", ""),
+                ("1.5e3", "number"),
+                (" ", ""),
+                (".5", "number"),
+                (" ", ""),
+                ("-2", "number"),
+            ],
+        ),
+        ("/* c */ # c", &[("/* c */ # c", "")]),
+        ("a // b\nc", &[("a ", ""), ("// b", "comment"), ("\nc", "")]),
+        ("(){}[];,.=<>&|!+", &[("(){}[];,.=<>&|!+", "")]),
+    ];
+    for (text, pairs) in cases {
+        assert_eq!(runs(&highlight("cedar", text)), expected(pairs), "{text:?}");
+    }
 }
 
 /// The grammars ADR 0085 leaves out, their upstream aliases, and names the reference does not
