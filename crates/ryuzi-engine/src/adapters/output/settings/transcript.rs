@@ -47,16 +47,20 @@ pub fn load(workspace: &std::path::Path) -> Preferences {
     let global = super::profile::state_file()
         .and_then(read)
         .unwrap_or_default();
+    preferences(&settings, &global)
+}
+
+fn preferences(settings: &[Value], global: &Value) -> Preferences {
+    // Settings keys only: the global state does not set them (ticket 28, chunk-7vx50zq4.js `kd`).
     let string = |key: &str| {
         settings
             .iter()
-            .chain([&global])
             .find_map(|v| v[key].as_str())
             .unwrap_or_default()
             .to_owned()
     };
     Preferences {
-        mode: mode(&settings, &global),
+        mode: mode(settings, global),
         format: string("timeFormat"),
         zone: string("timeZone"),
     }
@@ -166,4 +170,22 @@ fn detailed_clock_uses_the_zone_before_formatting() {
     clock.format = "nonsense".into();
     assert_eq!(clock.at(ms, true), "06:00 PM");
     assert_eq!(clock.at(ms, false), "6:00 PM");
+}
+
+/// `timeFormat` and `timeZone` are settings keys only: the profile's global state does not set
+/// them (f02-terminal-interaction ticket 28, chunk-7vx50zq4.js `kd`).
+#[test]
+fn clock_settings_ignore_global_state() {
+    use serde_json::json;
+    let global = json!({"timeFormat":"24-hour","timeZone":"UTC"});
+    let only_global = preferences(&[], &global);
+    assert_eq!((only_global.format.as_str(), only_global.zone.as_str()), ("", ""));
+    let both = preferences(
+        &[json!({"timeFormat":"%H:%M"}), json!({"timeZone":"Asia/Jakarta"})],
+        &global,
+    );
+    assert_eq!(
+        (both.format.as_str(), both.zone.as_str()),
+        ("%H:%M", "Asia/Jakarta")
+    );
 }

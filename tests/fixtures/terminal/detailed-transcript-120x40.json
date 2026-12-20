@@ -43,27 +43,27 @@
         "detail": {
           "13": "● Read(<run>\\ws\\sample.txt)",
           "14": "  ⎿  Read 12 lines",
-          "16": "                                                                                               10:33 AM claude-opus-5-5",
+          "16": "                                                                                               {stamp} claude-opus-5-5",
           "17": "● TS-ONE-DONE",
-          "23": "                                                                                               10:33 AM claude-opus-5-5",
+          "23": "                                                                                               {stamp} claude-opus-5-5",
           "24": "● TS-TWO-DONE",
           "40": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
         },
         "once": {
           "13": "● Read(<run>\\ws\\sample.txt)",
           "14": "  ⎿  Read 12 lines",
-          "16": "                                                                                               10:33 AM claude-opus-5-5",
+          "16": "                                                                                               {stamp} claude-opus-5-5",
           "17": "● TS-ONE-DONE",
-          "23": "                                                                                               10:33 AM claude-opus-5-5",
+          "23": "                                                                                               {stamp} claude-opus-5-5",
           "24": "● TS-TWO-DONE",
           "40": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
         },
         "twice": {
           "13": "● Read(<run>\\ws\\sample.txt)",
           "14": "  ⎿  Read 12 lines",
-          "16": "                                                                                               10:33 AM claude-opus-5-5",
+          "16": "                                                                                               {stamp} claude-opus-5-5",
           "17": "● TS-ONE-DONE",
-          "23": "                                                                                               10:33 AM claude-opus-5-5",
+          "23": "                                                                                               {stamp} claude-opus-5-5",
           "24": "● TS-TWO-DONE",
           "40": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
         },
@@ -111,27 +111,27 @@
         "detail": {
           "12": "● Read(<run>\\ws\\sample.txt)",
           "13": "  ⎿  Read 12 lines",
-          "15": "                                                                                               10:34 AM claude-opus-5-5",
+          "15": "                                                                                               {stamp} claude-opus-5-5",
           "16": "● TS-ONE-DONE",
-          "22": "                                                                                               10:34 AM claude-opus-5-5",
+          "22": "                                                                                               {stamp} claude-opus-5-5",
           "23": "● TS-TWO-DONE",
           "28": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
         },
         "once": {
           "12": "● Read(<run>\\ws\\sample.txt)",
           "13": "  ⎿  Read 12 lines",
-          "15": "                                                                                               10:34 AM claude-opus-5-5",
+          "15": "                                                                                               {stamp} claude-opus-5-5",
           "16": "● TS-ONE-DONE",
-          "22": "                                                                                               10:34 AM claude-opus-5-5",
+          "22": "                                                                                               {stamp} claude-opus-5-5",
           "23": "● TS-TWO-DONE",
           "28": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to collapse                                           verbose"
         },
         "twice": {
           "12": "● Read(<run>\\ws\\sample.txt)",
           "13": "  ⎿  Read 12 lines",
-          "15": "                                                                                               10:34 AM claude-opus-5-5",
+          "15": "                                                                                               {stamp} claude-opus-5-5",
           "16": "● TS-ONE-DONE",
-          "22": "                                                                                               10:34 AM claude-opus-5-5",
+          "22": "                                                                                               {stamp} claude-opus-5-5",
           "23": "● TS-TWO-DONE",
           "28": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
         },
@@ -162,7 +162,7 @@
       }
     }
   ],
-  "host": "Windows conhost, conpty-capture. Read variants use one-based rows. Matrix rows below are zero-based. Windows paths use <run>.",
+  "host": "Windows conhost, conpty-capture. Read variants use one-based rows. Matrix rows below are zero-based. Windows paths use <run>. {stamp} stands for the reply stamp's clock, hh:mm AM or PM on this host.",
   "steps": {
     "tools": [
       "Read sample.txt.",

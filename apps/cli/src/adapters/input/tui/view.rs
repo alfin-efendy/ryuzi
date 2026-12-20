@@ -1741,7 +1741,12 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         rows.remove(0);
         if hidden > 0 {
             let action = if frame.show_all { "hide" } else { "show" };
-            let marker = format!("ctrl+e to {action} {hidden} previous messages");
+            // A titled divider across the screen (chunk-vxsfc8sq.js, vv).
+            let title = format!("ctrl+e to {action} {hidden} previous messages");
+            let spare = width.saturating_sub(wrap::cells(&title) + 2);
+            let left: String = std::iter::repeat_n(RULE, spare / 2).collect();
+            let right: String = std::iter::repeat_n(RULE, spare - spare / 2).collect();
+            let marker = format!("{left} {title} {right}");
             let index = rows
                 .len()
                 .min(header(width, frame.workspace, frame.model.as_deref()).len());
@@ -1757,8 +1762,9 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             "show all"
         };
         let mut footer = format!("{DETAILED_FOOTER} · ctrl+e to {action}");
-        if width >= footer.len() + 9 {
-            footer.push_str(&" ".repeat(width - footer.len() - 8));
+        let cells = wrap::cells(&footer);
+        if width >= cells + 9 {
+            footer.push_str(&" ".repeat(width - cells - 8));
             footer.push_str("verbose");
         }
         rows.push(footer);
@@ -3123,6 +3129,68 @@ pub(super) mod tests {
         assert!(expanded
             .iter()
             .any(|r| r.contains("ctrl+e to hide 2 previous messages")));
+    }
+
+    /// The marker is the reference's titled divider (chunk-95501bc6.js draws it with `vv` of
+    /// chunk-vxsfc8sq.js at the screen's columns): '─' rows on both sides of the title and a
+    /// space, the odd cell on the right.
+    #[test]
+    fn the_classic_cap_marker_is_a_titled_rule() {
+        let transcript: Vec<_> = (0..32)
+            .map(|i| Entry::reply(format!("reply-{i}")))
+            .collect();
+        for (show_all, title) in [
+            (false, "ctrl+e to show 2 previous messages"),
+            (true, "ctrl+e to hide 2 previous messages"),
+        ] {
+            let frame = Frame {
+                detailed: true,
+                show_all,
+                transcript: &transcript,
+                ..Default::default()
+            };
+            let rows = classic_frame(120, 100, &frame);
+            let spare = 120 - (title.len() + 2);
+            let left = spare / 2;
+            let marker = format!(
+                "{} {title} {}",
+                "─".repeat(left),
+                "─".repeat(spare - left)
+            );
+            assert!(rows.contains(&marker), "{rows:#?}");
+        }
+    }
+
+    /// The classic detailed footer ends with 'verbose' at the recorded cell
+    /// (fixtures/terminal/detailed-transcript-120x40.json, the classic variant and classicshort).
+    #[test]
+    fn the_classic_detailed_footer_takes_the_recorded_cells() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/terminal/detailed-transcript-120x40.json"
+        ))
+        .unwrap();
+        let classic = &fixture["variants"][1];
+        assert_eq!(classic["settings"]["tui"], "default");
+        let short = fixture["matrix"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["run"] == "f02-24/classicshort/run-1")
+            .unwrap();
+        let transcript = [Entry::reply("TS-ONE-DONE".into())];
+        for (show_all, recorded) in [
+            (false, &classic["rows"]["detail"]["28"]),
+            (true, &short["changedRows"]["once"]["38"]),
+        ] {
+            let frame = Frame {
+                detailed: true,
+                show_all,
+                transcript: &transcript,
+                ..Default::default()
+            };
+            let rows = classic_frame(120, 40, &frame);
+            assert_eq!(rows.last().unwrap(), recorded.as_str().unwrap());
+        }
     }
 
     #[test]
