@@ -609,7 +609,12 @@ fn a_reply_without_visible_output_is_followed_up_once_on_each_route() {
         data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":0}}\n\n\
         data: {\"type\":\"message_stop\"}\n\n";
     for (entry, empty, full, path) in [
-        (json!({"id":"m"}), EMPTY_CHAT, CHAT, "openai/v1/chat/completions"),
+        (
+            json!({"id":"m"}),
+            EMPTY_CHAT,
+            CHAT,
+            "openai/v1/chat/completions",
+        ),
         (
             json!({"id":"r","recommended_api":"responses"}),
             EMPTY_RESPONSES,
