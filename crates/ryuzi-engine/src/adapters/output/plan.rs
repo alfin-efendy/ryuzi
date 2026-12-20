@@ -601,8 +601,6 @@ impl Client {
             return Err(self.stale(UNAVAILABLE.into())?);
         };
         let status = response.status;
-        let wait = (status == 429).then(|| go_wait(&response)).flatten();
-        let data = Self::response_json(response).unwrap_or_default();
         if matches!(status, 401 | 403) {
             // A refused key must replace even the reading already on screen.
             let mut cleared = Ok(());
@@ -611,14 +609,7 @@ impl Client {
                     cleared = self.save(&json!({}));
                 }
             }
-            let reason = match status {
-                401 => "Invalid key. Use /connect.",
-                403 if data["error"]["type"] == "EntitlementError" => {
-                    "OpenCode Go subscription required."
-                }
-                _ => "Access refused.",
-            };
-            let mut reason = format!("OpenCode Go HTTP {status}. {reason}");
+            let mut reason = super::opencode::go_refusal(response, false).message;
             if let Err(error) = cleared {
                 reason += &format!(" {error}");
             }
@@ -626,21 +617,11 @@ impl Client {
         }
         if status == 429 {
             self.stale(UNAVAILABLE.into())?;
-            let mut reason = "OpenCode Go HTTP 429. Rate limit reached.".to_string();
-            let error = &data["error"];
-            if error["type"] == "GoUsageLimitError" {
-                reason.push_str(" GoUsageLimitError");
-                if let Some(name @ ("rolling" | "weekly" | "monthly")) = error["limitName"].as_str()
-                {
-                    reason += &format!(" ({name})");
-                }
-            }
-            if let Some(wait) = wait {
-                reason += &format!(" Retry after {wait} ms.");
-            }
+            let reason = super::opencode::go_refusal(response, false).message;
             let row = usage::load(&self.path).unwrap_or_default();
             return Ok(account.with_row(&row).refused(reason));
         }
+        let data = Self::response_json(response).unwrap_or_default();
         let Some(row) = usage::parse_go(&data).filter(|_| status == 200) else {
             return Err(self.stale(UNAVAILABLE.into())?);
         };

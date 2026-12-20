@@ -170,7 +170,7 @@ impl OpenCodeGo {
         .map_err(http::unreached)
         .and_then(|response| {
             if response.status != 200 {
-                return Err(refusal(response, key.combo));
+                return Err(TurnError::Answered(Box::new(refusal(response, key.combo))));
             }
             let stream = GoStream {
                 sent,
@@ -235,13 +235,14 @@ impl GoStream<'_> {
 }
 
 // Never copy the response body, arbitrary headers or provider prose into a Turn error.
-fn refusal(response: http::Response, combo: bool) -> TurnError {
+pub(in crate::adapters::output) fn refusal(response: http::Response, combo: bool) -> Answer {
     let status = response.status;
     let hint = response
         .header("x-should-retry")
         .filter(|value| matches!(*value, "true" | "false"))
         .map(str::to_owned);
-    let retry_after = plan::go_wait(&response).map(|ms| {
+    let wait = plan::go_wait(&response);
+    let retry_after = wait.map(|ms| {
         std::time::Duration::from_millis(ms)
             .as_secs_f64()
             .to_string()
@@ -258,22 +259,20 @@ fn refusal(response: http::Response, combo: bool) -> TurnError {
                 | "AccessDeniedError"
         )
     });
-    let limit = if kind == Some("GoUsageLimitError") {
-        // OpenCode Console names the limit (5 hour, weekly or monthly) and its reset in the
-        // envelope's top-level metadata (OpenCode 2.5.1 `packages/schema/src/go-refusal.ts`).
-        let places = [&json["metadata"], error, &error["metadata"]];
-        let field = |name: &str| places.iter().find_map(|place| place[name].as_str());
-        field("limitName")
-            .filter(|name| matches!(*name, "5 hour" | "rolling" | "weekly" | "monthly"))
-            .map(|name| Limit {
-                claim: name.to_owned(),
-                reset: field("resetsAt")
-                    .and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok())
-                    .and_then(|at| u64::try_from(at.unix_timestamp()).ok())
-                    .or_else(|| error["reset"].as_u64()),
-            })
-    } else {
-        None
+    const REQUIRED: &str = "OpenCode Go subscription required.";
+    let mut limit = None;
+    let message = match status {
+        401 => "OpenCode Go HTTP 401. Invalid key. Use /connect.".to_owned(),
+        403 if kind == Some("EntitlementError") && error["message"] == REQUIRED => {
+            format!("OpenCode Go HTTP 403. {REQUIRED}")
+        }
+        403 => "OpenCode Go HTTP 403. Access refused.".to_owned(),
+        429 => {
+            let (message, window) = limit_message(&json, kind == Some("GoUsageLimitError"), wait);
+            limit = window;
+            message
+        }
+        _ => String::new(),
     };
     // Go usage windows reset in hours. A generic 429 without a wait or retry
     // hint can also pass straight to the Combo's next target.
@@ -286,13 +285,55 @@ fn refusal(response: http::Response, combo: bool) -> TurnError {
     } else {
         hint
     };
-    TurnError::Answered(Box::new(Answer {
+    Answer {
         status,
+        message,
         kind: kind.map(str::to_owned),
         limit,
         gateway: Some("OpenCode Go".into()),
         should_retry,
         retry_after,
         ..Answer::default()
-    }))
+    }
+}
+
+fn limit_message(json: &Value, usage: bool, wait: Option<u64>) -> (String, Option<Limit>) {
+    // Console puts the window in top-level metadata. A reset is useful even when
+    // the window is missing or unrecognized.
+    let error = &json["error"];
+    let places = [&json["metadata"], error, &error["metadata"]];
+    let field = |name: &str| places.iter().find_map(|place| place[name].as_str());
+    let reset = field("resetsAt")
+        .and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok())
+        .map(|at| at.unix_timestamp())
+        .or_else(|| error["reset"].as_i64())
+        .filter(|&at| at >= 0)
+        .and_then(|at| OffsetDateTime::from_unix_timestamp(at).ok());
+    let mut limit = None;
+    let mut message = if usage {
+        let mut text = "OpenCode Go HTTP 429. Usage limit reached. GoUsageLimitError".to_owned();
+        if let Some(name @ ("5 hour" | "rolling" | "weekly" | "monthly")) = field("limitName") {
+            text += &format!(" ({name})");
+            limit = Some(Limit {
+                claim: name.to_owned(),
+                reset: reset.map(|at| at.unix_timestamp() as u64),
+            });
+        }
+        text + "."
+    } else {
+        "OpenCode Go HTTP 429. Rate limit reached.".to_owned()
+    };
+    if let Some(at) = reset {
+        message += &format!(
+            " Resets at {}T{:02}:{:02}:{:02}Z.",
+            at.date(),
+            at.hour(),
+            at.minute(),
+            at.second()
+        );
+    }
+    if let Some(ms) = wait {
+        message += &format!(" Retry after {ms} ms.");
+    }
+    (message, limit)
 }

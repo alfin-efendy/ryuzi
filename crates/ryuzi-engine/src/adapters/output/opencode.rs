@@ -2,7 +2,7 @@
 pub mod device;
 mod go;
 pub(super) mod identity;
-pub(super) use go::GoStream;
+pub(super) use go::{refusal as go_refusal, GoStream};
 
 #[cfg(test)]
 mod go_tests;
