@@ -291,6 +291,43 @@ mod tests {
     }
 
     #[test]
+    fn go_catalog_refuses_an_active_model_that_vanished_on_reload_before_sending() {
+        use crate::adapters::output::opencode::OpenCodeGo;
+        use crate::application::chat::{Credential, Provider, Request};
+        use crate::domain::turn::TurnError;
+
+        let effort = Effort::default();
+        let go = OpenCodeGo::new(effort.clone());
+        let list = |id: &str| decode(&json!({"object":"list","data":[{"id":id}]})).unwrap();
+        effort.refresh_go(list("kept"));
+        let key = Credential::api_key("test-go-key-0001");
+        let sent = std::cell::Cell::new(0);
+        let send = |model: &str| {
+            let request = Request {
+                model: model.into(),
+                messages: Vec::new(),
+                tools: Vec::new(),
+                context: Default::default(),
+            };
+            go.stream(
+                &request,
+                &key,
+                &mut |_| sent.set(sent.get() + 1),
+                &mut |_| sent.set(sent.get() + 1),
+                &Interrupt::default(),
+            )
+            .unwrap_err()
+        };
+        let unavailable = TurnError::Invalid("OpenCode Go model unavailable. Reload /model.".into());
+        let unrouted = TurnError::Invalid("OpenCode Go inference is unavailable in this build.".into());
+        assert_eq!(send("kept"), unrouted);
+        effort.refresh_go(list("other"));
+        assert_eq!(send("kept"), unavailable);
+        assert_eq!(send("other"), unrouted);
+        assert_eq!(sent.get(), 0);
+    }
+
+    #[test]
     fn discovery_and_reload_are_keyless_and_current() {
         let (server, worker) = serve(
             ["old", "new"]

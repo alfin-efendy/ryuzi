@@ -94,8 +94,9 @@ impl SelectedModel {
 
     /// The Model this selection names among the chat's Providers, `offers`, with `active` the
     /// Provider of the Active Model, if any (ADR 0036). A qualified ID needs its Provider among
-    /// them, with access, and is sent as given. A bare ID goes to the active Provider when it
-    /// serves the ID, else to the one connected Provider that serves it; several are ambiguous.
+    /// them, with access, and is sent as given; OpenCode Go's also needs its catalog to list it
+    /// (ADR 0084). A bare ID goes to the active Provider when it serves the ID, else to the one
+    /// connected Provider that serves it; several are ambiguous.
     /// With none, the Providers without access that list it are named, and with none of those
     /// either, the ID is unknown.
     pub fn resolve(&self, active: Option<&str>, offers: &[Offer]) -> Result<ModelRef, Unresolved> {
