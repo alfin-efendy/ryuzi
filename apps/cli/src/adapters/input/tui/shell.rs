@@ -577,7 +577,7 @@ impl Shell<'_> {
             return Some(input);
         };
         // A key with no key of its own reaches no handler.
-        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key.handler()));
+        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key.unbound()));
         let focused = self.focused_contexts();
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();

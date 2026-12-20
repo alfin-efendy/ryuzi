@@ -722,6 +722,31 @@ pub fn model_pricing() -> Value {
         .unwrap_or_default()
 }
 
+/// Hour-long prompt caching for the main conversation and for other requests,
+/// each resolved independently in Model selection order.
+pub(super) fn prompt_cache_hours(workspace: &Path) -> (Option<bool>, Option<bool>) {
+    let files = [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ];
+    let values: Vec<Value> = files
+        .into_iter()
+        .flatten()
+        .filter_map(|file| serde_json::from_slice(&fs::read(file).ok()?).ok())
+        .collect();
+    let hour = |key: &str| {
+        values
+            .iter()
+            .find_map(|settings| match settings[key].as_str()? {
+                "1h" => Some(true),
+                "5m" => Some(false),
+                _ => None,
+            })
+    };
+    (hour("promptCacheTtl"), hour("subagentPromptCacheTtl"))
+}
+
 /// Automatic compaction uses the same settings precedence as Model selection.
 pub fn auto_compact(workspace: Option<&Path>) -> crate::application::chat::AutoCompact {
     let files = [

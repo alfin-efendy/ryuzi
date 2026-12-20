@@ -119,10 +119,16 @@ fn print_reads_unreadable_stdin_as_recorded() {
             let context = format!("{argv:?} with stdin {handle}");
             let stderr = stderr_by_stdin(&expect["stderrUtf8ByStdin"], handle)
                 .replace("Claude Code", "Ryuzi");
-            let started = Instant::now();
             let run = run_with_stdin_handle(&argv, handle);
 
+            // The exact stderr is what shows the read did not wait: a wait of 3000 ms writes the
+            // held-pipe warning. A wall-clock bound measured the whole run and failed under the
+            // parallel suite's load (7.3 s on 2026-12-20); the runner's give-up still catches a hang.
             assert_eq!(run.stderr(), stderr, "{context}: stderr");
+            assert!(
+                !run.stderr().contains(NO_DATA),
+                "{context}: the read waited"
+            );
             assert_eq!(
                 run.stdout(),
                 expect["stdoutUtf8"].str(),
@@ -137,11 +143,6 @@ fn print_reads_unreadable_stdin_as_recorded() {
                 run.requests.len() as i64,
                 expect["providerRequests"].integer(),
                 "{context}: requests"
-            );
-            assert!(
-                started.elapsed() < WAIT,
-                "{context}: the read waited {:?}",
-                started.elapsed()
             );
             match prompted {
                 true => {

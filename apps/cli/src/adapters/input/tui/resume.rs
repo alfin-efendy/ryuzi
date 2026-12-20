@@ -205,7 +205,8 @@ pub(super) fn choose_masked(
         let key = match input {
             // Only the shell's action table reads a key that has no key of its own.
             Input::Key(Key::Other(_)) => continue,
-            Input::Key(key) => key.handler(),
+            Input::Key(key) if search.editing => key.search_key(),
+            Input::Key(key) => key.unbound(),
             Input::Paste(text) => {
                 let line = text.split(['\r', '\n']).next().unwrap_or_default();
                 if let Some(draft) = &mut rename {
@@ -756,6 +757,15 @@ mod tests {
             }
         }
         frames
+    }
+
+    #[test]
+    fn windows_terminal_return_leaves_search_without_selecting() {
+        for key in ["\x1b[13;2u", "\x1b[13;3u", "\x1b[13;5u", "\x1b[13;6u"] {
+            let frames = picker_keys(&format!("B{key}{key}"), false);
+            assert_ne!(frames[1], frames[2], "{key:?}");
+            assert_eq!(frames[2], frames[3], "{key:?}");
+        }
     }
 
     #[test]

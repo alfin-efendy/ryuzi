@@ -1393,6 +1393,42 @@ fn exit_steps() -> [Step; 3] {
     ]
 }
 
+/// Replay the bytes from OpenConsole 1.25 after the shell requests kitty keyboard flags.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn windows_terminal_modified_keys_edit_the_draft() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mut steps = vec![
+        composer(),
+        text("draft", "one two three"),
+        raw("shift-backspace", "\x1b[127;2u"),
+        raw("ctrl-backspace", "\x1b[127;5u"),
+        raw("ctrl-shift-backspace", "\x1b[127;6u"),
+        raw("ctrl-shift-enter", "\x1b[13;6u"),
+        raw("shift-esc", "\x1b[27;2u"),
+    ];
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    for (label, draft) in [
+        ("shift-backspace", "one two thre"),
+        ("ctrl-backspace", "one two "),
+        ("ctrl-shift-backspace", "one "),
+        ("ctrl-shift-enter", "one "),
+    ] {
+        let screen = capture.screen(label);
+        assert_eq!(
+            row(screen, 37),
+            format!("❯\u{a0}{}", draft.trim_end()),
+            "{label}"
+        );
+        assert_drawn_cursor(screen, 37, 2 + draft.len(), label);
+    }
+    assert_eq!(row(capture.screen("shift-esc"), 35).trim(), ESC_HINT);
+    assert_eq!(capture.exit_code(), 0);
+}
+
 /// fixtures/terminal/key-decoding-120x40.json, launches mods and event: the kitty keyboard
 /// encoding and modifyOtherKeys, written to a typed draft, edit it as the recording shows. A kitty
 /// key with an event type after its modifiers is no key.
