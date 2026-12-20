@@ -1928,7 +1928,8 @@ fn the_mention_list_in_git_workspaces() {
     let (probe, sub) = subfolder(false);
     let steps = [
         composer(),
-        text("read", "@READ"),
+        text("query-read", "@READ"),
+        wait_for("read", r"..\README.md"),
         keys("read cleared", &["Backspace"; 5]),
         text("leaf", "@leaf"),
         keys("leaf cleared", &["Backspace"; 5]),
@@ -2061,17 +2062,32 @@ fn the_mention_list_in_git_workspaces() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn model_picker_in_the_classic_renderer() {
     let probe = Probe::new();
+    let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
+    let mock = MockProvider::start(&probe.dir("mock"), "unused");
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
     probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
     let mut steps = vec![
         composer(),
         common::shell::raw("command", "/model\r"),
-        wait_for("picker", "Select model"),
+        wait_for("picker", "Catalog unavailable"),
         keys("dismiss", &["Esc"]),
     ];
     steps.extend(common::shell::exit_by_ctrl_c_twice());
-    let capture = probe.launch(&workspace, (80, 24), &steps);
+    let capture = probe.launch_with(
+        &[],
+        &workspace,
+        (80, 24),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("HTTPS_PROXY", proxy.base_url()),
+        ],
+    );
+    proxy.assert_opencode_tunnels(1);
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["path"].str(), "/v1/models");
     // classic-renderer-panels-80x24.json rows 4 and 5 follow a different transcript.
     let rows = capture.screen("picker")["rows"].strings();
     let title = rows
@@ -3502,7 +3518,8 @@ fn hidden_hosted_and_color_commands() {
         text("mobile", "/mobile now"),
         keys("mobile enter", &["Enter"]),
         text("radio", "/radio"),
-        keys("radio enter", &["Enter"]),
+        keys("submit radio", &["Enter"]),
+        wait_for("radio enter", "/radio is not available in Ryuzi."),
         text("col", "/col"),
         keys("color tab", &["Tab"]),
         keys("color down", &["Down"]),
@@ -3513,7 +3530,8 @@ fn hidden_hosted_and_color_commands() {
         keys("color chosen", &["Tab"]),
         cleared("color cleared", 14),
         text("mauve", "/color mauve"),
-        keys("mauve enter", &["Enter"]),
+        keys("submit mauve", &["Enter"]),
+        wait_for("mauve enter", "isn't an available color"),
         // Two spaces after the name (evidence ce804774-6b60-4c80-8277-94b3ffea864b, spaces120).
         text("color spaced", "/color  mauve"),
         keys("color spaced enter", &["Enter"]),

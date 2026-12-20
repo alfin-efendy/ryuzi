@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/25
 type: story
 title: "The /focus command toggles focus view"
-status: ready-for-agent
+status: done
 blocked_by: [03, 24]
 covers: [R18]
 areas: [screen/focus]

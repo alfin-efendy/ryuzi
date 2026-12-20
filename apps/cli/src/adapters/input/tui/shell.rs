@@ -148,6 +148,8 @@ enum Ran {
     Input(Input),
     /// The action has no effect here.
     Nothing,
+    /// Its effect is the shell's; the key goes no further.
+    Effect(Effect),
 }
 
 /// A queued command separates batches. Never send through it.
@@ -232,6 +234,39 @@ pub(super) struct Shown {
 }
 
 impl Shell<'_> {
+    fn toggle_focus(&mut self, line: String) {
+        let prefs = &mut self.conversation.preferences;
+        let classic = self.composer.classic;
+        let configured = prefs.mode == settings::transcript::ViewMode::Focus;
+        let advice = "Focus view needs the fullscreen renderer. Run /tui fullscreen to switch (this restarts and resumes your session), or set RYUZI_NO_FLICKER=1 and restart.";
+        let result = if classic && configured {
+            vec![format!(
+                r#"Focus view is set by "viewMode": "focus" in settings.json — remove it there and restart Ryuzi to turn it off. {advice}"#
+            )]
+        } else if classic && !prefs.focus {
+            vec![advice.into()]
+        } else {
+            prefs.focus = !prefs.focus;
+            if let Some(path) = profile::state_file() {
+                let _ = profile::update_object(&path, |state| {
+                    if prefs.focus {
+                        state.insert("briefTranscript".into(), true.into());
+                    } else {
+                        state.remove("briefTranscript");
+                    }
+                });
+            }
+            if classic {
+                vec![format!("Focus view disabled. {advice}")]
+            } else if prefs.focus {
+                vec!["Focus view enabled".into()]
+            } else {
+                vec!["Focus view disabled".into()]
+            }
+        };
+        self.transcript.push(Entry::Submitted { line, result });
+    }
+
     pub(super) fn can_resume(&self) -> bool {
         self.queue.is_empty() && !self.checking_skills() && self.conversation.can_resume()
     }
@@ -283,8 +318,9 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let read = self.composer.key_read.take().unwrap_or(now);
-        let Some(mut input) = self.bind(input, read, now) else {
-            return Vec::new();
+        let mut input = match self.bind(input, read, now) {
+            Ok(input) => input,
+            Err(effects) => return effects,
         };
         if self.composer.searching() && self.export.is_none() && !self.conversation.modal() {
             self.composer.search_input(input, now);
@@ -530,6 +566,7 @@ impl Shell<'_> {
                     | Effect::Permissions { .. }
                     | Effect::AddDirectory { .. }
                     | Effect::TerminalSetup(_)
+                    | Effect::Focus(_)
                     | Effect::Switch(..)
                     | Effect::Transcript(_)
             ) {
@@ -538,6 +575,7 @@ impl Shell<'_> {
             match effect {
                 Effect::Exit if ctrl_c && self.conversation.ask_background_exit() => {}
                 Effect::Transcript(entry) => self.transcript.push(entry),
+                Effect::Focus(line) => self.toggle_focus(line),
                 Effect::Resume(Resume::Picker(line) | Resume::Argument { line, .. })
                     if !self.can_resume() =>
                 {
@@ -681,19 +719,23 @@ impl Shell<'_> {
 
     /// Reads `input` through the key action table (keybindings.rs) before any handler: runs the
     /// effect of the action the focused contexts bind the key to, and returns the input the
-    /// handlers get, if any. A key whose action has no effect here goes on to its own handler, as
-    /// in the reference (chunk-b91r404j.js); a key that starts, ends or completes a chord goes no
-    /// further (fixtures/terminal/key-chords-120x40.json). A paste ends a waiting chord.
-    fn bind(&mut self, input: Input, read: Instant, now: Instant) -> Option<Input> {
+    /// handlers get, or else the shell's effects. A key whose action has no effect here goes on to
+    /// its own handler, as in the reference (chunk-b91r404j.js); a key that starts, ends or
+    /// completes a chord goes no further (fixtures/terminal/key-chords-120x40.json). A paste ends
+    /// a waiting chord.
+    fn bind(&mut self, input: Input, read: Instant, now: Instant) -> Result<Input, Vec<Effect>> {
         let Input::Key(key) = input else {
             self.composer.cancel_chord();
-            return Some(input);
+            return Ok(input);
         };
         let Some(decoded) = key.decoded() else {
-            return Some(input);
+            return Ok(input);
         };
         // A key with no key of its own reaches no handler.
-        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key.unbound()));
+        let pass = |key: Key| match key {
+            Key::Other(_) => Err(Vec::new()),
+            key => Ok(Input::Key(key.unbound())),
+        };
         let focused = self.focused_contexts();
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
@@ -702,7 +744,7 @@ impl Shell<'_> {
         if let Some(dialog) = self.dismissal() {
             let action = match resolved {
                 Resolved::Action { action, .. } => Action::from_binding(action),
-                Resolved::Unbound if key == Key::Esc => return None,
+                Resolved::Unbound if key == Key::Esc => return Err(Vec::new()),
                 _ => None,
             };
             match action {
@@ -711,20 +753,22 @@ impl Shell<'_> {
                     return self
                         .cancellation
                         .resolve(dialog, action, read)
-                        .map(Input::Key);
+                        .map(Input::Key)
+                        .ok_or_else(Vec::new);
                 }
                 None => {}
             }
         }
         match resolved {
-            Resolved::Started | Resolved::Cancelled => None,
+            Resolved::Started | Resolved::Cancelled => Err(Vec::new()),
             Resolved::Unbound => pass(key),
             Resolved::Action { action, chord } => {
                 match self.run_action(action, key, chord, read, now) {
-                    Ran::Done => None,
+                    Ran::Done => Err(Vec::new()),
+                    Ran::Effect(effect) => Err(vec![effect]),
                     Ran::Key(bound) => pass(bound),
-                    Ran::Input(input) => Some(input),
-                    Ran::Nothing if chord => None,
+                    Ran::Input(input) => Ok(input),
+                    Ran::Nothing if chord => Err(Vec::new()),
                     Ran::Nothing => pass(key),
                 }
             }
@@ -819,6 +863,10 @@ impl Shell<'_> {
                 return Ran::Done;
             }
             "chat:imagePaste" => return self.paste_image(now),
+            // One handler for both keys in the reference: it forces a redraw of the whole screen
+            // and leaves the draft as it is (chunk-7efwbsvy.js,
+            // fixtures/terminal/composer-clear-keys-120x40.json).
+            "chat:clearInput" | "chat:clearScreen" => return Ran::Effect(Effect::ForceRedraw),
             // The picker /model opens (fixtures/terminal/composer-model-key-120x40.json).
             "chat:modelPicker" => {
                 if self.queue.is_empty()
@@ -1825,7 +1873,12 @@ impl Shell<'_> {
                         | Effect::EditPlan
                         | Effect::Clear(_)
                         | Effect::Resume(_)
-                        | Effect::Redraw => {
+                        | Effect::Redraw
+                        | Effect::ForceRedraw => {
+                            let force_redraw = effect == Effect::ForceRedraw;
+                            if force_redraw {
+                                drawing.invalidate()?;
+                            }
                             if effect == Effect::EditDraft {
                                 let text = self.composer.draft().text();
                                 let result = editor::edit_draft(console, &text);
@@ -1859,7 +1912,12 @@ impl Shell<'_> {
                             }
                             drawing.shown = None;
                             if matches!(drawing.screen, Screen::Classic(_)) {
-                                terminal::write("\x1b[2J\x1b[H")?;
+                                // Classic redraw keys repaint from home without erasing the screen.
+                                if force_redraw {
+                                    terminal::write("\x1b[H")?;
+                                } else {
+                                    terminal::write("\x1b[2J\x1b[H")?;
+                                }
                                 drawing = self.open(console, Renderer::Classic, drawing.message)?;
                                 drawing.printed = 0;
                             }
@@ -1896,6 +1954,7 @@ impl Shell<'_> {
                         | Effect::Logout { .. }
                         | Effect::Model { .. }
                         | Effect::Permissions { .. }
+                        | Effect::Focus(_)
                         | Effect::TerminalSetup(_)
                         | Effect::AddDirectory { .. } => {}
                     }
@@ -2363,7 +2422,9 @@ impl Shell<'_> {
             panel_inverse: shown.panel_inverse,
             detailed: shown.detailed,
             show_all: shown.show_all,
-            verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose,
+            focus: !self.composer.classic && self.conversation.preferences.focus,
+            verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose
+                && !self.conversation.preferences.focus,
             scroll: shown.scroll,
             group: shown.group.clone(),
             colours: shown.colours,

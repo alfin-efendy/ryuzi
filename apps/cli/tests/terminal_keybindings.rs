@@ -428,7 +428,11 @@ fn meta_p_opens_the_model_picker() {
             Json::parse(SETTINGS).to_text(),
             "{run}"
         );
-        assert!(mock.finish().is_empty(), "{run}: no request");
+        let requests = mock.finish();
+        assert_eq!(requests.len(), usize::from(run == "run-2"), "{run}");
+        if run == "run-2" {
+            assert_eq!(requests[0]["path"].str(), "/v1/models");
+        }
     }
 }
 

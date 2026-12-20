@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/06
 type: story
 title: "The composer matches its editing, paste and clearing recordings"
-status: ready-for-agent
+status: done
 blocked_by: [03]
 covers: [R41, R42, R48]
 areas: [composer/editing-and-clearing]

@@ -1765,6 +1765,7 @@ fn reopened_launch_shows_the_option_then_the_last_available_prompt_model_then_se
         (None, None, route, Some("last")),
         (None, None, Some("anthropic::removed"), None),
         (None, None, Some("missing::last"), None),
+        (None, None, Some("opencode-free::last"), None),
     ] {
         let provider = Recording::new("anthropic", "Anthropic", &["flag", "saved", "last"], None);
         let mut chat = chat(&[provider.shared()]);
@@ -3679,7 +3680,7 @@ fn unavailable_subscription_login_never_opens_a_key_prompt() {
 }
 
 #[test]
-fn cancelling_catalog_reload_keeps_the_picker_open() {
+fn esc_closes_the_picker_and_discards_a_pending_catalog() {
     let mut boot = Boot::default();
     let mut chat = chat(&[anthropic().shared()]);
     chat.login("anthropic").unwrap();
@@ -3692,12 +3693,16 @@ fn cancelling_catalog_reload_keeps_the_picker_open() {
     });
     let mut shell = shell(&mut boot, conversation);
     shell.enter("/model");
-    let before = shell.screen();
-    shell.key(Key::Char('r'));
     assert!(shell.screen().iter().any(|r| r.contains("Reloading")));
     shell.key(Key::Esc);
-    shell.tick(Instant::now());
-    assert_eq!(shell.screen(), before);
+    assert!(!shell.conversation.modal());
+    shell
+        .conversation
+        .script_catalogs(|_, _| Some(vec!["anthropic::fresh".into()]));
+    shell.enter("/model");
+    assert!(shell.screen().iter().any(|r| r.contains("Reloading")));
+    shell.wait(|s| s.screen().iter().any(|r| r.contains(". fresh")));
+    assert!(!shell.screen().iter().any(|r| r.contains(". late")));
 }
 
 #[test]
@@ -13424,6 +13429,42 @@ fn an_edit_that_changes_nothing_and_multi_edit_fail_without_a_prompt() {
     assert_eq!(record.file(path).as_deref(), Some("same line\n"));
 }
 
+/// The error of a tool this build lacks joins the rows of a successful Write before it, as it
+/// joins a failed Edit's above, with no blank row between them.
+#[test]
+#[cfg(windows)]
+fn multi_edit_after_a_write_joins_its_rows() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\new.txt";
+    let multi = tool_call(
+        "multi",
+        "MultiEdit",
+        serde_json::json!({"file_path": path, "edits": [{"old_string": "new line", "new_string": "multi line"}]}),
+    );
+    let turns = vec![
+        vec![write_call("write", path, "new line\n")],
+        vec![multi],
+        text("Edits done."),
+    ];
+    let mut policy = Policy::default();
+    policy.mode = permission::Mode::AcceptEdits;
+    let (mut shell, _) = tool_shell_in(&mut boot, turns, policy, None, read_places(), Vec::new());
+    shell.prompt("Write a new file.");
+    let screen = shell.screen();
+    assert_eq!(
+        screen[8..=13],
+        [
+            "● Write(new.txt)",
+            "  ⎿ \u{a0}Wrote 1 line to new.txt",
+            "      1 new line",
+            "  ⎿ \u{a0}Error: No such tool available: MultiEdit",
+            "",
+            "● Edits done.",
+        ],
+        "{screen:#?}"
+    );
+}
+
 /// An Edit of a file that does not exist fails before any prompt and draws 'File not found'
 /// under its row (static reading of the comparator's bundle, chunk-2b7sfn90.js; no fixture
 /// measures the row).
@@ -13635,7 +13676,7 @@ fn entry_rows(shell: &Shell, row: &str) -> Vec<String> {
         .transcript
         .iter()
         .find_map(|entry| match entry {
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows)
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. }
                 if rows.first().is_some_and(|first| first == row) =>
             {
                 Some(rows.clone())
