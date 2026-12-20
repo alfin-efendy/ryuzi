@@ -15,6 +15,7 @@ use super::draft::{self, Draft};
 use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
+use super::selection::{self, Cell};
 use super::theme::{self, Colours, Role, Span};
 use super::wrap;
 use crate::application::chat::{Billing, CredentialMask};
@@ -1288,6 +1289,9 @@ pub struct Frame<'a> {
     pub plain_code: bool,
     /// The cells the panel draws in a style of the theme.
     pub panel_styles: Vec<Span>,
+    /// The first and last cells of the transcript's text selected with the mouse, drawn in
+    /// inverse video.
+    pub(super) selection: Option<(Cell, Cell)>,
 }
 
 /// What the transcript's last row shows while it is scrolled up, centered with a blank cell on each
@@ -1558,11 +1562,15 @@ impl Frame<'_> {
             // new-message label has one fewer cell.
             let column = width.saturating_sub(wrap::cells(SCROLLED)) / 2;
             let under = above.get(skipped + last).map_or("", String::as_str);
-            put(
-                last,
-                &overlay(under, column, &format!(" {hint} "), width),
-                Role::Plain,
-            );
+            // A selection hides the hint (chunk-95501bc6.js `Ig`;
+            // fixtures/terminal/mouse-selection-120x40.json, vars-none).
+            if self.selection.is_none() {
+                put(
+                    last,
+                    &overlay(under, column, &format!(" {hint} "), width),
+                    Role::Plain,
+                );
+            }
         }
         match (list, top.checked_sub(2)) {
             (Some((from, rows)), _) => {
@@ -1596,6 +1604,20 @@ impl Frame<'_> {
                 line,
                 area.width,
             );
+        }
+        if let Some(range) = self.selection {
+            for (row, from, to) in selection::runs(range, &above, width) {
+                let Some(y) = row.checked_sub(skipped).filter(|&y| y < end) else {
+                    continue;
+                };
+                for x in from..to.min(width) {
+                    if let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) {
+                        if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
+                            cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
+                        }
+                    }
+                }
+            }
         }
         let drawn_rows = skipped_rows..skipped_rows + shown;
         for &(row, column, count, style) in &self.draft.misspelled {
@@ -1967,6 +1989,20 @@ impl Frame<'_> {
             Some(anchor) if self.transcript.len() > anchor.entries => anchor.first.min(limit),
             _ => limit.saturating_sub(self.scroll),
         }
+    }
+
+    /// The transcript's rows, how many of them are above the screen and how many rows the screen
+    /// shows of them from its first, on a screen `width` x `height` with the composer: where a
+    /// mouse report's cell is in the transcript.
+    pub(super) fn transcript_view(
+        &self,
+        width: usize,
+        height: usize,
+    ) -> Option<(Vec<String>, usize, usize)> {
+        let (_, room) = self.room(width, height)?;
+        let (above, ..) = self.above(width);
+        let skipped = self.scroll_start(above.len().saturating_sub(room));
+        Some((above, skipped, room))
     }
 
     /// How many rows the transcript area of a screen `width` x `height` has, and how far it can

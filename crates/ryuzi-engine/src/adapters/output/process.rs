@@ -26,9 +26,21 @@ pub(super) fn unit_test() -> bool {
     cfg!(test)
 }
 
-/// The user explicitly selected the clipboard in the export dialog.
+/// The user explicitly selected the clipboard in the export dialog, or copied a mouse selection.
+/// The test build writes to the synthetic clipboard `CLIPBOARD_STAND_IN_LOG` names, when it is
+/// set, one JSON line per write in the form of tools/clipboard-stand-in's log.
 #[cfg(windows)]
 pub fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
+    #[cfg(feature = "testing")]
+    if let Some(log) = std::env::var_os("CLIPBOARD_STAND_IN_LOG") {
+        use std::io::Write;
+        let line = serde_json::json!({"args": [], "exit": 0, "answer": "set", "stdin": text});
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log)?;
+        return writeln!(file, "{line}");
+    }
     clipboard_win::set_clipboard_string(text)
         .map_err(|error| std::io::Error::other(error.to_string()))
 }

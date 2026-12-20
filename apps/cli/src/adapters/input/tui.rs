@@ -43,6 +43,7 @@ mod question;
 mod reader;
 mod resume;
 mod rewind;
+mod selection;
 mod shell;
 mod skill_panel;
 mod skills;

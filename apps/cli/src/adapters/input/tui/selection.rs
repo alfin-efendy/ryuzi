@@ -1,0 +1,394 @@
+//! Text selected with the mouse in the fullscreen transcript, as the comparator selects it
+//! (fixtures/terminal/mouse-selection-120x40.json): a press, motions with the button held and a
+//! release select from the pressed cell to the cell under the pointer; two presses select a word
+//! and three a row. Shift with the arrows, Home and End moves the selection's end (the Scroll
+//! context's `selection:extend*` actions). A cell is a column of one of the transcript's rows
+//! (`Frame::above`), so the selection stays on its text when the transcript scrolls. The first two
+//! cells of an entry's rows, its glyph or indent, are never selected; an entry's blank separator
+//! row is selected from its first cell.
+
+use std::time::{Duration, Instant};
+
+use unicode_segmentation::UnicodeSegmentation;
+
+use super::keys::{Decoded, Name};
+use super::wrap;
+
+/// Two presses within this time and one cell of each other are one more click
+/// (chunk-jejvrp4j.js `GJt` and `ys`).
+const MULTI_CLICK: Duration = Duration::from_millis(500);
+/// The cells at the start of an entry's row that are never selected.
+const GUTTER: usize = 2;
+
+/// The notice of a copy: `copied 44 chars to clipboard` (chunk-xxmeht65.js `_Ar`).
+pub fn copied(text: &str) -> String {
+    let count = text.chars().count();
+    let noun = if count == 1 { "char" } else { "chars" };
+    format!("copied {count} {noun} to clipboard")
+}
+
+/// The hint an automatic copy's notice ends with while `copyOnSelect` is not set, on the first
+/// [`HINTED_COPIES`] of a Session, and how long its notice shows then and otherwise
+/// (chunk-7efwbsvy.js `Kt`; chunk-xxmeht65.js `_Ar`).
+pub const AUTO_COPY_HINT: &str = " · turn off auto-copy in /config";
+pub const HINTED_COPIES: usize = 5;
+pub const HINTED_NOTICE: Duration = Duration::from_millis(4000);
+pub const PLAIN_NOTICE: Duration = Duration::from_millis(2000);
+/// What the footer row ends with while a selection shows and `copyOnSelect` is false.
+pub const COPY_HINT: &str = " · ctrl+c to copy";
+
+/// A cell: a row of the transcript's rows and a column of the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Cell {
+    pub row: usize,
+    pub column: usize,
+}
+
+/// The selection and the clicks that make it.
+#[derive(Debug, Default)]
+pub struct Selection {
+    anchor: Option<Cell>,
+    focus: Option<Cell>,
+    dragging: bool,
+    /// The text copied on release, while the selection has not changed since
+    /// (chunk-xxmeht65.js `bXt`, its `peek`).
+    pub copied: Option<String>,
+    /// `copyOnSelect` of the global state file, read at the press.
+    pub copy_on_select: Option<bool>,
+    /// The automatic copies of this Session whose notice carried [`AUTO_COPY_HINT`].
+    pub hinted: usize,
+    /// The screen's width and height at the press.
+    pub screen: (usize, usize),
+    last_press: Option<(Instant, Cell)>,
+    clicks: usize,
+}
+
+impl Selection {
+    /// Whether a selection is shown.
+    pub fn shown(&self) -> bool {
+        self.anchor.is_some() && self.focus.is_some()
+    }
+
+    /// The selection's first and last cells, in reading order.
+    pub fn range(&self) -> Option<(Cell, Cell)> {
+        let (anchor, focus) = (self.anchor?, self.focus?);
+        Some((anchor.min(focus), anchor.max(focus)))
+    }
+
+    pub fn clear(&mut self) {
+        self.anchor = None;
+        self.focus = None;
+        self.dragging = false;
+        self.copied = None;
+    }
+
+    /// A press of the left button at `cell` of `rows`, read at `at`: a new selection starts
+    /// there, or, as a second or third press, the word or the row under it is selected.
+    pub fn press(
+        &mut self,
+        cell: Cell,
+        at: Instant,
+        rows: &[String],
+        (width, height): (usize, usize),
+    ) {
+        self.clear();
+        self.screen = (width, height);
+        self.clicks = match self.last_press {
+            Some((last, previous))
+                if at.duration_since(last) < MULTI_CLICK
+                    && previous.row.abs_diff(cell.row) <= 1
+                    && previous.column.abs_diff(cell.column) <= 1 =>
+            {
+                self.clicks + 1
+            }
+            _ => 1,
+        };
+        self.last_press = Some((at, cell));
+        self.dragging = true;
+        match self.clicks {
+            1 => self.anchor = Some(cell),
+            2 => {
+                if let Some((from, to)) =
+                    word(rows.get(cell.row).map_or("", String::as_str), cell.column)
+                {
+                    self.anchor = Some(Cell {
+                        row: cell.row,
+                        column: from,
+                    });
+                    self.focus = Some(Cell {
+                        row: cell.row,
+                        column: to,
+                    });
+                }
+            }
+            _ => {
+                self.anchor = Some(Cell {
+                    row: cell.row,
+                    column: 0,
+                });
+                self.focus = Some(Cell {
+                    row: cell.row,
+                    column: width.saturating_sub(1),
+                });
+            }
+        }
+    }
+
+    /// A motion with the button held, to `cell`.
+    pub fn drag(&mut self, cell: Cell) {
+        if self.dragging && self.anchor.is_some() && self.clicks == 1 {
+            self.focus = Some(cell);
+            self.copied = None;
+        }
+    }
+
+    /// The button's release: whether a selection is left to copy. A press with no motion leaves
+    /// none.
+    pub fn release(&mut self) -> bool {
+        if !std::mem::take(&mut self.dragging) {
+            return false;
+        }
+        if !self.shown() {
+            self.clear();
+        }
+        self.shown()
+    }
+
+    /// Moves the selection's end as `action` says. `false` with no selection shown.
+    pub fn extend(&mut self, action: &str) -> bool {
+        let width = self.screen.0;
+        if self.anchor.is_none() {
+            return false;
+        }
+        let Some(focus) = self.focus.as_mut() else {
+            return false;
+        };
+        match action {
+            "selection:extendLeft" => focus.column = focus.column.saturating_sub(1),
+            "selection:extendRight" => {
+                focus.column = (focus.column + 1).min(width.saturating_sub(1))
+            }
+            "selection:extendUp" => focus.row = focus.row.saturating_sub(1),
+            "selection:extendDown" => focus.row += 1,
+            "selection:extendLineStart" => focus.column = 0,
+            "selection:extendLineEnd" => focus.column = width.saturating_sub(1),
+            _ => return false,
+        }
+        self.copied = None;
+        true
+    }
+
+    /// The selected text of `rows`: each row's selected cells without the spaces they end with,
+    /// joined by line feeds.
+    pub fn text(&self, rows: &[String]) -> String {
+        let Some(range) = self.range() else {
+            return String::new();
+        };
+        runs(range, rows, self.screen.0)
+            .iter()
+            .map(|&(row, from, to)| {
+                let mut column = 0;
+                let mut text = String::new();
+                for grapheme in rows[row].graphemes(true) {
+                    if (from..to).contains(&column) {
+                        text.push_str(grapheme);
+                    }
+                    column += wrap::cells(grapheme);
+                }
+                text.trim_end().to_owned()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// The cells of `rows` from `start` to `end` that a selection covers, as their row, first column
+/// and the column after the last, on a screen `width` cells wide: from the first cell of each row
+/// after the first to the last cell of each row before the last.
+pub fn runs(
+    (start, end): (Cell, Cell),
+    rows: &[String],
+    width: usize,
+) -> Vec<(usize, usize, usize)> {
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    (start.row..=end.row.min(rows.len() - 1))
+        .filter_map(|row| {
+            let first = gutter(&rows[row]);
+            let from = if row == start.row {
+                start.column.max(first)
+            } else {
+                first
+            };
+            let last = if row == end.row {
+                end.column
+            } else {
+                width.saturating_sub(1)
+            };
+            (last >= from).then_some((row, from, last + 1))
+        })
+        .collect()
+}
+
+/// Whether a selection stays after `key`: the wheel, Esc, the page keys, Ctrl with Home or End
+/// and the arrows, Home and End with Shift, Alt or Cmd keep it; any other key clears it
+/// (chunk-xxmeht65.js `f0o`; fixtures/terminal/mouse-selection-120x40.json, clicks).
+pub fn kept_by(key: Decoded) -> bool {
+    use Name::{Down, End, Escape, Home, Left, PageDown, PageUp, Right, Up, WheelDown, WheelUp};
+    match key.name {
+        WheelUp | WheelDown | Escape | PageUp | PageDown => true,
+        Home | End if key.ctrl => true,
+        Left | Right | Up | Down | Home | End => key.shift || key.meta || key.super_key,
+        _ => false,
+    }
+}
+
+/// The cells at the start of `row` that a selection leaves out: an entry's glyph or indent.
+fn gutter(row: &str) -> usize {
+    if row.is_empty() {
+        0
+    } else {
+        GUTTER
+    }
+}
+
+/// The class of a character for a double click: a space, a word character, or another one
+/// (chunk-jejvrp4j.js `pT` and `Bu`).
+fn class(grapheme: &str) -> u8 {
+    let Some(c) = grapheme.chars().next() else {
+        return 0;
+    };
+    if c == ' ' {
+        0
+    } else if c.is_alphanumeric() || "_/.-+~\\".contains(c) {
+        1
+    } else {
+        2
+    }
+}
+
+/// The first and last columns of the run of characters of one class around `column` of `row`,
+/// outside its first two cells.
+fn word(row: &str, column: usize) -> Option<(usize, usize)> {
+    let first = gutter(row);
+    if column < first {
+        return None;
+    }
+    let mut cells: Vec<(usize, usize, &str)> = Vec::new();
+    let mut at = 0;
+    for grapheme in row.graphemes(true) {
+        let width = wrap::cells(grapheme);
+        cells.push((at, at + width.max(1) - 1, grapheme));
+        at += width;
+    }
+    let index = cells
+        .iter()
+        .position(|&(from, to, _)| (from..=to).contains(&column))?;
+    let kind = class(cells[index].2);
+    let mut lo = index;
+    while lo > 0 && cells[lo - 1].0 >= first && class(cells[lo - 1].2) == kind {
+        lo -= 1;
+    }
+    let mut hi = index;
+    while hi + 1 < cells.len() && class(cells[hi + 1].2) == kind {
+        hi += 1;
+    }
+    Some((cells[lo].0, cells[hi].1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The recorded reply's rows (fixtures/terminal/mouse-selection-120x40.json) from row 8.
+    fn rows() -> Vec<String> {
+        let mut rows = vec![String::new(); 8];
+        rows.extend(
+            [
+                "● Alpha bravo charlie delta echo foxtrot.",
+                "  ",
+                "  Golf hotel india juliet kilo lima.",
+                "  ",
+                "  Mike november oscar papa quebec romeo.",
+                "",
+            ]
+            .map(String::from),
+        );
+        rows
+    }
+
+    fn cell(row: usize, column: usize) -> Cell {
+        Cell { row, column }
+    }
+
+    #[test]
+    fn a_drag_selects_from_the_pressed_cell_past_the_gutters_of_the_rows_below() {
+        let (rows, at) = (rows(), Instant::now());
+        let mut selection = Selection::default();
+        selection.press(cell(8, 8), at, &rows, (120, 40));
+        assert!(!selection.shown(), "a press alone selects nothing");
+        selection.drag(cell(8, 20));
+        selection.drag(cell(10, 10));
+        assert!(selection.release());
+        let range = selection.range().unwrap();
+        assert_eq!(
+            runs(range, &rows, 120),
+            [(8, 8, 120), (9, 2, 120), (10, 2, 11)]
+        );
+        assert_eq!(
+            selection.text(&rows),
+            "bravo charlie delta echo foxtrot.\n\nGolf hote"
+        );
+        assert_eq!(
+            copied(&selection.text(&rows)),
+            "copied 44 chars to clipboard"
+        );
+        assert!(selection.extend("selection:extendLineStart"));
+        assert_eq!(
+            runs(selection.range().unwrap(), &rows, 120),
+            [(8, 8, 120), (9, 2, 120)]
+        );
+        assert!(selection.extend("selection:extendLineEnd"));
+        assert_eq!(
+            selection.text(&rows),
+            "bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima."
+        );
+    }
+
+    #[test]
+    fn a_click_selects_nothing_and_two_and_three_select_a_word_and_a_row() {
+        let (rows, at) = (rows(), Instant::now());
+        let mut selection = Selection::default();
+        selection.press(cell(12, 30), at, &rows, (120, 40));
+        assert!(!selection.release());
+        let later = at + Duration::from_secs(1);
+        selection.press(cell(8, 16), later, &rows, (120, 40));
+        selection.press(cell(8, 16), later, &rows, (120, 40));
+        assert!(selection.release());
+        assert_eq!(selection.text(&rows), "charlie");
+        let later = later + Duration::from_secs(1);
+        for _ in 0..3 {
+            selection.press(cell(10, 12), later, &rows, (120, 40));
+        }
+        assert_eq!(runs(selection.range().unwrap(), &rows, 120), [(10, 2, 120)]);
+        assert_eq!(selection.text(&rows), "Golf hotel india juliet kilo lima.");
+    }
+
+    #[test]
+    fn only_typing_and_unmodified_movement_clear_a_selection() {
+        let key = |name, modifiers| Decoded {
+            name,
+            ctrl: modifiers & 4 != 0,
+            meta: modifiers & 2 != 0,
+            shift: modifiers & 1 != 0,
+            super_key: false,
+        };
+        assert!(kept_by(key(Name::Escape, 0)));
+        assert!(kept_by(key(Name::Left, 1)));
+        assert!(kept_by(key(Name::End, 4)));
+        assert!(!kept_by(key(Name::Char('x'), 0)));
+        assert!(!kept_by(key(Name::Left, 0)));
+        assert!(!kept_by(key(Name::Return, 0)));
+    }
+}

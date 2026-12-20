@@ -10,7 +10,7 @@ use std::time::Instant;
 use super::super::keys::{Input, Key, Parser, ESCAPE_HOLD};
 use super::super::view::{COMMAND, PRODUCT};
 use super::{
-    mode, progress, reader, title, write, HISTORY_QUIET, MOUSE, PASTE_IDLE, RESET_MOUSE,
+    mode, mouse, progress, reader, title, write, HISTORY_QUIET, PASTE_IDLE, RESET_MOUSE,
     RESET_SHELL_MODES, RESUMED_MODES, RESUME_AFTER, SHELL_MODES, SPARE_ROW,
 };
 
@@ -529,7 +529,7 @@ impl Console {
 
     /// Writes the shell's modes again, after the terminal may have lost them.
     fn resume(&self) -> io::Result<()> {
-        let mouse = if self.alternate { MOUSE } else { "" };
+        let mouse = if self.alternate { mouse() } else { "" };
         write(&format!("{RESUMED_MODES}{mouse}"))
     }
 
@@ -544,7 +544,7 @@ impl Console {
         self.modes.cooked();
         let result = run();
         let raw = mode::resume_raw();
-        let mouse = if self.alternate { MOUSE } else { "" };
+        let mouse = if self.alternate { mouse() } else { "" };
         write(&format!(
             "\x1b[2J\x1b[H\x1b[?25l\x1b[>5u\x1b[?2031h\x1b[?2004h{mouse}"
         ))?;
@@ -561,7 +561,8 @@ impl Console {
     pub fn enter_alternate(&mut self) -> io::Result<()> {
         self.alternate = true;
         write(&format!(
-            "\x1b[?1049h\x1b[2J{MOUSE}{}\x1b[?25l",
+            "\x1b[?1049h\x1b[2J{}{}\x1b[?25l",
+            mouse(),
             title(PRODUCT)
         ))
     }

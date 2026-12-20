@@ -390,6 +390,15 @@ pub fn idle_notification_threshold() -> Option<u64> {
         .and_then(Value::as_u64)
 }
 
+/// `copyOnSelect` of the global state file: whether a mouse selection is copied on release,
+/// when it is set (fixtures/terminal/mouse-selection-120x40.json).
+pub fn copy_on_select() -> Option<bool> {
+    GlobalState::load()?
+        .state
+        .get("copyOnSelect")
+        .and_then(Value::as_bool)
+}
+
 /// Records that a trailing backslash and Enter inserted a newline, as `hasUsedBackslashReturn`.
 pub fn record_backslash_return() -> io::Result<()> {
     if let Some(path) = state_file() {

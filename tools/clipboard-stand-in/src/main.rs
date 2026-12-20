@@ -1,9 +1,10 @@
-//! A stand-in for `powershell.exe` that answers the clipboard commands of the image paste
-//! without reading a clipboard or starting PowerShell. See README.md.
+//! A stand-in for `powershell.exe` that answers the clipboard commands of the image paste and
+//! logs the text a clipboard write sends, without touching a clipboard or starting PowerShell.
+//! See README.md.
 
 use std::env;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::process::ExitCode;
 
 /// The exit code of the reference's image command when the clipboard holds no image.
@@ -19,9 +20,24 @@ fn main() -> ExitCode {
         .unwrap_or_default();
     let setting = env::var("CLIPBOARD_STAND_IN").unwrap_or_default();
     let (code, answer) = answer(&setting, &command);
+    // A clipboard write sends its text on stdin.
+    let written = command.contains("Set-Clipboard").then(|| {
+        let mut text = Vec::new();
+        let _ = std::io::stdin().read_to_end(&mut text);
+        String::from_utf8_lossy(&text).into_owned()
+    });
     if let Ok(log) = env::var("CLIPBOARD_STAND_IN_LOG") {
+        let written = written
+            .as_deref()
+            .map(|text| format!(",\"stdin\":{}", quote(text)))
+            .unwrap_or_default();
+        // When the call was made, in milliseconds since the Unix epoch, to place it among a
+        // capture's steps.
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis());
         let line = format!(
-            "{{\"args\":[{}],\"exit\":{code},\"answer\":{}}}\n",
+            "{{\"args\":[{}],\"exit\":{code},\"answer\":{}{written},\"unixMs\":{at}}}\n",
             args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(","),
             quote(&answer)
         );
@@ -59,6 +75,9 @@ fn answer(setting: &str, command: &str) -> (u8, String) {
             return (0, "text".into());
         }
         return (0, "no text".into());
+    }
+    if command.contains("Set-Clipboard") {
+        return (0, "set".into());
     }
     (1, "unknown command".into())
 }

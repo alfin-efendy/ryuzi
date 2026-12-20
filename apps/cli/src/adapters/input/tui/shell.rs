@@ -17,8 +17,9 @@ use super::conversation::{self, Conversation, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
 use super::joined::Joined;
 use super::keybindings::{Context, Resolved};
-use super::keys::{Input, Key};
+use super::keys::{Input, Key, Mouse, MouseAction, Name};
 use super::menu::Menu;
+use super::selection::{self, Cell, Selection};
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::spelling::Spelling;
 use super::status_line::StatusLine;
@@ -110,6 +111,8 @@ pub(super) struct Shell<'a> {
     pub(super) images: clipboard::StoredImages,
     /// Spell checking of the draft, off until the composer runs.
     pub(super) spelling: Spelling,
+    /// The transcript text selected with the mouse.
+    pub(super) selection: Selection,
 }
 
 /// What the screen-reader mode keeps between frames: the digits typed into a numbered prompt,
@@ -232,6 +235,7 @@ pub(super) struct Shown {
     bar: Option<String>,
     plain_code: bool,
     panel_styles: Vec<theme::Span>,
+    selection: Option<(Cell, Cell)>,
 }
 
 impl Shell<'_> {
@@ -323,6 +327,10 @@ impl Shell<'_> {
             Ok(input) => input,
             Err(effects) => return effects,
         };
+        if let Input::Key(Key::Mouse(mouse)) = input {
+            self.mouse(mouse, now, width, height);
+            return Vec::new();
+        }
         if self.composer.searching() && self.export.is_none() && !self.conversation.modal() {
             self.composer.search_input(input, now);
             return Vec::new();
@@ -754,7 +762,26 @@ impl Shell<'_> {
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
         }
+        // Ctrl+C copies a selection and clears it, and arms no exit
+        // (fixtures/terminal/mouse-selection-120x40.json).
+        let plain_ctrl_c = decoded.ctrl && !decoded.shift && !decoded.meta;
+        if self.selection.shown() && plain_ctrl_c && decoded.name == Name::Char('c') {
+            self.interrupt_selection(now);
+            return Err(Vec::new());
+        }
         let resolved = self.composer.bind(&focused, decoded, read);
+        if self.selection.shown()
+            && !selection::kept_by(decoded)
+            && !matches!(
+                resolved,
+                Resolved::Action {
+                    action: "selection:copy",
+                    ..
+                }
+            )
+        {
+            self.selection.clear();
+        }
         if let Some(dialog) = self.dismissal() {
             let action = match resolved {
                 Resolved::Action { action, .. } => Action::from_binding(action),
@@ -918,8 +945,111 @@ impl Shell<'_> {
                 }
                 return Ran::Done;
             }
+            // The Scroll context's keys of a selection; with none shown, the key goes on to its
+            // handler (fixtures/terminal/mouse-selection-120x40.json).
+            "selection:copy" if self.selection.shown() => {
+                self.copy_selection(now);
+                return Ran::Done;
+            }
+            action if self.selection.extend(action) => return Ran::Done,
             _ => return Ran::Nothing,
         })
+    }
+
+    /// A report of the left mouse button: in the fullscreen transcript a press starts a
+    /// selection, or selects a word or a row as a second or third press, a motion moves its end,
+    /// and the release copies it unless `copyOnSelect` is false. Reports elsewhere, and all of them
+    /// while `RYUZI_DISABLE_MOUSE_CLICKS` leaves the wheel's only, do nothing
+    /// (fixtures/terminal/mouse-selection-120x40.json).
+    fn mouse(&mut self, mouse: Mouse, now: Instant, width: usize, height: usize) {
+        if self.composer.classic
+            || terminal::mouse_mode() == terminal::MouseMode::Scroll
+            || !self.focused_contexts().contains(&Context::Scroll)
+        {
+            return;
+        }
+        let view = {
+            let (_, frame) = self.frame(None, width, height);
+            frame.transcript_view(width, height)
+        };
+        let Some((rows, skipped, shown)) = view.filter(|view| view.2 > 0) else {
+            return;
+        };
+        let cell = Cell {
+            row: skipped + mouse.row.min(shown - 1),
+            column: mouse.column.min(width.saturating_sub(1)),
+        };
+        match mouse.action {
+            MouseAction::Press if mouse.row < shown => {
+                self.selection.copy_on_select = profile::copy_on_select();
+                self.selection.press(cell, now, &rows, (width, height));
+            }
+            MouseAction::Press => self.selection.clear(),
+            MouseAction::Drag => self.selection.drag(cell),
+            MouseAction::Release => {
+                if self.selection.release() && self.selection.copy_on_select != Some(false) {
+                    let text = self.selection.text(&rows);
+                    if !text.trim().is_empty() {
+                        self.copy_selected(&text, true, now);
+                        self.selection.copied = Some(text);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The selected text, from the transcript as the screen the selection was made on shows it.
+    fn selected_text(&self) -> String {
+        let (width, height) = self.selection.screen;
+        let (_, frame) = self.frame(None, width, height);
+        frame
+            .transcript_view(width, height)
+            .map_or_else(String::new, |(rows, ..)| self.selection.text(&rows))
+    }
+
+    /// Copies the selection and clears it: Ctrl+Shift+C and Cmd+C (`selection:copy`).
+    fn copy_selection(&mut self, now: Instant) {
+        let text = self.selected_text();
+        self.selection.clear();
+        if !text.is_empty() {
+            self.copy_selected(&text, false, now);
+        }
+    }
+
+    /// Ctrl+C with a selection: one copied on release is cleared and its notice shown again,
+    /// without another write; any other is copied as `selection:copy` copies it.
+    fn interrupt_selection(&mut self, now: Instant) {
+        match self.selection.copied.take() {
+            Some(text) => {
+                self.selection.clear();
+                self.copy_notice(&text, false, now);
+            }
+            None => self.copy_selection(now),
+        }
+    }
+
+    /// Writes `text` to the clipboard and shows its notice: the one way a selection is copied, on
+    /// release (`automatic`) and by a key.
+    fn copy_selected(&mut self, text: &str, automatic: bool, now: Instant) {
+        // The notice is the same when the write fails, as the comparator's native copy shows it.
+        let _ = process::copy_to_clipboard(text);
+        self.copy_notice(text, automatic, now);
+    }
+
+    /// The notice of a copy: an automatic one while `copyOnSelect` is not set also says how to
+    /// turn it off, on the first few of a Session, and shows longer.
+    fn copy_notice(&mut self, text: &str, automatic: bool, now: Instant) {
+        let mut notice = selection::copied(text);
+        let mut period = selection::PLAIN_NOTICE;
+        if automatic
+            && self.selection.copy_on_select.is_none()
+            && self.selection.hinted < selection::HINTED_COPIES
+        {
+            self.selection.hinted += 1;
+            notice.push_str(selection::AUTO_COPY_HINT);
+            period = selection::HINTED_NOTICE;
+        }
+        self.composer.post_key_notice(notice, now, period);
     }
 
     /// The image paste key (fixtures/terminal/image-paste-120x40.json): the clipboard's image
@@ -2449,7 +2579,15 @@ impl Shell<'_> {
             bar: self.conversation.session_color.clone(),
             plain_code: self.conversation.plain_code(),
             panel_styles,
+            selection: self.selection.range(),
         };
+        // Without a copy on release, the footer says how to copy a selection
+        // (fixtures/terminal/mouse-selection-120x40.json, false).
+        if self.selection.shown() && self.selection.copy_on_select == Some(false) {
+            if let Some(footer) = shown.footer.as_mut() {
+                footer.push_str(selection::COPY_HINT);
+            }
+        }
         shown.draft.agent = agent.map(|task| {
             conversation::web_permission_text(&task.shell.description, false).into_owned()
         });
@@ -2492,6 +2630,7 @@ impl Shell<'_> {
             bar: shown.bar.clone(),
             plain_code: shown.plain_code,
             panel_styles: shown.panel_styles.clone(),
+            selection: shown.selection,
         };
         (shown, frame)
     }

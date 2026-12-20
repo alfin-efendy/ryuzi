@@ -335,6 +335,7 @@ impl Composer {
             | Key::CtrlE
             | Key::CtrlT
             | Key::SendNow
+            | Key::Mouse(_)
             | Key::Meta(_)
             | Key::Modified(_)
             | Key::Other(_) => {}

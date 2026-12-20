@@ -29,6 +29,8 @@ const RESUMED_MODES: &str = "\x1b[?2004h\x1b[<u\x1b[>5u\x1b[>4;2m";
 /// (console-mode-classic-80x24.json and kept-classic-frame-after-tui.json).
 const RESET_SHELL_MODES: &str = "\x1b[>4m\x1b[<u\x1b[?2031l\x1b[?2004l\x1b[?1016l";
 const MOUSE: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
+/// The wheel's modes only: presses and releases without motion, in the SGR encoding.
+const SCROLL_MOUSE: &str = "\x1b[?1000h\x1b[?1006h";
 const RESET_MOUSE: &str = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
 /// A key read longer than this after the previous read is preceded by `RESUMED_MODES`.
 const RESUME_AFTER: Duration = Duration::from_secs(5);
@@ -41,6 +43,42 @@ pub fn write(text: &str) -> io::Result<()> {
     let mut stdout = io::stdout().lock();
     stdout.write_all(text.as_bytes())?;
     stdout.flush()
+}
+
+/// How much mouse reporting the fullscreen renderer asks for: every report, the wheel's only, or
+/// none. A defined `RYUZI_DISABLE_MOUSE` turns it off when true and leaves it all on otherwise,
+/// before `RYUZI_DISABLE_MOUSE_CLICKS` is read, which leaves the wheel's when true
+/// (chunk-2h7h8xbz.js `aF`, fixtures/terminal/mouse-selection-120x40.json).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseMode {
+    Full,
+    Scroll,
+    Off,
+}
+
+pub fn mouse_mode() -> MouseMode {
+    let truthy = crate::adapters::input::debug::truthy;
+    if let Ok(value) = std::env::var("RYUZI_DISABLE_MOUSE") {
+        return if truthy(Some(value)) {
+            MouseMode::Off
+        } else {
+            MouseMode::Full
+        };
+    }
+    if truthy(std::env::var("RYUZI_DISABLE_MOUSE_CLICKS").ok()) {
+        MouseMode::Scroll
+    } else {
+        MouseMode::Full
+    }
+}
+
+/// The modes [`mouse_mode`] sets.
+fn mouse() -> &'static str {
+    match mouse_mode() {
+        MouseMode::Full => MOUSE,
+        MouseMode::Scroll => SCROLL_MOUSE,
+        MouseMode::Off => "",
+    }
 }
 
 /// Ryuzi's title glyph, the corner block of the header logo (`view::LOGO`), written where the

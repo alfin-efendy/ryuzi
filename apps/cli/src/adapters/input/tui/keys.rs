@@ -56,6 +56,8 @@ pub enum Key {
     PageDown,
     WheelUp,
     WheelDown,
+    /// A press, a motion with the button held or a release of the left mouse button.
+    Mouse(Mouse),
     /// ESC followed by a letter, digit or Tab within the hold: Alt (meta) and that character.
     Meta(char),
     /// Alt+Return, including ESC CR within the hold.
@@ -102,7 +104,7 @@ impl Key {
             Self::CtrlT => ctrl('t'),
             Self::CtrlU => ctrl('u'),
             Self::CtrlN => ctrl('n'),
-            Self::SendNow => return None,
+            Self::SendNow | Self::Mouse(_) => return None,
             Self::Backspace => plain(Name::Backspace),
             Self::Delete => plain(Name::Delete),
             Self::Up => plain(Name::Up),
@@ -171,6 +173,22 @@ impl Key {
             _ => start.saturating_add(step).min(limit),
         })
     }
+}
+
+/// A report of the left mouse button (SGR 1006) at a zero-based screen cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mouse {
+    pub action: MouseAction,
+    pub row: usize,
+    pub column: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseAction {
+    Press,
+    /// A motion with the button held.
+    Drag,
+    Release,
 }
 
 /// What the parser read.
@@ -348,6 +366,9 @@ impl Parser {
                             };
                             inputs.push(Input::Key(key));
                         }
+                        Some(Token::Mouse(mouse)) if !self.discarding => {
+                            inputs.push(Input::Key(Key::Mouse(mouse)));
+                        }
                         Some(Token::PasteStart) => self.paste = Some(String::new()),
                         _ => {}
                     }
@@ -453,6 +474,7 @@ enum Parsed {
 
 enum Token {
     Key(Decoded, Option<Key>),
+    Mouse(Mouse),
     PasteStart,
 }
 
@@ -557,16 +579,25 @@ fn csi(text: &str) -> Parsed {
     }
     if let Some(report) = params.strip_prefix('<') {
         let mut fields = report.split(';').map(str::parse::<u32>);
-        if let ('M', Some(Ok(button)), Some(Ok(_)), Some(Ok(_)), None) = (
-            final_char,
-            fields.next(),
-            fields.next(),
-            fields.next(),
-            fields.next(),
-        ) {
-            let (name, action) = match button & !28 {
-                64 => (Name::WheelUp, Key::WheelUp),
-                65 => (Name::WheelDown, Key::WheelDown),
+        if let (Some(Ok(button)), Some(Ok(column)), Some(Ok(row)), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        {
+            // The left button's press, its motions while held and its release select text
+            // (fixtures/terminal/mouse-selection-120x40.json); the modifier bits are not read.
+            let cell = |action| {
+                let mouse = Mouse {
+                    action,
+                    row: row.saturating_sub(1) as usize,
+                    column: column.saturating_sub(1) as usize,
+                };
+                Parsed::Done(length, Some(Token::Mouse(mouse)))
+            };
+            let (name, action) = match (final_char, button & !28) {
+                ('M', 64) => (Name::WheelUp, Key::WheelUp),
+                ('M', 65) => (Name::WheelDown, Key::WheelDown),
+                ('M', 0) => return cell(MouseAction::Press),
+                ('M', 32) => return cell(MouseAction::Drag),
+                ('m', 0) => return cell(MouseAction::Release),
                 _ => return ignored(length),
             };
             return key(
@@ -671,12 +702,15 @@ fn modifier_flags(modifiers: u32) -> (bool, bool, bool, bool) {
 }
 
 impl Decoded {
-    /// These keys can share an editing action without sharing a binding.
+    /// These keys can share an editing action without sharing a binding. Shift with Left, Right,
+    /// Home or End is bound to the selection's keys (fixtures/terminal/mouse-selection-120x40.json).
     fn needs_modifiers(self, key: Key) -> bool {
-        matches!(
+        let shifted = self.shift && !self.ctrl && !self.meta;
+        (matches!(
             self.name,
             Name::Up | Name::Down | Name::Return | Name::Escape | Name::Backspace | Name::Delete
-        ) && key.decoded() != Some(self)
+        ) || (shifted && matches!(self.name, Name::Left | Name::Right | Name::Home | Name::End)))
+            && key.decoded() != Some(self)
     }
 
     fn new(name: Name, modifiers: u32) -> Self {
@@ -1120,7 +1154,25 @@ mod tests {
         for (text, expected) in sequences {
             assert_eq!(keys(text), [Input::Key(expected)], "{text:?}");
         }
-        assert!(keys("\x1b[I\x1b[O\x1b[<35;10;5M\x1b[<0;2;3M\x1b[<0;2;3m").is_empty());
+        // A motion with no button held and the other buttons are not read; the left button's
+        // press, motions and release are, at zero-based cells
+        // (fixtures/terminal/mouse-selection-120x40.json).
+        assert!(keys("\x1b[I\x1b[O\x1b[<35;10;5M\x1b[<2;2;3M\x1b[<1;2;3m").is_empty());
+        let mouse = |action, row, column| {
+            Input::Key(Key::Mouse(Mouse {
+                action,
+                row,
+                column,
+            }))
+        };
+        assert_eq!(
+            keys("\x1b[<0;9;9M\x1b[<32;21;9M\x1b[<0;21;9m"),
+            [
+                mouse(MouseAction::Press, 8, 8),
+                mouse(MouseAction::Drag, 8, 20),
+                mouse(MouseAction::Release, 8, 20),
+            ]
+        );
     }
 
     #[test]
