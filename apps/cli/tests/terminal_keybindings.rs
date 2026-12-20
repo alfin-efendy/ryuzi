@@ -2,6 +2,8 @@
 //! fixtures/terminal/key-chords-120x40.json (a chord waits 3 s for its next key, and what ends
 //! it), composer-model-key-120x40.json (Meta+P opens the Model picker) and
 //! ctrlc-during-turn-120x40.json (Ctrl+C stops a running Turn and does not arm the exit).
+//! effort-notices-120x40.json and prompt-bar-colour-120x40.json time the effort indicator on
+//! row 35 around /color, /effort and the key notices.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
