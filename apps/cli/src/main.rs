@@ -73,6 +73,7 @@ fn main() -> ExitCode {
             plugin_dirs,
             mcp_config,
             strict_mcp_config,
+            spinner_settings,
             prefill,
         }) => match open_workspace() {
             // Reopening a Session requires an onboarded profile, as before first-run setup.
@@ -86,6 +87,9 @@ fn main() -> ExitCode {
                 cli::unsupported()
             }
             Some(opening) => {
+                if let Some(value) = &spinner_settings {
+                    settings::set_flag_settings(value);
+                }
                 let system = match system_options(&system, Entrypoint::Shell) {
                     Ok(system) => system,
                     Err(message) => {

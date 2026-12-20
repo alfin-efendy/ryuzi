@@ -52,6 +52,9 @@ pub enum Invocation {
         plugin_dirs: Vec<String>,
         mcp_config: Option<String>,
         strict_mcp_config: bool,
+        /// A `--settings` file or inline JSON object that sets only the spinner's settings,
+        /// which the shell reads as the `--settings` source of those settings.
+        spinner_settings: Option<String>,
         /// The text of `--prefill`, the draft at launch.
         prefill: Option<String>,
     },
@@ -386,6 +389,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
             plugin_dirs: Vec::new(),
             mcp_config: None,
             strict_mcp_config: false,
+            spinner_settings: None,
             prefill: None,
         })
     };
@@ -404,6 +408,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
             plugin_dirs: Vec::new(),
             mcp_config: None,
             strict_mcp_config: false,
+            spinner_settings: None,
             prefill: None,
         }),
         Some(args) if let Some(plugin_dirs) = plugin::dirs_only(args) => {
@@ -417,6 +422,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
                 plugin_dirs,
                 mcp_config: None,
                 strict_mcp_config: false,
+                spinner_settings: None,
                 prefill: None,
             })
         }
@@ -1349,6 +1355,7 @@ fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, Usage
         plugin_dirs: Vec::new(),
         mcp_config: None,
         strict_mcp_config: false,
+        spinner_settings: None,
         prefill: None,
     }))
 }
@@ -1394,6 +1401,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let mut slash_commands = true;
     let mut plugin_dirs = Vec::new();
     let mut session_args = Vec::new();
+    let mut spinner_settings = None;
     let mut refusal = None;
     let mut refuse = |outcome: Result<Invocation, UsageError>| {
         refusal.get_or_insert(outcome);
@@ -1419,6 +1427,16 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
             "--allowedTools" | "--allowed-tools" | "--disallowedTools" | "--disallowed-tools" => {
                 if let Err(error) = tool_rules(word, &mut words, &mut permissions) {
                     refuse(Err(error));
+                }
+            }
+            "--settings" if spinner_settings.is_none() => {
+                let value = words.next_if(|value| !value.starts_with('-'))?;
+                if settings::spinner_only_settings(value) {
+                    spinner_settings = Some(value.to_owned());
+                } else if settings::explicit_bypass_disable(value) {
+                    permissions.disable_bypass = true;
+                } else {
+                    return None;
                 }
             }
             "--settings" | "--managed-settings" => {
@@ -1479,6 +1497,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
             plugin_dirs,
             mcp_config,
             strict_mcp_config,
+            spinner_settings,
             prefill: None,
         }),
         Err(message) => shell_refused(message),

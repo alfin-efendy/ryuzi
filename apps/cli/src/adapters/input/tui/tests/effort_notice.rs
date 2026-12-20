@@ -184,3 +184,95 @@ fn a_dialog_before_the_composer_does_not_use_up_the_time() {
         .expect("the notice starts its window");
     assert!(deadline >= Instant::now() + Duration::from_secs(9));
 }
+
+// The deadlines measured in effort-notices-120x40.json, checked on either side
+// without advancing the clock between a wake and the frame it draws.
+fn at(shell: &mut Shell, time: Instant, expected: &str) {
+    shell.composer.expire(time);
+    assert_eq!(shell.screen()[35].trim_start(), expected);
+}
+
+fn press(shell: &mut Shell, time: Instant, key: &str) {
+    let mut inputs = keys::Parser::default().push(key);
+    assert_eq!(inputs.len(), 1);
+    shell.input(inputs.pop().unwrap(), time, WIDTH, HEIGHT);
+}
+
+#[test]
+fn color_keeps_the_deadline_of_launch_or_a_changed_level() {
+    for (command, notice) in [(None, NOTICE_MEDIUM), (Some("/effort high"), NOTICE_HIGH)] {
+        let mut boot = Boot::default();
+        let mut shell = launch(&mut boot, None);
+        draw(&mut shell);
+        let launch_end = shell.composer.deadline().unwrap();
+        if let Some(command) = command {
+            shell.enter(command);
+            draw(&mut shell);
+            assert!(shell.composer.deadline().unwrap() > launch_end);
+        }
+        let end = shell.composer.deadline().unwrap();
+        for color in ["/color red", "/color blue"] {
+            shell.enter(color);
+            draw(&mut shell);
+            assert_eq!(shell.composer.deadline(), Some(end));
+        }
+        at(&mut shell, end - Duration::from_millis(1), notice);
+        at(&mut shell, end, "");
+    }
+}
+
+#[test]
+fn effort_returns_for_ten_seconds_after_the_last_key_notice() {
+    let timeout = "ctrl+x cancelled · no next key within 3s";
+    let none = "No background agents running";
+    for replace in [false, true] {
+        let mut boot = Boot::default();
+        let mut shell = launch(&mut boot, None);
+        draw(&mut shell);
+        let start = Instant::now();
+        let ms = |n| start + Duration::from_millis(n);
+        press(&mut shell, start, "\x18");
+        at(&mut shell, ms(2999), NOTICE_MEDIUM);
+        at(&mut shell, ms(3000), timeout);
+        let end = if replace {
+            press(&mut shell, ms(4500), "\x18");
+            at(&mut shell, ms(4699), timeout);
+            press(&mut shell, ms(4700), "\x0b");
+            at(&mut shell, ms(4700), none);
+            at(&mut shell, ms(6000), none);
+            at(&mut shell, ms(6699), none);
+            6700
+        } else {
+            at(&mut shell, ms(5999), timeout);
+            6000
+        };
+        at(&mut shell, ms(end), NOTICE_MEDIUM);
+        at(&mut shell, ms(end + 9999), NOTICE_MEDIUM);
+        at(&mut shell, ms(end + 10000), "");
+    }
+}
+
+#[test]
+fn a_key_notice_spanning_launch_expiry_restores_only_active_effort() {
+    for active in [true, false] {
+        let mut boot = Boot::default();
+        let mut shell = launch(&mut boot, None);
+        draw(&mut shell);
+        let end = shell.composer.deadline().unwrap();
+        let key = if active {
+            end - Duration::from_secs(1)
+        } else {
+            end
+        };
+        press(&mut shell, key, "\x18");
+        press(&mut shell, key, "\x0b");
+        at(&mut shell, end, "No background agents running");
+        let restored = key + Duration::from_secs(2);
+        at(
+            &mut shell,
+            restored,
+            if active { NOTICE_MEDIUM } else { "" },
+        );
+        at(&mut shell, restored + Duration::from_secs(10), "");
+    }
+}

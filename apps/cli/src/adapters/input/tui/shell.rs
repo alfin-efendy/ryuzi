@@ -168,6 +168,7 @@ pub(super) struct Shown {
     model: Option<String>,
     startup: Option<String>,
     spinner: Option<String>,
+    tip: Option<String>,
     pub(super) panel: Option<Vec<String>>,
     panel_cursor: Option<(usize, usize)>,
     panel_inverse: Option<(usize, usize, usize)>,
@@ -636,15 +637,20 @@ impl Shell<'_> {
                 }
                 return Ran::Done;
             }
-            // With nothing in the background, a notice for 2 s (chunk-7efwbsvy.js,
-            // fixtures/terminal/key-chords-120x40.json). Stopping background work is not built.
+            // With no background agent running, a notice for 2 s; a running shell is none and
+            // keeps running (chunk-7efwbsvy.js, fixtures/terminal/key-chords-120x40.json and
+            // kill-agents-120x40.json). Otherwise the first chord asks for another press, and a
+            // second one inside its window stops the agents as Ctrl+C does (F12 R7). While a Turn
+            // runs, the chord does nothing.
             "chat:killAgents" => {
-                if !self.conversation.background_work() {
+                if !self.conversation.agents_running() {
                     self.composer.post_key_notice(
                         "No background agents running",
                         now,
                         std::time::Duration::from_secs(2),
                     );
+                } else if !self.conversation.busy() && self.composer.confirm_kill_agents(now) {
+                    self.conversation.stop_agents(&mut self.transcript);
                 }
                 return Ran::Done;
             }
@@ -1455,6 +1461,7 @@ impl Shell<'_> {
                     drawing.shown = None;
                 }
                 self.conversation.renderer_changed();
+                self.conversation.turn_redrawn(now);
             }
             Some(Event::Input(input)) => {
                 let escape_for_turn = self.conversation.turn_running()
@@ -1883,6 +1890,7 @@ impl Shell<'_> {
         let agent = self.conversation.agent_view();
         let mut agent_hint = None;
         let mut spinner = self.conversation.spinner(Instant::now());
+        let mut tip = self.conversation.tip();
         if let Some(task) = agent {
             if let Some(child) = &task.launched {
                 let kind = conversation::web_permission_text(&child.kind, false);
@@ -1891,6 +1899,7 @@ impl Shell<'_> {
                 let mut rows = vec!["› From main".into()];
                 let pointer = super::glyphs::glyphs().pointer;
                 rows.extend(wrap::hard(&format!("{pointer} {prompt}"), width));
+                tip = None;
                 if let Some(end) = &child.end {
                     spinner = None;
                     rows.push(String::new());
@@ -1936,6 +1945,7 @@ impl Shell<'_> {
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
             spinner,
+            tip,
             scroll: if panel.is_some() {
                 self.panel_scroll
             } else {
@@ -1974,6 +1984,7 @@ impl Shell<'_> {
             info: self.info.clone(),
             startup: shown.startup.clone(),
             spinner: shown.spinner.clone(),
+            tip: shown.tip.clone(),
             panel: shown.panel.clone(),
             plan,
             panel_cursor: shown.panel_cursor,
