@@ -1,3 +1,4 @@
+use super::super::highlight::edit::cut_hunks;
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -56,6 +57,9 @@ pub(super) struct Running {
     pub(super) thought: Option<(Instant, Duration)>,
     /// The words the user added to a Yes, drawn as a prompt row once the call's row collapses.
     pub(super) said: Option<String>,
+    /// What the active row of the group ending the transcript shows under its title after the
+    /// calls folded into it: the latest command, file or pattern one of them named.
+    pub(super) group_hint: Option<String>,
     /// Stopped by Esc or Ctrl+C with a draft waiting: the Turn ends with its interruption row and keeps
     /// its prompt even before any reply content (fixtures/terminal/ctrlc-during-turn-120x40.json,
     /// ctrlc-turn-draft).
@@ -411,6 +415,9 @@ impl Running {
             next.declined = previous.declined;
         }
         self.collapse_call(transcript);
+        if let Some(Entry::Group(_)) = transcript.last() {
+            next.hint.clone_from(&self.group_hint);
+        }
         self.call = Some(next);
     }
 
@@ -707,7 +714,14 @@ impl Running {
             return;
         }
         if let Some(call) = self.call.take_if(|call| call.phase == Phase::Ran) {
+            let joins = matches!(transcript.last(), Some(Entry::Group(_)));
             call.record_run(transcript);
+            if let Some(Entry::Group(_)) = transcript.last() {
+                let hint = call.group_hint();
+                if !joins || hint.is_some() {
+                    self.group_hint = hint;
+                }
+            }
             if let Some(line) = self.said.take() {
                 transcript.push(Entry::Submitted {
                     line,
@@ -744,6 +758,7 @@ pub(super) struct Call {
     command: Option<String>,
     description: Option<String>,
     file: Option<String>,
+    detail_target: Option<String>,
     tool_path: Option<String>,
     cell_id: Option<String>,
     web_target: Option<String>,
@@ -763,6 +778,9 @@ pub(super) struct Call {
     pub(super) hunks: Vec<Hunk>,
     /// Whether it ran with an error result.
     pub(super) failed: bool,
+    /// The latest hint of the group this call may join, which a Bash search shows under its row
+    /// for want of its own ([`Running::group_hint`]).
+    hint: Option<String>,
 }
 
 impl Call {
@@ -855,6 +873,7 @@ impl Call {
             command: None,
             description: None,
             file: None,
+            detail_target: None,
             tool_path: None,
             cell_id: None,
             web_target: None,
@@ -867,6 +886,7 @@ impl Call {
             change: None,
             hunks: Vec::new(),
             failed: false,
+            hint: None,
         }
     }
 
@@ -886,6 +906,11 @@ impl Call {
         self.command = call.text("command").map(str::to_owned);
         self.description = call.text("description").map(str::to_owned);
         self.file = call.file_path().map(|path| shown_file(path, places));
+        if call.name == "Read" {
+            self.detail_target = call
+                .file_path()
+                .map(|path| web_permission_text(path, false).into_owned());
+        }
         if matches!(call.name.as_str(), "Read" | "Write" | "Edit") {
             self.tool_path = call
                 .file_path()
@@ -899,6 +924,9 @@ impl Call {
                 .map(|text| web_permission_text(text, false).into_owned()),
             _ => None,
         };
+        if call.name == "Grep" {
+            self.detail_target = self.pattern.as_deref().map(|p| search_summary(call, p));
+        }
     }
 
     fn agent_title(&self) -> String {
@@ -1053,13 +1081,83 @@ impl Call {
             rows.push(format!("  ⎿ \u{a0}{}", not_run_count(*count)));
         }
         if self.phase != Phase::Streaming {
+            // A Bash search that runs or ran names no target and shows the group's hint
+            // (fixtures/terminal/grouped-bash-120x40.json, p2-active and g2-active).
+            let target = match self.phase {
+                Phase::Running | Phase::Ran
+                    if self.tool == "Bash" && self.kind() == Some(grouped::Kind::Search) =>
+                {
+                    self.hint.clone()
+                }
+                _ => self.target(),
+            };
             rows.extend(
-                self.target()
+                target
                     .into_iter()
                     .flat_map(|target| wrapped(&format!("  ⎿  {target}"), 5, width)),
             );
         }
         rows
+    }
+
+    /// What the call counts as in a group once it ran, if it joins one: a Bash call by what its
+    /// command does, a Read, Grep or Glob call that did not fail, and no Read that attached files.
+    pub(super) fn kind(&self) -> Option<grouped::Kind> {
+        if self.server.is_some() {
+            return None;
+        }
+        match self.tool.as_str() {
+            "Bash" => Some(grouped::bash_kind(self.command.as_deref())),
+            "Read" if !self.failed && self.loaded.is_empty() => Some(grouped::Kind::Read),
+            _ if self.pattern.is_some() && !self.failed => Some(grouped::Kind::Search),
+            _ => None,
+        }
+    }
+
+    /// The call as a member of its group: its kind, the file a Read read, whether it failed, and
+    /// its row and result in the detailed transcript.
+    fn folded(&self) -> Option<grouped::Folded> {
+        let kind = self.kind()?;
+        Some(grouped::Folded {
+            kind,
+            path: self.detail_target.clone().filter(|_| self.tool == "Read"),
+            failed: self.failed,
+            detail: self.expanded_result(),
+        })
+    }
+
+    /// What the call leaves for its group's active row: its command, file or pattern. A Bash
+    /// search names none and keeps the one before it (chunk-xghz0rbr.js, `latestDisplayHint`).
+    fn group_hint(&self) -> Option<String> {
+        match (self.tool.as_str(), self.kind()?) {
+            ("Bash", grouped::Kind::Search) => None,
+            _ => self.target(),
+        }
+    }
+
+    pub(super) fn classic_group(
+        &self,
+        previous: Option<&Entry>,
+        now: Instant,
+        width: usize,
+        still: bool,
+    ) -> Option<Vec<String>> {
+        if self.phase != Phase::Ran {
+            return None;
+        }
+        let member = self.folded()?;
+        let prior = match previous {
+            Some(Entry::Group(members)) => members.as_slice(),
+            _ => &[],
+        };
+        let blink = super::bullet(now.saturating_duration_since(self.started), still);
+        let mut rows = grouped::classic_active(prior, &member, width, blink);
+        if member.kind != grouped::Kind::Command {
+            if let Some(hint) = self.group_hint().or_else(|| self.hint.clone()) {
+                rows.extend(wrapped(&format!("  ⎿  {hint}"), 5, width));
+            }
+        }
+        Some(rows)
     }
 
     /// The rows a call refused without words leaves after calls of its group were refused with
@@ -1147,7 +1245,8 @@ impl Call {
     /// 1 line, removed 1 line'; settings/add-dir-120x40-and-print.json: 'Wrote 1 line to …';
     /// evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-yes: the 86 rows of a 40-line
     /// Edit and the 120 of a 60-line Overwrite). The hunks are the proposal's, unless the change
-    /// made differs from it, as for a file that changed while its prompt was open.
+    /// made differs from it, as for a file that changed while its prompt was open. A line past
+    /// 2,000 UTF-16 units is cut as the Edit renderer cuts it ([`cut_hunks`]).
     pub(super) fn done(
         &self,
         change: &tools::Change,
@@ -1180,7 +1279,7 @@ impl Call {
                     usage.removed += removed;
                 }
                 let mut rows = vec![format!("  ⎿ \u{a0}{}", changed_lines(added, removed))];
-                rows.extend(diff_rows(hunks, DIFF_INDENT, None));
+                rows.extend(diff_rows(&cut_hunks(hunks), DIFF_INDENT, None));
                 rows
             }
             None => {
@@ -1235,24 +1334,25 @@ impl Call {
             }
             _ => {
                 let mut rows = vec![format!("  ⎿ \u{a0}Rejected update to {file}")];
-                rows.extend(diff_rows(&self.hunks, DIFF_INDENT, None));
+                rows.extend(diff_rows(&cut_hunks(&self.hunks), DIFF_INDENT, None));
                 rows
             }
         })
     }
 
-    /// Consecutive successful searches share a row both live and on reopening
-    /// (fixtures/authorization/grep-glob-default-mode-120x40.json, inside).
+    /// Consecutive calls that ran share a row both live and on reopening, counted by what they do
+    /// (fixtures/authorization/grep-glob-default-mode-120x40.json, inside;
+    /// fixtures/terminal/grouped-bash-120x40.json).
     pub(super) fn record_run(&self, transcript: &mut Vec<Entry>) {
         if let ("Skill", Some(name), false) = (self.tool.as_str(), &self.skill, self.failed) {
             transcript.push(Entry::SuccessfulCall(vec![
                 format!("● Skill({name})"),
                 "  ⎿ \u{a0}Loaded skill".into(),
             ]));
-        } else if self.pattern.is_some() && !self.failed {
+        } else if let Some(member) = self.folded() {
             match transcript.last_mut() {
-                Some(Entry::Searches(n)) => *n += 1,
-                _ => transcript.push(Entry::Searches(1)),
+                Some(Entry::Group(members)) => members.push(member),
+                _ => transcript.push(Entry::Group(vec![member])),
             }
         } else if let Some((title, result)) = self.expanded_result() {
             transcript.push(Entry::Tool {
@@ -1275,11 +1375,18 @@ impl Call {
     }
 
     pub(super) fn keep_result(&mut self, content: &str) {
+        // A failed command's error stays for the detailed transcript
+        // (fixtures/terminal/grouped-bash-120x40.json, m3-detail: 'Error: Exit code 1').
+        if self.failed && self.tool == "Bash" {
+            let error = format!("Error: {content}");
+            self.result = Some(web_permission_text(&error, true).into_owned());
+            return;
+        }
         if self.failed {
             return;
         }
         match self.tool.as_str() {
-            "Bash" => self.result = Some(web_permission_text(content, true).into_owned()),
+            "Bash" | "Grep" => self.result = Some(web_permission_text(content, true).into_owned()),
             "Read" => {
                 // Read numbers a final empty line after a trailing newline.
                 let mut lines = content.lines();
@@ -1296,7 +1403,8 @@ impl Call {
     fn expanded_result(&self) -> Option<(String, Vec<String>)> {
         let result = self.result.as_ref()?;
         let title = match self.tool.as_str() {
-            "Read" => format!("● Read({})", self.tool_path.as_ref()?),
+            "Read" => format!("● Read({})", self.detail_target.as_ref()?),
+            "Grep" => format!("● Search({})", self.detail_target.as_ref()?),
             "Bash" => format!(
                 "● Bash({})",
                 web_permission_text(self.command.as_ref()?, false)

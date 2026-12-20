@@ -32,6 +32,8 @@ pub enum Key {
     /// Ctrl+E: edit the highlighted custom theme in the theme picker.
     CtrlE,
     CtrlG,
+    /// Ctrl+K: delete to the end of the row, keeping the text for Ctrl+Y.
+    CtrlK,
     /// Ctrl+O: the detailed transcript.
     CtrlO,
     CtrlP,
@@ -39,6 +41,10 @@ pub enum Key {
     /// Ctrl+T: turn syntax highlighting over in the theme picker.
     CtrlT,
     CtrlU,
+    /// Ctrl+W: delete the whitespace-delimited word before the cursor, keeping it for Ctrl+Y.
+    CtrlW,
+    /// Ctrl+Y: put the text the last deletion kept back at the cursor.
+    CtrlY,
     CtrlN,
     /// `chat:sendNow`: Ctrl+X followed by Ctrl+S, as the action table reads the chord.
     SendNow,
@@ -64,7 +70,7 @@ pub enum Key {
     MetaBackspace,
     /// Keep the modifiers through binding lookup, even when an editor ignores them.
     Modified(Decoded),
-    /// A decoded key that none of the others is, such as Ctrl+X, Ctrl+K, Ctrl+T or Cmd+K. Only the
+    /// A decoded key that none of the others is, such as Ctrl+X, Ctrl+S or Cmd+K. Only the
     /// action table reads it; a handler never sees it.
     Other(Decoded),
 }
@@ -96,11 +102,14 @@ impl Key {
             Self::CtrlD => ctrl('d'),
             Self::CtrlE => ctrl('e'),
             Self::CtrlG => ctrl('g'),
+            Self::CtrlK => ctrl('k'),
             Self::CtrlO => ctrl('o'),
             Self::CtrlP => ctrl('p'),
             Self::CtrlR => ctrl('r'),
             Self::CtrlT => ctrl('t'),
             Self::CtrlU => ctrl('u'),
+            Self::CtrlW => ctrl('w'),
+            Self::CtrlY => ctrl('y'),
             Self::CtrlN => ctrl('n'),
             Self::SendNow => return None,
             Self::Backspace => plain(Name::Backspace),
@@ -751,12 +760,15 @@ fn control(letter: char) -> Option<Key> {
         'e' => Key::CtrlE,
         'g' => Key::CtrlG,
         'j' => Key::Newline,
+        'k' => Key::CtrlK,
         'n' => Key::CtrlN,
         'o' => Key::CtrlO,
         'p' => Key::CtrlP,
         'r' => Key::CtrlR,
         't' => Key::CtrlT,
         'u' => Key::CtrlU,
+        'w' => Key::CtrlW,
+        'y' => Key::CtrlY,
         _ => return None,
     })
 }
@@ -974,7 +986,9 @@ mod tests {
                 Input::Key(Key::Char('x')),
                 other(Name::Char('x'), 5),
                 other(Name::Char('s'), 5),
-                other(Name::Char('k'), 5),
+                // Ctrl+K deletes to the row's end in the draft; the stop chord is read through
+                // `Key::decoded` as well.
+                Input::Key(Key::CtrlK),
                 // Ctrl+T has a key of its own (the theme picker's); the table reads it
                 // through `Key::decoded`, as the next test pins.
                 Input::Key(Key::CtrlT),
@@ -1016,6 +1030,10 @@ mod tests {
             "\x12",
             "\x14",
             "\x15",
+            "\x0b",
+            "\x17",
+            "\x19",
+            "\x1b[107;5u",
             "\x7f",
             "\x1b[3~",
             "\x1b[A",
