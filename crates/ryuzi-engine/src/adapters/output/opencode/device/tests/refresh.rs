@@ -293,6 +293,34 @@ fn go_refresh_missing_membership_never_falls_back_to_the_old_org() {
 }
 
 #[test]
+fn go_refresh_malformed_membership_reply_is_not_a_missing_membership() {
+    for orgs in [
+        json!({"orgs":[{"id":"test-second","name":"Second"}]}),
+        json!([{"id":"test-second"}]),
+    ] {
+        let account = Account::new(1);
+        let mut pair = token();
+        pair["org_id"] = json!("test-second");
+        let (result, calls) = serve_console(
+            vec![(200, pair), (200, orgs)],
+            |_| {},
+            |effort| account.current(effort, NOW),
+        );
+        assert_eq!(calls.len(), 2);
+        assert_eq!(result.unwrap_err(), RenewalError::Unavailable);
+        let saved = account.saved();
+        assert_eq!(
+            saved.authorization.as_deref().unwrap()["org_id"],
+            "test-second"
+        );
+        assert!(account
+            .store()
+            .plan_key(GO, &saved, &Interrupt::default())
+            .is_err());
+    }
+}
+
+#[test]
 fn go_refresh_only_400_invalid_grant_is_definitive() {
     for (status, body, expected) in [
         (

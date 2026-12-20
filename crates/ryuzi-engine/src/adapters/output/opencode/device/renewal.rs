@@ -96,7 +96,11 @@ pub(super) fn current_at<P: Protect>(
                 .authorization
                 .as_deref()
                 .and_then(|g| g["org_id"].as_str());
-            organization(&orgs, org).map_err(|_| RenewalError::NoMembership)?;
+            // Only a valid list without the organization means a missing membership.
+            organization(&orgs, org).map_err(|error| match error {
+                NO_ORG => RenewalError::NoMembership,
+                _ => RenewalError::Unavailable,
+            })?;
         }
         return Err(RenewalError::Reconnect);
     }
