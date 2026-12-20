@@ -1,6 +1,7 @@
 //! Collect single- or multi-choice answers for a pending AskUserQuestion call.
 use super::composer::{editor_name, normalize_paste};
 use super::conversation::web_permission_text;
+use super::glyphs::glyphs;
 use super::keys::Key;
 use super::view::Entry;
 use super::wrap;
@@ -120,7 +121,10 @@ impl Dialog {
         } else if self.items[page].multi_select {
             self.states[page].focus = 0;
         } else {
-            self.states[page].focus = self.states[page].single.unwrap_or(0);
+            // tests/fixtures/terminal/question-paging-120x40.json: a page answered with free text
+            // opens on option 1.
+            let count = self.items[page].options.len();
+            self.states[page].focus = self.states[page].single.filter(|&i| i < count).unwrap_or(0);
         }
     }
 
@@ -145,11 +149,20 @@ impl Dialog {
     }
 
     fn focus_visible(&self, width: usize, height: usize) -> bool {
+        // Review and multi-select keep a fixed pointer except on "Chat about this".
+        let pointer = if self.on_review()
+            || (self.items[self.page].multi_select
+                && self.states[self.page].focus != self.items[self.page].options.len() + 2)
+        {
+            "❯"
+        } else {
+            glyphs().pointer
+        };
         width > 0
             && super::view::fitted(self.rows(width, None), height)
                 .0
                 .iter()
-                .any(|row| row.starts_with('❯'))
+                .any(|row| row.starts_with(pointer))
     }
 
     pub fn on_other(&self) -> bool {
@@ -224,6 +237,8 @@ impl Dialog {
         let in_other = focus == count;
         match key {
             Key::Down if focus < max_focus => self.states[self.page].focus += 1,
+            // question-paging-120x40.json, paging-up-top: Up on option 1 focuses the free-text row.
+            Key::Up if focus == 0 && self.items.len() > 1 => self.states[self.page].focus = count,
             Key::Up => self.states[self.page].focus = focus.saturating_sub(1),
             Key::Tab if multi && in_other => self.states[self.page].focus += 1,
             Key::BackTab if multi && in_other => self.states[self.page].focus -= 1,
@@ -347,11 +362,18 @@ impl Dialog {
 
     fn tab_bar(&self) -> String {
         if !self.has_submit_tab() {
-            return format!(" ☐ {}", shown(&self.items[0].header));
+            return format!(
+                " {} {}",
+                glyphs().checkbox_off,
+                shown(&self.items[0].header)
+            );
         }
         let mut bar = String::from("← ");
         for (i, item) in self.items.iter().enumerate() {
-            let mark = if self.answered(i) { '☒' } else { '☐' };
+            let mark = match self.answered(i) {
+                true => glyphs().checkbox_on,
+                false => glyphs().checkbox_off,
+            };
             let header = shown(&item.header);
             if header.is_empty() {
                 bar.push_str(&format!(" {mark} Q{} ", i + 1));
@@ -359,7 +381,7 @@ impl Dialog {
                 bar.push_str(&format!(" {mark} {header} "));
             }
         }
-        bar.push_str(" ✔ Submit  →");
+        bar.push_str(&format!(" {} Submit  →", glyphs().tick));
         bar
     }
 
@@ -441,20 +463,22 @@ impl Dialog {
                 };
                 rows.push(format!("{pointer}    {button}"));
                 rows.push(rule);
-                let pointer = if count + 2 == state.focus { '❯' } else { ' ' };
+                let pointer = focused_mark(count + 2 == state.focus, glyphs().pointer);
                 rows.push(format!("{pointer} {}. Chat about this", count + 2));
             } else {
                 for (i, (label, description)) in item.options.iter().enumerate() {
-                    let pointer = if i == state.focus { '❯' } else { ' ' };
-                    let tick = if state.single == Some(i) { " ✔" } else { "" };
+                    let pointer = focused_mark(i == state.focus, glyphs().pointer);
+                    let tick = match state.single == Some(i) {
+                        true => format!(" {}", glyphs().tick),
+                        false => String::new(),
+                    };
                     rows.push(format!("{pointer} {}. {}{tick}", i + 1, shown(label)));
                     rows.push(format!("     {}", shown(description)));
                 }
-                let pointer = if count == state.focus { '❯' } else { ' ' };
-                let tick = if state.single == Some(count) && !state.other.trim().is_empty() {
-                    " ✔"
-                } else {
-                    ""
+                let pointer = focused_mark(count == state.focus, glyphs().pointer);
+                let tick = match state.single == Some(count) && !state.other.trim().is_empty() {
+                    true => format!(" {}", glyphs().tick),
+                    false => String::new(),
                 };
                 let other = if state.other.is_empty() {
                     "Type something."
@@ -463,7 +487,7 @@ impl Dialog {
                 };
                 rows.push(format!("{pointer} {}. {}{tick}", count + 1, shown(other)));
                 rows.push(rule);
-                let pointer = if count + 1 == state.focus { '❯' } else { ' ' };
+                let pointer = focused_mark(count + 1 == state.focus, glyphs().pointer);
                 rows.push(format!("{pointer} {}. Chat about this", count + 2));
             }
             rows.push(String::new());
@@ -497,6 +521,14 @@ pub(super) fn error(report: &Report, content: &str, transcript: &mut Vec<Entry>)
         _ => return,
     };
     transcript.push(Entry::Refusal(reason));
+}
+
+/// `glyph` on the focused row, a space of the same width on the others.
+fn focused_mark(focused: bool, glyph: &'static str) -> &'static str {
+    match focused {
+        true => glyph,
+        false => " ",
+    }
 }
 
 #[cfg(test)]
@@ -591,6 +623,71 @@ mod tests {
     }
 
     #[test]
+    fn fallback_enter_selects_and_submits_a_multi_select_answer() {
+        let (tx, rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&[sample_items().remove(1)], tx);
+        let mut transcript = Vec::new();
+        super::super::glyphs::with_fallback(|| {
+            dialog.drawn = true;
+            assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
+            assert!(dialog.rows(120, None).iter().any(|r| r == "❯ 1. [✔] A"));
+            for _ in 0..4 {
+                assert!(!dialog.key(Key::Down, (120, 40), &mut transcript));
+            }
+            assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
+            assert!(dialog.on_review());
+            dialog.drawn = true;
+            assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+            assert_eq!(
+                rx.try_recv().unwrap(),
+                Answer::Selected(vec![("Which parts?".into(), vec!["A".into()])])
+            );
+        });
+    }
+
+    /// chunk-7efwbsvy.js, the question dialog's We uses: the tabs' checkboxOn and checkboxOff,
+    /// the Submit tab's tick, an option's pointer and the tick after the chosen one, and the
+    /// pointer of "Chat about this"; without a Unicode marker each takes its fallback.
+    #[test]
+    fn without_a_unicode_marker_the_dialog_takes_the_fallback_glyphs() {
+        let items = sample_items();
+        let (tx, _rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&items, tx);
+        let mut transcript = Vec::new();
+        dialog.drawn = true;
+        super::super::glyphs::with_fallback(|| {
+            let rows = dialog.rows(120, None);
+            assert_eq!(rows[1], "←  [ ] Color  [ ] Parts  [ ] Size  √ Submit  →");
+            assert!(rows.iter().any(|r| r == "> 1. Red"), "{rows:#?}");
+            assert!(dialog.focus_visible(120, 40));
+            assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
+            assert_eq!(
+                dialog.rows(120, None)[1],
+                "←  [×] Color  [ ] Parts  [ ] Size  √ Submit  →"
+            );
+            dialog.drawn = true;
+            assert!(!dialog.key(Key::BackTab, (120, 40), &mut transcript));
+            dialog.drawn = true;
+            assert!(dialog.rows(120, None).iter().any(|r| r == "> 1. Red √"));
+            for _ in 0..3 {
+                assert!(!dialog.key(Key::Down, (120, 40), &mut transcript));
+            }
+            let rows = dialog.rows(120, None);
+            assert!(
+                rows.iter().any(|r| r == "> 4. Chat about this"),
+                "{rows:#?}"
+            );
+            assert!(dialog.focus_visible(120, 40));
+        });
+        let single = Dialog::new(&[sample_items().remove(1)], mpsc::channel().0);
+        let tab = super::super::glyphs::with_fallback(|| single.rows(120, None)[1].clone());
+        assert_eq!(tab, "←  [ ] Parts  √ Submit  →");
+        let lone = Dialog::new(&[sample_items().remove(0)], mpsc::channel().0);
+        let tab = super::super::glyphs::with_fallback(|| lone.rows(120, None)[1].clone());
+        assert_eq!(tab, " [ ] Color");
+    }
+
+    #[test]
     fn revisit_change_untoggle_and_review_cancel() {
         let items = sample_items();
         let (tx, rx) = mpsc::channel();
@@ -624,6 +721,76 @@ mod tests {
             Some(Entry::Answered { row, result })
                 if row == "● Declined to answer Ryuzi's questions:" && result.len() == 3
         ));
+    }
+
+    #[test]
+    fn up_on_the_first_option_stays_put_in_one_question_dialogs() {
+        for item in sample_items().into_iter().take(2) {
+            let (tx, _rx) = mpsc::channel();
+            let mut dialog = Dialog::new(&[item], tx);
+            dialog.drawn = true;
+            let before = dialog.rows(120, None);
+            assert!(!dialog.key(Key::Up, (120, 40), &mut Vec::new()));
+            assert_eq!(dialog.rows(120, None), before);
+        }
+    }
+
+    #[test]
+    fn return_visits_and_up_on_option_one_follow_the_paging_recording() {
+        // tests/fixtures/terminal/question-paging-120x40.json, paging-up-top and paging-submit.
+        let items = sample_items();
+        let (tx, rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&items, tx);
+        let mut transcript = Vec::new();
+        let shows = |dialog: &Dialog, row: &str| dialog.rows(120, None).iter().any(|r| r == row);
+        let mut press = |dialog: &mut Dialog, key: Key| {
+            dialog.drawn = true;
+            assert!(!dialog.key(key, (120, 40), &mut transcript));
+        };
+        // Up on option 1 focuses the free-text row, then the last option.
+        press(&mut dialog, Key::Up);
+        assert!(shows(&dialog, "❯ 3. Type something."));
+        press(&mut dialog, Key::Up);
+        assert!(shows(&dialog, "❯ 2. Blue"));
+        press(&mut dialog, Key::Enter);
+        press(&mut dialog, Key::Up);
+        assert!(shows(&dialog, "❯ 4. [ ] Type something"));
+        press(&mut dialog, Key::Up);
+        press(&mut dialog, Key::Char(' '));
+        assert!(shows(&dialog, "❯ 3. [✔] C"));
+        press(&mut dialog, Key::Right);
+        press(&mut dialog, Key::Down);
+        press(&mut dialog, Key::Down);
+        for c in "Medium".chars() {
+            press(&mut dialog, Key::Char(c));
+        }
+        press(&mut dialog, Key::Enter);
+        assert!(dialog.on_review());
+        // A free-text answer keeps its tick, and the page opens on option 1.
+        press(&mut dialog, Key::Left);
+        assert!(shows(&dialog, "❯ 1. Small"));
+        assert!(shows(&dialog, "  3. Medium ✔"));
+        // A multi-select page opens on option 1 with its ticks.
+        press(&mut dialog, Key::BackTab);
+        assert!(shows(&dialog, "❯ 1. [ ] A"));
+        assert!(shows(&dialog, "  3. [✔] C"));
+        // A single-select page opens on its chosen option.
+        press(&mut dialog, Key::Left);
+        assert!(shows(&dialog, "❯ 2. Blue ✔"));
+        press(&mut dialog, Key::Up);
+        press(&mut dialog, Key::Enter);
+        press(&mut dialog, Key::Tab);
+        press(&mut dialog, Key::Tab);
+        dialog.drawn = true;
+        assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![
+                ("Which color?".into(), vec!["Red".into()]),
+                ("Which parts?".into(), vec!["C".into()]),
+                ("Which size?".into(), vec!["Medium".into()]),
+            ])
+        );
     }
 
     #[test]

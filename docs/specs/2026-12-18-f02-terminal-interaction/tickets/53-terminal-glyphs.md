@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/53
 type: story
 title: "Terminal glyphs fall back when Unicode support is unmarked"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R75]
 areas: [terminal/glyphs]

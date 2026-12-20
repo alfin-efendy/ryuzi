@@ -2542,6 +2542,11 @@ impl Conversation {
         self.detailed
     }
 
+    /// Closes the detailed transcript.
+    pub(super) fn leave_detailed(&mut self) {
+        self.detailed = false;
+    }
+
     /// The spinner row of a running Turn at `now`: the frame and verb, and from the first reply
     /// text on the elapsed time and the received text's length divided by four and rounded.
     /// Before any reply text, the elapsed time alone once [`TIMER`] has passed.
