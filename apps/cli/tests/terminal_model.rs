@@ -22,7 +22,7 @@ use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
     assert_rows, assert_screen, composer_header, keys, paste, sleep, text, wait_exit, wait_for,
-    Probe, Step, LOGO, PRODUCT, VERSION,
+    wait_gone, Probe, Step, LOGO, PRODUCT, VERSION,
 };
 
 const COLUMNS: usize = 120;
@@ -94,6 +94,7 @@ fn model_picker_routes_only_the_two_submitted_prompts() {
             wait_for("ready", "original"),
             raw("open", "/model\r"),
             wait_for("picker", "Catalog unavailable"),
+            wait_gone("loaded", "Reloading catalogs"),
             keys("cancel", &["Down", "Esc"]),
             wait_for("kept", "Kept model as original"),
             raw("first", "First prompt.\r"),
@@ -549,10 +550,12 @@ fn catalog_on_open_reaches_the_loopback_provider() {
     let ws = probe.dir("ws");
     probe.seed_profile(&[&ws]);
     let mock = MockProvider::start(&probe.dir("mock"), "unused");
+    let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
     let mut steps = vec![
         wait_for("ready", "for shortcuts"),
         raw("open", "/model\r"),
         wait_for("picker", "Select model"),
+        wait_gone("loaded", "Reloading catalogs"),
         keys("dismiss", &["Esc"]),
     ];
     steps.extend(exit_by_ctrl_c_twice());
@@ -561,8 +564,12 @@ fn catalog_on_open_reaches_the_loopback_provider() {
         &ws,
         (120, 40),
         &steps,
-        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("HTTPS_PROXY", proxy.base_url()),
+        ],
     );
+    proxy.assert_opencode_tunnels(1);
     let requests = mock.finish();
     assert_eq!(
         requests.len(),
@@ -571,6 +578,7 @@ fn catalog_on_open_reaches_the_loopback_provider() {
         capture.screen("picker")["rows"].strings()
     );
     assert_eq!(requests[0]["path"].str(), "/v1/models");
+    probe.assert_no_provider_request();
 }
 
 #[test]
@@ -626,6 +634,7 @@ fn catalog_on_open_restores_effort_before_the_loopback_reply() {
             raw("open", "/model\r"),
             wait_for("picker", "Select model"),
             wait_for("loaded", id),
+            wait_gone("settled", "Reloading catalogs"),
             keys("dismiss", &["Esc"]),
         ];
         steps.extend(exit_by_ctrl_c_twice());

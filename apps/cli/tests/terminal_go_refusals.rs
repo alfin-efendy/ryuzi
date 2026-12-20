@@ -2,7 +2,8 @@
 #![cfg(windows)]
 mod common;
 
-use common::shell::{exit_by_ctrl_c_twice, keys, text, tree, wait_for, Probe};
+use common::mock::MockProvider;
+use common::shell::{exit_by_ctrl_c_twice, keys, text, tree, wait_for, wait_gone, Probe};
 use ryuzi_engine::adapters::output::credentials::{Change, Dpapi, Protected};
 use ryuzi_engine::application::chat::Credential;
 use serde_json::{json, Value};
@@ -45,7 +46,7 @@ fn replay(args: &[&str], status: u16, headers: &str, body: Value) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let port = listener.local_addr().unwrap().port().to_string();
-    let env = [
+    let mut env = vec![
         ("RYUZI_TEST_GO_PORT", port.clone()),
         ("RYUZI_TEST_GO_USAGE_PORT", port),
         ("RYUZI_TEST_PLAN_NOW", "1893456000".into()), // 2030-01-01 00:00 UTC
@@ -55,11 +56,18 @@ fn replay(args: &[&str], status: u16, headers: &str, body: Value) -> String {
     let output = thread::scope(|scope| {
         let task = scope.spawn(|| {
             if args.is_empty() {
+                let mock = MockProvider::start(&probe.dir("mock"), "unused");
+                let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
+                env.extend([
+                    ("ANTHROPIC_BASE_URL", mock.base_url()),
+                    ("HTTPS_PROXY", proxy.base_url()),
+                ]);
                 let mut steps = vec![
                     wait_for("composer", "claude-sonnet-4-6"),
                     text("models", "/model"),
                     keys("open", &["Enter"]),
                     wait_for("catalog", "Go test model"),
+                    wait_gone("loaded", "Reloading catalogs"),
                     keys("close", &["Esc"]),
                     text("model", "/model opencode-go::Qwen"),
                     keys("select", &["Enter"]),
@@ -71,6 +79,10 @@ fn replay(args: &[&str], status: u16, headers: &str, body: Value) -> String {
                 steps.extend(exit_by_ctrl_c_twice());
                 let capture = probe.launch_with(&[], &workspace, (160, 40), &steps, &env);
                 assert_eq!(capture.exit_code(), 0);
+                proxy.assert_opencode_tunnels(1);
+                let requests = mock.finish();
+                assert_eq!(requests.len(), 1);
+                assert_eq!(requests[0]["path"].str(), "/v1/models");
                 for frame in capture.screens() {
                     safe(&frame["rows"].strings().join("\n"));
                 }

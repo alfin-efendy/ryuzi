@@ -111,8 +111,8 @@ pub enum Content {
     Thinking {
         thinking: String,
         signature: String,
-        /// Provider and account of the responder. Environment and public keys
-        /// have an empty account. Older journals may have no origin at all.
+        /// Provider ID or qualified Model, and the responder's account.
+        /// Environment and public keys have an empty account. Older journals may have no origin.
         origin: Option<[String; 2]>,
     },
     ToolUse(ToolUse),

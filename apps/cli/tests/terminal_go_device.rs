@@ -4,7 +4,7 @@
 mod common;
 
 use common::mock::MockProvider;
-use common::shell::{exit_by_ctrl_c_twice, keys, text, tree, wait_for, Capture, Probe};
+use common::shell::{exit_by_ctrl_c_twice, keys, text, tree, wait_for, wait_gone, Capture, Probe};
 use ryuzi_engine::adapters::output::credentials::{Change, Dpapi, Protected};
 use ryuzi_engine::application::chat::Credential;
 use serde_json::json;
@@ -350,6 +350,7 @@ fn go_logout_bare_and_panel_remove_the_session_grant_without_fallback() {
             text("list", "/model"),
             keys("models", &["Enter"]),
             wait_for("catalog", "Allowed model"),
+            wait_gone("loaded", "Reloading catalogs"),
             keys("close", &["Esc"]),
             text("model", "/model opencode-go::m1"),
             keys("select", &["Enter"]),

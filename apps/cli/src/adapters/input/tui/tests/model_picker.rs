@@ -627,6 +627,70 @@ fn opencode_free_reload_offers_models_without_selecting_one() {
 }
 
 #[test]
+fn picker_shows_a_ready_catalog_while_the_first_provider_is_blocked() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static RELEASE: AtomicBool = AtomicBool::new(false);
+    let mut boot = Boot::default();
+    let mut chat = chat(&[anthropic().shared(), openai().shared()]);
+    chat.login("anthropic").unwrap();
+    chat.login("openai").unwrap();
+    let (mut conversation, _) = talk(chat);
+    conversation.script_catalogs(|provider, stop| {
+        if provider == "anthropic" {
+            while !RELEASE.load(Ordering::Relaxed) && !stop.is_set() {
+                thread::sleep(Duration::from_millis(1));
+            }
+            return Some(vec!["anthropic::slow".into()]);
+        }
+        Some(vec!["openai::ready".into()])
+    });
+    let mut shell = shell(&mut boot, conversation);
+    open(&mut shell);
+    shell.wait(|s| s.screen().join("\n").contains(". ready"));
+    let partial = shell.screen().join("\n");
+    assert!(partial.contains("Reloading catalogs…") && !partial.contains(". slow"));
+    RELEASE.store(true, Ordering::Relaxed);
+    shell.wait(|s| !s.screen().join("\n").contains("Reloading"));
+    let rows = shell.screen().join("\n");
+    assert!(rows.find(". slow").unwrap() < rows.find(". ready").unwrap());
+}
+
+#[test]
+fn picker_shows_a_failure_while_the_last_provider_is_blocked() {
+    let mut boot = Boot::default();
+    let mut chat = chat(&[anthropic().shared(), openai().shared()]);
+    chat.login("anthropic").unwrap();
+    chat.login("openai").unwrap();
+    let (conversation, _) = talk(chat);
+    let mut shell = shell(&mut boot, conversation);
+    open(&mut shell);
+    shell.conversation.script_catalogs(|provider, stop| {
+        if provider == "anthropic" {
+            return None;
+        }
+        while !stop.is_set() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        Some(vec!["openai::late".into()])
+    });
+    shell.key(Key::Char('r'));
+    shell.wait(|s| s.screen().join("\n").contains("Catalog unavailable"));
+    assert!(shell.screen().join("\n").contains("Reloading catalogs…"));
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.modal());
+    shell
+        .conversation
+        .script_catalogs(|p, _| Some(vec![format!("{p}::fresh")]));
+    open(&mut shell);
+    shell.wait(|s| !s.screen().join("\n").contains("Reloading"));
+    let rows = shell.screen().join("\n");
+    assert!(
+        rows.contains(". fresh") && !rows.contains(". late"),
+        "{rows}"
+    );
+}
+
+#[test]
 fn partial_reload_and_cancel_preserve_last_good_rows() {
     let mut boot = Boot::default();
     let first = anthropic().shared();
@@ -640,6 +704,7 @@ fn partial_reload_and_cancel_preserve_last_good_rows() {
     open(&mut shell);
     shell.key(Key::Char('r'));
     shell.wait(|s| s.screen().iter().any(|r| r.contains(". fresh")));
+    shell.wait(|s| !s.screen().join("\n").contains("Reloading"));
     let before = shell.conversation.panel(WIDTH).unwrap();
     assert_eq!(
         before

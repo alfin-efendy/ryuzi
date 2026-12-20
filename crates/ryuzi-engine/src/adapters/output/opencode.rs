@@ -275,6 +275,11 @@ impl Provider for OpenCodeGo {
         Self::ID
     }
 
+    // Only the producing Model can replay its signatures or encrypted reasoning.
+    fn reasoning_scope(&self, model: &str) -> String {
+        format!("{}::{model}", Self::ID)
+    }
+
     fn name(&self) -> &str {
         "OpenCode Go"
     }

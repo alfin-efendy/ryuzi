@@ -298,6 +298,10 @@ pub trait Provider: Send + Sync {
     }
     /// The ID that `<provider-id>::<model-id>` names.
     fn id(&self) -> &str;
+    /// The first part of a reasoning origin. Providers can restrict replay to a Model.
+    fn reasoning_scope(&self, _model: &str) -> String {
+        self.id().into()
+    }
     /// The name the shell shows.
     fn name(&self) -> &str;
     /// Logs in with `credential` and reads the Provider's catalog.
@@ -675,9 +679,9 @@ pub struct Outgoing {
     pub request: Request,
 }
 
-fn reasoning_origin(provider: &dyn Provider, key: &Credential) -> [String; 2] {
+fn reasoning_origin(provider: &dyn Provider, key: &Credential, model: &str) -> [String; 2] {
     [
-        provider.id().into(),
+        provider.reasoning_scope(model),
         key.account_id.clone().unwrap_or_default(),
     ]
 }
@@ -709,7 +713,7 @@ fn dispatch(
     event: &mut dyn FnMut(Event),
     interrupt: &Interrupt,
 ) -> Result<Reply, TurnError> {
-    let origin = reasoning_origin(provider, key);
+    let origin = reasoning_origin(provider, key, &request.model);
     retain_reasoning(&mut request.messages, |source| source == &origin);
     let limits = provider.model_limits(&request.model, key);
     let mut reply = match provider.stream(request, key, delta, event, interrupt) {
