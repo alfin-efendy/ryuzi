@@ -350,6 +350,7 @@ impl Conversation {
             },
             Some(Panel::Collect(dialog)) => {
                 if dialog.key(key, size, transcript) {
+                    composer.pasted_up_to(dialog.numbered());
                     self.panel = None;
                 }
             }
@@ -759,6 +760,36 @@ impl Conversation {
     /// on its text (fixtures/authorization/ask-user-question-edit-ctrlg-120x40.json).
     pub(in super::super) fn on_other(&self) -> bool {
         matches!(&self.panel, Some(Panel::Collect(dialog)) if dialog.on_other())
+    }
+
+    /// The action the key table gives `key` in the question dialog's Other input, which takes
+    /// images (fixtures/terminal/question-attachments-120x40.json).
+    pub(in super::super) fn question_action(
+        &self,
+        key: super::super::keys::Decoded,
+    ) -> Option<&'static str> {
+        match &self.panel {
+            Some(Panel::Collect(dialog)) => dialog.input_action(key),
+            _ => None,
+        }
+    }
+
+    /// Adds an image pasted as number `number` to the question dialog's Other input.
+    pub(in super::super) fn paste_question_image(
+        &mut self,
+        number: usize,
+        image: crate::domain::action::Image,
+    ) {
+        if let Some(Panel::Collect(dialog)) = &mut self.panel {
+            dialog.paste_image(number, image);
+        }
+    }
+
+    /// Runs an Attachments action in the question dialog's Other input.
+    pub(in super::super) fn question_attachments(&mut self, action: &str) {
+        if let Some(Panel::Collect(dialog)) = &mut self.panel {
+            dialog.attachments(action);
+        }
     }
 
     /// Edits the question dialog's Other input in the editor; false when no question is open.
