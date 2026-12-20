@@ -79,7 +79,7 @@ type Chars = Vec<(char, Option<Mark>)>;
 /// The rows of `text` as [`rows`] draws them, and each row's marked cells
 /// (fixtures/terminal/colour-levels-120x40.json): inline code and a fenced code block without a
 /// language as code in paragraphs and headings, and `~~text~~` without its tildes and struck
-/// through when `struck`; else the tildes stay. Lists, tables and block quotes keep no marks.
+/// through when `struck`; else the tildes stay. Lists and block quotes keep marks on labelled fences only.
 /// Paragraphs, headings, lists and quotes wrap at most at `prose` cells. Code blocks and tables
 /// keep the whole column (`maxProseWidth`, fixtures/terminal/reply-max-prose-width-120x40.json).
 /// With highlighting off, a labelled fence starts with its dim language name. Code is drawn at
@@ -106,6 +106,60 @@ pub struct Code {
     pub level: Level,
 }
 
+/// All labelled fences in a reply share Message `yi`'s traversal, including the ones
+/// inside a list or quote. A question preview draws only text.
+struct Fences {
+    message: Message,
+    next: usize,
+    highlighting: Option<Code>,
+}
+
+impl Fences {
+    fn new(highlighting: Option<Code>) -> Self {
+        // The screen reader has its own flat renderer, so the streamed gates stay off here.
+        Self {
+            message: Message::new(false),
+            next: 0,
+            highlighting,
+        }
+    }
+
+    fn draw(&mut self, label: &str, text: &str) -> (Option<Chars>, Vec<Chars>) {
+        let Some(Code { theme, level }) = self.highlighting else {
+            return (None, text.split('\n').map(unmarked).collect());
+        };
+        let block = self
+            .message
+            .block(Fence(self.next), text, label, theme, level);
+        self.next += 1;
+        let label = block
+            .label
+            .map(|s| s.chars().map(|c| (c, Some(Mark::Language))).collect());
+        let rows = block
+            .rows
+            .into_iter()
+            .map(|row| {
+                row.into_iter()
+                    .map(|(c, style)| (c, style.map(Mark::Syntax)))
+                    .collect::<Chars>()
+            })
+            .collect::<Vec<_>>();
+        (label, rows)
+    }
+
+    fn nested(&mut self, label: &str, text: &str) -> Vec<Chars> {
+        if label.is_empty() {
+            return text.split('\n').map(unmarked).collect();
+        }
+        let (label, code) = self.draw(label, text);
+        label.into_iter().chain(code).collect()
+    }
+}
+
+fn unmarked(text: &str) -> Chars {
+    text.chars().map(|c| (c, None)).collect()
+}
+
 /// As [`marked`], with fenced code highlighted as `highlighting` says.
 pub fn marked_with(
     text: &str,
@@ -122,9 +176,7 @@ pub fn marked_with(
         ..Reply::default()
     };
     let mut at = 0;
-    let mut fences = 0;
-    // The decorated renderers are not the screen reader's, whose streamed gates stay off.
-    let mut message = Message::new(false);
+    let mut fences = Fences::new(Some(highlighting));
     while at < lines.len() {
         let line = lines[at];
         at = if blank(line) {
@@ -140,24 +192,11 @@ pub fn marked_with(
             if label.is_empty() {
                 reply.code(&permission(&code));
             } else {
-                let (theme, level) = (highlighting.theme, highlighting.level);
-                let block = message.block(Fence(fences), &code, &label, theme, level);
-                fences += 1;
-                if let Some(label) = block.label {
-                    let label = label.chars().map(|c| (c, Some(Mark::Language)));
-                    reply.marked(&label.collect::<Chars>(), 1);
+                let (label, rows) = fences.draw(&label, &code);
+                if let Some(label) = label {
+                    reply.marked(&label, 1);
                 }
-                let mut code = Chars::new();
-                for (index, row) in block.rows.into_iter().enumerate() {
-                    if index > 0 {
-                        code.push(('\n', None));
-                    }
-                    code.extend(
-                        row.into_iter()
-                            .map(|(c, style)| (c, style.map(Mark::Syntax))),
-                    );
-                }
-                reply.code(&code);
+                reply.code(&rows.join(&('\n', None)));
             }
             next
         } else if let Some(title) = heading(line) {
@@ -168,12 +207,17 @@ pub fn marked_with(
             reply.block(rows, Drawn::Block);
             next
         } else if quote(line).is_some() {
-            let (rows, next) = quotation(&lines, at, reply.width);
-            reply.block(rows, Drawn::Block);
-            next
+            let end = skip(&lines, at, |line| quote(line).is_some());
+            let held = lines[at..end]
+                .iter()
+                .filter_map(|line| quote(line))
+                .collect();
+            let rows = quoted(held, 1, &mut fences);
+            reply.nested(trim_quote(rows), Drawn::Block, "▎ ");
+            end
         } else if item(line).is_some() {
-            let (rows, next) = list(&lines, at, reply.width);
-            reply.block(rows, Drawn::List);
+            let (rows, next) = list(&lines, at, reply.width, &mut fences);
+            reply.nested(rows, Drawn::List, "");
             next
         } else {
             let (text, next) = paragraph_marked(&lines, at, struck);
@@ -286,6 +330,21 @@ impl Reply {
         }
         self.drawn = Drawn::Prose;
         self.blank_line = ends_with_blank_line(&prose);
+    }
+
+    /// Prefix each wrapped row of a quotation, shifting its syntax colours by the same width.
+    fn nested(&mut self, lines: Vec<Chars>, drawn: Drawn, prefix: &str) {
+        self.block(Vec::new(), drawn);
+        let offset = prefix.width();
+        for line in lines {
+            for (row, runs) in wrapped_marked(&line, self.width.saturating_sub(offset)) {
+                let at = self.rows.len();
+                for (from, to, mark) in runs {
+                    self.marks.push((at, (from + offset, to + offset, mark)));
+                }
+                self.rows.push(format!("{prefix}{row}"));
+            }
+        }
     }
 
     /// Draws a list, a table or a block quote after the prose before it, a blank row between
@@ -466,6 +525,10 @@ fn permission(code: &str) -> Chars {
     chars
 }
 
+fn closes(line: &str, fence: &str) -> bool {
+    line.trim_start().starts_with(fence) && line.trim().chars().all(|c| fence.contains(c))
+}
+
 /// The text of a fenced code block from its opening fence at `at`, and the line after its
 /// closing fence (or the end).
 fn code(lines: &[&str], at: usize, fence: &str) -> (String, usize) {
@@ -474,7 +537,7 @@ fn code(lines: &[&str], at: usize, fence: &str) -> (String, usize) {
     while next < lines.len() {
         let line = lines[next];
         next += 1;
-        if line.trim_start().starts_with(fence) && line.trim().chars().all(|c| fence.contains(c)) {
+        if closes(line, fence) {
             break;
         }
         text.push(line);
@@ -534,7 +597,7 @@ struct Open {
 /// past that item's marker; a numbered item is drawn with its list's first number and its place
 /// in the list, as a letter in a list nested once and a roman numeral in one nested twice
 /// (chunk-8ztk2q1k.js, x4i; reply-wrap-and-markdown.json, md-lists).
-fn list(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
+fn list(lines: &[&str], at: usize, width: usize, fences: &mut Fences) -> (Vec<Chars>, usize) {
     let mut open: Vec<Open> = Vec::new();
     let mut rows = Vec::new();
     let mut next = at;
@@ -574,16 +637,42 @@ fn list(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
         list.content = spaces + written + 1;
         list.marker = marker.width();
         let hanging = list.column + list.marker + 1;
-        for (index, row) in wrapped(&inline(text), width.saturating_sub(hanging))
-            .into_iter()
-            .enumerate()
-        {
-            rows.push(match index {
-                0 => format!("{}{marker} {row}", " ".repeat(list.column)),
-                _ => format!("{}{row}", " ".repeat(hanging)),
-            });
+        let starts_code = fences.highlighting.is_some() && fence(text).is_some() && !indented(text);
+        if starts_code {
+            rows.push(unmarked(&format!("{}{marker}", " ".repeat(list.column))));
+        } else {
+            for (index, row) in wrapped(&inline(text), width.saturating_sub(hanging))
+                .into_iter()
+                .enumerate()
+            {
+                rows.push(unmarked(&match index {
+                    0 => format!("{}{marker} {row}", " ".repeat(list.column)),
+                    _ => format!("{}{row}", " ".repeat(hanging)),
+                }));
+            }
+            next += 1;
         }
-        next += 1;
+        if fences.highlighting.is_some() {
+            let mut opening = starts_code.then_some(text);
+            loop {
+                let start = skip(lines, next, blank);
+                let Some(line) = opening.take().or_else(|| {
+                    let line = *lines.get(start)?;
+                    (indent(line) >= list.content).then(|| &line[list.content..])
+                }) else {
+                    break;
+                };
+                let Some(marker) = fence(line).filter(|_| !indented(line)) else {
+                    break;
+                };
+                if start > next {
+                    rows.push(Vec::new());
+                }
+                let (body, end) = list_code(lines, start, list.content, line, marker);
+                rows.extend(fences.nested(&info(line, marker), &body));
+                next = end;
+            }
+        }
         let after = skip(lines, next, blank);
         let goes_on = |(spaces, number, _, _): (usize, Option<u64>, usize, &str)| {
             let depth = open
@@ -602,6 +691,40 @@ fn list(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
         }
     }
     (rows, next)
+}
+
+/// A list item loses its indentation before lexing. An indented backtick fence also
+/// removes its own indentation from the code (chunk-3ng23a62.js `ze` and `uo`).
+fn list_code(
+    lines: &[&str],
+    start: usize,
+    content: usize,
+    opening: &str,
+    marker: &str,
+) -> (String, usize) {
+    let extra = if marker.starts_with('`') {
+        indent(opening)
+    } else {
+        0
+    };
+    let mut body = Vec::new();
+    let mut next = start + 1;
+    while let Some(&line) = lines.get(next) {
+        if indent(line) < content && !blank(line) {
+            break;
+        }
+        let part = &line[indent(line).min(content)..];
+        next += 1;
+        if closes(part, marker) {
+            break;
+        }
+        body.push(if indent(part) >= extra {
+            &part[extra..]
+        } else {
+            part
+        });
+    }
+    (body.join("\n"), next)
 }
 
 /// An item's number in a list nested `depth` times whose first number is `first`.
@@ -653,27 +776,20 @@ fn quote(line: &str) -> Option<&str> {
     Some(rest.strip_prefix([' ', '\t']).unwrap_or(rest))
 }
 
-/// The rows of the block quote that starts at `at`, and the line after it: its text
-/// ([`quoted`]) without the line ends it starts with or the whitespace it ends with, each line
-/// wrapped two cells narrower and each row drawn after '▎ ' (reply-wrap-and-markdown.json,
-/// md-fence). A quote with no text has no rows.
-fn quotation(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
-    let next = skip(lines, at, |line| quote(line).is_some());
-    let held: Vec<&str> = lines[at..next]
-        .iter()
-        .filter_map(|line| quote(line))
-        .collect();
-    let text = quoted(held, 1);
-    let text = text.trim_start_matches('\n').trim_end();
-    let rows = match text.is_empty() {
-        true => Vec::new(),
-        false => text
-            .split('\n')
-            .flat_map(|line| wrapped(line, width.saturating_sub(2)))
-            .map(|row| format!("▎ {row}"))
-            .collect(),
-    };
-    (rows, next)
+/// Quotes drop leading line ends and trailing whitespace.
+fn trim_quote(mut rows: Vec<Chars>) -> Vec<Chars> {
+    while let Some(last) = rows.last_mut() {
+        while last.last().is_some_and(|(c, _)| c.is_whitespace()) {
+            last.pop();
+        }
+        if !last.is_empty() {
+            break;
+        }
+        rows.pop();
+    }
+    let first = rows.iter().take_while(|line| line.is_empty()).count();
+    rows.drain(..first);
+    rows
 }
 
 /// The lines of an option's preview as the question dialog's box draws them (chunk-7efwbsvy.js,
@@ -682,9 +798,14 @@ fn quotation(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
 /// without the line ends it starts with or the whitespace it ends with.
 pub fn preview(text: &str) -> Vec<String> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    let text = quoted(text.split('\n').collect(), 1);
-    let text = text.trim_start_matches('\n').trim_end();
-    text.split('\n').map(str::to_owned).collect()
+    let rows = quoted(text.split('\n').collect(), 1, &mut Fences::new(None));
+    let rows = trim_quote(rows);
+    if rows.is_empty() {
+        return vec![String::new()];
+    }
+    rows.into_iter()
+        .map(|line| line.into_iter().map(|c| c.0).collect())
+        .collect()
 }
 
 /// The text of the lines a block quote inside `quotes - 1` others holds, as the comparator
@@ -694,50 +815,52 @@ pub fn preview(text: &str) -> Vec<String> {
 /// quotes inside it. A line that is not blank comes after the bars of the quotes inside the
 /// first, [`BARS`] less one at most. A quote that holds nothing but another is entered in a
 /// loop, so that a line of many '>' takes no stack.
-fn quoted(mut lines: Vec<&str>, mut quotes: usize) -> String {
+fn quoted(mut lines: Vec<&str>, mut quotes: usize, fences: &mut Fences) -> Vec<Chars> {
     while quotes < NESTING && lines.iter().all(|line| quote(line).is_some()) {
         lines = lines.into_iter().filter_map(quote).collect();
         quotes += 1;
     }
     let bars = "▎ ".repeat(quotes.min(BARS) - 1);
-    let mut text = String::new();
+    let mut text = Vec::new();
     let mut at = 0;
     while at < lines.len() {
         let line = lines[at];
-        let (block, next) = if blank(line) {
-            (String::new(), skip(&lines, at, blank))
+        let plain = |(text, next): (String, usize)| {
+            (text.split('\n').map(unmarked).collect::<Vec<_>>(), next)
+        };
+        let (mut block, next) = if blank(line) {
+            (vec![Vec::new()], skip(&lines, at, blank))
         } else if indented(line) {
-            indented_code(&lines, at)
+            plain(indented_code(&lines, at))
         } else if let Some(fence) = fence(line) {
-            code(&lines, at, fence)
+            let (code, next) = code(&lines, at, fence);
+            (fences.nested(&info(line, fence), &code), next)
         } else if let Some(title) = heading(line) {
             let title = format!("{}\n", inline(title));
-            (title, skip(&lines, at + 1, str::is_empty))
+            plain((title, skip(&lines, at + 1, str::is_empty)))
         } else if is_table(&lines, at) {
             let (rows, next) = quoted_table(&lines, at);
             let table = format!("{}\n", rows.join("\n"));
-            (table, skip(&lines, next, str::is_empty))
+            plain((table, skip(&lines, next, str::is_empty)))
         } else if quote(line).is_some() && quotes == NESTING {
-            (unnested(&lines[at..]), lines.len())
+            plain((unnested(&lines[at..]), lines.len()))
         } else if quote(line).is_some() {
             let next = skip(&lines, at, |line| quote(line).is_some());
             let held = lines[at..next].iter().filter_map(|line| quote(line));
-            text.push_str(&quoted(held.collect(), quotes + 1));
+            text.extend(quoted(held.collect(), quotes + 1, fences));
             at = next;
             continue;
         } else if item(line).is_some() {
-            let (rows, next) = list(&lines, at, usize::MAX);
-            (rows.join("\n"), next)
+            list(&lines, at, usize::MAX, fences)
         } else {
-            paragraph(&lines, at)
+            plain(paragraph(&lines, at))
         };
-        for line in block.split('\n') {
-            if !blank(line) {
-                text.push_str(&bars);
+        for line in &mut block {
+            if !bars.is_empty() && line.iter().any(|(c, _)| !matches!(c, ' ' | '\t')) {
+                line.splice(..0, unmarked(&bars));
             }
-            text.push_str(line);
-            text.push('\n');
         }
+        text.extend(block);
         at = next;
     }
     text

@@ -311,9 +311,8 @@ pub(in crate::adapters::input::tui) fn cut_hunks(hunks: &[Hunk]) -> Vec<Hunk> {
         .collect()
 }
 
-/// A diff row's code and the units its marker says were left out: code of at least [`CUT`] less
-/// ten units (the shortest [`cut`] keeps) that ends in an [`omitted`] marker is a cut line's;
-/// anything else is code.
+/// A marker belongs to the renderer only if the row exceeds its allowance. A continuation
+/// or a line containing escapes can fit a literal marker even past [`CUT`].
 fn kept_and_left_out(text: &str) -> (&str, usize) {
     let split = || {
         let open = text.rfind(" … [+")?;
@@ -323,7 +322,7 @@ fn kept_and_left_out(text: &str) -> (&str, usize) {
             .ok()?;
         let code = &text[..open];
         let whole = count > 0 && text[open..] == omitted(count);
-        (whole && code.encode_utf16().count() + 10 >= CUT).then_some((code, count))
+        (whole && cut(text).1 > 0).then_some((code, count))
     };
     split().unwrap_or((text, 0))
 }
@@ -677,20 +676,18 @@ pub(in crate::adapters::input::tui) fn runs(
                 break;
             };
             // A cut line's row holds the code it kept and its marker.
-            let left_out: Vec<usize> = lines
+            let (lines, left_out): (Vec<_>, Vec<_>) = lines
                 .iter()
-                .map(|(_, _, text)| kept_and_left_out(text).1)
-                .collect();
-            let hunk = Hunk {
-                old_start,
-                lines: lines
-                    .into_iter()
-                    .map(|(_, kind, text)| crate::domain::patch::Line {
-                        kind,
-                        text: kept_and_left_out(&text).0.to_owned(),
-                    })
-                    .collect(),
-            };
+                .map(|(_, kind, text)| {
+                    let (code, count) = kept_and_left_out(text);
+                    let line = crate::domain::patch::Line {
+                        kind: *kind,
+                        text: code.to_owned(),
+                    };
+                    (line, count)
+                })
+                .unzip();
+            let hunk = Hunk { old_start, lines };
             let mut lines = if highlighting {
                 if hint.is_none() {
                     hint = first_line(&hunk).map(str::to_owned);

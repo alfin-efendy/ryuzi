@@ -355,6 +355,53 @@ fn too_deep(units: usize) -> String {
     text
 }
 
+/// Message `yi` visits the code inside quotes and lists in the same order as top-level code.
+#[test]
+fn nested_fences_spend_the_same_allowance() {
+    let deep = too_deep(25_000);
+    let quoted = deep.replace('\n', "\n> ");
+    let listed = deep.replace('\n', "\n  ");
+    let text = format!(
+        "> ~~~rust\n> {quoted}\n> ~~~\n\n- ~~~rust\n  {listed}\n  ~~~\n\n> ~~~go\n> func b() {{}}\n> ~~~\n\n~~~rust\nfn c() {{}}\n~~~"
+    );
+    let buf = reply_frame(&[Entry::reply(text)], "dark", Vec::new(), false);
+    let notices = rows_of(&buf, &format!("  ▎ {}", reply::NOTICE));
+    assert_eq!(notices.len(), 1);
+    let y = notices[0];
+    assert_eq!(cell_attributes(&buf, 4, y), ["dim"]);
+    assert_eq!(buffer_row(&buf, y + 1), "  ▎ func b() {}");
+    assert!(rows_of(&buf, &notice()).is_empty());
+    let last = rows_of(&buf, "  fn c() {}");
+    assert_eq!(last.len(), 1);
+    assert!(cell_attributes(&buf, 2, last[0]).is_empty());
+}
+
+/// A fence under a list item's text receives the notice before later top-level fences.
+#[test]
+fn a_list_continuation_takes_the_notice_in_order() {
+    let text = format!(
+        "~~~rust\n{}\n~~~\n\n- Example\n    ~~~rust\n    fn a() {{}}\n    ~~~\n\n~~~rust\nfn b() {{}}\n~~~",
+        too_deep(50_000)
+    );
+    let buf = reply_frame(&[Entry::reply(text)], "dark", Vec::new(), false);
+    let at = rows_of(&buf, &notice());
+    assert_eq!(at.len(), 1);
+    // Tildes preserve the two spaces beyond the item's indentation (lexer uo).
+    assert_eq!(buffer_row(&buf, at[0] + 1), "    fn a() {}");
+    assert_eq!(cell_attributes(&buf, 2, at[0]), ["dim"]);
+}
+
+/// A blank line before the fence keeps it in the item. Backticks strip the remaining
+/// indentation before charging the code (chunk-3ng23a62.js `ze`, `uo`).
+#[test]
+fn an_indented_list_fence_charges_the_code_after_a_blank_line() {
+    let deep = too_deep(50_000).replace('\n', "\n    ");
+    let text =
+        format!("- Example\n\n    ```rust\n    {deep}\n    ```\n\n```rust\nfn b() {{}}\n```");
+    let buf = reply_frame(&[Entry::reply(text)], "dark", Vec::new(), false);
+    assert_eq!(rows_of(&buf, &notice()).len(), 1);
+}
+
 /// The row of a reply that holds the notice Message `mr` writes, as the frame draws it.
 fn notice() -> String {
     format!("  {}", reply::NOTICE)

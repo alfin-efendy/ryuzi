@@ -966,6 +966,23 @@ fn a_cut_lines_marker_takes_the_renderers_style() {
     );
 }
 
+/// A continuation can fit the literal marker after 2,000 units. Nothing was cut.
+#[test]
+fn a_literal_marker_at_the_continuation_limit_is_code() {
+    let code = format!("[line break] {} … [+5 chars]", "x".repeat(1987));
+    assert_eq!(code.encode_utf16().count(), 2013);
+    let rows = [
+        "● Update(a.txt)".to_owned(),
+        "  ⎿ \u{a0}Added 1 line".to_owned(),
+        format!("      1 +{code}"),
+    ];
+    let marks = runs(&rows, &theme("dark"), Level::TrueColour, true, 2100);
+    assert_eq!(
+        style_at(&marks[2], 9 + 2012),
+        Some(on(rgb(0xf8f8f2), rgb(0x022800)))
+    );
+}
+
 /// Edit `ge` with the work Registry `dPa` charges: a line of 2,000 units is one run, charged its
 /// length squared, 4,000,000; four such added lines bring the hunk to 16,000,000 and are
 /// highlighted, the fifth passes it and stays plain, a short line after it costs nothing and is
