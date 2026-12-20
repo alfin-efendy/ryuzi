@@ -2,6 +2,8 @@
 
 pub mod cache;
 pub mod go;
+#[cfg(feature = "testing")]
+pub mod terminal;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -911,6 +913,10 @@ fn report(
 
 /// Fresh Zen model IDs and the exact wire format declared for each free model.
 pub fn free_models() -> Result<Vec<(String, String)>, String> {
+    #[cfg(feature = "testing")]
+    if let Ok(rows) = env::var("RYUZI_TEST_FREE_MODELS") {
+        return serde_json::from_str(&rows).map_err(|_| "Invalid terminal Free catalog.".into());
+    }
     let provider = Provider::Zen;
     let endpoint = provider.endpoint(&env_value)?;
     let credential = Credential::api_key(opencode::PUBLIC_KEY);
@@ -919,6 +925,14 @@ pub fn free_models() -> Result<Vec<(String, String)>, String> {
         .into_iter()
         .map(|(id, format)| (id, format.name().to_owned()))
         .collect())
+}
+
+/// Only the integration-test build can supply a terminal proof profile.
+pub fn terminal_store(_effort: &Effort) -> Option<super::credentials::Memory> {
+    #[cfg(feature = "testing")]
+    return terminal::store(_effort);
+    #[cfg(not(feature = "testing"))]
+    None
 }
 
 #[derive(Default)]

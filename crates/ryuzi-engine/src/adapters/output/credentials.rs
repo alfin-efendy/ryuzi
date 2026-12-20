@@ -391,6 +391,12 @@ fn entry_by_id<'a>(data: &'a Value, id: &str) -> Result<Option<&'a Value>, Store
 
 impl<P: Protect> Protected<P> {
     fn read(&self, provider: &str) -> Result<Option<Value>, StoreError> {
+        #[cfg(feature = "testing")]
+        assert!(
+            std::env::var_os("RYUZI_TEST_FREE_MODELS").is_none()
+                && std::env::var_os("RYUZI_TEST_GO_MODELS").is_none(),
+            "the terminal proof must not consult saved credentials"
+        );
         let Some(path) = &self.file else {
             return Ok(None);
         };
