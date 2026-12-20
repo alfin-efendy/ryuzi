@@ -19,6 +19,7 @@ mod effort_panel;
 mod export;
 mod fullscreen_offer;
 mod help;
+mod highlight;
 mod hooks_panel;
 mod joined;
 mod keybindings;

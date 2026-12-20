@@ -1423,6 +1423,17 @@ impl Frame<'_> {
                     let rows = entry.rows(width);
                     roles.resize(above.len(), Role::Plain);
                     roles.extend(entry_roles(entry, rows.len(), width));
+                    // An Edit result's rows, in the styles of its lines and changed words.
+                    let edits = theme::edit_marks(&rows, self.colours, self.plain_code, width);
+                    for (offset, runs) in edits.into_iter().enumerate() {
+                        let at = above.len() + offset;
+                        if runs.is_empty() || roles[at] != Role::Calls {
+                            continue;
+                        }
+                        marks.resize(at + 1, Vec::new());
+                        marks[at] = runs;
+                        roles[at] = Role::Edit(at);
+                    }
                     above.extend(rows);
                 }
             }
