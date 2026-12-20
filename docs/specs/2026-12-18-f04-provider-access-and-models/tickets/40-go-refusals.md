@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/40
 type: story
 title: "Explain Go authentication, entitlement and limit refusals"
-status: ready-for-agent
+status: done
 blocked_by: [37]
 covers: [R61]
 areas: [access/go-refusals]
