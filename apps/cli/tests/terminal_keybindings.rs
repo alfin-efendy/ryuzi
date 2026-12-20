@@ -616,15 +616,13 @@ fn ctrl_c_stops_a_running_turn_without_arming_the_exit() {
     }
 }
 
-/// fixtures/settings/settings-key-order-and-detailed-view-120x40.json, detailed-ctrlc-draft, with
-/// the Transcript context's other keys: in the detailed transcript (Ctrl+O) Ctrl+E pressed twice
-/// leaves the view as it is (the fullscreen view shows every entry, and the reference's
-/// `transcript:toggleShowAll` is inactive there), and Esc, `q` and Ctrl+C each return to the
-/// composer with the draft kept. The detailed view's footer is Ryuzi's shorter one (the recorded
-/// footer starts with it); the recording's footer under the composer is its own mode's.
+/// fixtures/settings/settings-key-order-and-detailed-view-120x40.json, detailed-ctrlc-draft.
+/// With only a draft there is nothing to collapse. Both Ctrl+E presses leave the detailed
+/// transcript unchanged. Esc, q and Ctrl+C each return to the composer with the draft kept.
+/// Ryuzi's detailed footer is a prefix of the recorded one. The composer footer varies by mode.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn transcript_keys_leave_the_detailed_view_with_the_draft() {
+fn ctrl_e_keeps_the_draft_only_view_and_esc_q_or_ctrl_c_restores_the_composer() {
     const FOOTER: &str = "  Showing detailed transcript · ctrl+o to toggle";
     let fixture = common::fixture("settings/settings-key-order-and-detailed-view-120x40.json");
     let screens = &fixture["screens"];

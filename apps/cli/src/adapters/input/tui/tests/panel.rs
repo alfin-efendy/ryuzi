@@ -3605,12 +3605,10 @@ fn ctrl_d_and_a_paste_leave_the_detailed_view_unchanged() {
     assert_eq!(shell.screen(), normal);
 }
 
-/// The Transcript context's keys in the detailed view: Ctrl+E (`transcript:toggleShowAll`) leaves
-/// the view as it is, pressed twice, because the view already shows every entry; Esc and `q`
-/// (`transcript:exit`, Ctrl+C's action there) return to the composer with the draft kept and
-/// without the exit hint.
+/// With only a draft there is nothing to collapse. Both Ctrl+E presses leave the detailed
+/// transcript unchanged. Esc and q return to the composer with the draft and no exit hint.
 #[test]
-fn escape_and_q_leave_the_detailed_view_and_keep_the_draft() {
+fn ctrl_e_keeps_the_draft_only_view_and_escape_or_q_restores_the_composer() {
     for leave in [Key::Esc, Key::Char('q')] {
         let mut boot = Boot::default();
         let (mut shell, _) = from_project(&mut boot, None);
