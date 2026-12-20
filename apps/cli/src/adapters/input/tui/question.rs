@@ -228,8 +228,8 @@ impl Dialog {
         match key {
             Key::Down if focus < max_focus => self.states[self.page].focus += 1,
             // question-paging-120x40.json, paging-up-top: Up on option 1 focuses the free-text row.
-            Key::Up if focus == 0 => self.states[self.page].focus = count,
-            Key::Up => self.states[self.page].focus = focus - 1,
+            Key::Up if focus == 0 && self.items.len() > 1 => self.states[self.page].focus = count,
+            Key::Up => self.states[self.page].focus = focus.saturating_sub(1),
             Key::Tab if multi && in_other => self.states[self.page].focus += 1,
             Key::BackTab if multi && in_other => self.states[self.page].focus -= 1,
             Key::Left | Key::BackTab if !in_other && self.has_submit_tab() && self.page > 0 => {
@@ -629,6 +629,18 @@ mod tests {
             Some(Entry::Answered { row, result })
                 if row == "● Declined to answer Ryuzi's questions:" && result.len() == 3
         ));
+    }
+
+    #[test]
+    fn up_on_the_first_option_stays_put_in_one_question_dialogs() {
+        for item in sample_items().into_iter().take(2) {
+            let (tx, _rx) = mpsc::channel();
+            let mut dialog = Dialog::new(&[item], tx);
+            dialog.drawn = true;
+            let before = dialog.rows(120, None);
+            assert!(!dialog.key(Key::Up, (120, 40), &mut Vec::new()));
+            assert_eq!(dialog.rows(120, None), before);
+        }
     }
 
     #[test]

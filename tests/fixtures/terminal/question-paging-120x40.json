@@ -23,7 +23,7 @@
  "normalizations": [
   "{root} is the run folder (also HOME and USERPROFILE), {ws} its workspace, {profile} the configuration folder; 127.0.0.1:{mockPort} is the mock Provider.",
   "observed.launches[].requests lists the requests that carry a tool list (and any request answered with an error), in order. tools gives the names in the order sent; '(defer_loading)' marks an entry sent with defer_loading:true. newMessages holds the messages after the prefix shared with the request before (cache_control ignored in that comparison, shown where sent).",
-  "A text longer than 700 characters is given as textStart, length, sha256 and keptParagraphs: the paragraphs (split at blank lines, numbered from 0) that name deferred tools, ToolSearch or the task and question tools, in full.",
+  "A text longer than 700 characters is given as textStart, length, sha256 and keptParagraphs: the paragraphs (split at blank lines, numbered from 0) that name deferred tools, ToolSearch or the task and question tools. The co-author address in retained text is masked as {email}. Length and sha256 describe the original text.",
   "observed.definitions holds the AskUserQuestion entry as sent; it is the same entry as in tests/fixtures/authorization/ask-user-question-three-questions-120x40.json.",
   "Interactive steps give the keys and text sent since the step before, the screen rows with trailing blanks and trailing empty rows removed, and styles: the runs of styled cells as [row, first column, end column, attributes]. Under NO_COLOR the only styled cell is the drawn cursor of the free-text row. The terminal cursor stays hidden in every dialog step. Clock times and the spinner verb on a 'done' row vary between runs."
  ],
@@ -1773,7 +1773,7 @@
           "content": [
            {
             "type": "text",
-            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <{email}>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
            },
            {
             "type": "text",
@@ -2781,7 +2781,7 @@
           "content": [
            {
             "type": "text",
-            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <{email}>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
            },
            {
             "type": "text",
@@ -3498,7 +3498,7 @@
           "content": [
            {
             "type": "text",
-            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <{email}>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
            },
            {
             "type": "text",
