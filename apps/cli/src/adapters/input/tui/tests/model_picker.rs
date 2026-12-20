@@ -583,6 +583,37 @@ fn empty_wrap_cancel_choose_and_reopen() {
 }
 
 #[test]
+fn switch_pair_reads_survive_polling() {
+    for key in [Key::CtrlD, Key::CtrlC] {
+        for gap in [799, 800, 801] {
+            let mut boot = Boot::default();
+            let (mut shell, _, _saves) = picker_with_output(&mut boot, 5);
+            shell.prompt("Hello");
+            open(&mut shell);
+            switch_question(&mut shell);
+            shell
+                .conversation
+                .prompt_frame(conversation::PromptFrame::Visible);
+            let mut console = terminal::scripted("");
+            console.last_read = Instant::now();
+            let first = console.last_read + Duration::from_millis(if gap < 800 { 0 } else { 799 });
+            let now = console.last_read + Duration::from_millis(if gap < 800 { 1200 } else { gap });
+            shell.console_input(&console, Input::Key(key), first, WIDTH, HEIGHT);
+            assert!(shell.screen()[39].contains("again to cancel"));
+            shell.tick(now);
+            assert_eq!(shell.screen()[39], "  Enter to confirm · Esc to cancel");
+            console.last_read += Duration::from_millis(gap);
+            shell.console_input(&console, Input::Key(key), now, WIDTH, HEIGHT);
+            assert_eq!(
+                shell.screen().contains(&"  Switch model?".into()),
+                gap >= 800,
+                "{key:?} {gap}"
+            );
+        }
+    }
+}
+
+#[test]
 fn switch_control_keys_cancel_then_confirm_session_only() {
     let mut boot = Boot::default();
     let (mut shell, _, saves) = picker_with_output(&mut boot, 5);

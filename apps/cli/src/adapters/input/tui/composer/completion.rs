@@ -5,11 +5,12 @@ use super::*;
 
 impl Composer {
     /// The menu owns Esc even when there is a running Turn behind it.
-    pub(in super::super) fn dismiss_list(&mut self, now: Instant) {
+    pub(in super::super) fn dismiss_list(&mut self, read: Instant, now: Instant) {
         self.list = None;
         self.dismissed = true;
         if self.redrawn_clearing {
             self.redrawn_clearing = false;
+            self.last_esc = Some(read);
             self.esc = Some(now);
         }
     }
@@ -18,7 +19,12 @@ impl Composer {
     /// chooses and Esc closes it. Returns the effects, and whether the list is to be made again
     /// from the draft; `None` when the list does not take the key. The no-match row takes no key:
     /// Esc there arms and clears as with the list closed, and the row stays.
-    pub(super) fn list_key(&mut self, key: Key, now: Instant) -> Option<(Vec<Effect>, bool)> {
+    pub(super) fn list_key(
+        &mut self,
+        key: Key,
+        read: Instant,
+        now: Instant,
+    ) -> Option<(Vec<Effect>, bool)> {
         let narrowed = matches!(
             self.list.as_ref(),
             Some(List::Choices { narrowed: true, .. })
@@ -33,8 +39,29 @@ impl Composer {
             // menu's recorded Esc (fixtures/discovery/esc-in-filtered-menu.json). A list an edit
             // redrew after ending armed clearing arms it again here, as an ordinary first Esc does.
             (Key::Esc, _) => {
-                self.dismiss_list(now);
+                self.dismiss_list(read, now);
                 Some((Vec::new(), false))
+            }
+            (
+                Key::Up | Key::Down,
+                List::Emoji {
+                    matches, selected, ..
+                },
+            ) => {
+                *selected = step(Some(*selected), matches.len(), down);
+                Some((Vec::new(), false))
+            }
+            (
+                Key::Tab | Key::Enter,
+                List::Emoji {
+                    start,
+                    matches,
+                    selected,
+                },
+            ) => {
+                self.draft
+                    .replace_before_cursor(*start, &format!("{} ", matches[*selected].1));
+                Some((Vec::new(), true))
             }
             (Key::Up | Key::Down, List::Commands { found, selected }) => {
                 *selected = Some(step(*selected, found.len(), down));
@@ -189,10 +216,18 @@ impl Composer {
     /// selection is kept when the list is the same, unless the text was `edited`. `now` is when.
     pub(super) fn refresh(&mut self, edited: bool, now: Instant) {
         let old = self.list.take();
-        if self.dismissed {
+        // A shell draft opens no list (fixtures/terminal/composer-shell-completion-120x40.json,
+        // the lone @).
+        if self.dismissed || self.shell {
             return;
         }
         let text = self.draft.text();
+        if !self.emoji_disabled && text.contains(':') {
+            if let Some(list) = emoji::suggestions(&self.draft, old.as_ref()) {
+                self.list = Some(list);
+                return;
+            }
+        }
         let open = matches!(old, Some(List::Mentions { .. }));
         // A trailing space keeps a partial name's matches (/he ), but an
         // exact command owns the space for its choices or argument hint.

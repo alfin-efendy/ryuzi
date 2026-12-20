@@ -984,17 +984,6 @@ impl Capture {
             .collect()
     }
 
-    /// The milliseconds from the last input write of step `label` to the first output after it.
-    pub fn first_output_delay(&self, label: &str) -> i64 {
-        let written = *self.input_times(label).last().expect("an input write");
-        let first = self
-            .output_times()
-            .into_iter()
-            .find(|at| *at >= written)
-            .unwrap_or_else(|| panic!("no output after step {label}"));
-        first - written
-    }
-
     /// The arrival time of the output chunk that completes the first occurrence of `text` in
     /// the output that arrives at or after `after` milliseconds.
     pub fn output_time_of(&self, text: &str, after: i64) -> Option<i64> {
@@ -1061,6 +1050,41 @@ impl Capture {
             .collect()
     }
 
+    /// The arrival times of the bells (BEL outside an OSC, DCS, APC or PM string), in order, in
+    /// milliseconds from start.
+    pub fn bells(&self) -> Vec<i64> {
+        let raw = &self.raw;
+        let mut offsets = Vec::new();
+        let mut index = 0;
+        while index < raw.len() {
+            if raw[index] == 0x1b && matches!(raw.get(index + 1), Some(b']' | b'P' | b'_' | b'^')) {
+                let mut end = index + 2;
+                while end < raw.len()
+                    && raw[end] != 0x07
+                    && !(raw[end] == 0x1b && raw.get(end + 1) == Some(&b'\\'))
+                {
+                    end += 1;
+                }
+                index = end + if raw.get(end) == Some(&0x07) { 1 } else { 2 };
+                continue;
+            }
+            if raw[index] == 0x07 {
+                offsets.push(index as i64);
+            }
+            index += 1;
+        }
+        offsets
+            .into_iter()
+            .map(|offset| {
+                self.chunks
+                    .iter()
+                    .take_while(|chunk| chunk["offset"].integer() <= offset)
+                    .last()
+                    .map_or(0, |chunk| chunk["atMs"].integer())
+            })
+            .collect()
+    }
+
     /// The raw output from the first output chunk at or after the last input write of step
     /// `label` to the end of the capture.
     pub fn output_after(&self, label: &str) -> &[u8] {
@@ -1071,6 +1095,15 @@ impl Capture {
             .find(|chunk| chunk["atMs"].integer() >= written)
             .unwrap_or_else(|| panic!("no output after step {label}"));
         &self.raw[first["offset"].integer() as usize..]
+    }
+
+    /// How often `bytes` occur in the whole raw output, such as an escape sequence's
+    /// introducer.
+    pub fn raw_count(&self, bytes: &[u8]) -> usize {
+        self.raw
+            .windows(bytes.len())
+            .filter(|window| *window == bytes)
+            .count()
     }
 
     /// The harness time, in milliseconds from start, of the snapshot of step `label`.
@@ -1400,6 +1433,30 @@ pub fn tree(dir: &Path) -> Vec<String> {
 /// A path with forward slashes, as the global state file keys workspaces.
 pub fn forward(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
+}
+
+/// Builds `tools/clipboard-stand-in` into its own target directory once per test run, and
+/// returns the folder of its binary, `powershell.exe`: first on a launch's PATH, it answers the
+/// image paste key's clipboard commands as `CLIPBOARD_STAND_IN` says (its README.md).
+pub fn clipboard_stand_in() -> &'static Path {
+    static TOOL: OnceLock<PathBuf> = OnceLock::new();
+    TOOL.get_or_init(|| {
+        let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/clipboard-stand-in");
+        let target = package.join("target");
+        let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let status = Command::new(cargo)
+            .args(["build", "--release", "--locked", "--manifest-path"])
+            .arg(package.join("Cargo.toml"))
+            .arg("--target-dir")
+            .arg(&target)
+            .status()
+            .expect("run cargo to build clipboard-stand-in");
+        assert!(
+            status.success(),
+            "building clipboard-stand-in failed: {status}"
+        );
+        target.join("release")
+    })
 }
 
 /// Builds `tools/conpty-capture` into its own target directory once per test run.

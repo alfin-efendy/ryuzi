@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/10
 type: story
 title: "The draft completes emoji shortcodes"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R52]
 areas: [composer/emoji]

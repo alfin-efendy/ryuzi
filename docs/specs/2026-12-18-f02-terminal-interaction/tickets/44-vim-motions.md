@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/44
 type: story
 title: "Vim motions and finds move through the draft"
-status: ready-for-agent
+status: done
 blocked_by: [11]
 covers: [R50]
 areas: [composer/vim-mode]

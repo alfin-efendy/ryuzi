@@ -28,8 +28,9 @@ const HOLD_MS: u64 = 12_000;
 const SHORT_HOLD_MS: u64 = 3_000;
 /// Every gap between two Turn frames in the recording lies in 945-983 ms. Ours may also wait for
 /// the shell's next 120 ms spinner tick, and the console host can pass a frame on up to about
-/// 100 ms late when it shares a paint with a redrawn screen.
-const FRAME_GAPS_MS: std::ops::RangeInclusive<i64> = 800..=1_150;
+/// 100 ms late when it shares a paint with a redrawn screen. A loaded machine delivers a single
+/// frame later still (1156 ms in a gate with 15 workers); the mean below holds the period.
+const FRAME_GAPS_MS: std::ops::RangeInclusive<i64> = 800..=1_500;
 /// The mean gap over a Turn's frames, which a single late frame barely moves.
 const FRAME_PERIOD_MS: std::ops::RangeInclusive<i64> = 930..=1_000;
 const REPLY: &str = "TITLE-TURN-DONE";

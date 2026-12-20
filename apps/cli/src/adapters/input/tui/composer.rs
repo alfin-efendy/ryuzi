@@ -10,6 +10,7 @@
 
 mod completion;
 mod editor_helpers;
+mod emoji;
 mod enter_run_menu;
 mod hints_paste;
 mod history_search;
@@ -24,12 +25,12 @@ pub(super) use editor_helpers::{command_name, editor_command, editor_name, norma
 pub use types::{Effect, Paths, Resume, EXIT_WINDOW};
 use types::{
     ExitKey, Files, List, Look, Reading, CHOICE_COLUMN, CHORD_NOTICE, COMMAND_FORM, EDITOR_HINT,
-    EFFORT_NOTICE, ESC_WINDOW, INDEX_FAILED, KILL_AGENTS_CONFIRM, KILL_AGENTS_WINDOW, PASTE_BREAKS,
-    PASTE_HINT, PASTE_LIMIT, PASTE_ROWS_KEPT,
+    EFFORT_NOTICE, ESC_WINDOW, INDEX_FAILED, KILL_AGENTS_CONFIRM, KILL_AGENTS_WINDOW,
+    NO_IMAGE_NOTICE, PASTE_BREAKS, PASTE_HINT, PASTE_LIMIT, PASTE_ROWS_KEPT,
 };
 pub(super) use vim::indicated;
 
-use super::draft::Draft;
+use super::draft::{Draft, PastedImage};
 use super::keybindings::{self, Chords, Context, Resolved};
 use super::keys::{Decoded, Input, Key};
 use super::mentions::{self, Token};
@@ -47,8 +48,10 @@ pub struct Composer {
     draft: Draft,
     pub(super) shortcuts: bool,
     exit: Option<(ExitKey, Instant)>,
-    // The footer can expire while a second interrupt is queued on the reader.
+    // A wake can hide a hint while the second key is queued on the reader.
     last_ctrl_c: Option<Instant>,
+    last_exit: Option<(ExitKey, Instant)>,
+    last_esc: Option<Instant>,
     esc: Option<Instant>,
     empty_esc: Option<Instant>,
     editor_hint: Option<Instant>,
@@ -61,7 +64,7 @@ pub struct Composer {
     key_notice: Option<(Instant, String)>,
     /// When the stop chord last asked for its second press.
     kill_agents: Option<Instant>,
-    /// When the console read the key being handled, for the chord's window.
+    /// When the console read the key being handled.
     pub(super) key_read: Option<Instant>,
     /// The notice of the text `--prefill` put in the draft, shown until the draft is empty.
     prefilled: Option<String>,
@@ -69,6 +72,10 @@ pub struct Composer {
     paste_hint: Option<(usize, Instant)>,
     /// Last number issued this launch, including placeholders since removed or expanded.
     pastes: usize,
+    /// The last edit put an image's chip in the draft, so a typed character that is not a space
+    /// or closing punctuation comes after a space (chunk-7efwbsvy.js `SA`;
+    /// fixtures/terminal/image-paste-120x40.json, follow).
+    follows_chip: bool,
     catalog: Catalog,
     /// The menu's description of `/terminal-setup` for the terminal the shell runs in.
     terminal_setup: Option<String>,
@@ -89,6 +96,7 @@ pub struct Composer {
     /// The agents the @ list offers.
     agents: Vec<Agent>,
     list: Option<List>,
+    pub(super) emoji_disabled: bool,
     /// Esc closed the list; it stays closed until the draft's text changes.
     dismissed: bool,
     /// An edit ended the armed clearing by drawing an argument list again; Esc closing that list
@@ -118,6 +126,11 @@ pub struct Composer {
     owed: Option<String>,
     /// The Vim modes of the draft, with `editorMode` set to `vim`.
     vim: Option<vim::Vim>,
+    /// A leading '!' put the draft in shell mode: Enter runs it as a command.
+    shell: bool,
+    /// The shell commands of the prompt history file for this Workspace, newest first, which a
+    /// shell draft is completed from.
+    shell_commands: Vec<String>,
 }
 
 /// A history entry shown in place of the draft: its place counted from the newest (1), its
@@ -162,6 +175,99 @@ mod tests {
         for c in text.chars() {
             press(composer, Key::Char(c), at);
         }
+    }
+
+    #[test]
+    fn emoji_suffixes_and_inline_replacement() {
+        let now = Instant::now();
+        for (input, expected) in [
+            (":x:", "❌"),
+            ("a :+1:", "a 👍"),
+            (":-1:", "👎"),
+            (":thumbs_up:", "👍"),
+            ("a:smile:", "a:smile:"),
+            (":Smile:", ":Smile:"),
+            (":none_here:", ":none_here:"),
+        ] {
+            let mut composer = fresh();
+            typed(&mut composer, input, now);
+            assert_eq!(composer.draft().text(), expected, "{input}");
+        }
+        for (input, open) in [
+            (":s", false),
+            (":sm", true),
+            ("a :sm", true),
+            ("a:sm", false),
+            (":Sm", false),
+            (":sm.", false),
+        ] {
+            let mut composer = fresh();
+            typed(&mut composer, input, now);
+            assert_eq!(composer.menu().is_some(), open, "{input}");
+        }
+    }
+
+    #[test]
+    fn emoji_replacement_needs_a_write_of_name_characters_and_a_colon() {
+        // chunk-7efwbsvy.js xTo: the text one write or paste inserts at the cursor is
+        // [a-z0-9_+-]*: before TTo looks at the draft.
+        let now = Instant::now();
+        let mut composer = fresh();
+        written(&mut composer, ":smile:", now);
+        assert_eq!(composer.draft().text(), ":smile:");
+        let mut composer = fresh();
+        written(&mut composer, ":", now);
+        written(&mut composer, "smile:", now);
+        assert_eq!(composer.draft().text(), "😄");
+        let mut composer = fresh();
+        typed(&mut composer, ":", now);
+        composer.handle(Input::Paste("smile:".into()), now, WIDTH, ROWS);
+        assert_eq!(composer.draft().text(), "😄");
+        assert_eq!(composer.draft().cursor(), 1);
+    }
+
+    #[test]
+    fn emoji_prefixes_then_shortest_in_table_order_and_twenty_results() {
+        let now = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, ":smile", now);
+        let rows = composer.menu().unwrap().fullscreen(120);
+        assert_eq!(
+            rows.iter()
+                .map(|row| row.split_whitespace().last().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                ":smile:",
+                ":smiley:",
+                ":smile_cat:",
+                ":smiley_cat:",
+                ":sweat_smile:"
+            ]
+        );
+        let mut composer = fresh();
+        typed(&mut composer, ":ma", now);
+        let first = composer.menu().unwrap();
+        for _ in 1..20 {
+            press(&mut composer, Key::Down, now);
+            assert_ne!(composer.menu().unwrap(), first);
+        }
+        press(&mut composer, Key::Down, now);
+        assert_eq!(composer.menu().unwrap(), first);
+    }
+
+    #[test]
+    fn emoji_choice_keeps_text_after_the_cursor() {
+        let now = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "ok tail", now);
+        for _ in 0..4 {
+            press(&mut composer, Key::Left, now);
+        }
+        typed(&mut composer, ":smi", now);
+        press(&mut composer, Key::Down, now);
+        press(&mut composer, Key::Enter, now);
+        assert_eq!(composer.draft().text(), "ok 😏 tail");
+        assert_eq!(composer.draft().cursor(), 5);
     }
 
     #[test]

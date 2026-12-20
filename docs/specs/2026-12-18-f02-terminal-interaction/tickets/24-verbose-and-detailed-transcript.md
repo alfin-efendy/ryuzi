@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/24
 type: story
 title: "Verbose output and the detailed transcript show full results and reply times"
-status: ready-for-agent
+status: done
 blocked_by: [04]
 covers: [R16, R17, R23]
 areas: [screen/detailed-transcript]

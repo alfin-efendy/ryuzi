@@ -1,0 +1,494 @@
+{
+  "case": "emoji-completion-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f0681eca-0c9e-4db3-9dfe-36e9eec0e505",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost",
+  "conditions": [
+    "Reference build 2.1.337, pin 22c67de30d21ccd5. Fresh trusted workspace and profile per launch, loopback mock, default fullscreen renderer.",
+    "Each step records the draft on row 37 (trailing whitespace trimmed), inverse cursor column and shortcode rows immediately above row 36 after 450 ms. Coordinates start at zero. Ctrl+U separates drafts."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "coverage": [
+    "Default and disabled completion. Classic and other sizes unrecorded.",
+    "Source only: chunk-7efwbsvy.js eTe, TTo, xTo and eU for suffixes, insertion and trailing space. chunk-djgh05t1.js getEmojiSuggestions for aliases, stable ties and limit 20."
+  ],
+  "expected": {
+    "cases": {
+      "disabled": {
+        "settings": {
+          "emojiCompletionEnabled": false
+        },
+        "steps": [
+          {
+            "after": "s",
+            "menu": [],
+            "draft": "❯ :s",
+            "cursor": 4,
+            "text": ":s"
+          },
+          {
+            "after": "sm",
+            "menu": [],
+            "draft": "❯ :sm",
+            "cursor": 5,
+            "text": "m"
+          },
+          {
+            "after": "smi",
+            "menu": [],
+            "draft": "❯ :smi",
+            "cursor": 6,
+            "text": "i"
+          },
+          {
+            "after": "down",
+            "menu": [],
+            "draft": "❯ :smi",
+            "cursor": 6,
+            "keys": [
+              "Down"
+            ]
+          },
+          {
+            "after": "tab",
+            "menu": [],
+            "draft": "❯ :smi",
+            "cursor": 6,
+            "keys": [
+              "Tab"
+            ]
+          },
+          {
+            "after": "clear",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          {
+            "after": "fresh",
+            "menu": [],
+            "draft": "❯ :smi",
+            "cursor": 6,
+            "text": ":smi"
+          },
+          {
+            "after": "esc",
+            "menu": [],
+            "draft": "❯ :smi",
+            "cursor": 6,
+            "keys": [
+              "Escape"
+            ]
+          },
+          {
+            "after": "reset",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          {
+            "after": "smile-start-open",
+            "menu": [],
+            "draft": "❯ :smile",
+            "cursor": 8,
+            "text": ":smile"
+          },
+          {
+            "after": "smile-start",
+            "menu": [],
+            "draft": "❯ :smile:",
+            "cursor": 9,
+            "text": ":"
+          },
+          {
+            "after": "smile-start-clear",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          {
+            "after": "smile-space-open",
+            "menu": [],
+            "draft": "❯ ok :smile",
+            "cursor": 11,
+            "text": "ok :smile"
+          },
+          {
+            "after": "smile-space",
+            "menu": [],
+            "draft": "❯ ok :smile:",
+            "cursor": 12,
+            "text": ":"
+          },
+          {
+            "after": "smile-space-clear",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          {
+            "after": "smile-word-open",
+            "menu": [],
+            "draft": "❯ ok:smile",
+            "cursor": 10,
+            "text": "ok:smile"
+          },
+          {
+            "after": "smile-word",
+            "menu": [],
+            "draft": "❯ ok:smile:",
+            "cursor": 11,
+            "text": ":"
+          },
+          {
+            "after": "smile-word-clear",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          {
+            "after": "zzzunknown-start-open",
+            "menu": [],
+            "draft": "❯ :zzzunknown",
+            "cursor": 13,
+            "text": ":zzzunknown"
+          },
+          {
+            "after": "zzzunknown-start",
+            "menu": [],
+            "draft": "❯ :zzzunknown:",
+            "cursor": 14,
+            "text": ":"
+          },
+          {
+            "after": "zzzunknown-start-clear",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          {
+            "after": "zzzunknown-space-open",
+            "menu": [],
+            "draft": "❯ ok :zzzunknown",
+            "cursor": 16,
+            "text": "ok :zzzunknown"
+          },
+          {
+            "after": "zzzunknown-space",
+            "menu": [],
+            "draft": "❯ ok :zzzunknown:",
+            "cursor": 17,
+            "text": ":"
+          },
+          {
+            "after": "zzzunknown-space-clear",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          {
+            "after": "zzzunknown-word-open",
+            "menu": [],
+            "draft": "❯ ok:zzzunknown",
+            "cursor": 15,
+            "text": "ok:zzzunknown"
+          },
+          {
+            "after": "zzzunknown-word",
+            "menu": [],
+            "draft": "❯ ok:zzzunknown:",
+            "cursor": 16,
+            "text": ":"
+          },
+          {
+            "after": "zzzunknown-word-clear",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          }
+        ]
+      },
+      "enabled": {
+        "settings": {},
+        "steps": [
+          {
+            "after": "s",
+            "menu": [],
+            "draft": "❯ :s",
+            "cursor": 4,
+            "text": ":s"
+          },
+          {
+            "after": "sm",
+            "menu": [
+              "  ❯ 😄   :smile:",
+              "    😏   :smirk:",
+              "    😃   :smiley:",
+              "    🚬   :smoking:",
+              "    😸   :smile_cat:"
+            ],
+            "draft": "❯ :sm",
+            "cursor": 5,
+            "text": "m"
+          },
+          {
+            "after": "smi",
+            "menu": [
+              "  ❯ 😄   :smile:",
+              "    😏   :smirk:",
+              "    😃   :smiley:",
+              "    😸   :smile_cat:",
+              "    😼   :smirk_cat:"
+            ],
+            "draft": "❯ :smi",
+            "cursor": 6,
+            "text": "i"
+          },
+          {
+            "after": "down",
+            "menu": [
+              "    😄   :smile:",
+              "  ❯ 😏   :smirk:",
+              "    😃   :smiley:",
+              "    😸   :smile_cat:",
+              "    😼   :smirk_cat:"
+            ],
+            "draft": "❯ :smi",
+            "cursor": 6,
+            "keys": [
+              "Down"
+            ]
+          },
+          {
+            "after": "tab",
+            "menu": [],
+            "draft": "❯ 😏",
+            "cursor": 5,
+            "keys": [
+              "Tab"
+            ]
+          },
+          {
+            "after": "clear",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          {
+            "after": "fresh",
+            "menu": [
+              "  ❯ 😄   :smile:",
+              "    😏   :smirk:",
+              "    😃   :smiley:",
+              "    😸   :smile_cat:",
+              "    😼   :smirk_cat:"
+            ],
+            "draft": "❯ :smi",
+            "cursor": 6,
+            "text": ":smi"
+          },
+          {
+            "after": "esc",
+            "menu": [],
+            "draft": "❯ :smi",
+            "cursor": 6,
+            "keys": [
+              "Escape"
+            ]
+          },
+          {
+            "after": "reset",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          {
+            "after": "smile-start-open",
+            "menu": [
+              "  ❯ 😄   :smile:",
+              "    😃   :smiley:",
+              "    😸   :smile_cat:",
+              "    😺   :smiley_cat:",
+              "    😅   :sweat_smile:"
+            ],
+            "draft": "❯ :smile",
+            "cursor": 8,
+            "text": ":smile"
+          },
+          {
+            "after": "smile-start",
+            "menu": [],
+            "draft": "❯ 😄",
+            "cursor": 4,
+            "text": ":"
+          },
+          {
+            "after": "smile-start-clear",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          {
+            "after": "smile-space-open",
+            "menu": [
+              "  ❯ 😄   :smile:",
+              "    😃   :smiley:",
+              "    😸   :smile_cat:",
+              "    😺   :smiley_cat:",
+              "    😅   :sweat_smile:"
+            ],
+            "draft": "❯ ok :smile",
+            "cursor": 11,
+            "text": "ok :smile"
+          },
+          {
+            "after": "smile-space",
+            "menu": [],
+            "draft": "❯ ok 😄",
+            "cursor": 7,
+            "text": ":"
+          },
+          {
+            "after": "smile-space-clear",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          {
+            "after": "smile-word-open",
+            "menu": [],
+            "draft": "❯ ok:smile",
+            "cursor": 10,
+            "text": "ok:smile"
+          },
+          {
+            "after": "smile-word",
+            "menu": [],
+            "draft": "❯ ok:smile:",
+            "cursor": 11,
+            "text": ":"
+          },
+          {
+            "after": "smile-word-clear",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          {
+            "after": "zzzunknown-start-open",
+            "menu": [],
+            "draft": "❯ :zzzunknown",
+            "cursor": 13,
+            "text": ":zzzunknown"
+          },
+          {
+            "after": "zzzunknown-start",
+            "menu": [],
+            "draft": "❯ :zzzunknown:",
+            "cursor": 14,
+            "text": ":"
+          },
+          {
+            "after": "zzzunknown-start-clear",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          {
+            "after": "zzzunknown-space-open",
+            "menu": [],
+            "draft": "❯ ok :zzzunknown",
+            "cursor": 16,
+            "text": "ok :zzzunknown"
+          },
+          {
+            "after": "zzzunknown-space",
+            "menu": [],
+            "draft": "❯ ok :zzzunknown:",
+            "cursor": 17,
+            "text": ":"
+          },
+          {
+            "after": "zzzunknown-space-clear",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          {
+            "after": "zzzunknown-word-open",
+            "menu": [],
+            "draft": "❯ ok:zzzunknown",
+            "cursor": 15,
+            "text": "ok:zzzunknown"
+          },
+          {
+            "after": "zzzunknown-word",
+            "menu": [],
+            "draft": "❯ ok:zzzunknown:",
+            "cursor": 16,
+            "text": ":"
+          },
+          {
+            "after": "zzzunknown-word-clear",
+            "menu": [],
+            "draft": "❯",
+            "cursor": 2,
+            "keys": [
+              "Ctrl+U"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

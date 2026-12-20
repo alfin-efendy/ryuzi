@@ -1101,6 +1101,37 @@ fn kill_agents_agent() {
     assert!(shell.key(Key::CtrlC).contains(&Effect::Exit));
 }
 
+#[test]
+fn stop_confirmation_uses_pair_reads() {
+    for gap in [2999, 3000, 3001] {
+        let mut boot = Boot::default();
+        let (mut shell, _record, _release) = held_kill_agent(&mut boot);
+        let mut console = terminal::scripted("");
+        let now = Instant::now();
+        let start = now - Duration::from_secs(4);
+        for read in [start, start + Duration::from_millis(gap)] {
+            console.last_read = read;
+            let dispatch = if gap <= 3000 && read == start {
+                start
+            } else {
+                now
+            };
+            let mut parser = keys::Parser::default();
+            let mut inputs = parser.push("\x18\x0b");
+            inputs.extend(parser.flush());
+            for input in inputs {
+                shell.console_input(&console, input, dispatch, WIDTH, HEIGHT);
+            }
+            shell.composer.expire(now);
+        }
+        assert_eq!(
+            shell.conversation.agent_count(),
+            usize::from(gap > 3000),
+            "{gap}"
+        );
+    }
+}
+
 /// chunk-7efwbsvy.js `Prt`: a second chord 3000 ms after the first stops the agents, and one
 /// 3001 ms after it asks again, from which the window starts anew.
 #[test]

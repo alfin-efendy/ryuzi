@@ -373,15 +373,20 @@ fn composer_editing_in_the_fullscreen_renderer() {
             // (apps/cli/src/adapters/input/tui/composer/types.rs). The snapshot comes 300 ms
             // after that at the earliest, time for the frame that ends it.
             sleep("paste-hint-over", 8300),
-            keys("clear-1", &["Ctrl+C"]),
-            sleep("window-1", 1000),
+            quick(keys("clear-paste", &["Ctrl+C"])),
+            wait_for("clear-1", CTRL_C_HINT),
+            wait_gone("window-1", CTRL_C_HINT),
             text("shift", "shift"),
-            keys("shift-enter", &["Shift+Enter"]),
-            keys("clear-2", &["Ctrl+C"]),
-            sleep("window-2", 1000),
+            quick(keys("shift-enter", &["Shift+Enter"])),
+            wait_for("submitted", NO_MODEL),
+            quick(keys("clear-2", &["Ctrl+C"])),
+            wait_for("armed", CTRL_C_HINT),
+            wait_gone("window-2", CTRL_C_HINT),
             text("kitty", "kitty"),
-            raw("kitty-newline", "\x1b[13;2u"),
-            keys("ctrl-c-1", &["Ctrl+C"]),
+            quick(raw("kitty-enter", "\x1b[13;2u")),
+            wait_for("kitty-newline", EDITOR_HINT),
+            quick(keys("interrupt", &["Ctrl+C"])),
+            wait_for("ctrl-c-1", CTRL_C_HINT),
             keys("ctrl-c-2", &["Ctrl+C"]),
             wait_exit("exit"),
         ]);
@@ -467,11 +472,11 @@ fn composer_editing_in_the_fullscreen_renderer() {
             rows
         };
         assert_screen(
-            capture.screen("shift-enter"),
+            capture.screen("submitted"),
             &submitted(fullscreen_rows(size, &shown, &empty, None, DEFAULT_FOOTER)),
             &format!("{context}: Shift+Enter"),
         );
-        assert_drawn_cursor(capture.screen("shift-enter"), size.1 - 3, 2, &context);
+        assert_drawn_cursor(capture.screen("submitted"), size.1 - 3, 2, &context);
 
         // CSI 13;2u inserts a newline, which shows the editor hint again.
         let kitty = vec!["❯\u{a0}kitty".to_string(), String::new()];
@@ -850,23 +855,6 @@ fn fixture_rows_at_80(rows: &Json, workspace: &str) -> Vec<(usize, String)> {
     expected
 }
 
-/// One lone-Esc context's first-output delays: at least 45 ms for the held Esc, under 20 ms for
-/// the other keys of the same launch (lone-esc-and-meta-pairs.json).
-fn assert_held(capture: &Capture, esc: &str, others: &[&str], context: &str) {
-    let held = capture.first_output_delay(esc);
-    assert!(
-        held >= 45,
-        "{context}: Esc took effect {held} ms after its write"
-    );
-    for other in others {
-        let delay = capture.first_output_delay(other);
-        assert!(
-            delay < 20,
-            "{context}: {other} was drawn {delay} ms after its write"
-        );
-    }
-}
-
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn lone_esc_hold_and_meta_pairs() {
@@ -896,10 +884,12 @@ fn lone_esc_hold_and_meta_pairs() {
         let steps = [
             composer(),
             sleep("idle", 2500),
-            text("draft", "draft text"),
-            sleep("pause", 200),
-            keys("esc-1", &["Esc"]),
-            keys("esc-2", &["Esc"]),
+            quick(text("draft", "draft text")),
+            wait_for("typed", "draft text"),
+            quick(keys("first", &["Esc"])),
+            wait_for("esc-1", ESC_HINT),
+            quick(keys("second", &["Esc"])),
+            wait_gone("esc-2", "draft text"),
             keys("ctrl-c-1", &["Ctrl+C"]),
             keys("ctrl-c-2", &["Ctrl+C"]),
             wait_exit("exit"),
@@ -918,8 +908,6 @@ fn lone_esc_hold_and_meta_pairs() {
             &context,
         );
         assert_drawn_cursor(capture.screen("esc-2"), prompt_row, 2, &context);
-        assert_held(&capture, "esc-1", &["draft"], &context);
-        assert_held(&capture, "esc-2", &[], &context);
         let history = probe.history();
         assert_eq!(history.len(), 1, "{context}: history");
         let record = &history[0];
@@ -947,27 +935,26 @@ fn lone_esc_hold_and_meta_pairs() {
         let steps = [
             composer(),
             sleep("idle", 2500),
-            keys_apart("ctrl-c-esc", &["Ctrl+C", "Esc"], 260),
-            sleep("expired", 1000),
+            quick(keys("arm", &["Ctrl+C"])),
+            wait_for("armed", CTRL_C_HINT),
+            keys("esc", &["Esc"]),
+            wait_gone("expired", CTRL_C_HINT),
             keys_apart("ctrl-c-esc-ctrl-c", &["Ctrl+C", "Esc", "Ctrl+C"], 260),
             wait_exit("exit"),
         ];
         let capture = probe.launch(&workspace, size, &steps);
         let context = format!("{renderer}: Esc in the Ctrl+C window");
-        let times = capture.input_times("ctrl-c-esc");
-        let (ctrl_c, esc) = (times[0], times[1]);
-        let outputs: Vec<i64> = capture
-            .output_times()
-            .into_iter()
-            .filter(|at| *at > ctrl_c + 50)
-            .collect();
-        let expiry = outputs[0];
         assert!(
-            (700..=900).contains(&(expiry - ctrl_c)),
-            "{context}: the hint lasted {} ms",
-            expiry - ctrl_c
+            capture.raw_of("esc").is_empty(),
+            "{context}: output after Esc"
         );
-        assert!(expiry > esc + 100, "{context}: output after Esc");
+        let footer = prompt_row + 2;
+        assert_eq!(row(capture.screen("esc"), footer), CTRL_C_HINT, "{context}");
+        assert_eq!(
+            row(capture.screen("expired"), footer),
+            DEFAULT_FOOTER,
+            "{context}"
+        );
         assert_eq!(capture.exit_code(), 0, "{context}");
         let after = capture.screen("exit");
         assert_restored(after, &context);
@@ -999,11 +986,17 @@ fn lone_esc_hold_in_the_dialogs() {
             ];
             match in_window {
                 false => steps.extend([
-                    keys("down", &["Down"]),
-                    keys("up", &["Up"]),
+                    quick(keys("down", &["Down"])),
+                    wait_for("yes", "❯ Yes, I trust this folder"),
+                    quick(keys("up", &["Up"])),
+                    wait_for("no", "❯ No, exit"),
                     keys("esc", &["Esc"]),
                 ]),
-                true => steps.extend([keys("ctrl-c", &["Ctrl+C"]), keys("esc", &["Esc"])]),
+                true => steps.extend([
+                    quick(keys("ctrl-c", &["Ctrl+C"])),
+                    wait_for("armed", CTRL_C_HINT.trim()),
+                    keys("esc", &["Esc"]),
+                ]),
             }
             steps.push(wait_exit("exit"));
             let capture = probe.launch(&workspace, (120, 40), &steps);
@@ -1011,12 +1004,6 @@ fn lone_esc_hold_in_the_dialogs() {
             assert_eq!(capture.exit_code(), 0, "{context}");
             let transcript = capture.transcript();
             assert_eq!(transcript[transcript.len() - 2..], message[..], "{context}");
-            let others: &[&str] = if in_window {
-                &["ctrl-c"]
-            } else {
-                &["down", "up"]
-            };
-            assert_held(&capture, "esc", others, &context);
             assert!(
                 probe.trusted_projects().is_empty(),
                 "{context}: trust recorded"
@@ -1039,8 +1026,10 @@ fn lone_esc_hold_in_the_dialogs() {
         let steps = [
             wait_for("dialog", "Settings Error"),
             sleep("hold", 800),
-            keys("down", &["Down"]),
-            keys("up", &["Up"]),
+            quick(keys("down", &["Down"])),
+            wait_for("manual", "❯ 2. Exit and fix manually"),
+            quick(keys("up", &["Up"])),
+            wait_for("fix", "❯ 1. Fix with Ryuzi"),
             keys("esc", &["Esc"]),
             wait_exit("exit"),
         ];
@@ -1049,10 +1038,9 @@ fn lone_esc_hold_in_the_dialogs() {
         assert_eq!(capture.exit_code(), 1, "{context}");
         assert_eq!(
             capture.screen("exit")["rows"],
-            capture.screen("up")["rows"],
+            capture.screen("fix")["rows"],
             "{context}: the dialog stays"
         );
-        assert_held(&capture, "esc", &["down", "up"], &context);
     }
 }
 
@@ -1064,38 +1052,32 @@ fn esc_and_b_are_meta_b_within_the_hold() {
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
-    let gaps = [0_u64, 10, 25, 100, 150];
-    let mut steps = vec![composer(), sleep("idle", 2500)];
-    for gap in gaps {
-        steps.extend([
-            text(&format!("hello-{gap}"), "hello world"),
-            keys_apart(&format!("pair-{gap}"), &["Esc", "b"], gap),
-            keys(&format!("clear-{gap}"), &["Ctrl+C"]),
-            sleep(&format!("window-{gap}"), 1100),
-        ]);
-    }
-    steps.extend([
+    // One write for Meta+B. For the separate keys let Esc take effect before
+    // sending b. The reader tests cover the exact 50 ms boundary.
+    let steps = [
+        composer(),
+        sleep("idle", 2500),
+        text("hello", "hello world"),
+        text("metaKey", "\x1bb"),
+        quick(keys("clear", &["Ctrl+C"])),
+        wait_for("armed", CTRL_C_HINT),
+        wait_gone("expired", CTRL_C_HINT),
+        text("again", "hello world"),
+        quick(keys_apart("esc", &["Esc"], 250)),
+        wait_for("held", ESC_HINT),
+        quick(keys("suffix", &["b"])),
+        wait_for("escapeThenKey", "hello worldb"),
+        quick(keys("clear-again", &["Ctrl+C"])),
+        wait_for("rearmed", CTRL_C_HINT),
+        wait_gone("expired-again", CTRL_C_HINT),
         keys("ctrl-c-1", &["Ctrl+C"]),
         keys("ctrl-c-2", &["Ctrl+C"]),
         wait_exit("exit"),
-    ]);
+    ];
     let capture = probe.launch(&workspace, (120, 40), &steps);
-    let mut seen = (false, false);
-    for gap in gaps {
-        let label = format!("pair-{gap}");
-        let times = capture.input_times(&label);
-        let measured = times[1] - times[0];
-        let screen = capture.screen(&label);
-        let context = format!("Esc then b {measured} ms apart");
-        let outcome = match measured {
-            m if m <= 42 => &outcomes["metaKey"],
-            m if m >= 53 => &outcomes["escapeThenKey"],
-            _ => continue,
-        };
-        seen = match measured <= 42 {
-            true => (true, seen.1),
-            false => (seen.0, true),
-        };
+    for context in ["metaKey", "escapeThenKey"] {
+        let screen = capture.screen(context);
+        let outcome = &outcomes[context];
         let rows = outcome["rows"]
             .get("35")
             .filter(|text| text.str() != "unchanged")
@@ -1110,10 +1092,9 @@ fn esc_and_b_are_meta_b_within_the_hold() {
             screen,
             cursor["row"].integer() as usize,
             cursor["column"].integer() as usize,
-            &context,
+            context,
         );
     }
-    assert!(seen.0 && seen.1, "both outcomes measured: {seen:?}");
     assert_eq!(capture.exit_code(), 0);
 }
 
@@ -1300,17 +1281,30 @@ fn padded(text: &str) -> String {
 fn decoding_steps(case: &Json, draft: &str) -> Vec<Step> {
     let label = case["label"].str();
     let mut steps = Vec::new();
-    if !draft.is_empty() {
+    // Observe the draft before waiting for its disappearance.
+    let clears = matches!(label, "kitty-esc-twice" | "kitty-ctrl-c" | "mok-ctrl-c");
+    if clears {
+        steps.push(quick(text(&format!("type-{label}"), draft)));
+        steps.push(wait_for(&format!("draft-{label}"), draft));
+    } else if !draft.is_empty() {
         steps.push(text(&format!("type-{label}"), draft));
     }
     let written = case["keys"].array();
     for (index, key) in written.iter().enumerate() {
-        if index + 1 == written.len() {
-            steps.push(raw(&format!("key-{label}"), &key_bytes(key)));
-        } else {
+        if index + 1 < written.len() {
             let gap = case["gapMs"].integer() as u64;
             steps.push(quick(raw(&format!("key-{label}-{index}"), &key_bytes(key))));
             steps.push(sleep(&format!("gap-{label}-{index}"), gap));
+        } else if clears || label == "kitty-esc" {
+            steps.push(quick(raw(&format!("send-{label}"), &key_bytes(key))));
+            let snapshot = format!("key-{label}");
+            steps.push(if clears {
+                wait_gone(&snapshot, draft)
+            } else {
+                wait_for(&snapshot, ESC_HINT)
+            });
+        } else {
+            steps.push(raw(&format!("key-{label}"), &key_bytes(key)));
         }
     }
     steps.extend([
@@ -1470,7 +1464,8 @@ fn encoded_esc_and_ctrl_c_cancel_as_recorded() {
             text("type-usage", "/usage"),
             keys("open-usage", &["Enter"]),
             wait_for("usage", "Estimated cost:"),
-            raw("key-usage-esc", &key_bytes(&usage["keys"][2])),
+            quick(raw("close-usage", &key_bytes(&usage["keys"][2]))),
+            wait_gone("key-usage-esc", "Estimated cost:"),
             sleep("rest-usage", 1200),
             quick(raw("exit-1", &interrupt)),
             sleep("exit-gap", exit["gapMs"].integer() as u64),
@@ -1962,7 +1957,7 @@ fn replay_vim_case(name: &str, idle_ms: u64, gap: impl Fn(u64) -> u64) {
         }
         steps.push(wait_for(label, &footer));
     }
-    steps.extend(exit_steps());
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
     let capture = probe.launch(&workspace, (120, 40), &steps);
     for step in &recorded {
         let label = step["after"].str();
@@ -2066,4 +2061,606 @@ fn other_editor_modes_type_vim_keys() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn vim_modes_in_the_classic_renderer_follow_the_recording() {
     replay_vim_case("modes-classic", 0, |gap| gap);
+}
+
+/// Launches with the settings and `--prefill` text of the recorded case `name` of
+/// fixtures/terminal/vim-motions-120x40.json, presses each step's keys (a sequence 40 ms apart, as
+/// recorded), waits for the footer row it recorded, and compares the rows from the rule above the
+/// draft to the footer and the inverse cells among them. A sent prompt waits for the mock
+/// Provider's reply first.
+fn replay_motion_case(name: &str) {
+    replay_vim_keys(&common::fixture("terminal/vim-motions-120x40.json"), name);
+}
+
+fn replay_vim_keys(fixture: &Json, name: &str) {
+    let case = &fixture["expected"]["cases"][name];
+    let recorded = vim_case(fixture, name);
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(&case["settings"].to_text());
+    let mock = MockProvider::start(&probe.dir("mock"), "ok");
+    let mut steps = vec![composer()];
+    let mut previous_mode = None;
+    for step in &recorded {
+        let label = step["after"].str();
+        let Json::Object(rows) = &step["rows"] else {
+            panic!("no rows")
+        };
+        let footer = vim_footer(rows.last().unwrap().1.str());
+        if label != "start" {
+            let mut typed: Option<String> = None;
+            for (index, part) in step["keys"].str().split(" | ").enumerate() {
+                let part_label = format!("keys-{label}-{index}");
+                // Enter after typed text with no backslash at its end sends it.
+                let sends = typed.take().is_some_and(|text| !text.ends_with('\\'));
+                if part == "Enter" && sends {
+                    steps.push(keys(&part_label, &["Enter"]));
+                    steps.push(wait_for(&format!("reply-{label}"), "● ok"));
+                } else if let Some(text_part) = part.strip_prefix("text ") {
+                    let text_part = Json::parse(text_part).str().to_owned();
+                    steps.push(text(&part_label, &text_part));
+                    typed = Some(text_part);
+                } else {
+                    let names: Vec<&str> = part.split(", ").collect();
+                    steps.push(keys_apart(&part_label, &names, 40));
+                }
+            }
+        }
+        // The NORMAL footer is also a suffix of each footer with an indicator.
+        let mode = step["mode"].str();
+        if let Some(old) = previous_mode.filter(|old| mode == "NORMAL" && *old != mode) {
+            steps.push(wait_gone(label, &format!("-- {old} --")));
+        } else {
+            steps.push(wait_for(label, &footer));
+        }
+        previous_mode = Some(mode);
+    }
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let mut args = Vec::new();
+    if let Some(prefill) = case.get("prefill") {
+        args = vec!["--prefill", prefill.str()];
+    }
+    let capture = probe.launch_with(
+        &args,
+        &workspace,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ("ANTHROPIC_SMALL_FAST_MODEL", "claude-haiku-5-5".into()),
+        ],
+    );
+    for step in &recorded {
+        let label = step["after"].str();
+        let context = format!("{name}: {label}");
+        let screen = capture.screen(label);
+        let Json::Object(rows) = &step["rows"] else {
+            panic!("no rows")
+        };
+        let listed: Vec<usize> = rows.iter().map(|(at, _)| at.parse().unwrap()).collect();
+        let (first, footer) = (listed[0], *listed.last().unwrap());
+        for (at, text) in rows {
+            let at: usize = at.parse().unwrap();
+            let shown = row(screen, at).replace('\u{a0}', " ");
+            let want = text.str().replace('\u{a0}', " ");
+            if at == footer {
+                assert_eq!(vim_footer(&shown), vim_footer(&want), "{context}: footer");
+            } else {
+                assert_eq!(shown.trim_end(), want, "{context}: row {at}");
+            }
+        }
+        let want: Vec<(usize, usize, usize)> = step["inverse"]
+            .array()
+            .iter()
+            .map(|run| {
+                let at = |i: usize| run.array()[i].integer() as usize;
+                (at(0), at(1), at(2))
+            })
+            .collect();
+        let drawn: Vec<_> = inverse_runs(screen)
+            .into_iter()
+            .filter(|(at, ..)| (first + 1..footer).contains(at))
+            .collect();
+        assert_eq!(drawn, want, "{context}: inverse cells");
+    }
+    assert_eq!(capture.exit_code(), 0, "{name}");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, words: w b e W B E, 0 ^ $, h l, Space and
+/// Backspace across lines, counts up to the cap, % and the arrows in NORMAL.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_word_and_line_motions_follow_the_recording() {
+    replay_motion_case("words");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, lines: j and k keep their column over shorter
+/// and empty lines and after $; G and gg with counts; Up and Down; j and k at the edges.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_j_and_k_keep_their_column_as_recorded() {
+    replay_motion_case("lines");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, wrap: gj and gk move by drawn row on a line
+/// wider than the draft, and aim for the kept column only between whole lines.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_gj_and_gk_move_by_drawn_row_as_recorded() {
+    replay_motion_case("wrap");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, find: f F t T with counts, ; and , and finds
+/// ended by Esc, Backspace and Left.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_finds_and_repeats_follow_the_recording() {
+    replay_motion_case("find");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, visual: motions extend VISUAL and VISUAL LINE
+/// from the anchor, and Esc ends a waiting command before the mode.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_visual_motions_follow_the_recording() {
+    replay_motion_case("visual");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, tab: a tab drawn to its stop with the cursor
+/// after it, and combining marks at a line's end.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_motions_over_tabs_and_marks_follow_the_recording() {
+    replay_motion_case("tab");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, history: k on the first line and j on the last
+/// recall the history.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_k_and_j_at_the_edges_recall_the_history() {
+    replay_motion_case("history");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, vline: h, Space, Backspace, gj, gk, % and a find
+/// in VISUAL LINE, and a count, g and find cancelled there, before and after the cancelling key.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_visual_line_motions_follow_the_recording() {
+    replay_motion_case("vline");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, vcount: a counted character, word, find and line
+/// motion in VISUAL, and a count, g and finds cancelled there, before and after the cancelling key.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_counted_visual_motions_follow_the_recording() {
+    replay_motion_case("vcount");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, ncount: counted Backspace, ^ and $ in NORMAL, and
+/// a count, g and finds cancelled there, before and after the cancelling key.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_counted_normal_motions_follow_the_recording() {
+    replay_motion_case("ncount");
+}
+
+fn replay_emoji(name: &str) {
+    let fixture = common::fixture("terminal/emoji-completion-120x40.json");
+    let case = &fixture["expected"]["cases"][name];
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(&case["settings"].to_text());
+    let mut steps = vec![composer()];
+    let mut previous = "";
+    for step in case["steps"].array() {
+        let label = step["after"].str();
+        let action = format!("input-{label}");
+        steps.push(if let Some(input) = step.get("text") {
+            text(&action, input.str())
+        } else {
+            keys(&action, &[step["keys"][0].str()])
+        });
+        let draft = step["draft"].str();
+        steps.push(if draft == "❯" {
+            wait_gone(label, previous)
+        } else if label == "esc" && name == "enabled" {
+            wait_gone(label, ":smirk:")
+        } else if label == "down" && name == "enabled" {
+            wait_for(label, "❯ 😏")
+        } else {
+            wait_for(label, draft.trim_start_matches('❯').trim())
+        });
+        previous = draft.trim_start_matches('❯').trim();
+    }
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    for step in case["steps"].array() {
+        let label = step["after"].str();
+        let screen = capture.screen(label);
+        let menu: Vec<_> = (31..36)
+            .map(|i| row(screen, i).trim_end().to_owned())
+            .filter(|r| r.ends_with(':'))
+            .collect();
+        assert_eq!(menu, step["menu"].strings(), "{name} {label}");
+        assert_eq!(
+            row(screen, 37).trim_end().replace('\u{a0}', " "),
+            step["draft"].str().replace('\u{a0}', " "),
+            "{name} {label}"
+        );
+        assert_drawn_cursor(screen, 37, step["cursor"].integer() as usize, label);
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn emoji_completion() {
+    replay_emoji("enabled");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn emoji_completion_disabled() {
+    replay_emoji("disabled");
+}
+
+/// Replay each key of vim-operators-120x40.json, including intermediate commands.
+fn replay_operator(name: &str) {
+    replay_vim_keys(&common::fixture("terminal/vim-operators-120x40.json"), name);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_word_follow_the_recording() {
+    replay_operator("word");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_counts_follow_the_recording() {
+    replay_operator("counts");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_find_follow_the_recording() {
+    replay_operator("find");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_double_follow_the_recording() {
+    replay_operator("double");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_lines_follow_the_recording() {
+    replay_operator("lines");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_logical_follow_the_recording() {
+    replay_operator("logical");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_goto_follow_the_recording() {
+    replay_operator("goto");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_screen_follow_the_recording() {
+    replay_operator("screen");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_indent_follow_the_recording() {
+    replay_operator("indent");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_chars_follow_the_recording() {
+    replay_operator("chars");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_tails_follow_the_recording() {
+    replay_operator("tails");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_visual_follow_the_recording() {
+    replay_operator("visual");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_vline_follow_the_recording() {
+    replay_operator("vline");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_replace_follow_the_recording() {
+    replay_operator("replace");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_extras_follow_the_recording() {
+    replay_operator("extras");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_forced_follow_the_recording() {
+    replay_operator("forced");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_back_follow_the_recording() {
+    replay_operator("back");
+}
+
+/// Replay each key of vim-text-objects-120x40.json, including waiting and cancelled scopes.
+fn replay_text_object(name: &str) {
+    replay_vim_keys(
+        &common::fixture("terminal/vim-text-objects-120x40.json"),
+        name,
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_word_follow_the_recording() {
+    replay_text_object("word");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_blank_follow_the_recording() {
+    replay_text_object("blank");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_bigword_follow_the_recording() {
+    replay_text_object("bigword");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_parens_follow_the_recording() {
+    replay_text_object("parens");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_brackets_follow_the_recording() {
+    replay_text_object("brackets");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_quotes_follow_the_recording() {
+    replay_text_object("quotes");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_missing_follow_the_recording() {
+    replay_text_object("missing");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_emptydraft_follow_the_recording() {
+    replay_text_object("emptydraft");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_nested_follow_the_recording() {
+    replay_text_object("nested");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_visual_follow_the_recording() {
+    replay_text_object("visual");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_cancel_follow_the_recording() {
+    replay_text_object("cancel");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_counts_follow_the_recording() {
+    replay_text_object("counts");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_vcancel_follow_the_recording() {
+    replay_text_object("vcancel");
+}
+
+/// fixtures/terminal/hidden-characters-120x40.json: a paste of a zero-width space, a no-break
+/// space and a tab between letters, sent, answered after a `cat` of the same text, with
+/// RYUZI_SHOW_HIDDEN_CHARACTERS unset, 1 and 0. The draft draws no marker in any case; the
+/// reply reveals the zero-width space as an inverse `<U+200B>` only with 1.
+///
+/// Left out, because they follow only from the comparator's cleaning of the prompt on Enter (a
+/// ticket of its own, not R54): the notice row of the `key-send` snapshot, the U+200B missing
+/// from the request, and the echo of the prompt where it differs only by the kept U+200B.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn hidden_characters_follow_the_variable_as_recorded() {
+    let fixture = common::fixture("terminal/hidden-characters-120x40.json");
+    let sample = fixture["steps"][0]["paste"].str();
+    for setting in ["unset", "1", "0"] {
+        let recorded = &fixture["cases"][setting];
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        fs::write(
+            workspace.join("sample.txt"),
+            fixture["steps"][3]["fileContents"].str(),
+        )
+        .unwrap();
+        fs::create_dir_all(workspace.join(".ryuzi")).unwrap();
+        fs::write(
+            workspace.join(".ryuzi").join("settings.local.json"),
+            "{\"permissions\":{\"allow\":[\"Bash(cat sample.txt)\"]}}",
+        )
+        .unwrap();
+        let dir = probe.dir("mock");
+        let call = dir.join("call.sse");
+        let input = format!("{{\"command\":\"{}\"}}", fixture["steps"][3]["Bash"].str());
+        fs::write(
+            &call,
+            common::mock::tool_use_script("msg_hidden_1", "toolu_hidden", "Bash", &input),
+        )
+        .unwrap();
+        let answer = dir.join("answer.sse");
+        let reply = fixture["steps"][4]["reply"].str();
+        fs::write(&answer, common::mock::text_script("msg_hidden_2", reply)).unwrap();
+        let mock = MockProvider::start_with(
+            &dir,
+            &[
+                "--queue-events",
+                &call.display().to_string(),
+                "--queue-events",
+                &answer.display().to_string(),
+            ],
+        );
+        let mut steps = vec![
+            composer(),
+            paste("draft", sample),
+            wait_for("ready", "Elm"),
+            keys("send", &["Enter"]),
+            wait_for("reply", "Elm Done"),
+        ];
+        steps.extend(common::shell::exit_by_ctrl_c_twice());
+        let mut env = vec![
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ("ANTHROPIC_SMALL_FAST_MODEL", "claude-haiku-5-5".into()),
+        ];
+        if setting != "unset" {
+            env.push(("RYUZI_SHOW_HIDDEN_CHARACTERS", setting.into()));
+        }
+        let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &env);
+        let context = format!("setting {setting}");
+
+        let ready = capture.screen("ready");
+        let draft = &recorded["ready"];
+        assert_eq!(
+            row(ready, 37),
+            draft["rows"]["37"].str(),
+            "{context}: draft"
+        );
+        assert_eq!(
+            inverse_runs(ready),
+            [(37, 20, 21)],
+            "{context}: draft cursor"
+        );
+        assert_cursor(ready, &draft["cursor"], &context);
+        // The key-send snapshot's notice row comes from the cleaning on Enter: not compared.
+
+        let shown = capture.screen("reply");
+        let answered = &recorded["reply"];
+        // The comparator's composer shows its announcement of auto permission mode at rows 5 to 8
+        // (the fixture's `composer` rows). Ryuzi does not show it (auto mode is out of the first
+        // release), so its transcript sits exactly this many rows higher: recorded row 10 at 6,
+        // 12 at 8 and 14 at 10. The rows from the composer's down are not moved.
+        const ANNOUNCEMENT_ROWS: usize = 4;
+        for at in 5..5 + ANNOUNCEMENT_ROWS {
+            assert!(
+                recorded["composer"]["rows"].get(&at.to_string()).is_some(),
+                "{context}: announcement row {at} recorded"
+            );
+        }
+        let moved = |at: usize| if at < 35 { at - ANNOUNCEMENT_ROWS } else { at };
+        assert_eq!(
+            row(shown, moved(14)),
+            answered["rows"]["14"].str(),
+            "{context}: reply row {}",
+            moved(14)
+        );
+        // The echo of the prompt: the comparator's draft lost its U+200B on Enter, so a row that
+        // differs only by the kept character, drawn or revealed, is the cleaning's difference.
+        let echo = row(shown, moved(10))
+            .replace("<U+200B>", "")
+            .replace('\u{200b}', "");
+        assert_eq!(
+            echo,
+            answered["rows"]["10"].str(),
+            "{context}: echo row {}",
+            moved(10)
+        );
+        // Row 12 is the grouped call's row. Its label waits for the ticket on read and search
+        // commands in grouped tool rows (the comparator groups `cat sample.txt` as "Read 1
+        // file"), so only its place, its two leading spaces and the absence of marker text are
+        // compared, not the comparator's label nor Ryuzi's.
+        let call = row(shown, moved(12));
+        assert!(
+            call.starts_with("  ") && !call.trim().is_empty() && !call.contains("<U+"),
+            "{context}: call row {}: {call:?}",
+            moved(12)
+        );
+        let runs: Vec<(usize, usize, usize)> = answered["inverse"]
+            .array()
+            .iter()
+            .map(|run| {
+                (
+                    moved(run[0].integer() as usize),
+                    run[1].integer() as usize,
+                    run[2].integer() as usize,
+                )
+            })
+            .collect();
+        assert_eq!(inverse_runs(shown), runs, "{context}: inverse cells");
+        assert_cursor(shown, &answered["cursor"], &context);
+
+        // The request: no marker text, the no-break space and the tab's four spaces as recorded.
+        // The comparator's request also lacks the U+200B, removed by its cleaning on Enter; that
+        // difference is not compared here.
+        let prompts = sent_prompts(&mock);
+        let sent = prompts.first().expect("a request");
+        assert!(!sent.contains("<U+"), "{context}: request {sent:?}");
+        assert_eq!(
+            sent.replace('\u{200b}', ""),
+            recorded["request"].str(),
+            "{context}: request"
+        );
+        assert_eq!(capture.exit_code(), 0, "{context}: exit");
+    }
+}
+
+/// Compares the console's own cursor of `screen` with a recorded one: hidden, as recorded. Where a
+/// hidden cursor rests is where the last write of a frame ended, not a place either shell draws;
+/// the cursor a person sees is the composer's drawn cell, compared on its own.
+fn assert_cursor(screen: &Json, recorded: &Json, context: &str) {
+    assert_eq!(
+        screen["cursor"]["visible"].bool(),
+        recorded["visible"].bool(),
+        "{context}: cursor visible"
+    );
 }

@@ -589,6 +589,15 @@ pub fn table() -> &'static [Binding] {
     TABLE.get_or_init(|| defaults(Platform::current()))
 }
 
+/// The keys of the first binding of `action` in `context`, as `table` writes them, as a hint
+/// names the key (chunk-7efwbsvy.js `_w`).
+pub fn shown<'a>(table: &'a [Binding], action: &str, context: Context) -> Option<&'a str> {
+    table
+        .iter()
+        .find(|binding| binding.context == context && binding.action.as_deref() == Some(action))
+        .map(|binding| binding.keys.as_str())
+}
+
 /// One key of a pattern, or a decoded key as the table reads it: Alt and Meta are one modifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Stroke {
@@ -707,10 +716,18 @@ pub enum Resolved<'a> {
 /// The keys of a chord typed so far and when its first key was read.
 #[derive(Debug, Default)]
 pub struct Chords {
-    pending: Option<(Vec<Stroke>, String, Instant)>,
+    pending: Option<(Vec<Stroke>, Instant)>,
+    /// A wake may post the timeout before the next read reaches us.
+    timeout: Option<String>,
 }
 
 impl Chords {
+    pub fn waiting_at(&self, read: Instant) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|(_, first)| read < *first + CHORD_TIMEOUT)
+    }
+
     /// Reads `key`, read at `at`, against the bindings of the focused contexts. A chord that
     /// waited [`CHORD_TIMEOUT`] or longer is over before `key` is read ([`Chords::expire`]).
     pub fn press<'a>(
@@ -720,7 +737,13 @@ impl Chords {
         key: Decoded,
         at: Instant,
     ) -> Resolved<'a> {
-        let pending = self.pending.take();
+        self.timeout = None;
+        let pending = if self.waiting_at(at) {
+            self.pending.take()
+        } else {
+            self.pending = None;
+            None
+        };
         // Escape ends a waiting chord (Mse).
         if key.name == Name::Escape && pending.is_some() {
             return Resolved::Cancelled;
@@ -738,7 +761,8 @@ impl Chords {
         });
         if let Some(binding) = longer {
             let shown: Vec<&str> = binding.keys.split(' ').take(typed.len()).collect();
-            self.pending = Some((typed, shown.join(" "), at));
+            self.pending = Some((typed, at));
+            self.timeout = Some(shown.join(" "));
             return Resolved::Started;
         }
         match exact(table, focused, &typed) {
@@ -756,14 +780,14 @@ impl Chords {
 
     /// When the waiting chord is over.
     pub fn deadline(&self) -> Option<Instant> {
-        self.pending.as_ref().map(|(.., at)| *at + CHORD_TIMEOUT)
+        self.timeout.as_ref()?;
+        self.pending.as_ref().map(|(_, at)| *at + CHORD_TIMEOUT)
     }
 
-    /// Ends a chord that has waited [`CHORD_TIMEOUT`] by `now`, and returns its keys as the
-    /// reference shows them (`ctrl+x`).
+    /// Return the timeout notice's keys once. Only the next read can settle the chord.
     pub fn expire(&mut self, now: Instant) -> Option<String> {
         if self.deadline().is_some_and(|end| now >= end) {
-            return self.pending.take().map(|(_, shown, _)| shown);
+            return self.timeout.take();
         }
         None
     }
@@ -771,6 +795,7 @@ impl Chords {
     /// Ends a waiting chord without a notice, as a paste does.
     pub fn cancel(&mut self) {
         self.pending = None;
+        self.timeout = None;
     }
 }
 

@@ -22,12 +22,22 @@
 //! are lines of that text like its paragraphs, a table drawn with '|' and '-', and the quotes
 //! inside it add their bars to their lines and no rows. The text is wrapped as a whole, so a
 //! row a list item or a table row wraps to starts under the first bar.
+//!
+//! A fenced code block is drawn as Markdown `Pt` draws it (chunk-8ztk2q1k.js, `case"code"`):
+//! without an info string, its text in the `permission` colour from the first to the last glyph
+//! of each line; with one, in the colours of [`reply_block`], after the info string on a dim row
+//! of its own when no grammar answers to it or highlighting is off.
 
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
+use ratatui::style::Style;
+use regex::Regex;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+use super::highlight::reply::{reply_block, Fence};
+use super::theme::Level;
 use super::wrap;
 
 /// The block quotes a block quote nests in at most. One more '>' is text.
@@ -43,12 +53,17 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
     marked(text, width, width, false, false).0
 }
 
-/// A reply cell containing code, a language name or struck text.
+/// A reply cell containing code, a language name, struck text or highlighted code in its style,
+/// or a cell of an Edit result in its style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
     Code,
     Language,
     Struck,
+    Syntax(Style),
+    /// A hidden character's marker (RYUZI_SHOW_HIDDEN_CHARACTERS).
+    Hidden,
+    Edit(Style),
 }
 
 /// A run of a row's cells drawn with a mark: its first column, its end column (exclusive) and
@@ -64,13 +79,37 @@ type Chars = Vec<(char, Option<Mark>)>;
 /// through when `struck`; else the tildes stay. Lists, tables and block quotes keep no marks.
 /// Paragraphs, headings, lists and quotes wrap at most at `prose` cells. Code blocks and tables
 /// keep the whole column (`maxProseWidth`, fixtures/terminal/reply-max-prose-width-120x40.json).
-/// With highlighting off, a labelled fence starts with its dim language name.
+/// With highlighting off, a labelled fence starts with its dim language name. Code is drawn at
+/// colour level zero ([`marked_with`]).
 pub fn marked(
     text: &str,
     width: usize,
     prose: usize,
     struck: bool,
     plain_code: bool,
+) -> (Vec<String>, Vec<Vec<Marked>>) {
+    let code = Code {
+        theme: (!plain_code).then_some("dark"),
+        level: Level::None,
+    };
+    marked_with(text, width, prose, struck, code)
+}
+
+/// How a reply's fenced code is highlighted: under the theme named `theme`, none when
+/// highlighting is off, at colour `level`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Code {
+    pub theme: Option<&'static str>,
+    pub level: Level,
+}
+
+/// As [`marked`], with fenced code highlighted as `highlighting` says.
+pub fn marked_with(
+    text: &str,
+    width: usize,
+    prose: usize,
+    struck: bool,
+    highlighting: Code,
 ) -> (Vec<String>, Vec<Vec<Marked>>) {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = text.split('\n').collect();
@@ -80,6 +119,7 @@ pub fn marked(
         ..Reply::default()
     };
     let mut at = 0;
+    let mut fences = 0;
     while at < lines.len() {
         let line = lines[at];
         at = if blank(line) {
@@ -87,19 +127,33 @@ pub fn marked(
             skip(&lines, at, blank)
         } else if indented(line) {
             let (code, next) = indented_code(&lines, at);
-            reply.code(&code, false);
+            reply.code(&code.chars().map(|c| (c, None)).collect::<Chars>());
             next
         } else if let Some(fence) = fence(line) {
             let (code, next) = code(&lines, at, fence);
-            let unlabelled = line.trim_start()[fence.len()..].trim().is_empty();
-            if let Some(name) = language(line, fence).filter(|_| !unlabelled && plain_code) {
-                let label = name
-                    .chars()
-                    .map(|c| (c, Some(Mark::Language)))
-                    .collect::<Chars>();
-                reply.marked(&label, 1);
+            let label = info(line, fence);
+            if label.is_empty() {
+                reply.code(&permission(&code));
+            } else {
+                let (theme, level) = (highlighting.theme, highlighting.level);
+                let block = reply_block(Fence(fences), &code, &label, theme, level);
+                fences += 1;
+                if let Some(label) = block.label {
+                    let label = label.chars().map(|c| (c, Some(Mark::Language)));
+                    reply.marked(&label.collect::<Chars>(), 1);
+                }
+                let mut code = Chars::new();
+                for (index, row) in block.rows.into_iter().enumerate() {
+                    if index > 0 {
+                        code.push(('\n', None));
+                    }
+                    code.extend(
+                        row.into_iter()
+                            .map(|(c, style)| (c, style.map(Mark::Syntax))),
+                    );
+                }
+                reply.code(&code);
             }
-            reply.code(&code, unlabelled);
             next
         } else if let Some(title) = heading(line) {
             reply.marked(&inline_marked(title, struck), 2);
@@ -178,12 +232,13 @@ impl Reply {
         self.prose_marks.extend(vec![None; ends]);
     }
 
-    /// Adds code and a line end to the prose, its lines kept apart to wrap in the whole column.
-    fn code(&mut self, code: &str, marked: bool) {
+    /// Adds code with its marks and a line end to the prose, its lines kept apart to wrap in the
+    /// whole column.
+    fn code(&mut self, code: &[(char, Option<Mark>)]) {
         let first = self.prose.matches('\n').count();
-        self.code.extend(first..=first + code.matches('\n').count());
-        let mark = |c: char| (marked && c != '\n').then_some(Mark::Code);
-        self.marked(&code.chars().map(|c| (c, mark(c))).collect::<Chars>(), 1);
+        let ends = code.iter().filter(|(c, _)| *c == '\n').count();
+        self.code.extend(first..=first + ends);
+        self.marked(code, 1);
     }
 
     /// Draws the prose gathered, without the line ends it starts with or the whitespace it ends
@@ -375,10 +430,35 @@ fn fence(line: &str) -> Option<&str> {
     })
 }
 
-/// The language a fenced code block's opening `line` names after its `fence`: the first word of
-/// its info string.
-fn language<'a>(line: &'a str, fence: &str) -> Option<&'a str> {
-    line.trim_start()[fence.len()..].split_whitespace().next()
+/// The info string of a fenced code block's opening `line` after its `fence`: the rest of the
+/// line, trimmed as in JavaScript, with backslashes before Unicode punctuation and symbols
+/// dropped (chunk-3ng23a62.js, `uo`, `K` and `de`).
+fn info(line: &str, fence: &str) -> String {
+    static ESCAPE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\\([\p{P}\p{S}])").expect("fence label escape"));
+    let label = line.trim_start()[fence.len()..]
+        .trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
+    if label.contains('\\') {
+        ESCAPE.replace_all(label, "$1").into_owned()
+    } else {
+        label.to_owned()
+    }
+}
+
+/// An unlabelled fenced block's code, each line's run from its first to its last glyph in the
+/// `permission` colour (Markdown `Pt`, `/\S(?:.*\S)?/g`).
+fn permission(code: &str) -> Chars {
+    let mut chars = Chars::new();
+    for (index, line) in code.split('\n').enumerate() {
+        if index > 0 {
+            chars.push(('\n', None));
+        }
+        let (start, end) = (line.len() - line.trim_start().len(), line.trim_end().len());
+        for (at, c) in line.char_indices() {
+            chars.push((c, (start..end).contains(&at).then_some(Mark::Code)));
+        }
+    }
+    chars
 }
 
 /// The text of a fenced code block from its opening fence at `at`, and the line after its
@@ -1004,12 +1084,13 @@ mod tests {
         );
         assert_eq!(marks[2], [(0, 4, Mark::Language)]);
         assert!(marks[3].is_empty());
+        // The whole info string, as the reference's lexer keeps it (chunk-3ng23a62.js, `uo`).
         let (first, languages) = marked("~~~ go extra\nx := 1\n~~~", 118, 118, false, true);
         assert_eq!(
             (first, languages),
             (
-                vec!["go".into(), "x := 1".into()],
-                vec![vec![(0, 2, Mark::Language)], vec![]]
+                vec!["go extra".into(), "x := 1".into()],
+                vec![vec![(0, 8, Mark::Language)], vec![]]
             )
         );
         assert_eq!(
@@ -1394,7 +1475,8 @@ mod tests {
                 vec![(17, 28, Mark::Code), (33, 44, Mark::Struck)],
                 none.clone(),
                 vec![(0, 12, Mark::Code)],
-                vec![(0, 15, Mark::Code)],
+                // From the first glyph (fixtures/terminal/colour-levels-120x40.json, row 13).
+                vec![(4, 15, Mark::Code)],
                 none.clone(),
                 none,
             ]
@@ -1406,6 +1488,60 @@ mod tests {
         );
         assert_eq!(marks[2], [(17, 28, Mark::Code)]);
         assert_eq!(rows, super::rows(REPLY, 118));
+    }
+
+    /// With highlighting on, an info string no grammar answers to is drawn dim on a row of its
+    /// own, also when its leading run chooses the grammar; one a grammar answers to, after its
+    /// escapes are read, is not (Markdown `Pt`).
+    #[test]
+    fn a_label_no_grammar_answers_to_is_drawn_dim_before_the_code() {
+        for (fence, label) in [
+            ("```nosuch", Some("nosuch")),
+            ("```rust,ignore", Some("rust,ignore")),
+            ("``` rust ", None),
+            ("```c\\+\\+", None),
+            ("~~~ C\\#", None),
+        ] {
+            let close = &fence[..3];
+            let (rows, marks) = marked(&format!("{fence}\nx\n{close}"), 118, 118, false, false);
+            let expected: Vec<&str> = label.into_iter().chain(["x"]).collect();
+            assert_eq!(rows, expected, "{fence}");
+            let label_marks = label.map(|label| vec![(0, label.len(), Mark::Language)]);
+            assert_eq!(marks[0], label_marks.unwrap_or_default(), "{fence}");
+            assert!(marks.last().unwrap().is_empty(), "{fence}");
+        }
+    }
+
+    #[test]
+    fn a_fence_label_unescapes_unicode_punctuation_and_symbols_only() {
+        let text = r"~~~rust\，\★\é
+x
+~~~";
+        for plain in [true, false] {
+            let (rows, marks) = marked(text, 118, 118, false, plain);
+            assert_eq!(rows, [r"rust，★\é", "x"]);
+            assert_eq!(marks[0], [(0, 9, Mark::Language)]);
+        }
+    }
+
+    #[test]
+    fn a_fence_label_uses_javascript_whitespace() {
+        let text = "~~~\u{feff}rust\u{feff}\nx\n~~~";
+        assert_eq!(marked(text, 118, 118, false, false).0, ["x"]);
+        assert_eq!(marked(text, 118, 118, false, true).0, ["rust", "x"]);
+    }
+
+    #[test]
+    fn indented_code_stays_plain_with_highlighting_enabled() {
+        let code = Code {
+            theme: Some("dark"),
+            level: Level::TrueColour,
+        };
+        let calls = super::super::highlight::reply::engine_calls();
+        let (rows, marks) = marked_with("    fn main() {}", 118, 118, false, code);
+        assert_eq!(rows, ["fn main() {}"]);
+        assert!(marks.iter().all(Vec::is_empty));
+        assert_eq!(super::super::highlight::reply::engine_calls(), calls);
     }
 
     #[test]

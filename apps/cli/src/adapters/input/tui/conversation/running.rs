@@ -389,12 +389,18 @@ impl Running {
 
     /// The block being received ended: it joins the reply and is drawn, unless it holds only
     /// whitespace.
-    pub(super) fn end_block(&mut self, transcript: &mut Vec<Entry>) {
+    pub(super) fn end_block(
+        &mut self,
+        transcript: &mut Vec<Entry>,
+        model: Option<&str>,
+        preferences: &Preferences,
+    ) {
         self.collapse(transcript);
         let block = std::mem::take(&mut self.block);
         if !is_blank(&block) {
             self.reply.push_str(&block);
-            transcript.push(Entry::Reply(block));
+            let label = model.map(|id| format!("{} {id}", preferences.clock(true)));
+            transcript.push(Entry::Reply { text: block, label });
         }
     }
 
@@ -574,7 +580,10 @@ impl Running {
             _ => {}
         }
         match report {
-            Report::Ran { .. } => call.phase = Phase::Ran,
+            Report::Ran { .. } => {
+                call.phase = Phase::Ran;
+                call.keep_result(content);
+            }
             Report::Mcp { .. } => {
                 call.phase = Phase::Ran;
                 call.result = Some(web_permission_text(content, false).into_owned());
@@ -718,6 +727,7 @@ pub(super) struct Call {
     command: Option<String>,
     description: Option<String>,
     file: Option<String>,
+    read_path: Option<String>,
     cell_id: Option<String>,
     web_target: Option<String>,
     pub(super) pattern: Option<String>,
@@ -736,6 +746,27 @@ pub(super) struct Call {
     pub(super) hunks: Vec<Hunk>,
     /// Whether it ran with an error result.
     pub(super) failed: bool,
+}
+
+impl Call {
+    /// The call's tool and what it acts on, as the screen-reader mode names them.
+    pub(super) fn reader_name(&self) -> String {
+        let target = [
+            &self.command,
+            &self.file,
+            &self.read_path,
+            &self.pattern,
+            &self.web_target,
+            &self.description,
+        ]
+        .into_iter()
+        .flatten()
+        .next();
+        match target {
+            Some(target) => format!("{} ({target})", self.tool),
+            None => self.tool.clone(),
+        }
+    }
 }
 
 /// The interruption a call that did not end in a result leaves.
@@ -807,6 +838,7 @@ impl Call {
             command: None,
             description: None,
             file: None,
+            read_path: None,
             cell_id: None,
             web_target: None,
             pattern: None,
@@ -837,6 +869,11 @@ impl Call {
         self.command = call.text("command").map(str::to_owned);
         self.description = call.text("description").map(str::to_owned);
         self.file = call.file_path().map(|path| shown_file(path, places));
+        if call.name == "Read" {
+            self.read_path = call
+                .file_path()
+                .map(|path| web_permission_text(path, false).into_owned());
+        }
         self.cell_id = call.text("cell_id").map(str::to_owned);
         self.web_target = Self::web_target(call);
         self.pattern = match (mode, call.name.as_str()) {
@@ -1200,6 +1237,13 @@ impl Call {
                 Some(Entry::Searches(n)) => *n += 1,
                 _ => transcript.push(Entry::Searches(1)),
             }
+        } else if let Some((title, result)) = self.expanded_result() {
+            transcript.push(Entry::Tool {
+                summary: self.ran(),
+                title,
+                result,
+                loaded: self.loaded.clone(),
+            });
         } else if self.loaded.is_empty() {
             transcript.push(Entry::Row(self.ran()));
         } else {
@@ -1211,6 +1255,38 @@ impl Call {
             );
             transcript.push(Entry::Rows(rows));
         }
+    }
+
+    pub(super) fn keep_result(&mut self, content: &str) {
+        if self.failed {
+            return;
+        }
+        match self.tool.as_str() {
+            "Bash" => self.result = Some(web_permission_text(content, true).into_owned()),
+            "Read" => {
+                // Read numbers a final empty line after a trailing newline.
+                let mut lines = content.lines();
+                let last = lines.next_back().unwrap_or_default();
+                let count = lines.count()
+                    + usize::from(last.split_once('\t').is_some_and(|(_, s)| !s.is_empty()));
+                let noun = if count == 1 { "line" } else { "lines" };
+                self.result = Some(format!("Read {count} {noun}"));
+            }
+            _ => {}
+        }
+    }
+
+    fn expanded_result(&self) -> Option<(String, Vec<String>)> {
+        let result = self.result.as_ref()?;
+        let title = match self.tool.as_str() {
+            "Read" => format!("● Read({})", self.read_path.as_ref()?),
+            "Bash" => format!(
+                "● Bash({})",
+                web_permission_text(self.command.as_ref()?, false)
+            ),
+            _ => return None,
+        };
+        Some((title, result.lines().map(str::to_owned).collect()))
     }
 
     /// The one row a call that ran collapses to, which counts it as failed when its result is an

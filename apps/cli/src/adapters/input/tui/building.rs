@@ -9,14 +9,14 @@ use std::time::Instant;
 use super::composer::{Composer, Paths};
 use super::conversation::{self, Conversation, Pin, Save, SaveRule};
 use super::dialogs::{ask, fix_prompt, Answer, Dialog};
-use super::shell::Shell;
+use super::shell::{Reader, Shell};
 use super::skills::Skills;
 use super::terminal::Console;
 use super::theme::{self, Theme};
 use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
 use super::{
-    memory, onboarding, permissions, quit, resume, terminal, terminal_setup, Boot, Ending,
+    memory, onboarding, permissions, quit, reader, resume, terminal, terminal_setup, Boot, Ending,
     EnvironmentKey, Launched,
 };
 use crate::adapters::input::session as sessions;
@@ -374,6 +374,7 @@ pub(super) fn session<P: Profile>(
         ..launch.permissions
     };
     view::set_max_prose_width(settings::max_prose_width(&workspace));
+    super::hidden::set_shown(super::hidden::from_env());
     let user_file = settings::user_settings_file();
     let (settings, consent) = settings::tool_settings(&workspace, user_file.as_deref());
     let sources: Vec<_> = settings
@@ -550,11 +551,13 @@ pub(super) fn session<P: Profile>(
     .with_fallback(fallback)
     .with_effort(launch.models.effort)
     .with_reduced_motion(settings::reduced_motion(&workspace))
+    .with_announcement(&settings::company_announcements(&workspace))
     .with_actions(assembled.actions, rule_saver(&workspace))
     .with_attach(Box::new(move |prompt| {
         files::attachments(prompt, &mentioned)
     }))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
+    conversation.preferences = settings::transcript::load(&workspace);
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
     if let Some(data) = profile::data_dir() {
@@ -616,6 +619,7 @@ pub(super) fn session<P: Profile>(
     composer.set_renderer(renderer);
     composer.set_terminal_setup(terminal_setup::description_here());
     let editor = settings::editor_settings(&workspace);
+    composer.emoji_disabled = editor.emoji_disabled;
     if editor.vim {
         composer.set_vim(&editor.insert_remaps);
     }
@@ -624,6 +628,7 @@ pub(super) fn session<P: Profile>(
     }
     let mut shell = Shell {
         first_composer: true,
+        announcement_layout: None,
         session_data: profile::data_dir(),
         plugin_hooks: plugins::hooks(&loaded),
         plugin_failures: loaded.failures.into(),
@@ -647,6 +652,12 @@ pub(super) fn session<P: Profile>(
         boot,
         status: None,
         status_line: None,
+        reader: reader::Settings::read(launch.screen_reader, |name| std::env::var(name).ok())
+            .map(Reader::new),
+        caret: reader::Caret::read(|name| std::env::var(name).ok()),
+        subagent_line: None,
+        images: Default::default(),
+        spelling: super::spelling::Spelling::new(&Default::default()),
     };
     shell.run(console, renderer, picked, initial_prompt)
 }
@@ -679,7 +690,8 @@ fn public() -> Arc<dyn Provider> {
 /// (fixtures/terminal/model-origin-display.json); the comparator shows none for `--model` or
 /// `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json). A source that names no Model
 /// leaves it unset, and the shell still opens: a prompt is refused with why (ADR 0036).
-fn conversation(conversation: Conversation, selected: Selection) -> Conversation {
+fn conversation(mut conversation: Conversation, selected: Selection) -> Conversation {
+    conversation.footer = super::footer::Footer::load();
     let error = selected.refusal.map(|refusal| match refusal {
         Refusal::Combo(message) => message,
         Refusal::Model(refused) => selection::refused(&refused),

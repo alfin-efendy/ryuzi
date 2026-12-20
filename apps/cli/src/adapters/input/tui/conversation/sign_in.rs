@@ -65,6 +65,7 @@ fn press(view: &mut Conversation, key: Key, log: &mut Vec<Entry>) {
     view.drawn();
     view.key(
         key,
+        Instant::now(),
         (120, 40),
         log,
         &mut Default::default(),

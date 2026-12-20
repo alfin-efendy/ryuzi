@@ -6,6 +6,7 @@ impl Conversation {
     pub fn key(
         &mut self,
         key: Key,
+        read: Instant,
         size: (usize, usize),
         transcript: &mut Vec<Entry>,
         queue: &mut super::super::shell::Queue,
@@ -225,6 +226,17 @@ impl Conversation {
                     } else {
                         self.panel = None;
                     }
+                }
+            },
+            Some(Panel::Powerup(panel)) => match panel.key(key) {
+                Ok(false) => (),
+                result => {
+                    self.panel = None;
+                    let message = match result {
+                        Ok(_) => "Power-ups closed".into(),
+                        Err(error) => error.to_string(),
+                    };
+                    self.context_notice("/powerup".into(), message, transcript);
                 }
             },
             Some(Panel::Help(panel)) => {
@@ -543,7 +555,7 @@ impl Conversation {
                 }
                 _ => {}
             },
-            Some(Panel::Switch(switch)) => match switch.key(key) {
+            Some(Panel::Switch(switch)) => match switch.key(key, read) {
                 Key::Up | Key::Down | Key::CtrlN | Key::CtrlP => switch.focus = 1 - switch.focus,
                 Key::Char('1') => self.accept(transcript),
                 Key::Enter if switch.focus == 0 => self.accept(transcript),
@@ -595,6 +607,9 @@ impl Conversation {
                 _ => {}
             },
             None => {
+                if self.user_shell_key(key) {
+                    return true;
+                }
                 if key == Key::CtrlB {
                     if let Some(running) = &mut self.running {
                         if let Some(call) = &mut running.call {
@@ -634,6 +649,7 @@ impl Conversation {
                     }
                     Key::CtrlO => {
                         self.detailed = !self.detailed;
+                        self.show_all = false;
                         self.agents.managed |= !self.agents.active.is_empty();
                         true
                     }
@@ -641,7 +657,7 @@ impl Conversation {
                     // (fixtures/settings/settings-key-order-and-detailed-view-120x40.json,
                     // detailed-ctrlc-draft).
                     Key::CtrlC if self.detailed => {
-                        self.detailed = false;
+                        self.leave_detailed();
                         true
                     }
                     _ => self.detailed,

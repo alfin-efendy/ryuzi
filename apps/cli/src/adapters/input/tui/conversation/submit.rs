@@ -116,9 +116,31 @@ impl Conversation {
         let debug_command = invocation
             .as_ref()
             .is_some_and(|i| i.command.file.is_none());
+        // The images whose chips the prompt holds follow its text in its message, then the paths
+        // they are stored at, and a row under its echo shows each chip
+        // (fixtures/terminal/image-paste-120x40.json, explore).
+        let pasted = submission.draft.sent_images();
+        let chips: Vec<Entry> = pasted
+            .iter()
+            .map(|image| Entry::Pasted(super::super::draft::image_chip(image.number)))
+            .collect();
+        let images = (!pasted.is_empty()).then(|| {
+            let blocks = pasted
+                .iter()
+                .map(|image| Content::Image((*image.image).clone()));
+            let sources = pasted.iter().filter_map(|image| image.source.as_ref());
+            let sources = sources.map(|path| Content::Text(format!("[Image: source: {path}]")));
+            Message::UserBlocks(blocks.chain(sources).collect())
+        });
+        if let Some(images) = &images {
+            self.chat.note_prompt_context(images.clone());
+        }
         let submitted = self
             .chat
             .submit_message(submission.request.clone(), &mentioned);
+        if let (Err(_), Some(images)) = (&submitted, &images) {
+            self.chat.withdraw_prompt_context(images);
+        }
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
                 if let Some(journal) = &self.journal {
@@ -170,6 +192,7 @@ impl Conversation {
             (Err(denied), _) => vec![selection::denied(&denied)],
         };
         transcript.push(Entry::Submitted { line, result });
+        transcript.extend(chips);
         if debug_command {
             if let Some(log) = &self.debug_log {
                 transcript.push(Entry::Notice(log.notice()));
@@ -208,7 +231,7 @@ impl Conversation {
         }
     }
 
-    /// With no Turn running and no panel open, the end of a background command the Actions
+    /// With no Turn running and no unrelated panel open, the end of a background command the Actions
     /// started draws its summary as a row of its own and sends its notification as the next
     /// prompt, on its own (fixtures/authorization/bash-failures-120x40.json and
     /// bash-process-control-120x40.json, the wait for the command's end): '● Background command
@@ -217,7 +240,10 @@ impl Conversation {
     /// row. Without a Model, or with a journal that cannot record it, only the row is drawn.
     /// Reports whether it drew a row.
     pub(super) fn notify(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
-        if self.panel.is_some() && !matches!(self.panel, Some(Panel::Background(_))) {
+        if !matches!(
+            self.panel,
+            None | Some(Panel::Background(_) | Panel::BackgroundExit(_))
+        ) {
             return false;
         }
         let Some((actions, _)) = &self.actions else {
@@ -232,7 +258,11 @@ impl Conversation {
             return false;
         };
         let hooks = self.turn_hooks();
-        self.panel = None;
+        // The reply arrives while the exit dialog stays open
+        // (fixtures/terminal/composer-shell-background-120x40.json, wait-exit).
+        if !self.background_exit_open() {
+            self.panel = None;
+        }
         self.shells_changed(transcript);
         let at = transcript.len();
         for ended in &batch {
@@ -244,10 +274,13 @@ impl Conversation {
                 }
                 self.agents.finish(ended.ended.clone(), elapsed);
             }
-            transcript.push(Entry::Row(summary));
+            transcript.push(Entry::Wrapped(summary));
         }
         self.placeholder = None;
-        let recorded = if batch.len() == 1 {
+        // A notice following only a local shell command joins the command's
+        // blocks. It is not the first typed prompt (composer-shell-background).
+        let shell_first = !self.chat.history().is_empty() && self.only_local_commands();
+        let recorded = if batch.len() == 1 && !shell_first {
             Message::User(first.prompt.clone())
         } else {
             Message::UserBlocks(
@@ -257,11 +290,11 @@ impl Conversation {
                     .collect(),
             )
         };
-        let outgoing = match &recorded {
-            Message::User(prompt) => self.chat.submit(prompt),
-            _ => self
-                .chat
-                .submit_message(recorded.clone(), &Mentioned::default()),
+        let outgoing = if shell_first {
+            self.shell_request(recorded.clone())
+        } else {
+            self.chat
+                .submit_message(recorded.clone(), &Mentioned::default())
         };
         let Ok(outgoing) = outgoing else {
             return true;
@@ -326,7 +359,7 @@ impl Conversation {
     /// background/shell-turn-footer-120x40.json leaves a draft during a Turn
     /// unmeasured. Keep the mode alone there.
     pub fn shell_footer(&self, empty: bool, width: usize) -> String {
-        let mut row = view::MANUAL_MODE.to_owned();
+        let mut row = self.footer.mode();
         if self.busy() && !empty {
             return row;
         }
@@ -340,6 +373,8 @@ impl Conversation {
         }
         if self.busy() {
             row.push_str(" · esc to interrupt");
+        } else if count == 0 && self.footer.has_links() {
+            self.footer.append(&mut row);
         } else if empty && count == 0 {
             row.push_str(" · ? for shortcuts");
         }
@@ -479,7 +514,7 @@ impl Conversation {
             );
         }
         running.collapse_call(transcript);
-        running.end_block(transcript);
+        running.end_block(transcript, self.chat.model_id(), &self.preferences);
         // A streamed prefix can follow earlier, already recorded replies.
         let mut partial = running.reply.as_str();
         for message in &saved {
@@ -616,6 +651,41 @@ impl Conversation {
         if !self.finish_interruption(running, saved, false, transcript) {
             return;
         }
+        self.submit_batch(queue, interrupted, now, transcript);
+    }
+
+    /// Consecutive queued prompts form one request, also when the previous Turn
+    /// ended on its own. A block prompt separates a retained failed prompt with LF.
+    pub fn submit_waiting(
+        &mut self,
+        queue: &mut super::super::shell::Queue,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
+        use super::super::Effect;
+
+        // The first prompt of a Session stands alone, including while a switch to
+        // a previous Session awaits consent. Keep single typed prompts' mentions.
+        let batch = match self.chat.history().last() {
+            None => false,
+            Some(Message::User(_)) => true,
+            Some(_) => matches!(queue.get(1), Some(Effect::Submit(_))),
+        };
+        if batch {
+            self.submit_batch(queue, false, now, transcript);
+        } else if let Some(Effect::Submit(prompt)) = queue.front() {
+            self.submit(prompt.clone(), now, transcript);
+            self.accept_waiting(queue, 1, false, transcript);
+        }
+    }
+
+    fn submit_batch(
+        &mut self,
+        queue: &mut super::super::shell::Queue,
+        interrupted: bool,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
         let prompts = super::super::shell::waiting_prompts(queue);
         self.submit_message(
             Submission {
@@ -796,7 +866,7 @@ impl Conversation {
 /// answer, and reports each call as it runs and ends, with the Turn's tool hooks around each call
 /// when it has any. The Turn's messages go to the journal as they come (ADR 0010, part 4).
 #[allow(clippy::too_many_arguments)]
-fn start(
+pub(super) fn start(
     turns: &mut Turns,
     outgoing: Outgoing,
     fallback: Option<&ModelRef>,

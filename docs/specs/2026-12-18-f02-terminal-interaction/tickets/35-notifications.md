@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/35
 type: story
 title: "Notifications, announcements and break nudges are shown"
-status: ready-for-agent
+status: done
 blocked_by: [37]
 covers: [R35, R37, R38]
 areas: [terminal/notifications]

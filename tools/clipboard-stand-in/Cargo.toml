@@ -1,0 +1,15 @@
+[package]
+name = "clipboard-stand-in"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "A stand-in powershell.exe that answers the two clipboard commands of the image paste from a fixed setting."
+
+# A standalone tool, not a member of the ryuzi package.
+[workspace]
+
+[[bin]]
+name = "powershell"
+path = "src/main.rs"
+
+[dependencies]

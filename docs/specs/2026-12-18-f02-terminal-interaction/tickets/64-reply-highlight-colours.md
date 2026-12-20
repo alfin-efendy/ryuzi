@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/64
 type: story
 title: "Draw fenced reply blocks in the recorded colours"
-status: ready-for-agent
+status: done
 blocked_by: [63]
 covers: [R4]
 areas: [highlight/replies]

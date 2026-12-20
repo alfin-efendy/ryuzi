@@ -13,7 +13,7 @@
 //! grammar registers on its first request and a repeat registers nothing.
 
 use super::grammars;
-use super::runtime::{self, Tokens};
+use super::runtime::{self, Charged, Tokens};
 
 /// Each alias of the reference's alias table with its grammar, in byte order of the aliases.
 const ALIASES: &[(&str, &str)] = &[
@@ -292,5 +292,21 @@ fn registrations(canonical: &str) -> Vec<&str> {
     order
 }
 
+/// Apply the reference substitutions and return Registry ee's charge, including on fallback.
+pub(crate) fn bounded(canonical: &str, text: &str) -> Charged {
+    runtime::bounded(text, canonical, &registrations(canonical))
+}
+
+/// Edit ge supplies the line without its trailing LF. Count that LF in Registry dPa.
+pub(crate) fn line_cost(canonical: &str, text: &str) -> usize {
+    // The byte length is an upper bound on UTF-16 units, before the appended LF.
+    if text.len() < 256 {
+        return 0;
+    }
+    runtime::line_cost(text, canonical, &registrations(canonical))
+}
+
+#[cfg(test)]
+mod limits;
 #[cfg(test)]
 mod tests;

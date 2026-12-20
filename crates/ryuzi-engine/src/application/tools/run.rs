@@ -313,6 +313,57 @@ impl<E: Effects> Actions<E> {
         ToolResult::ran(&call.id, text, Some(false))
     }
 
+    /// Runs `command`, which the user typed in the composer's shell mode, as the Bash tool runs a
+    /// call of the interactive shell: in the working directory under the default timeout, with
+    /// no permission check, its progress and Ctrl+B taken as call `id`'s. A move to the
+    /// background starts a task whose end is notified as any other's, under the command's text
+    /// as its description (fixtures/terminal/composer-shell-background-120x40.json).
+    pub fn run_user_command(
+        &mut self,
+        id: &str,
+        command: &str,
+        cancel: &Cancel,
+    ) -> bash::UserCommand {
+        let Some(cwd) = self.judged().places.root().map(Path::to_path_buf) else {
+            return bash::UserCommand::Failed("No working directory to run the command in".into());
+        };
+        let session = self.session.as_ref().map(|(id, _)| id.clone());
+        let session = session.unwrap_or_default();
+        let shell = ShellCommand {
+            command,
+            cwd: &cwd,
+            timeout: self.timeouts.of(None),
+            interactive: Some((id, &session)),
+        };
+        let started = Instant::now();
+        let run = self.effects.bash(&shell, cancel);
+        cancel.foreground().take();
+        match run {
+            Ok(ShellRun {
+                moved: Some(task), ..
+            }) => {
+                let call = ToolUse {
+                    id: id.to_owned(),
+                    name: "Bash".into(),
+                    input: serde_json::Map::from_iter([("command".into(), command.into())]),
+                };
+                let (result, _) =
+                    self.started(&call, command, Grant::Mode, Ok(task), Start::Moved, started);
+                bash::UserCommand::Moved(result.content)
+            }
+            Ok(run) if run.interrupted => bash::UserCommand::Interrupted,
+            Ok(run) => bash::UserCommand::Ran {
+                code: if run.timed_out {
+                    143
+                } else {
+                    run.code.unwrap_or(1)
+                },
+                output: run.output,
+            },
+            Err(error) => bash::UserCommand::Failed(error),
+        }
+    }
+
     /// Runs the Monitor `call`, allowed under `grant`: starts its command in the background, to
     /// be watched ([`Actions::watch`]) until it ends, its timeout is reached or a TaskStop call
     /// ends it.

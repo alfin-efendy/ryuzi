@@ -17,6 +17,8 @@ use ratatui::{
 };
 use std::time::Instant;
 
+mod pair_reads;
+
 fn deliver(console: &Console, text: &str) {
     let units: Vec<_> = text.encode_utf16().collect();
     let mut remaining = units.as_slice();
@@ -413,6 +415,42 @@ fn send_at(console: &Console, frame: u64, text: &str, at: Instant) {
         .wake
         .send(Received::Text(frame, text.into(), read))
         .unwrap();
+}
+
+#[test]
+fn escape_pairs_use_the_read_gap() {
+    // Both reads are already queued when the shell gets to them.
+    for gap in [49, 50, 51] {
+        let mut console = console();
+        let now = Instant::now();
+        let start = now - Duration::from_secs(1);
+        send_at(&console, 0, "\x1b", start);
+        send_at(&console, 0, "b", start + Duration::from_millis(gap));
+        // Poll through the prefix, then process the suffix past both deadlines.
+        assert_eq!(console.next(Some(now)).unwrap(), None);
+        let mut next = || console.next(Some(now)).unwrap();
+        if gap < 50 {
+            assert_eq!(next(), Some(Event::Input(Input::Key(Key::Meta('b')))));
+        } else {
+            assert_eq!(next(), Some(Event::Input(Input::Key(Key::Esc))));
+            assert_eq!(next(), Some(Event::Input(Input::Key(Key::Char('b')))));
+        }
+    }
+}
+
+#[test]
+fn lone_escape_expires_without_another_read() {
+    let mut console = console();
+    let now = Instant::now();
+    send_at(&console, 0, "\x1b", now - Duration::from_millis(50));
+    // Poll once to consume the read, then let the expired hold flush the key.
+    assert_eq!(console.next(Some(now)).unwrap(), None);
+    assert!(console.holding_escape());
+    assert_eq!(
+        console.next(Some(now)).unwrap(),
+        Some(Event::Input(Input::Key(Key::Esc)))
+    );
+    assert!(console.read_complete());
 }
 
 fn step(shell: &mut Shell<'_>, console: &mut Console, screen: &mut Drawing<impl Backend>) {
