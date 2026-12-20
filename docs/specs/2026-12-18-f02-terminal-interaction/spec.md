@@ -4,8 +4,8 @@ spec_id: f02-terminal-interaction
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: ticket-writing pass 2, owner 2026-12-20)"
-approved_digest: "sha256:afefaf0482293c94f7bbb51c32e75a5933109546497146e4c7959b6578383dde"
+approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: record renumbered from 0084 to 0085 after main took 0084, 2026-12-20)"
+approved_digest: "sha256:6bc7b247fc46101b4240d43ff64cd4aef20eb4fa1aa21a60cccf7eda66d0ca09"
 language: id
 published: []
 tickets: ""
@@ -218,6 +218,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D16 | Pass all recorded status-line stdin members with available data. Include Provider usage windows in `rate_limits`. Omit vendor-only data and identify each omission in 30, fixture `coverage` and R27. | preserve available data or invent hosted values | preserve available data | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 | D17 | Omit the `subagentStatusLine` deprecation notice. Ryuzi has no mods replacement and no planned removal. | omit or reproduce the warning | omit | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 | D18 | Teach only available features in `/powerup`. Omit unavailable rows or whole lessons until supported, count the lessons shown and use the current Provider’s Models (ADR 0003). | adapt the lessons or advertise unavailable features | adapt the lessons | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
+| D19 | Run upstream highlight.js 11.11.2, minified as published, in QuickJS through `rquickjs` with the 186 shared grammars for R4 ([ADR 0085](../../adr/0085-run-highlight-js-in-quickjs.md)). | QuickJS, Boa, a Rust port, the reference bundle, V8 or a different Rust highlighter | QuickJS | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 
 ## Left to the builder
 

@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/55
 type: spike
 title: "Choose how to carry the syntax highlighter and its grammars"
-status: needs-decision
+status: done
 blocked_by: [18]
 covers: [R4]
 areas: []
@@ -43,3 +43,9 @@ The owner or delegated orchestrator decides after reviewing the measurements.
 - Give examples from the grammars of look-ahead and back-references. Test the required constructs and match results with named Rust libraries and versions. State which can run them faithfully.
 - Using isolated measurements without product code, compare package bytes, cold start and time to first highlighted block against the same baseline. Report method, repetitions, spread, scope mismatches and licensing constraints for both options.
 - Record the recommendation, evidence, alternatives and decision in the next free ADR in `docs/adr/` when written. Link the decision from the spec log. Write the implementation tickets the decision calls for, each at most M, with blockers and case (f) comparisons. Point R4’s gap at the next open ticket and regenerate the plan and index. This spike writes no product code.
+
+## Answer
+
+On 2026-12-20 the orchestrator ruled under the owner's delegation that Ryuzi will embed QuickJS through `rquickjs` and run upstream highlight.js 11.11.2, minified as published. Ship the 186 shared grammars. Keep `cedar` plain pending an original grammar and use the plain error fallback for `lsl`.
+
+[ADR 0085](../../../adr/0085-run-highlight-js-in-quickjs.md) records the decision in [D19](../spec.md#decision-log). The [reference inventory](../research/highlighting-engine.md) and [measurements](../research/highlighting-measurements.md) give the evidence and the limits of the comparison.
