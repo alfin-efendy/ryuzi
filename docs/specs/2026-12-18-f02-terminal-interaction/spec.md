@@ -118,6 +118,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R76** | A submitted command echo ends its background one cell after the text where recorded. Full-width echoes retain their background across the row. | chunk-95501bc6.js: "userMessageBackground"; `tests/fixtures/terminal/prompt-bar-colour-120x40.json` | in |
 | **R77** | The row above the composer (row 35 at 120x40) shows effort and key notices for their recorded lifetimes and restores the effort indicator when a key notice ends. | chunk-7efwbsvy.js: "/effort"; `tests/fixtures/terminal/prompt-bar-colour-120x40.json` | in |
 | **R78** | On Enter the composer cleans invisible characters from the prompt and pasted text, preserving the script exceptions. It reports removals and holds the cleaned draft for review when required. An empty result sends nothing. | chunk-7efwbsvy.js: "prompt-invisible-removed", chunk-19h2agpx.js: "function DFn", chunk-sgwgm3b0.js: "Removed 1 invisible character" | in |
+| **R79** | The grouped tool row classifies Bash commands by what they do. A command that only reads or searches contributes to the read or search count. | chunk-apeq4vjx.js: "isSearchOrReadCommand(e)", chunk-d6s07s7y.js: "shell command" | in |
 
 Acceptance examples:
 
@@ -226,6 +227,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D23 | Separate the display variable (R54) from cleaning on Enter (R78). Only the latter changes submitted text. | clean on Enter or change text when revealing characters | clean on Enter | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 | D24 | R34 keeps the recorded absence of graphics in the composer and transcript. F10 owns the plugin component’s `Image` element and its protocol switch under product-parity R6. Omit the progress mascot under ADR 0003. | give graphics to the plugin feature or implement them for pasted images | plugin feature only | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 | D25 | R43 keeps chips in the main draft. Focus Attachments in the select option’s text input on the R65 screen. | a composer row or option-local selection | option-local selection | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
+| D26 | F02 owns the grouped summary (R79) beside the individual tool rows (R15). F08 retains Bash execution and permissions. | classify for display or change tool execution | classify for display | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 
 ## Left to the builder
 
