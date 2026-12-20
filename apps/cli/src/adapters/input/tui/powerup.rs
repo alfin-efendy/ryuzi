@@ -142,6 +142,35 @@ const LESSONS: &[Lesson] = &[
     },
 ];
 
+/// How `RYUZI_POWERUP_ONBOARDING` offers the lessons after the onboarding it repeats: a notice
+/// only the detailed transcript shows, or a step after the security notes (chunk-2r2g79xs.js kVi,
+/// read under Ryuzi's name, ADR 0004). Other values offer nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Offer {
+    Banner,
+    Step,
+}
+
+impl Offer {
+    pub fn from_environment() -> Option<Offer> {
+        match std::env::var("RYUZI_POWERUP_ONBOARDING").as_deref() {
+            Ok("banner") => Some(Offer::Banner),
+            Ok("step") => Some(Offer::Step),
+            _ => None,
+        }
+    }
+}
+
+/// The offer's words with Ryuzi's name (chunk-2r2g79xs.js rUt).
+pub const HEADING: &str = "Learn the moves";
+pub const BODY: &str = "Quick lessons on the things power users do — plan mode, undo, subagents, memory. About 5 minutes. Come back any time with /powerup.";
+pub const BANNER: &str = "New here? Type /powerup for a 5-minute tour — modes, undo, @-mentions, and how to teach Ryuzi your rules.";
+
+/// How many lessons the list shows (D18).
+pub fn lesson_count() -> usize {
+    LESSONS.len()
+}
+
 /// The reference's lessons that D18 hides. Their saved ids are kept but not counted.
 const HIDDEN: &[&str] = &["cross-device"];
 
