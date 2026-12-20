@@ -1271,7 +1271,11 @@ mod tests {
             let vim = composer.vim.unwrap();
             assert_eq!(vim.mode, mode, "{before:?} {keys}");
             let kept = vim.register.unwrap();
-            assert_eq!((kept.text.as_str(), kept.linewise), (register, true), "{before:?} {keys}");
+            assert_eq!(
+                (kept.text.as_str(), kept.linewise),
+                (register, true),
+                "{before:?} {keys}"
+            );
         }
     }
 
@@ -1289,7 +1293,11 @@ mod tests {
         ] {
             let composer = operated("a\n\nb", keys);
             let vim = composer.vim.as_ref().unwrap();
-            assert_eq!(vim.change.as_ref().map(|c| &c.action), change.as_ref(), "{keys}");
+            assert_eq!(
+                vim.change.as_ref().map(|c| &c.action),
+                change.as_ref(),
+                "{keys}"
+            );
             assert_eq!(vim.register.as_ref().unwrap().text, register, "{keys}");
             assert_eq!(composer.draft().text(), "a\n\nb", "{keys}");
         }
