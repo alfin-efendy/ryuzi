@@ -56,6 +56,11 @@
           ]
         ]
       },
+      "key-send": {
+        "rows": {
+          "35": "                                                                        Removed 1 invisible character from your prompt"
+        }
+      },
       "reply": {
         "rows": {
           "10": "\u276f MintBee\u00a0Oak    Elm",
@@ -99,6 +104,11 @@
             "inverse"
           ]
         ]
+      },
+      "key-send": {
+        "rows": {
+          "35": "                                                                        Removed 1 invisible character from your prompt"
+        }
       },
       "reply": {
         "rows": {
@@ -149,6 +159,11 @@
             "inverse"
           ]
         ]
+      },
+      "key-send": {
+        "rows": {
+          "35": "                                                                        Removed 1 invisible character from your prompt"
+        }
       },
       "reply": {
         "rows": {
