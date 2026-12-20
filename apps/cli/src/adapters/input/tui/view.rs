@@ -775,6 +775,12 @@ pub enum Entry {
     Rows(Vec<String>),
     /// A successful tool call followed by its result. The outcome determines the bullet colour.
     SuccessfulCall(Vec<String>),
+    FileChange {
+        rows: Vec<String>,
+        path: String,
+        added: usize,
+        removed: usize,
+    },
     Tool {
         summary: String,
         title: String,
@@ -929,10 +935,11 @@ impl Entry {
                 rows
             }
             Entry::Group(members) => grouped::rows(members, width, verbose, classic),
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows) => rows
-                .iter()
-                .flat_map(|row| expand_result_row(row.as_str(), width))
-                .collect(),
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
+                rows.iter()
+                    .flat_map(|row| expand_result_row(row.as_str(), width))
+                    .collect()
+            }
             Entry::ApprovedPlan { text, path } => {
                 super::plan::approved_rows(text, path.as_deref(), width)
             }
@@ -1037,7 +1044,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
             roles[..echo].fill(Role::Submitted);
             roles[echo..].fill(Role::Result);
         }
-        Entry::SuccessfulCall(_) => {
+        Entry::SuccessfulCall(_) | Entry::FileChange { .. } => {
             if let Some((first, results)) = roles.split_first_mut() {
                 *first = Role::SuccessfulCall;
                 results.fill(Role::Calls);
@@ -1076,7 +1083,7 @@ pub fn export(
             }
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows) => {
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
                 Entry::Rows(rows.iter().map(|row| redact(row)).collect())
             }
             Entry::Agent { row, result, .. } => Entry::Answered {
@@ -1244,6 +1251,8 @@ pub struct Frame<'a> {
     pub startup: Option<String>,
     /// The company announcement under the header, after [`STARTUP`].
     pub announcement: Option<String>,
+    /// The notice under the header that only the detailed transcript shows.
+    pub hidden_notice: Option<String>,
     pub spinner: Option<String>,
     /// The tip row under the spinner row.
     pub tip: Option<String>,
@@ -1257,6 +1266,7 @@ pub struct Frame<'a> {
     pub detailed: bool,
     pub show_all: bool,
     pub verbose: bool,
+    pub focus: bool,
     /// How many rows the transcript is scrolled up from its bottom.
     pub scroll: usize,
     /// The running Turn's thinking group, drawn after the transcript.
@@ -1688,11 +1698,61 @@ impl Frame<'_> {
         above.extend(info_rows(self.info.as_deref(), width));
         above.extend(startup_rows(self.startup.as_deref(), width));
         above.extend(announcement_rows(self.announcement.as_deref(), width));
+        above.extend(hidden_notice_rows(
+            self.hidden_notice.as_deref(),
+            self.detailed,
+            width,
+        ));
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
         let mut agent_label = None;
-        for (index, entry) in self.transcript.iter().enumerate() {
+        let mut entries = self.transcript.iter().enumerate().peekable();
+        let mut hidden = 0;
+        while let Some((index, entry)) = entries.next() {
+            let rendered;
+            let entry = match entry {
+                Entry::FileChange { rows, path, .. } if self.detailed => {
+                    let mut rows = rows.clone();
+                    if let Some((verb, _)) = rows[0].split_once('(') {
+                        rows[0] = format!("{verb}({path})");
+                    }
+                    if let Some((prefix, _)) = rows[1].split_once(" to ") {
+                        rows[1] = format!("{prefix} to {path}");
+                    }
+                    rendered = Entry::SuccessfulCall(rows);
+                    &rendered
+                }
+                Entry::FileChange { added, removed, .. } if self.focus => {
+                    let (mut plus, mut minus) = (*added, *removed);
+                    let mut files = 1;
+                    while let Some((_, Entry::FileChange { added, removed, .. })) = entries.peek() {
+                        plus += added;
+                        minus += removed;
+                        files += 1;
+                        entries.next();
+                    }
+                    hidden += files * 2 - 1;
+                    let noun = if files == 1 { "file" } else { "files" };
+                    let mut summary = format!("  Edited {files} {noun}");
+                    if plus > 0 {
+                        summary.push_str(&format!(" +{plus}"));
+                    }
+                    if minus > 0 {
+                        summary.push_str(&format!(" -{minus}"));
+                    }
+                    rendered = Entry::Row(summary);
+                    &rendered
+                }
+                Entry::Row(row) if hidden > 0 && row.starts_with("✻ Worked for ") => {
+                    let noun = if hidden == 1 { "message" } else { "messages" };
+                    rendered =
+                        Entry::Row(format!("{row} · {hidden} {noun} hidden (/focus to show)"));
+                    hidden = 0;
+                    &rendered
+                }
+                _ => entry,
+            };
             roles.resize(above.len(), Role::Plain);
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
                 continue;
@@ -1783,7 +1843,10 @@ impl Frame<'_> {
                     });
                     roles.resize(above.len(), Role::Plain);
                     roles.extend(entry_roles);
-                    if matches!(entry, Entry::SuccessfulCall(_) | Entry::Rows(_)) {
+                    if matches!(
+                        entry,
+                        Entry::SuccessfulCall(_) | Entry::Rows(_) | Entry::FileChange { .. }
+                    ) {
                         if let Some(header) = rows
                             .iter()
                             .position(|row| super::highlight::edit::result_header(row))
@@ -1909,6 +1972,24 @@ pub(super) fn announcement_rows(announcement: Option<&str>, width: usize) -> Vec
         .collect()
 }
 
+/// A notice that only the detailed transcript shows: there after a blank row, two cells in, and
+/// elsewhere folded into one row that says so (fixtures/terminal/powerup-120x40.json, b-banner).
+fn hidden_notice_rows(notice: Option<&str>, detailed: bool, width: usize) -> Vec<String> {
+    let Some(text) = notice else {
+        return Vec::new();
+    };
+    if !detailed {
+        return vec!["  1 more notice hidden (ctrl+o to expand)".into()];
+    }
+    let mut rows = vec![String::new()];
+    rows.extend(
+        wrap::words(text, width.saturating_sub(2).max(1))
+            .into_iter()
+            .map(|row| format!("  {row}")),
+    );
+    rows
+}
+
 /// The information notice under the header, its text wrapped at spaces two cells in, the first
 /// row after [`INFO`]: 'ℹ Started without --add-dir {folder} · use /add-dir to add a directory'
 /// breaks after 'add a' once it passes the screen's width
@@ -1999,6 +2080,19 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             .skip_while(|row| row.is_empty())
             .cloned()
             .collect();
+        if let Some(guide) = panel.iter().rposition(|row| !row.is_empty()) {
+            let leading = panel.len() - rows.len();
+            if frame.panel_styles.iter().any(|&(row, from, _, style)| {
+                row == guide
+                    && from == 2
+                    && frame
+                        .colours
+                        .panel_palette()
+                        .is_some_and(|p| style == p.secondary)
+            }) {
+                frame.colours.classic_guide(&mut rows[guide - leading]);
+            }
+        }
         if let (Some((1, column, cells)), Some(strip)) = (frame.panel_inverse, rows.get_mut(1)) {
             super::plugin_panel::mark_classic(strip, column, cells);
         }
@@ -2666,6 +2760,79 @@ pub(super) mod tests {
         );
         assert_eq!(draw(&entries, 80, "dark", rgb, false)[0], word);
         assert_eq!(draw(&[result("xx cd")], 80, "dark", rgb, false)[0], line);
+    }
+
+    #[test]
+    fn an_edit_result_held_as_a_file_change_keeps_its_backgrounds() {
+        use ratatui::style::Color;
+
+        let change = |path: &str, new: &str| Entry::FileChange {
+            rows: vec![
+                format!("● Update({path})"),
+                "  ⎿ \u{a0}Added 1 line, removed 1 line".into(),
+                "      1 -ab cd".into(),
+                format!("      1 +{new}"),
+            ],
+            path: format!("D:\\ws\\{path}"),
+            added: 1,
+            removed: 1,
+        };
+        // The backgrounds of the last '+' row on the screen, at the changed word, the line's end
+        // and past it; none when no '+' row is drawn.
+        let draw = |entries: &[Entry], detailed, focus| {
+            let mut colours = theme::Theme::from_environment(Some("dark".into())).colours(None);
+            colours.level = theme::Level::TrueColour;
+            let frame = Frame {
+                transcript: entries,
+                colours,
+                detailed,
+                focus,
+                draft: DraftView::new(&draft(""), 80),
+                ..Default::default()
+            };
+            let area = Rect::new(0, 0, 80, 40);
+            let mut buf = Buffer::empty(area);
+            (&frame).render(area, &mut buf);
+            (0..40)
+                .rev()
+                .find(|y| buf[(8, *y)].symbol() == "+")
+                .map(|row| [12, 72, 73].map(|x| buf[(x, row)].bg))
+        };
+        let line = Color::Rgb(2, 40, 0);
+        let word = Color::Rgb(4, 71, 0);
+        let entries = [
+            Entry::Row("first".into()),
+            change("a.txt", "ab xy"),
+            change("b.txt", "xx cd"),
+        ];
+        // The normal and the detailed view look the second change up by its place in the
+        // transcript: its own changed line, without a changed word.
+        assert_eq!(
+            draw(&entries, false, false),
+            Some([line, line, Color::Reset])
+        );
+        assert_eq!(
+            draw(&entries, true, false),
+            Some([line, line, Color::Reset])
+        );
+        assert_eq!(
+            draw(&entries[..2], true, false),
+            Some([word, line, Color::Reset])
+        );
+        // A group collapsed in focus view draws no Edit result; a call after it still finds its
+        // own entry.
+        assert_eq!(draw(&entries, false, true), None);
+        let after = [
+            change("a.txt", "ab xy"),
+            change("b.txt", "xx cd"),
+            Entry::SuccessfulCall(vec![
+                "● Update(c.txt)".into(),
+                "  ⎿ \u{a0}Added 1 line, removed 1 line".into(),
+                "      1 -ab cd".into(),
+                "      1 +ab xy".into(),
+            ]),
+        ];
+        assert_eq!(draw(&after, false, true), Some([word, line, Color::Reset]));
     }
 
     #[test]

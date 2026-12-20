@@ -215,6 +215,8 @@ pub struct Conversation {
     origin: Option<(String, String)>,
     /// The company announcement shown under the header for the launch.
     pub(super) announcement: Option<String>,
+    /// The notice under the header that only the detailed transcript shows.
+    pub(super) hidden_notice: Option<String>,
     /// Why the launch's configured Model named no Model, which a prompt is refused with until a
     /// Model is selected (ADR 0036).
     launch_error: Option<String>,
@@ -1196,8 +1198,6 @@ enum SwitchReason {
 struct Switch {
     drawn: PromptFrame,
     reason: SwitchReason,
-    cancel: Option<(Key, Instant)>,
-    last_ctrl_d: Option<Instant>,
     target: ModelRef,
     line: String,
     selector: String,
@@ -1737,6 +1737,7 @@ impl Conversation {
             debug_log: None,
             origin: None,
             announcement: None,
+            hidden_notice: None,
             launch_error: None,
             fallback: None,
             pin,
@@ -2181,6 +2182,15 @@ impl Conversation {
         self
     }
 
+    /// Offers the lessons in a notice that only the detailed transcript shows
+    /// (fixtures/terminal/powerup-120x40.json, b-banner).
+    pub fn with_powerup_banner(mut self, offered: bool) -> Conversation {
+        if offered {
+            self.hidden_notice = Some(super::powerup::BANNER.to_owned());
+        }
+        self
+    }
+
     /// Adds the notice under the header that the Session's Model came from `file`.
     pub fn with_origin(mut self, file: &str) -> Conversation {
         self.origin = self.chat.model_id().map(|id| {
@@ -2286,24 +2296,51 @@ impl Conversation {
         self.panel = Some(Panel::Offer(Default::default()));
     }
 
-    pub(super) fn fullscreen_offer(&mut self) -> Option<&mut super::fullscreen_offer::Offer> {
-        match &mut self.panel {
-            Some(Panel::Offer(offer)) => Some(offer),
+    /// Once published, these prompts keep their own answer keys. An interrupt
+    /// read before publication still belongs to the running Turn.
+    pub(super) fn prompt_owns_interrupt(&self) -> bool {
+        matches!(
+            self.panel,
+            Some(Panel::Permission(_) | Panel::Collect(_) | Panel::Plan(_))
+        ) && !self.undrawn_prompt()
+    }
+
+    pub(super) fn dialog_action(&self) -> Option<super::cancellation::Dismiss> {
+        use super::cancellation::Dismiss::*;
+        match self.panel.as_ref()? {
+            Panel::Offer(_) | Panel::Effort(_) => Some(Cancel),
+            Panel::Switch(_) => Some(Switch),
+            Panel::Theme(picker) if picker.on_list() => Some(Cancel),
+            Panel::Rewind(picker) if !picker.exit_on_interrupt() => Some(Cancel),
+            Panel::Background(_) => Some(Close),
+            Panel::Help(_)
+            | Panel::Plugins(_)
+            | Panel::Skills(_)
+            | Panel::Status { picker: None, .. } => Some(Close),
+            Panel::Memory(browser) if browser.on_list() => Some(Close),
+            Panel::ModelPicker(picker) if picker.on_list() => Some(Close),
+            Panel::Hooks(panel) => Some(if panel.detail { Back } else { Close }),
+            Panel::Mcp(panel) => panel.dismissal(),
+            Panel::Permissions { panel, .. } => panel.dismissal(),
             _ => None,
         }
     }
 
-    pub(super) fn background_exit_open(&self) -> bool {
-        matches!(self.panel, Some(Panel::BackgroundExit(_)))
+    pub(super) fn local_interrupt(&self) -> bool {
+        match &self.panel {
+            Some(Panel::Theme(picker)) => !picker.on_list(),
+            Some(Panel::Permissions { panel, .. }) => panel.editing(),
+            _ => false,
+        }
     }
 
-    pub(super) fn switch_interrupt(&mut self, at: Instant) -> bool {
-        if let Some(Panel::Switch(switch)) = &mut self.panel {
-            switch.last_ctrl_d = None;
-            switch.cancel = Some((Key::CtrlC, at + super::EXIT_WINDOW));
-            return true;
-        }
-        false
+    pub(super) fn exit_on_interrupt(&self) -> bool {
+        self.background_exit_open()
+            || matches!(&self.panel, Some(Panel::Rewind(picker)) if picker.exit_on_interrupt())
+    }
+
+    pub(super) fn background_exit_open(&self) -> bool {
+        matches!(self.panel, Some(Panel::BackgroundExit(_)))
     }
 
     pub(super) fn panel_open(&self) -> bool {
@@ -2352,6 +2389,32 @@ impl Conversation {
 
     pub fn rewind_open(&self) -> bool {
         matches!(self.panel, Some(Panel::Rewind(_)))
+    }
+
+    /// The running Turn's tool call as the screen-reader mode names it, `Bash (mkdir made)`, and
+    /// its state: `Waiting…` until it runs, `Running…` and `Done`
+    /// (fixtures/terminal/screen-reader-120x40.json).
+    pub fn reader_call(&self) -> Option<(String, &'static str)> {
+        let call = self.running.as_ref()?.call.as_ref()?;
+        let state = match call.phase {
+            Phase::Running => "Running…",
+            Phase::Ran => "Done",
+            Phase::Streaming | Phase::Stopped | Phase::Asking | Phase::PlanEntered => "Waiting…",
+            _ => return None,
+        };
+        Some((call.reader_name(), state))
+    }
+
+    /// Whether the open panel answers with a numbered choice: a permission prompt, whose lines
+    /// above its question the screen-reader mode quotes, or the plan dialog.
+    pub fn numbered_panel(&self) -> Option<bool> {
+        match &self.panel {
+            Some(Panel::Permission(prompt)) if prompt.call.name != tools::plan::ENTER.name => {
+                Some(true)
+            }
+            Some(Panel::Plan(_)) => Some(false),
+            _ => None,
+        }
     }
 
     pub fn undrawn_prompt(&self) -> bool {
@@ -2522,18 +2585,12 @@ impl Conversation {
             Some(Panel::Powerup(panel)) => panel.deadline(),
             _ => None,
         };
-        if let Some(Panel::Offer(offer)) = &self.panel {
-            if let Some(until) = offer.cancel_until {
-                return Some(until.min(now + POLL));
-            }
-        }
         if let Some(Panel::Plan(dialog)) = &self.panel {
             if let Some(until) = dialog.editor_deadline().filter(|until| *until > now) {
                 return Some(until.min(now + POLL));
             }
         }
-        if matches!(&self.panel, Some(Panel::Switch(s)) if s.cancel.is_some())
-            || self.picker.reloading()
+        if self.picker.reloading()
             || self.mcp_startup.is_some()
             || self.notification_pending() != Some(false)
         {

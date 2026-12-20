@@ -62,7 +62,7 @@ impl Panel {
 
     pub fn key(&mut self, key: Key) -> Action {
         match key {
-            Key::Esc => return Action::Close,
+            Key::Esc | Key::CtrlC => return Action::Close,
             Key::Up if !self.detail => self.selected = self.selected.saturating_sub(1),
             Key::Down if !self.detail && self.selected + 1 < self.shells.len() => {
                 self.selected += 1;

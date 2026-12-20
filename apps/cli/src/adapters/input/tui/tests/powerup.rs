@@ -122,3 +122,27 @@ fn powerup_a_finished_lesson_shows_done_under_its_title() {
     let again = shell.conversation.panel(WIDTH).unwrap();
     assert_eq!(again[1..4], ["  Undo anything", "  done", ""]);
 }
+
+/// powerup-120x40.json, b-banner: the offer is one hidden notice under the header, shown in the
+/// detailed transcript after a blank row, and hidden again by the second Ctrl+O. Ryuzi has no
+/// notice about an auto permission mode above it, so its rows are those of the recording less four.
+#[test]
+fn powerup_banner_is_a_hidden_notice_until_ctrl_o() {
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(&[]));
+    let mut shell = shell(&mut boot, conversation.with_powerup_banner(true));
+    let screen = shell.screen();
+    assert_eq!(screen[4], "");
+    assert_eq!(screen[5], "  1 more notice hidden (ctrl+o to expand)");
+    assert!(screen[6..36].iter().all(String::is_empty), "{screen:?}");
+    shell.key(Key::CtrlO);
+    let detailed = shell.screen();
+    assert_eq!(detailed[5], "");
+    assert_eq!(
+        detailed[6],
+        "  New here? Type /powerup for a 5-minute tour — modes, undo, @-mentions, and how to teach Ryuzi your rules."
+    );
+    assert!(detailed[7..38].iter().all(String::is_empty), "{detailed:?}");
+    shell.key(Key::CtrlO);
+    assert_eq!(shell.screen(), screen);
+}

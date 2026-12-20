@@ -2,8 +2,9 @@
 //! line backgrounds and the ranges of the changed words, with syntax highlighting on and off, as
 //! the comparator draws them (chunk-h3v5g6aa.js, `Q.buildRows`, with highlighting on;
 //! chunk-nvn26ctv.js, `Se` and `Xe`, with it off), checked against case (f) of
-//! fixtures/terminal/custom-themes-and-highlighting-120x40.json. Syntax foregrounds are laid over
-//! the code's cells later; removed lines never take them.
+//! fixtures/terminal/custom-themes-and-highlighting-120x40.json. [`edit_rows`] lays the syntax
+//! foregrounds of context and added lines over them (`de`, `ge`, `Ie`, `fe` and `Ae`); removed
+//! lines never take them.
 
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -14,6 +15,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::super::theme::{self, Level};
+use super::registry;
+use super::runtime::{Node, Reason, Tokens};
 use crate::domain::patch::{Hunk, Kind};
 
 /// A colour as the Edit renderer keeps it: a true colour (`u`), a palette index (`C`) or the
@@ -83,8 +86,9 @@ pub(in crate::adapters::input::tui) struct Theme {
 }
 
 /// One line of an Edit result: its kind, its gutter (the line number and a space, one cell in),
-/// its marker and code, the styles of each, the style of the padding after a changed line, and
-/// the byte ranges of the code's changed words with their style.
+/// its marker and code, the styles of each, the style of the padding after a changed line, the
+/// byte ranges of the code's changed words with their style, and the code's syntax foregrounds by
+/// byte range (none with highlighting off, on a removed line or in code of no grammar).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::adapters::input::tui) struct Row {
     pub kind: Kind,
@@ -97,6 +101,7 @@ pub(in crate::adapters::input::tui) struct Row {
     pub padding: Option<Style>,
     pub words: Vec<Range<usize>>,
     pub word_style: Style,
+    pub syntax: Vec<(Range<usize>, Color)>,
 }
 
 /// The rows of `hunk` in `theme` at colour `level`, `dimmed` or not, with syntax highlighting on
@@ -148,8 +153,342 @@ pub(in crate::adapters::input::tui) fn edit_base(
                 padding: styles.padding,
                 words,
                 word_style: styles.word,
+                syntax: Vec::new(),
             }
         })
+        .collect()
+}
+
+/// The rows of `hunk` of the file `file`, whose first line is `first_line` when known, with
+/// syntax highlighting on: [`edit_base`]'s rows with the syntax foregrounds of their context and
+/// added code (`Q.buildRows`). The grammar is the one [`language`] names for the file. Each line
+/// goes to the tokenizer alone with a line end after it, in the hunk's order, and carries nothing
+/// of the line before but the hunk's language: a line whose call throws leaves it and every later
+/// line plain. Once the lines' work (Registry `dPa`) passes [`WORK`], a line of any work stays
+/// plain (`ge`).
+pub(in crate::adapters::input::tui) fn edit_rows(
+    hunk: &Hunk,
+    file: &str,
+    first_line: Option<&str>,
+    theme: &Theme,
+    level: Level,
+    dimmed: bool,
+) -> Vec<Row> {
+    syntax_rows(
+        hunk,
+        language(file, first_line),
+        theme,
+        level,
+        dimmed,
+        registry::line_cost,
+        |canonical, text| registry::bounded(canonical, text).tokens,
+    )
+}
+
+/// The work of a hunk's lines past which a line of any work stays plain (Registry `I7r`).
+const WORK: usize = 16_000_000;
+
+/// [`edit_rows`] with the grammar `language` decided, the work of a line given by `cost` (for the
+/// line without its line end) and its scope tree by `tokens` (for the line with it).
+fn syntax_rows(
+    hunk: &Hunk,
+    language: Option<&'static str>,
+    theme: &Theme,
+    level: Level,
+    dimmed: bool,
+    mut cost: impl FnMut(&str, &str) -> usize,
+    mut tokens: impl FnMut(&str, &str) -> Tokens,
+) -> Vec<Row> {
+    let mut rows = edit_base(hunk, theme, level, dimmed, true);
+    let mode = mode(theme, level);
+    let mut language = language;
+    let mut work = 0usize;
+    for row in &mut rows {
+        let Some(canonical) = language.filter(|_| row.kind != Kind::Removed) else {
+            continue;
+        };
+        let charged = cost(canonical, &row.code);
+        work = work.saturating_add(charged);
+        if charged > 0 && work > WORK {
+            continue;
+        }
+        match tokens(canonical, &format!("{}\n", row.code)) {
+            Tokens::Tree(tree) => {
+                row.syntax = foregrounds(&tree, &row.code, theme.name, mode, row.kind);
+            }
+            Tokens::Plain {
+                reason: Reason::Skipped,
+                ..
+            } => {}
+            Tokens::Plain { .. } => language = None,
+        }
+    }
+    rows
+}
+
+/// The files the Edit renderer names a grammar for by their name or the part of it before the
+/// first dot (`ee`).
+const NAMED: [(&str, &str); 5] = [
+    ("Dockerfile", "dockerfile"),
+    ("Makefile", "makefile"),
+    ("Rakefile", "ruby"),
+    ("Gemfile", "ruby"),
+    ("CMakeLists", "cmake"),
+];
+
+/// The grammar of the file `file` whose first line is `first_line`, as the Edit renderer picks it
+/// (`de`): by the file's name or the part of it before the first dot, then by its extension, then
+/// by its first line after a byte order mark: a `#!` line naming `bash` or `/sh`, `python`,
+/// `node`, `ruby` or `perl`, in that order, or a line starting `<?php` or `<?xml`. None leaves the
+/// code plain.
+fn language(file: &str, first_line: Option<&str>) -> Option<&'static str> {
+    let base = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    let stem = base.split('.').next().unwrap_or(base);
+    let named = |name: &str| NAMED.iter().find(|(known, _)| *known == name);
+    if let Some(grammar) = named(base)
+        .or_else(|| named(stem))
+        .and_then(|(_, grammar)| registry::resolve(grammar))
+    {
+        return Some(grammar);
+    }
+    // As in extname, the first dot of a hidden file cannot start an extension. A later one can.
+    if let Some(grammar) = std::path::Path::new(base)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .and_then(registry::resolve)
+    {
+        return Some(grammar);
+    }
+    let line = first_line?;
+    let line = line.strip_prefix('\u{feff}').unwrap_or(line);
+    if line.starts_with("#!") {
+        const SHEBANGS: [(&[&str], &str); 5] = [
+            (&["bash", "/sh"], "bash"),
+            (&["python"], "python"),
+            (&["node"], "javascript"),
+            (&["ruby"], "ruby"),
+            (&["perl"], "perl"),
+        ];
+        let (_, grammar) = SHEBANGS
+            .iter()
+            .find(|(names, _)| names.iter().any(|name| line.contains(name)))?;
+        return registry::resolve(grammar);
+    }
+    if line.starts_with("<?php") {
+        return registry::resolve("php");
+    }
+    if line.starts_with("<?xml") {
+        return registry::resolve("xml");
+    }
+    None
+}
+
+/// The words a `keyword` scope is drawn in the storage colour for (`Ee`).
+const STORAGE: [&str; 16] = [
+    "const",
+    "let",
+    "var",
+    "function",
+    "class",
+    "type",
+    "interface",
+    "enum",
+    "namespace",
+    "module",
+    "def",
+    "fn",
+    "func",
+    "struct",
+    "trait",
+    "impl",
+];
+
+/// The foregrounds of Monokai Extended and of GitHub (`_` and `W`).
+const MONOKAI_TEXT: Paint = u(248, 248, 242);
+const GITHUB_TEXT: Paint = u(51, 51, 51);
+
+/// The scope colours of a dark theme, Monokai Extended's (`q`).
+const MONOKAI: [(&str, Paint); 24] = [
+    ("keyword", u(249, 38, 114)),
+    ("_storage", u(102, 217, 239)),
+    ("built_in", u(166, 226, 46)),
+    ("type", u(166, 226, 46)),
+    ("literal", u(190, 132, 255)),
+    ("number", u(190, 132, 255)),
+    ("string", u(230, 219, 116)),
+    ("title", u(166, 226, 46)),
+    ("title.function", u(166, 226, 46)),
+    ("title.class", u(166, 226, 46)),
+    ("title.class.inherited", u(166, 226, 46)),
+    ("params", u(253, 151, 31)),
+    ("comment", u(117, 113, 94)),
+    ("meta", u(117, 113, 94)),
+    ("attr", u(166, 226, 46)),
+    ("attribute", u(166, 226, 46)),
+    ("variable", MONOKAI_TEXT),
+    ("variable.language", MONOKAI_TEXT),
+    ("property", MONOKAI_TEXT),
+    ("operator", u(249, 38, 114)),
+    ("punctuation", MONOKAI_TEXT),
+    ("symbol", u(190, 132, 255)),
+    ("regexp", u(230, 219, 116)),
+    ("subst", MONOKAI_TEXT),
+];
+
+/// What a dark theme's added lines take over [`MONOKAI`] below true colours (`Re`).
+const MONOKAI_ADDED: [(&str, Paint); 8] = [
+    ("keyword", Paint::Index(218)),
+    ("operator", Paint::Index(218)),
+    ("literal", Paint::Index(183)),
+    ("number", Paint::Index(183)),
+    ("symbol", Paint::Index(183)),
+    ("params", Paint::Index(215)),
+    ("comment", Paint::Index(250)),
+    ("meta", Paint::Index(250)),
+];
+
+/// The scope colours of any other theme, GitHub's (`Z`).
+const GITHUB: [(&str, Paint); 24] = [
+    ("keyword", u(167, 29, 93)),
+    ("_storage", u(167, 29, 93)),
+    ("built_in", u(0, 134, 179)),
+    ("type", u(0, 134, 179)),
+    ("literal", u(0, 134, 179)),
+    ("number", u(0, 134, 179)),
+    ("string", u(24, 54, 145)),
+    ("title", u(121, 93, 163)),
+    ("title.function", u(121, 93, 163)),
+    ("title.class", GITHUB_TEXT),
+    ("title.class.inherited", GITHUB_TEXT),
+    ("params", u(0, 134, 179)),
+    ("comment", u(150, 152, 150)),
+    ("meta", u(150, 152, 150)),
+    ("attr", u(0, 134, 179)),
+    ("attribute", u(0, 134, 179)),
+    ("variable", u(0, 134, 179)),
+    ("variable.language", u(0, 134, 179)),
+    ("property", u(0, 134, 179)),
+    ("operator", u(167, 29, 93)),
+    ("punctuation", GITHUB_TEXT),
+    ("symbol", u(0, 134, 179)),
+    ("regexp", u(24, 54, 145)),
+    ("subst", GITHUB_TEXT),
+];
+
+/// The scope colours of an ANSI theme, palette indices (`Me`).
+const ANSI_SCOPES: [(&str, Paint); 12] = [
+    ("keyword", Paint::Index(13)),
+    ("_storage", Paint::Index(14)),
+    ("built_in", Paint::Index(14)),
+    ("type", Paint::Index(14)),
+    ("literal", Paint::Index(12)),
+    ("number", Paint::Index(12)),
+    ("string", Paint::Index(10)),
+    ("title", Paint::Index(11)),
+    ("title.function", Paint::Index(11)),
+    ("title.class", Paint::Index(11)),
+    ("comment", Paint::Index(8)),
+    ("meta", Paint::Index(8)),
+];
+
+/// A table of scope colours.
+type Scopes = &'static [(&'static str, Paint)];
+
+/// The colour of code in `scope` on a line of `kind` in the theme `name` written in `mode` (`ae`
+/// and `Ae`): the theme's colour of the whole scope, else of its part before the first dot, else
+/// the theme's foreground, which unscoped code takes too. A dark theme's added lines take
+/// [`MONOKAI_ADDED`] first below true colours.
+fn scope_paint(scope: Option<&str>, name: &str, mode: Mode, kind: Kind) -> Paint {
+    let dark = name.contains("dark");
+    let (scopes, added, foreground): (Scopes, Scopes, Paint) = match mode {
+        Mode::Ansi => (&ANSI_SCOPES, &[], Paint::Index(if dark { 7 } else { 0 })),
+        Mode::Palette256 if dark && kind == Kind::Added => (&MONOKAI, &MONOKAI_ADDED, MONOKAI_TEXT),
+        _ if dark => (&MONOKAI, &[], MONOKAI_TEXT),
+        _ => (&GITHUB, &[], GITHUB_TEXT),
+    };
+    let find = |key: &str| {
+        added
+            .iter()
+            .chain(scopes)
+            .find(|(known, _)| *known == key)
+            .map(|&(_, paint)| paint)
+    };
+    scope
+        .and_then(|scope| find(scope).or_else(|| find(scope.split('.').next().unwrap_or(scope))))
+        .unwrap_or(foreground)
+}
+
+/// The syntax foregrounds of `code` on a line of `kind` from the scope `tree` of the line with its
+/// line end: each text leaf in the scope of the innermost node it is in, a `keyword` among
+/// [`STORAGE`] in `_storage` (`fe`), the leaves widened to whole graphemes (chunk-598skg2w.js
+/// `dAs`) and coloured by [`scope_paint`], and the theme's foreground on a context line's default
+/// background shown as the terminal's own (`ke`).
+fn foregrounds(
+    tree: &Node,
+    code: &str,
+    name: &str,
+    mode: Mode,
+    kind: Kind,
+) -> Vec<(Range<usize>, Color)> {
+    let leaves: Vec<(&str, Option<&str>)> = tree
+        .leaves()
+        .into_iter()
+        .map(|(text, path)| {
+            let scope = match path.last().copied() {
+                Some("keyword") if STORAGE.contains(&text.trim_matches(js_space)) => {
+                    Some("_storage")
+                }
+                scope => scope,
+            };
+            (text, scope)
+        })
+        .collect();
+    let mut out = Vec::new();
+    let mut at = 0;
+    for (length, scope) in whole_graphemes(&leaves) {
+        let (start, end) = (at.min(code.len()), (at + length).min(code.len()));
+        at += length;
+        if start == end {
+            continue;
+        }
+        let paint = match scope_paint(scope, name, mode, kind) {
+            MONOKAI_TEXT | GITHUB_TEXT if kind == Kind::Context => Paint::Default,
+            paint => paint,
+        };
+        out.push((start..end, colour(paint, mode)));
+    }
+    out
+}
+
+/// The byte lengths of `leaves`' texts with their scopes, moved so that no grapheme is split
+/// between two of them: each grapheme to the leaf it starts in (`dAs`).
+fn whole_graphemes<'a>(leaves: &[(&str, Option<&'a str>)]) -> Vec<(usize, Option<&'a str>)> {
+    let text: String = leaves.iter().map(|(text, _)| *text).collect();
+    let starts: Vec<usize> = text.grapheme_indices(true).map(|(at, _)| at).collect();
+    let mut end = 0;
+    let whole = leaves.iter().all(|(leaf, _)| {
+        end += leaf.len();
+        end == text.len() || starts.binary_search(&end).is_ok()
+    });
+    if whole {
+        return leaves
+            .iter()
+            .map(|&(leaf, scope)| (leaf.len(), scope))
+            .collect();
+    }
+    let mut lengths = vec![0; leaves.len()];
+    let (mut leaf, mut ends) = (0, leaves.first().map_or(0, |(text, _)| text.len()));
+    for (at, grapheme) in text.grapheme_indices(true) {
+        while at >= ends && leaf + 1 < leaves.len() {
+            leaf += 1;
+            ends += leaves[leaf].0.len();
+        }
+        lengths[leaf] += grapheme.len();
+    }
+    lengths
+        .into_iter()
+        .zip(leaves)
+        .map(|(length, &(_, scope))| (length, scope))
         .collect()
 }
 
@@ -162,8 +501,10 @@ pub(in crate::adapters::input::tui) fn result_header(row: &str) -> bool {
 /// The style runs of the Edit results among a transcript entry's `rows`, row by row, on a screen
 /// `width` cells wide: the rows after an 'Added …' or 'Removed …' result whose gutter holds a
 /// number and a marker, hunk by hunk, as `conversation::diff_rows` drew them five cells in. A
-/// changed line's background fills the row to [`MARGIN`] cells before its end. Rows that are no
-/// diff's, or whose text the hunk does not give again, have none.
+/// changed line's background fills the row to [`MARGIN`] cells before its end. With highlighting
+/// on, the code takes the syntax colours of the file the 'Update(…)' row above names
+/// ([`edit_rows`]), whose first line is known when a hunk shows it. Rows that are no diff's, or
+/// whose text the hunk does not give again, have none.
 pub(in crate::adapters::input::tui) fn runs(
     rows: &[String],
     theme: &Theme,
@@ -174,11 +515,17 @@ pub(in crate::adapters::input::tui) fn runs(
     let mut out = vec![Vec::new(); rows.len()];
     let mut at = 0;
     while at < rows.len() {
-        let changed = result_header(&rows[at]);
-        at += 1;
-        if !changed {
+        if !result_header(&rows[at]) {
+            at += 1;
             continue;
         }
+        let file = at
+            .checked_sub(1)
+            .and_then(|above| updated_file(&rows[above]))
+            .unwrap_or_default();
+        at += 1;
+        // The first line belongs to the file. Each hunk starts its own tokenizer state.
+        let mut hint = None;
         loop {
             let first = at;
             let mut lines = Vec::new();
@@ -196,11 +543,16 @@ pub(in crate::adapters::input::tui) fn runs(
                     .map(|(_, kind, text)| crate::domain::patch::Line { kind, text })
                     .collect(),
             };
-            for (offset, row) in edit_base(&hunk, theme, level, false, highlighting)
-                .iter()
-                .enumerate()
-            {
-                out[first + offset] = cells(&rows[first + offset], row, width);
+            let lines = if highlighting {
+                if hint.is_none() {
+                    hint = first_line(&hunk).map(str::to_owned);
+                }
+                edit_rows(&hunk, file, hint.as_deref(), theme, level, false)
+            } else {
+                edit_base(&hunk, theme, level, false, false)
+            };
+            for (offset, row) in lines.iter().enumerate() {
+                out[first + offset] = cells(&rows[first + offset], row, width, highlighting);
             }
             // Hunks are parted by a '...' row.
             if rows.get(at).map(String::as_str) != Some(&format!("{INDENT}...")) {
@@ -210,6 +562,21 @@ pub(in crate::adapters::input::tui) fn runs(
         }
     }
     out
+}
+
+/// The file an 'Update(…)' row names.
+fn updated_file(row: &str) -> Option<&str> {
+    let rest = &row[row.find("Update(")? + "Update(".len()..];
+    Some(&rest[..rest.rfind(')')?])
+}
+
+/// The edited file's first line, when `hunk` shows it: its first line that is not removed, if
+/// the hunk starts at the file's first line.
+fn first_line(hunk: &Hunk) -> Option<&str> {
+    (hunk.old_start == 1)
+        .then(|| hunk.lines.iter().find(|line| line.kind != Kind::Removed))
+        .flatten()
+        .map(|line| line.text.as_str())
 }
 
 /// The cells an Edit result's rows start at.
@@ -242,8 +609,17 @@ fn parse(row: &str) -> Option<(usize, Kind, String)> {
 
 /// The style runs of `row`'s cells as `line` styles them, merged where neighbours share a style;
 /// none when the row is not `line`'s text. Cells are laid out as the buffer lays out a string:
-/// by grapheme, leaving out control characters and graphemes of no width.
-fn cells(row: &str, line: &Row, width: usize) -> Vec<(usize, usize, Style)> {
+/// by grapheme, leaving out control characters and graphemes of no width. A code cell takes its
+/// syntax foreground.
+///
+/// With highlighting on, a space of the code whose background and attributes are those of the
+/// cell before it, the marker's for the first, takes that cell's foreground. The comparator's
+/// Edit renderer gives a space the theme's foreground (`fe`, `Ae`), but its spaces show on
+/// conhost in the colour of the glyph before them: the indentation after '+' in the marker's, a
+/// space after `let`, `const`, `return` or a type in that word's
+/// (highlighting-measurements.md, section 8), as a space after a coloured glyph of Ryuzi's does
+/// even when drawn in the terminal's colours.
+fn cells(row: &str, line: &Row, width: usize, highlighting: bool) -> Vec<(usize, usize, Style)> {
     let drawn = format!("{INDENT}{}{}{}", line.gutter, line.marker, line.code);
     if drawn != row {
         return Vec::new();
@@ -262,6 +638,7 @@ fn cells(row: &str, line: &Row, width: usize) -> Vec<(usize, usize, Style)> {
     push(INDENT.len(), gutter, line.gutter_style);
     push(gutter, gutter + 1, line.marker_style);
     let mut column = gutter + 1;
+    let mut before = line.marker_style;
     for (offset, grapheme) in line.code.grapheme_indices(true) {
         if grapheme.contains(char::is_control) {
             continue;
@@ -271,12 +648,27 @@ fn cells(row: &str, line: &Row, width: usize) -> Vec<(usize, usize, Style)> {
             continue;
         }
         let word = line.words.iter().any(|range| range.contains(&offset));
-        let style = if word {
+        let mut style = if word {
             line.word_style
         } else {
             line.code_style
         };
+        if let Some((_, fg)) = line
+            .syntax
+            .iter()
+            .find(|(range, _)| range.contains(&offset))
+        {
+            style = style.fg(*fg);
+        }
+        if highlighting
+            && grapheme == " "
+            && style.bg == before.bg
+            && style.add_modifier == before.add_modifier
+        {
+            style.fg = before.fg;
+        }
         push(column, column + cells, style);
+        before = style;
         column += cells;
     }
     if let Some(padding) = line.padding {
@@ -331,6 +723,17 @@ enum Mode {
     Ansi,
     TrueColour,
     Palette256,
+}
+
+/// How `theme` is written at colour `level` (`ce`).
+fn mode(theme: &Theme, level: Level) -> Mode {
+    if theme.name.contains("ansi") {
+        Mode::Ansi
+    } else if level == Level::TrueColour {
+        Mode::TrueColour
+    } else {
+        Mode::Palette256
+    }
 }
 
 /// The Edit renderer's colours for a theme (`ae`).
@@ -590,13 +993,7 @@ fn quantised(r: u8, g: u8, b: u8) -> u8 {
 /// code in the theme's foreground, which shows as the terminal's own on the default background
 /// (`ke`), a removed line's code dim in an ANSI theme (`je`), and a dimmed diff dim throughout.
 fn highlighted(kind: Kind, theme: &Theme, level: Level, dimmed: bool) -> Styles {
-    let mode = if theme.name.contains("ansi") {
-        Mode::Ansi
-    } else if level == Level::TrueColour {
-        Mode::TrueColour
-    } else {
-        Mode::Palette256
-    };
+    let mode = mode(theme, level);
     let table = overridden(table(theme.name, mode), &theme.overrides, dimmed);
     let (line, word, decoration) = match kind {
         Kind::Added => (table.add_line, table.add_word, table.add_decoration),

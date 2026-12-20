@@ -85,6 +85,7 @@ pub enum Effect {
     EditDraft,
     EditPlan,
     Exit,
+    Focus(String),
     /// Switches to this renderer, run by this command.
     Switch(Renderer, String),
     /// `Yes, try it` on the fullscreen offer: the trial of the fullscreen renderer.
@@ -120,6 +121,8 @@ pub enum Effect {
         color: String,
     },
     Redraw,
+    /// Ctrl+L and Cmd+K: the whole screen is written again; the draft and the Session stay.
+    ForceRedraw,
     Context {
         line: String,
         all: bool,

@@ -173,6 +173,9 @@ fn bounds_inert_keys_and_ctrl_c() {
     shell.key(Key::Up);
     assert_eq!(shell.screen(), first);
     assert!(shell.key(Key::CtrlC).is_empty());
+    assert_eq!(&shell.screen()[..39], &first[..39]);
+    assert_eq!(shell.screen()[39], "  Press Ctrl-C again to close");
+    assert!(shell.key(Key::CtrlC).is_empty());
     assert!(!shell.conversation.modal());
     assert!(shell.transcript.is_empty());
 }
