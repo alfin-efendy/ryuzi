@@ -2575,11 +2575,12 @@ fn mention_keys(size: (usize, usize)) {
             text("no", "look at @no"),
             Some((with_draft(no, "look at @no"), 13)),
         ),
-        // notes.txt leads '@n' (below); the comparator's built-in agent rows under it are masked.
+        // Both queries list notes.txt. Wait for the new draft first, then the unmasked row.
         (
-            keys("n", &["Backspace"]),
+            keys("n draft", &["Backspace"]),
             Some((composer_rows(size, "look at @n"), 12)),
         ),
+        (wait_for("n", "\n    + notes.txt\n"), None),
         (
             keys("at", &["Backspace"]),
             Some((with_draft(list(bottom, &top, None), "look at @"), 11)),
@@ -2626,6 +2627,11 @@ fn mention_keys(size: (usize, usize)) {
             assert_drawn_cursor(capture.screen(&step), draft, *column, &context(&step));
         }
     }
+    assert!(
+        capture.wait_text("n").contains("    + notes.txt"),
+        "the @n wait must include the unmasked mention row"
+    );
+    assert_drawn_cursor(capture.screen("n"), draft, 12, &context("n"));
     let first = (bottom - 4..=bottom)
         .map(|index| row(capture.screen("n"), index))
         .find(|text| !text.is_empty());

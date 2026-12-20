@@ -1015,6 +1015,11 @@ impl Capture {
         self.record(label)["outcome"]["matched"].bool()
     }
 
+    /// The screen text required by a wait step.
+    pub fn wait_text(&self, label: &str) -> &str {
+        self.record(label)["action"]["waitFor"].str()
+    }
+
     /// After [`exit_by_ctrl_c_twice`] or [`exit_after_first_ctrl_c`]: the first pair ended the
     /// program, or the harness wrote its two presses further apart than the exit window.
     fn assert_exit_pair(&self) {
