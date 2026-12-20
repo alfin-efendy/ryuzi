@@ -27,8 +27,8 @@ use common::mock::{text_script, MockProvider};
 use common::shell::{
     assert_drawn_cursor, assert_restored, assert_rows, assert_screen, cell_width, ending_at,
     exit_by_ctrl_c_twice_apart, fixture_rows, forward, inverse_cells, keys, keys_apart, paste,
-    quick, raw, row, sleep, text, wait_exit, wait_for, wide_cells, Capture, Probe, Step, LOGO,
-    PRODUCT, VERSION,
+    quick, raw, row, sleep, text, wait_exit, wait_for, wait_gone, wide_cells, Capture, Probe, Step,
+    LOGO, PRODUCT, VERSION,
 };
 use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
 
@@ -55,6 +55,16 @@ fn composer() -> Step {
 
 fn rule(columns: usize) -> String {
     "─".repeat(columns)
+}
+
+/// Let the exit window close before the next trial. Observe the hint first so a slow
+/// redraw cannot satisfy the disappearance check before Ctrl+C has been handled.
+fn clear_draft(clear: &str, cleared: &str) -> [Step; 3] {
+    [
+        quick(keys(clear, &["Ctrl+C"])),
+        quick(wait_for(&format!("{clear}-hint"), CTRL_C_HINT)),
+        wait_gone(cleared, CTRL_C_HINT),
+    ]
 }
 
 fn exit_steps() -> Vec<Step> {
@@ -614,7 +624,7 @@ fn header_paths_are_cut_by_grapheme_and_cell() {
                 format!("{kept}…")
             }
         };
-        let mut steps = vec![composer(), sleep("idle", 2500)];
+        let mut steps = vec![wait_for("idle", shown_path.trim_end())];
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, SIZE, &steps);
         let context = format!("{case}: {}", shown_path.replace(&root, "<root>"));
@@ -937,52 +947,83 @@ fn rows_below_a_header_of_combining_marks_stay_in_place() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn the_header_and_frame_at_narrow_widths() {
-    let sizes = [
-        (70, 24, false),
-        (60, 20, false),
-        (40, 20, false),
-        (30, 20, true),
-        (20, 12, true),
-        (30, 50, true),
-        (20, 60, true),
-    ];
-    for (columns, rows, long) in sizes {
-        let probe = Probe::new();
-        let workspace = match long {
-            true => probe.dir_of_length(170),
-            false => probe.dir("ws"),
-        };
-        probe.seed_profile(&[&workspace]);
-        let shown = workspace.to_string_lossy().into_owned();
-        // Below 30 columns the name and version take a row each.
-        let mut steps = vec![
-            wait_for("composer", &format!("v{VERSION}")),
-            sleep("idle", 2500),
-            sleep("late", 8500),
-        ];
-        steps.extend(exit_steps());
-        let capture = probe.launch(&workspace, (columns, rows), &steps);
-        let context = format!("{columns}x{rows}");
+fn the_header_and_frame_at_narrow_widths_70x24() {
+    assert_narrow_frame(70, 24, false);
+}
 
-        // Above the frame: a blank row, the header and a blank row, the start scrolled away
-        // when they do not fit above the indicator row.
-        let header = header(columns, &shown);
-        let room = rows - 5;
-        let skipped = (header.len() + 2).saturating_sub(room);
-        let mut expected: Vec<(usize, String)> = header
-            .into_iter()
-            .filter_map(|(index, text)| Some((index.checked_sub(skipped)?, text)))
-            .collect();
-        expected.extend(frame_rows(columns, rows, PROMPT));
-        for label in ["composer", "idle", "late"] {
-            let screen = capture.screen(label);
-            assert_eq!(screen["buffer"].str(), "alternate", "{context}");
-            assert_screen(screen, &expected, &format!("{context}: {label}"));
-            assert_drawn_cursor(screen, rows - 3, 2, &format!("{context}: {label}"));
-        }
-        assert_clean_exit(&capture, &context);
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_60x20() {
+    assert_narrow_frame(60, 20, false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_40x20() {
+    assert_narrow_frame(40, 20, false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_30x20() {
+    assert_narrow_frame(30, 20, true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_20x12() {
+    assert_narrow_frame(20, 12, true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_30x50() {
+    assert_narrow_frame(30, 50, true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_20x60() {
+    assert_narrow_frame(20, 60, true);
+}
+
+fn assert_narrow_frame(columns: usize, rows: usize, long: bool) {
+    let probe = Probe::new();
+    let workspace = match long {
+        true => probe.dir_of_length(170),
+        false => probe.dir("ws"),
+    };
+    probe.seed_profile(&[&workspace]);
+    let shown = workspace.to_string_lossy().into_owned();
+    // Below 30 columns the name and version take a row each.
+    let mut steps = vec![
+        wait_for("composer", &format!("v{VERSION}")),
+        // widths-below-40 and composer-narrow-widths compare the same frame
+        // at 2.5 s and about 11 s, across the timed footer and notice changes.
+        sleep("idle", 2500),
+        sleep("late", 8500),
+    ];
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, (columns, rows), &steps);
+    let context = format!("{columns}x{rows}");
+
+    // Above the frame: a blank row, the header and a blank row, the start scrolled away
+    // when they do not fit above the indicator row.
+    let header = header(columns, &shown);
+    let room = rows - 5;
+    let skipped = (header.len() + 2).saturating_sub(room);
+    let mut expected: Vec<(usize, String)> = header
+        .into_iter()
+        .filter_map(|(index, text)| Some((index.checked_sub(skipped)?, text)))
+        .collect();
+    expected.extend(frame_rows(columns, rows, PROMPT));
+    for label in ["composer", "idle", "late"] {
+        let screen = capture.screen(label);
+        assert_eq!(screen["buffer"].str(), "alternate", "{context}");
+        assert_screen(screen, &expected, &format!("{context}: {label}"));
+        assert_drawn_cursor(screen, rows - 3, 2, &format!("{context}: {label}"));
     }
+    assert_clean_exit(&capture, &context);
 }
 
 /// The rows of the one-row draft `text` at 120x40, with `indicator` ending at cell 118.
@@ -1191,10 +1232,10 @@ fn keys_edit() {
         ("csi-2", raw("csi-2", "\x1b[3~"), Some("o world foo"), 2),
         ("ctrl-c", keys("ctrl-c", &["Ctrl+C"]), Some(""), 2),
     ];
-    let mut steps = vec![composer(), sleep("idle", 2500)];
+    let mut steps = vec![composer()];
     steps.extend(plan.iter().map(|(_, step, _, _)| step.clone()));
     steps.extend([
-        sleep("window", 1200),
+        wait_for("window", DEFAULT_FOOTER),
         keys("empty-backspace", &["Backspace"]),
         keys("empty-delete", &["Delete"]),
     ]);
@@ -1226,7 +1267,6 @@ fn keys_on_the_first_row() {
     probe.seed_profile(&[&workspace]);
     let mut steps = vec![
         composer(),
-        sleep("idle", 2500),
         text("earlier", "earlier entry"),
         keys_apart("esc-esc", &["Esc", "Esc"], 300),
         text("line-1", "line one"),
@@ -1252,7 +1292,7 @@ fn keys_on_the_first_row() {
         ("rest", "Right", (37, 2)),
     ];
     steps.extend(plan.iter().map(|(label, key, _)| keys(label, &[key])));
-    steps.push(sleep("window", 1200));
+    steps.push(wait_for("window", DEFAULT_FOOTER));
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
     let draft = vec![
@@ -1314,7 +1354,7 @@ fn placeholder_edges() {
         ("pl-bs-start", &["Home", "Right", "Right"][..], "Backspace"),
         ("pl-del-start", &["Home", "Right", "Right"][..], "Delete"),
     ];
-    let mut steps = vec![composer(), sleep("idle", 2500)];
+    let mut steps = vec![composer()];
     for (case, moves, key) in cases {
         steps.extend([
             text(&format!("{case}-ab"), "ab"),
@@ -1322,11 +1362,14 @@ fn placeholder_edges() {
             text(&format!("{case}-cd"), "cd"),
             keys(&format!("{case}-move"), moves),
             keys(&format!("{case}-key"), &[key]),
+            // edges: the first edit still holds at the one-second snapshot.
             sleep(&format!("{case}-later"), 1000),
             keys(&format!("{case}-again"), &[key]),
-            keys(&format!("{case}-clear"), &["Ctrl+C"]),
-            sleep(&format!("{case}-window"), 1200),
         ]);
+        steps.extend(clear_draft(
+            &format!("{case}-clear"),
+            &format!("{case}-window"),
+        ));
     }
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
@@ -1395,7 +1438,7 @@ fn paste_hint_endings() {
             ],
         ),
     ];
-    let mut steps = vec![composer(), sleep("idle", 2500)];
+    let mut steps = vec![composer()];
     for (case, keys_of) in &cases {
         steps.extend([
             text(&format!("{case}-ab"), "ab "),
@@ -1403,11 +1446,14 @@ fn paste_hint_endings() {
         ]);
         steps.extend(keys_of.iter().cloned());
         steps.extend([
+            // hintEndings: the hint must not return at 1 s or 3 s.
             sleep(&format!("{case}-1s"), 1000),
             sleep(&format!("{case}-3s"), 2000),
-            keys(&format!("{case}-clear"), &["Ctrl+C"]),
-            sleep(&format!("{case}-window"), 1200),
         ]);
+        steps.extend(clear_draft(
+            &format!("{case}-clear"),
+            &format!("{case}-window"),
+        ));
     }
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
@@ -1476,10 +1522,10 @@ fn esc_window_after_ctrl_c() {
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
             composer(),
-            sleep("idle", 2500),
-            text("one", "draft one"),
-            sleep("pause", 500),
+            quick(text("one", "draft one")),
+            wait_for("pause", "draft one"),
             quick(keys("esc-1", &["Esc"])),
+            // escwin-cc and escwin-new put Ctrl+C 200 ms into the Esc window.
             sleep("hint", 200),
             quick(keys("ctrl-c", &["Ctrl+C"])),
         ];
@@ -1489,6 +1535,7 @@ fn esc_window_after_ctrl_c() {
         }
         if new_draft {
             steps.extend([
+                // escwin-new gaps from Ctrl+C to typing and from typing to Esc.
                 sleep("gap", 120),
                 quick(text("two", "two")),
                 sleep("typed", 100),
@@ -1496,6 +1543,7 @@ fn esc_window_after_ctrl_c() {
             ]);
             labels.push("typed".into());
         }
+        // Sample the two overlapping 800 ms windows at the recorded cadence.
         for at in 0..12 {
             let label = format!("t{at}");
             steps.push(sleep(&label, 100));
@@ -1503,8 +1551,10 @@ fn esc_window_after_ctrl_c() {
         }
         if new_draft {
             steps.push(quick(keys("esc-3", &["Esc"])));
+            // The output check below covers 700 ms after the third Esc.
             steps.push(sleep("quiet", 700));
         }
+        // Both recordings leave 1.5 s without input before the exit pair.
         steps.push(sleep("rest", 1500));
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, SIZE, &steps);
@@ -1563,9 +1613,9 @@ fn editor_names() {
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
             composer(),
-            sleep("idle", 500),
             text("a", "a"),
-            keys("hint", &["Ctrl+J"]),
+            quick(keys("ctrl-j", &["Ctrl+J"])),
+            wait_for("hint", &format!("ctrl+g to edit in {name}")),
         ];
         steps.extend(exit_steps());
         let extra: Vec<(&'static str, String)> = variables
@@ -1595,22 +1645,36 @@ fn paste_threshold_on_short_screens() {
         "line one\nline two\nline three",
         "line one\nline two\nline three\nline four",
     ];
-    for rows in [12, 11, 10, 9, 8] {
+    for rows in [12_usize, 11, 10, 9, 8] {
         let probe = Probe::new();
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
         // Below 9 rows the header's first row is scrolled away.
-        let mut steps = vec![wait_for("composer", "❯"), sleep("idle", 2500)];
+        let inline = 2.min(rows.saturating_sub(10));
+        let mut steps = vec![wait_for("composer", "❯")];
         for (index, text) in pastes.iter().enumerate() {
-            steps.extend([
-                paste(&format!("paste-{index}"), text),
-                keys(&format!("clear-{index}"), &["Ctrl+C"]),
-                sleep(&format!("window-{index}"), 1200),
-            ]);
+            // The previous clear leaves neither the inline text nor a placeholder.
+            let shown = if index <= inline {
+                text.lines().next_back().unwrap()
+            } else {
+                "[Pasted text #"
+            };
+            steps.push(quick(paste(&format!("send-{index}"), text)));
+            steps.push(wait_for(&format!("paste-{index}"), shown));
+            let clear = format!("clear-{index}");
+            let window = format!("window-{index}");
+            steps.push(quick(keys(&format!("ctrl-c-{index}"), &["Ctrl+C"])));
+            if rows >= 10 {
+                steps.push(wait_for(&clear, CTRL_C_HINT));
+                steps.push(wait_gone(&window, CTRL_C_HINT));
+            } else {
+                steps.push(wait_gone(&clear, shown));
+                // No footer to signal the end of the 800 ms exit window.
+                steps.push(sleep(&window, 1200));
+            }
         }
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, (120, rows), &steps);
-        let inline = 2.min(rows.saturating_sub(10));
         let mut placeholders = 0;
         for (index, text) in pastes.iter().enumerate() {
             let context = format!("{rows} rows, {index} breaks");
@@ -1693,10 +1757,10 @@ fn tui_naming_the_running_renderer() {
         probe.write_settings(seeded);
         let mut steps = vec![
             composer(),
-            sleep("idle", 2500),
-            text("typed", "/tui fullscreen"),
-            sleep("pause", 800),
+            quick(text("typed", "/tui fullscreen")),
+            wait_for("pause", "/tui fullscreen"),
             keys("enter", &["Enter"]),
+            // tui-noops compares the same result again two seconds after Enter's snapshot.
             sleep("later", 2000),
         ];
         steps.extend(exit_steps());
@@ -1764,12 +1828,11 @@ fn the_editor_name_from_the_ide_table() {
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
             composer(),
-            sleep("idle", 2500),
             text("a", "a"),
-            keys("ctrl-j", &["Ctrl+J"]),
-            sleep("hint", 400),
-            keys("clear", &["Ctrl+C"]),
-            sleep("cleared", 1200),
+            quick(keys("ctrl-j", &["Ctrl+J"])),
+            wait_for("hint", &hint),
+            quick(keys("clear", &["Ctrl+C"])),
+            wait_gone("cleared", "ctrl+g"),
         ];
         steps.extend(exit_steps());
         let extra = [(variable, value.to_owned())];
@@ -1809,12 +1872,11 @@ fn editor_names_are_trimmed_and_every_ide_key_is_named() {
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
             composer(),
-            sleep("idle", 2500),
             text("a", "a"),
-            keys("ctrl-j", &["Ctrl+J"]),
-            sleep("hint", 400),
-            keys("clear", &["Ctrl+C"]),
-            sleep("cleared", 1200),
+            quick(keys("ctrl-j", &["Ctrl+J"])),
+            wait_for("hint", case["hint"].str()),
+            quick(keys("clear", &["Ctrl+C"])),
+            wait_gone("cleared", "ctrl+g"),
         ];
         steps.extend(exit_steps());
         let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
@@ -1971,9 +2033,9 @@ fn the_ctrl_c_hint_wraps_at_narrow_widths() {
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
-            wait_for("composer", "❯"),
-            sleep("idle", 1500),
+            wait_for("idle", &clipped(DEFAULT_FOOTER, columns)),
             quick(keys("ctrl-c", &["Ctrl+C"])),
+            // ctrl-c-hint-narrow-widths samples inside and beyond the 800 ms window.
             sleep("hint", 200),
             sleep("after", 1100),
         ];
@@ -2099,28 +2161,38 @@ fn a_tall_draft_keeps_the_footer_row() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_tall_draft_scrolls_around_its_middle_row() {
     // tall-draft-middle-row.json at both sizes: Up from the last line, then Down as often, each
-    // key followed by 0.2 s and a snapshot. The row above the upper rule changes on a timer and
+    // key followed by a snapshot. The row above the upper rule changes on a timer and
     // is not compared.
     let fixture = common::fixture("terminal/tall-draft-middle-row.json");
     for (columns, rows, lines, key) in [(80, 24, 12, "steps80x24"), (120, 40, 20, "steps120x40")] {
         let probe = Probe::new();
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
-        let mut steps = vec![composer(), sleep("idle", 2500)];
+        let mut steps = vec![composer()];
         for n in 1..=lines {
             steps.push(quick(text(&format!("line{n:02}"), &format!("line {n:02}"))));
             if n < lines {
                 steps.push(quick(keys(&format!("nl{n:02}"), &["Ctrl+J"])));
             }
         }
-        steps.push(sleep("typed", 400));
-        for (name, key) in [("up", "Up"), ("down", "Down")] {
-            for n in 1..lines {
-                steps.push(quick(keys(&format!("{name}{n:02}-key"), &[key])));
-                steps.push(sleep(&format!("{name}{n:02}"), 200));
+        steps.push(wait_for("typed", &format!("line {lines:02}")));
+        let measured = fixture["expected"][key].array();
+        for pair in measured.windows(2) {
+            let label = pair[1]["at"].str();
+            let up = label.starts_with("up");
+            let key = if up { "Up" } else { "Down" };
+            steps.push(quick(keys(&format!("{label}-key"), &[key])));
+            let shown = pair[1]["shown"].str();
+            if shown == pair[0]["shown"].str() {
+                // Only the inverse cursor moves. Keep the recorded key spacing.
+                steps.push(sleep(label, 200));
+            } else {
+                let (first, last) = shown.split_once('–').unwrap();
+                let entering = if up { first } else { last };
+                steps.push(wait_for(label, &format!("line {entering}")));
             }
         }
-        steps.extend([keys("clear", &["Ctrl+C"]), sleep("cleared", 1200)]);
+        steps.extend(clear_draft("clear", "cleared"));
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, (columns, rows), &steps);
         let lower = rows - 2;
@@ -2129,7 +2201,6 @@ fn the_tall_draft_scrolls_around_its_middle_row() {
             "plain" => rule(columns),
             head => format!("{head}{}", rule(columns - head.chars().count())),
         };
-        let measured = fixture["expected"][key].array();
         assert_eq!(measured.len(), 2 * lines - 1, "{key}");
         for step in measured {
             let label = step["at"].str();
@@ -2200,21 +2271,28 @@ fn a_second_paste_expands_the_last_placeholder() {
         lines_of("other", 5),
         lines_of("third", 4),
     );
-    let pasted = |label: &str, text: &str| [paste(label, text), sleep(&format!("{label}-w"), 300)];
+    let pasted = |label: &str, text: &str, shown: &str| {
+        [
+            quick(paste(label, text)),
+            wait_for(&format!("{label}-w"), shown),
+        ]
+    };
     let cases: [(&str, Vec<Step>, Vec<&str>); 3] = [
         (
+            // ph2-same spaces the repeat pastes by 700, 1000, 500 and 500 ms.
+            // Both 9 s snapshots check expiry of the 8 s placeholder hint.
             "ph2-same",
             [
                 vec![text("ab", "ab ")],
-                pasted("p", &p).to_vec(),
+                pasted("p", &p, "[Pasted text #1").to_vec(),
                 vec![sleep("p-gap", 700)],
-                pasted("p-again", &p).to_vec(),
+                pasted("p-again", &p, "pasted five").to_vec(),
                 vec![sleep("p-again-1s", 1000)],
-                pasted("q", &q).to_vec(),
+                pasted("q", &q, "[Pasted text #2").to_vec(),
                 vec![sleep("q-gap", 500)],
-                pasted("q-again", &q).to_vec(),
+                pasted("q-again", &q, "other five").to_vec(),
                 vec![sleep("q-again-gap", 500)],
-                pasted("r", &r).to_vec(),
+                pasted("r", &r, "[Pasted text #3").to_vec(),
                 vec![sleep("r-9s", 9000)],
             ]
             .concat(),
@@ -2224,11 +2302,11 @@ fn a_second_paste_expands_the_last_placeholder() {
             "ph2-diff",
             [
                 vec![text("ab", "ab ")],
-                pasted("p", &p).to_vec(),
-                pasted("q", &q).to_vec(),
-                pasted("p-again", &p).to_vec(),
-                pasted("p-again-2", &p).to_vec(),
-                pasted("q-again", &q).to_vec(),
+                pasted("p", &p, "[Pasted text #1").to_vec(),
+                pasted("q", &q, "[Pasted text #2").to_vec(),
+                pasted("p-again", &p, "[Pasted text #3").to_vec(),
+                pasted("p-again-2", &p, "pasted five").to_vec(),
+                pasted("q-again", &q, "[Pasted text #4").to_vec(),
             ]
             .concat(),
             vec!["p-w", "q-w", "p-again-w", "p-again-2-w", "q-again-w"],
@@ -2237,13 +2315,13 @@ fn a_second_paste_expands_the_last_placeholder() {
             "ph2-late",
             [
                 vec![text("ab", "ab ")],
-                pasted("p", &p).to_vec(),
+                pasted("p", &p, "[Pasted text #1").to_vec(),
                 vec![sleep("p-9s", 9000)],
-                pasted("p-again", &p).to_vec(),
+                pasted("p-again", &p, "pasted five").to_vec(),
                 vec![text("x", " x")],
-                pasted("q", &q).to_vec(),
-                vec![text("y", " y"), sleep("typed", 300)],
-                pasted("q-again", &q).to_vec(),
+                pasted("q", &q, "[Pasted text #2").to_vec(),
+                vec![quick(text("y", " y")), wait_for("typed", "] y")],
+                pasted("q-again", &q, "other five").to_vec(),
             ]
             .concat(),
             vec!["p-9s", "p-again-w", "typed", "q-again-w"],
@@ -2253,9 +2331,9 @@ fn a_second_paste_expands_the_last_placeholder() {
         let probe = Probe::new();
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
-        let mut steps = vec![composer(), sleep("idle", 2500)];
+        let mut steps = vec![composer()];
         steps.extend(case_steps);
-        steps.extend([keys("clear", &["Ctrl+C"]), sleep("cleared", 1200)]);
+        steps.extend(clear_draft("clear", "cleared"));
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, SIZE, &steps);
         let measured: Vec<&Json> = fixture["expected"][case]
@@ -2295,8 +2373,8 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
             probe.seed_profile(&[&workspace]);
             let mut steps = vec![
                 composer(),
-                sleep("idle", 2500),
                 quick(keys("arm", &[arm])),
+                // escarm gaps put typing and Esc inside the 800 ms exit window.
                 sleep("armed", 100),
                 quick(text("typed", "abc")),
                 sleep("typed-w", 120),
@@ -2305,6 +2383,7 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
             if second != "noesc" {
                 steps.push(quick(keys("esc", &["Esc"])));
             }
+            // Sample both windows every 50 ms before and after the second key.
             for n in 1..=4 {
                 steps.push(sleep(&format!("esc+{n}"), 50));
                 labels.push(format!("esc+{n}"));
@@ -2322,9 +2401,10 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
                     steps.push(sleep(&format!("second+{n}"), 50));
                     labels.push(format!("second+{n}"));
                 }
+                // The settled snapshot is one full exit window after the samples.
                 steps.push(sleep("settled", 800));
                 labels.push("settled".into());
-                steps.extend([keys("clear", &["Ctrl+C"]), sleep("window", 1200)]);
+                steps.extend(clear_draft("clear", "window"));
                 steps.extend(exit_steps());
             }
             let capture = probe.launch(&workspace, SIZE, &steps);
@@ -2390,7 +2470,34 @@ fn a_launch_survives_a_harness_stall_between_its_last_two_keys() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn more_keys_after_esc() {
+fn more_keys_after_esc_lower() {
+    let keys: Vec<String> = "aceghijklmnqrsuxyz".chars().map(String::from).collect();
+    assert_esc_pairs(&keys, &["a"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn more_keys_after_esc_upper() {
+    let keys: Vec<String> = "ABDFPTYZ".chars().map(String::from).collect();
+    assert_esc_pairs(&keys, &["B"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn more_keys_after_esc_digit_tab() {
+    let mut digits: Vec<String> = ('0'..='9').map(String::from).collect();
+    digits.push("Tab".into());
+    assert_esc_pairs(&digits, &["5", "Tab"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn more_keys_after_esc_otw() {
+    let keys: Vec<String> = "otw".chars().map(String::from).collect();
+    assert_esc_pairs(&keys, &[]);
+}
+
+fn assert_esc_pairs(keys_tried: &[String], after_hold: &[&str]) {
     // esc-key-pairs-more-keys-120x40.json: within the hold nothing changes and no hint shows;
     // after it the Esc is Escape and the key acts alone. meta-t's notice in the comparator names
     // the Active Model and waits for M2 (ADR 0018).
@@ -2398,74 +2505,70 @@ fn more_keys_after_esc() {
     assert!(fixture["expected"]["withinHold"]
         .str()
         .contains("Capitals do not act as their lowercase meta keys"));
-    let lower: Vec<String> = "aceghijklmnqrsuxyz".chars().map(String::from).collect();
-    let upper: Vec<String> = "ABDFPTYZ".chars().map(String::from).collect();
-    let mut digits: Vec<String> = ('0'..='9').map(String::from).collect();
-    digits.push("Tab".into());
-    let otw: Vec<String> = "otw".chars().map(String::from).collect();
-    let groups = [
-        (lower, vec!["a"]),
-        (upper, vec!["B"]),
-        (digits, vec!["5", "Tab"]),
-        (otw, vec![]),
-    ];
-    for (keys_tried, after_hold) in &groups {
-        let probe = Probe::new();
-        let workspace = probe.dir("ws");
-        probe.seed_profile(&[&workspace]);
-        let mut trials: Vec<(String, &str, u64)> = Vec::new();
-        for key in keys_tried {
-            for gap in [0, 20] {
-                trials.push((format!("{key}-{gap}"), key.as_str(), gap));
-            }
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mut trials: Vec<(String, &str, u64)> = Vec::new();
+    for key in keys_tried {
+        for gap in [0, 20] {
+            trials.push((format!("{key}-{gap}"), key.as_str(), gap));
         }
-        for key in after_hold {
-            trials.push((format!("{key}-100"), *key, 100));
-        }
-        let mut steps = vec![composer(), sleep("idle", 2500)];
-        for (name, key, gap) in &trials {
-            steps.extend([
-                text(&format!("hello-{name}"), "hello world"),
-                sleep(&format!("pre-{name}"), 400),
-                keys_apart(&format!("pair-{name}"), &["Esc", key], *gap),
-                sleep(&format!("post-{name}"), 400),
-                keys(&format!("esc-{name}"), &["Esc"]),
-                sleep(&format!("esc-w-{name}"), 300),
-                keys(&format!("clear-{name}"), &["Ctrl+C"]),
-                sleep(&format!("window-{name}"), 1200),
-            ]);
-        }
-        steps.extend(exit_steps());
-        let capture = probe.launch(&workspace, SIZE, &steps);
-        for (name, key, _) in &trials {
-            let gap = gap_of(&capture, &format!("pair-{name}"));
-            let joined = match gap {
-                g if g <= 44 => true,
-                g if g >= 57 => false,
-                _ => continue,
-            };
-            let context = format!("Esc and {key} {gap} ms apart");
-            let (rows, cursor) = match (joined, *key) {
-                (true, _) => (draft_at_120("hello world", None), 13),
-                (false, "Tab") => (draft_at_120("hello world", Some(ESC_HINT)), 13),
-                (false, key) => (
-                    draft_at_120(&format!("hello world{key}"), Some(ESC_HINT)),
-                    14,
-                ),
-            };
-            // The pair's own snapshot, once the output has settled after it: inside the Esc
-            // window when the Esc was Escape.
-            let screen = capture.screen(&format!("pair-{name}"));
-            assert_rows(screen, &rows, &context);
-            assert_drawn_cursor(screen, 37, cursor, &context);
-            if joined {
-                let later = capture.screen(&format!("post-{name}"));
-                assert_rows(later, &rows, &format!("{context}, later"));
-            }
-        }
-        assert_eq!(capture.exit_code(), 0);
     }
+    for key in after_hold {
+        trials.push((format!("{key}-100"), *key, 100));
+    }
+    let mut steps = vec![composer()];
+    for (name, key, gap) in &trials {
+        steps.extend([
+            quick(text(&format!("hello-{name}"), "hello world")),
+            wait_for(&format!("pre-{name}"), "hello world"),
+            keys_apart(&format!("pair-{name}"), &["Esc", key], *gap),
+            // withinHold: check the unchanged draft again at the recorded post gap.
+            sleep(&format!("post-{name}"), 400),
+            keys(&format!("esc-{name}"), &["Esc"]),
+            // Reset Esc can arm or clear depending on the measured pair gap.
+            sleep(&format!("esc-w-{name}"), 300),
+        ]);
+        steps.extend(clear_draft(
+            &format!("clear-{name}"),
+            &format!("window-{name}"),
+        ));
+    }
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, SIZE, &steps);
+    for (name, key, _) in &trials {
+        let gap = gap_of(&capture, &format!("pair-{name}"));
+        let joined = match gap {
+            g if g <= 44 => true,
+            g if g >= 57 => false,
+            _ => continue,
+        };
+        let context = format!("Esc and {key} {gap} ms apart");
+        let (rows, cursor) = match (joined, *key) {
+            (true, _) => (draft_at_120("hello world", None), 13),
+            (false, "Tab") => (draft_at_120("hello world", Some(ESC_HINT)), 13),
+            (false, key) => (
+                draft_at_120(&format!("hello world{key}"), Some(ESC_HINT)),
+                14,
+            ),
+        };
+        // The pair's own snapshot, once the output has settled after it: inside the Esc
+        // window when the Esc was Escape.
+        let screen = capture.screen(&format!("pair-{name}"));
+        assert_rows(screen, &rows, &context);
+        assert_drawn_cursor(screen, 37, cursor, &context);
+        if joined {
+            let later = capture.screen(&format!("post-{name}"));
+            assert_rows(later, &rows, &format!("{context}, later"));
+        }
+    }
+    assert_eq!(capture.exit_code(), 0);
+}
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn more_keys_after_esc_mid() {
+    let fixture = common::fixture("terminal/esc-key-pairs-more-keys-120x40.json");
     // kp-mid: meta-d and meta-Backspace inside the draft, as Esc and the key in one write or as
     // one Alt+key.
     let probe = Probe::new();
@@ -2493,20 +2596,24 @@ fn more_keys_after_esc() {
             ));
         }
     }
-    let mut steps = vec![composer(), sleep("idle", 2500)];
+    let mut steps = vec![composer()];
     for (name, rights, _, pair) in &trials {
         steps.extend([
             text(&format!("draft-{name}"), "hello brave new world"),
             keys(&format!("home-{name}"), &["Home"]),
             keys_apart(&format!("rights-{name}"), &vec!["Right"; *rights], 30),
+            // kp-mid pre: Right moves only the drawn cursor.
             sleep(&format!("pre-{name}"), 300),
-            keys_apart(&format!("pair-{name}"), pair, 0),
-            sleep(&format!("post-{name}"), 400),
+            quick(keys_apart(&format!("pair-{name}"), pair, 0)),
+            wait_gone(&format!("post-{name}"), "hello brave new world"),
             keys(&format!("esc-{name}"), &["Esc"]),
+            // As above, a delayed pair can have armed Esc already.
             sleep(&format!("esc-w-{name}"), 300),
-            keys(&format!("clear-{name}"), &["Ctrl+C"]),
-            sleep(&format!("window-{name}"), 1200),
         ]);
+        steps.extend(clear_draft(
+            &format!("clear-{name}"),
+            &format!("window-{name}"),
+        ));
     }
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);

@@ -57,7 +57,7 @@ Out of scope: Colour detection and Edit permission prompt levels (R5), F08 file 
 
 ## Hints (may be stale)
 
-Read [highlighting-engine.md](../research/highlighting-engine.md) and [highlighting-measurements.md](../research/highlighting-measurements.md) with [ADR 0084](../../../adr/0084-run-highlight-js-in-quickjs.md). See `chunk-h3v5g6aa.js` and `chunk-nvn26ctv.js` in the inventory and measurements sections 4 and 8. Use `RYUZI_SYNTAX_HIGHLIGHT` as in ticket 18.
+Read [highlighting-engine.md](../research/highlighting-engine.md) and [highlighting-measurements.md](../research/highlighting-measurements.md) with [ADR 0085](../../../adr/0085-run-highlight-js-in-quickjs.md). See `chunk-h3v5g6aa.js` and `chunk-nvn26ctv.js` in the inventory and measurements sections 4 and 8. Use `RYUZI_SYNTAX_HIGHLIGHT` as in ticket 18.
 
 ## Open questions
 

@@ -74,6 +74,15 @@ pub fn wait_for_within(label: &str, text: &str, timeout_ms: u64) -> Step {
     ))
 }
 
+/// Waits until `text` is no longer visible, then lets the output settle.
+pub fn wait_gone(label: &str, text: &str) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "waitForGone": {}, "timeoutMs": 20000, "required": true}}"#,
+        quote(label),
+        quote(text)
+    ))
+}
+
 /// Observes whether text appears before the timeout, including when absence is expected.
 pub fn observe_text(label: &str, text: &str, timeout_ms: u64) -> Step {
     Step(format!(

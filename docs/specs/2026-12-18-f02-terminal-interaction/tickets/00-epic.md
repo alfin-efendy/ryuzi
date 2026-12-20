@@ -3,10 +3,10 @@ id: f02-terminal-interaction/00
 type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: highlighter decision D19 and its tickets, owner 2026-12-20)"
-approved_digest: "sha256:56bbf2578b93c420186dcc649cdd9e34bc948edeabc1aeec4a3ba752ff172efe"
+approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: record renumbered from 0084 to 0085 after main took 0084, 2026-12-20)"
+approved_digest: "sha256:2c315b721968b89151e944a191f2266e372c99431977a447f6cd9ee9df5433b6"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
-spec_digest: "sha256:05dc037b47c2b40caba8c20d706a56b49a6282d45d3f1b889c05c1f3cd2e33ba"
+spec_digest: "sha256:6bc7b247fc46101b4240d43ff64cd4aef20eb4fa1aa21a60cccf7eda66d0ca09"
 method: flow
 tracker: local
 tracker_container: ""
@@ -194,7 +194,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 ## Risks and gates
 
 - The tickets whose first criterion records the reference (every ticket with an `unmeasured` row) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
-- The Plan names risk and gate per ticket. The orchestrator answered spike 55 in [ADR 0084](../../../adr/0084-run-highlight-js-in-quickjs.md) after 18 recorded the styles. Review the host isolation and per-call bounds in 61 before building on the runtime.
+- The Plan names risk and gate per ticket. The orchestrator answered spike 55 in [ADR 0085](../../../adr/0085-run-highlight-js-in-quickjs.md) after 18 recorded the styles. Review the host isolation and per-call bounds in 61 before building on the runtime.
 - 03 and 04 split R57: 03 builds the action table with the default keys of the Global, Chat, Autocomplete, HistorySearch, Attachments and Task contexts, and 04 adds the other contexts. 05, 06, 07, 11, 12, 13 and 25 wait for 03, because each binds a key through the table. 24, 26 and 32 wait for 04, because the Transcript and Footer contexts hold their keys.
 - The tickets of the screen and the composer all change the one frame and the one key handler. The Vim edits share a command state and run in order. The keyboard work in 26 can land before either mouse recording.
 - 03 states the effect of an action whose subject is another family's as a call to that family's code. Where that code does not exist yet, the action does nothing and the ledger row of R57 keeps the gap.
