@@ -93,6 +93,15 @@ fn serve_console<T: Send>(
     before_reply: impl Fn(usize),
     run: impl FnOnce(&catalog::Effort) -> T + Send,
 ) -> (T, Vec<Request>) {
+    serve_with_usage(200, replies, before_reply, run)
+}
+
+fn serve_with_usage<T: Send>(
+    usage_status: u16,
+    replies: Vec<(u16, Value)>,
+    before_reply: impl Fn(usize),
+    run: impl FnOnce(&catalog::Effort) -> T + Send,
+) -> (T, Vec<Request>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let effort = catalog::Effort::default();
@@ -127,9 +136,14 @@ fn serve_console<T: Send>(
             } else {
                 serde_json::from_slice(&bytes).unwrap()
             };
+            let usage = head.starts_with("GET /zen/go/v1/usage ");
             requests.push(Request { head, body });
             before_reply(requests.len());
-            let (status, response) = replies.next().unwrap_or((500, Value::Null));
+            let (status, response) = if usage {
+                (usage_status, Value::Null)
+            } else {
+                replies.next().unwrap_or((500, Value::Null))
+            };
             let location = if status == 307 {
                 "Location: /console/other\r\n"
             } else {
@@ -256,7 +270,7 @@ fn go_device_expiry_cancel_and_late_success_stop_before_identity() {
 
 #[test]
 fn go_device_expiry_during_discovery_stops_the_next_request() {
-    for expired_at in 3..=6 {
+    for expired_at in 3..=7 {
         let r = simulate(
             vec![
                 (200, code()),
@@ -302,7 +316,7 @@ fn memberships() -> Value {
 }
 
 #[test]
-fn go_device_scopes_only_config_and_intersects_effective_ids() {
+fn go_device_scopes_usage_and_config_and_intersects_effective_ids() {
     for (org, expected, name) in [
         (Some(json!("test-z")), "test-z", "Zed"),
         (Some(Value::Null), "test-a", "A"),
@@ -342,7 +356,7 @@ fn go_device_scopes_only_config_and_intersects_effective_ids() {
         ] {
             assert!(!data.to_string().contains(private));
         }
-        assert_eq!(r.requests.len(), 6);
+        assert_eq!(r.requests.len(), 7);
         for (i, req) in r.requests.iter().enumerate() {
             assert!(req.head.contains("Accept: application/json\r\n"));
             assert!(req
@@ -351,13 +365,15 @@ fn go_device_scopes_only_config_and_intersects_effective_ids() {
             assert_eq!(
                 req.head
                     .contains("Authorization: Bearer test-go-access\r\n"),
-                (2..=4).contains(&i)
+                (2..=5).contains(&i)
             );
-            assert_eq!(req.head.contains("x-org-id:"), i == 4);
+            assert_eq!(req.head.contains("x-opencode-org-id:"), i == 4);
+            assert_eq!(req.head.contains("x-org-id:"), i == 5);
             if i >= 2 {
                 let path = [
                     "/console/api/user",
                     "/console/api/orgs",
+                    "/zen/go/v1/usage",
                     "/console/api/v2/config",
                     "/inference/go/v1/models",
                 ][i - 2];
@@ -366,6 +382,9 @@ fn go_device_scopes_only_config_and_intersects_effective_ids() {
             }
         }
         assert!(r.requests[4]
+            .head
+            .contains(&format!("x-opencode-org-id: {expected}\r\n")));
+        assert!(r.requests[5]
             .head
             .contains(&format!("x-org-id: {expected}\r\n")));
     }
@@ -381,26 +400,79 @@ fn go_device_requires_membership_and_a_usable_grant() {
         let error = r.result.unwrap_err();
         assert!(error.contains("organization") && !error.contains("TEST-z"));
     }
-    for (status, body, count) in [
-        (404, config(), 5),
-        (200, json!({"providers":{}}), 5),
-        (
-            200,
-            json!({"providers":{"opencode-go":{"models":{"M2":{},"hidden-free":{}}}}}),
-            6,
-        ),
-    ] {
+    for (models, count) in [(json!({}), 6), (json!({"M2":{},"hidden-free":{}}), 7)] {
         let r = run(vec![
             (200, code()),
             (200, token()),
             (200, user()),
             (200, memberships()),
-            (status, body),
+            (200, json!({"providers":{"opencode-go":{"models":models}}})),
             (200, catalog()),
         ]);
+        assert_eq!(r.result.unwrap_err(), NO_GO);
         assert_eq!(r.requests.len(), count);
-        let error = r.result.unwrap_err();
-        assert!(error.contains("OpenCode Go") && !error.contains("test-"));
+    }
+}
+
+fn login_ids(config: (u16, Value)) -> Vec<String> {
+    let r = run(vec![
+        (200, code()),
+        (200, token()),
+        (200, user()),
+        (200, memberships()),
+        config,
+        (200, catalog()),
+    ]);
+    r.result.unwrap().1.into_iter().map(|row| row.id).collect()
+}
+
+#[test]
+fn go_device_config_404_keeps_the_public_catalog() {
+    assert_eq!(login_ids((404, config())), ["m2", "alias", "m3", "m1"]);
+}
+
+#[test]
+fn go_device_absent_go_provider_keeps_the_public_catalog() {
+    assert_eq!(
+        login_ids((200, json!({"providers":{}}))),
+        ["m2", "alias", "m3", "m1"]
+    );
+}
+
+#[test]
+fn go_device_config_can_narrow_the_catalog_to_one_model() {
+    let config = json!({"providers":{"opencode-go":{"models":{"m1":{}}}}});
+    assert_eq!(login_ids((200, config)), ["m1"]);
+}
+
+#[test]
+fn go_device_usage_failure_stops_before_config_or_catalog() {
+    for (status, message) in [
+        (
+            403,
+            r#"No OpenCode Go subscription in the "Zed" workspace. Approve the sign-in for the workspace that has Go, or connect with a key."#,
+        ),
+        (503, UNAVAILABLE),
+        (401, INVALID),
+    ] {
+        let mut pair = token();
+        pair["org_id"] = json!("test-z");
+        let (result, requests) = serve_with_usage(
+            status,
+            vec![
+                (200, code()),
+                (200, pair),
+                (200, user()),
+                (200, memberships()),
+                (200, config()),
+                (200, catalog()),
+            ],
+            |_| {},
+            |effort| authorize(effort, &Interrupt::default(), &Time::default(), |_, _| {}),
+        );
+        assert_eq!(result.unwrap_err(), message);
+        assert_eq!(requests.len(), 5);
+        assert!(requests[4].head.starts_with("GET /zen/go/v1/usage "));
     }
 }
 
@@ -440,7 +512,7 @@ fn go_device_unscoped_memberships_sort_names_and_ids_ignoring_case() {
         ]);
         let (key, _) = r.result.unwrap();
         assert_eq!(key.authorization.unwrap()["org_id"], expected);
-        assert!(r.requests[4]
+        assert!(r.requests[5]
             .head
             .contains(&format!("x-org-id: {expected}\r\n")));
     }
@@ -457,7 +529,7 @@ fn go_device_reports_a_failed_catalog_as_the_catalog() {
             (200, config()),
             (status, body),
         ]);
-        assert_eq!(r.requests.len(), 6);
+        assert_eq!(r.requests.len(), 7);
         let error = r.result.unwrap_err();
         assert!(
             error.contains("OpenCode Go catalog") && !error.contains("grant"),

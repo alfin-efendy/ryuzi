@@ -123,7 +123,7 @@ fn go_refresh_saves_pair_and_receipt_expiry_before_failed_config() {
         let (result, requests) = serve_console(
             vec![(200, pair), (503, json!({"error":"test-go-access"}))],
             |i| {
-                if i == 2 {
+                if i == 3 {
                     let saved = account.saved();
                     let grant = saved.authorization.as_deref().unwrap();
                     assert_eq!(grant["refresh_token"], "test-go-refresh");
@@ -139,7 +139,7 @@ fn go_refresh_saves_pair_and_receipt_expiry_before_failed_config() {
                 )
             },
         );
-        assert_eq!(requests.len(), 2);
+        assert_eq!(requests.len(), 3);
         assert!(!result.unwrap_err().contains("test-go-access"));
         let saved = account.saved();
         let grant = saved.authorization.as_deref().unwrap();
@@ -157,8 +157,15 @@ fn go_refresh_saves_pair_and_receipt_expiry_before_failed_config() {
             |effort| permitted(&account.store(), effort, &saved, &Interrupt::default()),
         );
         assert_eq!(rows.unwrap().len(), 2);
-        assert_eq!(next.len(), 2);
+        assert_eq!(next.len(), 3);
         for request in [&requests[1], &next[0]] {
+            assert!(request.head.starts_with("GET /zen/go/v1/usage "));
+            assert!(request
+                .head
+                .contains("Authorization: Bearer test-go-access\r\n"));
+            assert!(request.head.contains("x-opencode-org-id: test-org\r\n"));
+        }
+        for request in [&requests[2], &next[1]] {
             assert!(request.head.starts_with("GET /console/api/v2/config "));
             assert!(request
                 .head
@@ -166,7 +173,32 @@ fn go_refresh_saves_pair_and_receipt_expiry_before_failed_config() {
             assert!(request.head.contains("x-org-id: test-org\r\n"));
             assert!(!request.head.contains("test-old-access"));
         }
-        assert!(!next[1].head.contains("Authorization:"));
+        assert!(!next[2].head.contains("Authorization:"));
+    }
+}
+
+#[test]
+fn go_device_reload_forgets_cached_rows_when_usage_is_denied() {
+    let account = Account::new(u64::MAX);
+    for (status, expected) in [(403, NO_GO), (401, UNAVAILABLE), (503, UNAVAILABLE)] {
+        let (result, requests) = serve_with_usage(
+            status,
+            vec![(200, catalog()), (200, config()), (200, catalog())],
+            |_| {},
+            |effort| {
+                let stop = Interrupt::default();
+                let rows = effort.discover_go(&stop).unwrap();
+                effort.refresh_go_for(&account.pinned, rows);
+                assert!(!effort.go_ids(&account.pinned).is_empty());
+                let result = permitted(&account.store(), effort, &account.pinned, &stop);
+                assert!(effort.go_ids(&account.pinned).is_empty());
+                result
+            },
+        );
+        assert_eq!(result.unwrap_err(), expected);
+        assert_eq!(requests.len(), 2);
+        assert!(requests[1].head.starts_with("GET /zen/go/v1/usage "));
+        assert_eq!(account.saved(), account.pinned);
     }
 }
 

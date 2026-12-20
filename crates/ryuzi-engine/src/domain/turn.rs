@@ -412,7 +412,7 @@ pub struct Answer {
     pub kind: Option<String>,
     /// The request's ID, as the response's headers name it.
     pub request_id: Option<String>,
-    /// Retry-After, normalized to seconds for OpenCode Free rate limits.
+    /// Retry-After, normalized to seconds for OpenCode (Go can report fractional seconds).
     pub retry_after: Option<String>,
     /// The provider's retry hint, overridden by explicit service restrictions.
     pub should_retry: Option<String>,

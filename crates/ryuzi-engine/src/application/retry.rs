@@ -99,6 +99,7 @@ pub struct Interrupt(Arc<Shared>, Option<Arc<RequestTurn>>);
 /// itself can outlive the submission (for example, in record input mode).
 pub struct RequestTurn {
     pub session_id: String,
+    pub(crate) parent_session_id: Option<String>,
     pub started: std::time::SystemTime,
     account: Mutex<Option<AccountTurn>>,
 }
@@ -113,8 +114,16 @@ impl RequestTurn {
     pub fn new(session_id: String) -> Self {
         Self {
             session_id,
+            parent_session_id: None,
             started: std::time::SystemTime::now(),
             account: Mutex::default(),
+        }
+    }
+
+    pub(super) fn child(parent: &str, role: &str) -> Self {
+        Self {
+            parent_session_id: (!parent.is_empty()).then(|| parent.to_owned()),
+            ..Self::new(format!("{parent}:{role}"))
         }
     }
 

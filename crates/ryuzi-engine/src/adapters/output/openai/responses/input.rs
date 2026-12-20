@@ -19,7 +19,44 @@ pub(super) fn body(
     access: Access<'_>,
     identity: Option<&CodexIdentity>,
 ) -> Result<String, TurnError> {
-    let codex = matches!(access, Access::Codex(..));
+    let format = match access {
+        Access::Codex(_, effort) => Format::Codex(effort),
+        Access::Zen => Format::Zen,
+    };
+    Ok(payload(request, follow_up, streaming, format, identity)?.to_string())
+}
+
+enum Format<'a> {
+    Zen,
+    Codex(Option<&'a str>),
+    Go,
+}
+
+pub(in crate::adapters::output) fn go_body(
+    request: &Request,
+    max: Option<u64>,
+    effort: Option<&str>,
+    follow_up: Option<&str>,
+) -> Result<Value, TurnError> {
+    let mut body = payload(request, follow_up, true, Format::Go, None)?;
+    body["include"] = json!(["reasoning.encrypted_content"]);
+    if let Some(max) = max {
+        body["max_output_tokens"] = json!(max);
+    }
+    if let Some(effort) = effort {
+        body["reasoning"] = json!({"effort":effort});
+    }
+    Ok(body)
+}
+
+fn payload(
+    request: &Request,
+    follow_up: Option<&str>,
+    streaming: bool,
+    format: Format<'_>,
+    identity: Option<&CodexIdentity>,
+) -> Result<Value, TurnError> {
+    let codex = matches!(format, Format::Codex(_));
     let instruction_role = if codex { "developer" } else { "system" };
     let mut input = Vec::new();
     let mut first_prompt = true;
@@ -67,7 +104,7 @@ pub(super) fn body(
                             // Stateless continuation: replay the reasoning
                             // item the backend issued, encrypted content and
                             // all, ahead of the call it produced.
-                            if codex && !signature.is_empty() {
+                            if !matches!(format, Format::Zen) && !signature.is_empty() {
                                 // Summary parts stream as separate blocks but
                                 // share the enclosing item's encrypted content.
                                 if !input.last().is_some_and(|item| {
@@ -194,7 +231,7 @@ pub(super) fn body(
         "stream": streaming,
         "store": false,
     });
-    if let Access::Codex(_, effort) = access {
+    if let Format::Codex(effort) = format {
         let lite = identity.is_some_and(|identity| identity.lite);
         let raw_effort = effort.unwrap_or(if lite { "medium" } else { "low" });
         let model = request.model.to_ascii_lowercase();
@@ -271,7 +308,14 @@ pub(super) fn body(
             .as_deref()
             .filter(|text| !text.trim().is_empty())
         {
-            body["instructions"] = json!(system);
+            if matches!(format, Format::Go) {
+                input.insert(
+                    0,
+                    json!({"type":"message","role":"developer","content":system}),
+                );
+            } else {
+                body["instructions"] = json!(system);
+            }
         }
         if !tools.is_empty() {
             body["tools"] = json!(tools);
@@ -282,7 +326,7 @@ pub(super) fn body(
         body["prompt_cache_key"] = json!(identity.session_id);
         body["client_metadata"] = identity.client_metadata();
     }
-    Ok(body.to_string())
+    Ok(body)
 }
 
 /// Drops `pattern` members whose regex the Codex backend rejects outright

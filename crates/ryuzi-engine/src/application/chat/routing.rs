@@ -563,7 +563,11 @@ impl Attempts {
                     // The change-over follows the Turn's attempt order from the last target
                     // that answered, or for a first request from the target that failed.
                     if let Some((_, next)) = self.routes.get(slot + 1) {
-                        if answered || self.changes_over(next) {
+                        // A Go limit can change billing even on the first prompt in an empty
+                        // Session. Announce the move without quoting the Provider's response.
+                        if a.status == 429 && d.provider.id() == "opencode-go" {
+                            delta(next.continuing_notice("HTTP 429", &self.mask));
+                        } else if answered || self.changes_over(next) {
                             delta(next.continuing_notice(&a.message, &self.mask));
                         } else if a.account_refused {
                             delta(d.refusal_notice(&a.message, &self.mask));

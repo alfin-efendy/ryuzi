@@ -1,6 +1,11 @@
 //! OpenCode Go accounts are separate from keyless Zen and its public free catalog.
 pub mod device;
+mod go;
 pub(super) mod identity;
+pub(super) use go::GoStream;
+
+#[cfg(test)]
+mod go_tests;
 
 #[cfg(test)]
 pub(super) use identity::FREE_USER_AGENT;
@@ -245,13 +250,17 @@ pub(super) fn free_answer(
 /// Model IDs or delegate paid requests to the public Free adapter.
 pub struct OpenCodeGo {
     effort: catalog::Effort,
+    identity: identity::GoIdentity,
 }
 
 impl OpenCodeGo {
     pub const ID: &'static str = "opencode-go";
 
     pub fn new(effort: catalog::Effort) -> Self {
-        Self { effort }
+        Self {
+            effort,
+            identity: identity::GoIdentity::new(),
+        }
     }
 
     pub fn for_print(effort: catalog::Effort, key: &Credential) -> Result<Self, String> {
@@ -292,8 +301,8 @@ impl Provider for OpenCodeGo {
         &self,
         request: &Request,
         key: &Credential,
-        _: &mut dyn FnMut(Delta),
-        _: &mut dyn FnMut(Event),
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
         stop: &Interrupt,
     ) -> Result<Reply, TurnError> {
         if device::reconnect(key) {
@@ -317,10 +326,12 @@ impl Provider for OpenCodeGo {
                 device::RenewalError::Interrupted => TurnError::Interrupted,
                 other => TurnError::Invalid(other.message().into()),
             })?;
+            return Err(TurnError::Invalid(
+                "OpenCode Go inference is unavailable for signed-in accounts until ticket 44."
+                    .into(),
+            ));
         }
-        Err(TurnError::Invalid(
-            "OpenCode Go inference is unavailable in this build.".into(),
-        ))
+        self.send(request, key, delta, event, stop)
     }
 }
 

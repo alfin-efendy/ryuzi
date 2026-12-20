@@ -743,7 +743,7 @@ impl Outgoing {
     fn helper_turn(&self, role: &'static str) -> Option<Arc<RequestTurn>> {
         self.turn
             .as_ref()
-            .map(|parent| Arc::new(RequestTurn::new(format!("{}:{role}", parent.session_id))))
+            .map(|parent| Arc::new(RequestTurn::child(&parent.session_id, role)))
     }
 
     fn responder(&self) -> Option<(&dyn Provider, &Credential, &str)> {
@@ -775,7 +775,7 @@ impl Outgoing {
                     .as_ref()
                     .map_or("", |turn| turn.session_id.as_str());
                 let turn = agent.turn.get_or_init(|| {
-                    Arc::new(RequestTurn::new(format!("{parent}:agent:{}", agent.id)))
+                    Arc::new(RequestTurn::child(parent, &format!("agent:{}", agent.id)))
                 });
                 Some(turn.clone())
             }
