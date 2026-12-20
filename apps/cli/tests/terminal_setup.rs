@@ -274,9 +274,12 @@ fn launch(probe: &Probe, case: &Json, steps: &[Step]) -> Capture {
 }
 
 fn run_steps(case: &Json, home: &str, second: bool) -> Vec<Step> {
+    // The menu is read once its row is drawn: a snapshot right after the typing can come before it.
+    let described = wrap(case["menu"]["description"].str(), 120 - 2 - COLUMN).remove(0);
     let mut steps = vec![
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-        text("menu", "/terminal-setup"),
+        text("typed", "/terminal-setup"),
+        wait_for("menu", &described),
         keys("run", &["Enter"]),
         wait_for("result", &first_result(case, home)),
     ];
@@ -464,7 +467,8 @@ fn remote_iterm_session_describes_clipboard_access_without_changing_it() {
     probe.seed_profile(&[&workspace]);
     let mut steps = vec![
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-        text("menu", "/terminal-setup"),
+        text("typed", "/terminal-setup"),
+        wait_for("menu", "Turn on iTerm2 clipboard access for /copy"),
         keys("run", &["Enter"]),
         wait_for("result", "You seem to be connected from iTerm2"),
     ];

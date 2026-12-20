@@ -48,8 +48,10 @@ pub struct Composer {
     draft: Draft,
     pub(super) shortcuts: bool,
     exit: Option<(ExitKey, Instant)>,
-    // The footer can expire while a second interrupt is queued on the reader.
+    // A wake can hide a hint while the second key is queued on the reader.
     last_ctrl_c: Option<Instant>,
+    last_exit: Option<(ExitKey, Instant)>,
+    last_esc: Option<Instant>,
     esc: Option<Instant>,
     empty_esc: Option<Instant>,
     editor_hint: Option<Instant>,
@@ -61,7 +63,7 @@ pub struct Composer {
     key_notice: Option<(Instant, String)>,
     /// When the stop chord last asked for its second press.
     kill_agents: Option<Instant>,
-    /// When the console read the key being handled, for the chord's window.
+    /// When the console read the key being handled.
     pub(super) key_read: Option<Instant>,
     /// The notice of the text `--prefill` put in the draft, shown until the draft is empty.
     prefilled: Option<String>,

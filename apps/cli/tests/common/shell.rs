@@ -984,17 +984,6 @@ impl Capture {
             .collect()
     }
 
-    /// The milliseconds from the last input write of step `label` to the first output after it.
-    pub fn first_output_delay(&self, label: &str) -> i64 {
-        let written = *self.input_times(label).last().expect("an input write");
-        let first = self
-            .output_times()
-            .into_iter()
-            .find(|at| *at >= written)
-            .unwrap_or_else(|| panic!("no output after step {label}"));
-        first - written
-    }
-
     /// The arrival time of the output chunk that completes the first occurrence of `text` in
     /// the output that arrives at or after `after` milliseconds.
     pub fn output_time_of(&self, text: &str, after: i64) -> Option<i64> {
@@ -1058,6 +1047,41 @@ impl Capture {
             .into_iter()
             .filter(|(_, detail)| matches!(&detail["number"], Json::String(n) if n == number))
             .map(|(at, detail)| (at, detail["payload"].str().to_owned()))
+            .collect()
+    }
+
+    /// The arrival times of the bells (BEL outside an OSC, DCS, APC or PM string), in order, in
+    /// milliseconds from start.
+    pub fn bells(&self) -> Vec<i64> {
+        let raw = &self.raw;
+        let mut offsets = Vec::new();
+        let mut index = 0;
+        while index < raw.len() {
+            if raw[index] == 0x1b && matches!(raw.get(index + 1), Some(b']' | b'P' | b'_' | b'^')) {
+                let mut end = index + 2;
+                while end < raw.len()
+                    && raw[end] != 0x07
+                    && !(raw[end] == 0x1b && raw.get(end + 1) == Some(&b'\\'))
+                {
+                    end += 1;
+                }
+                index = end + if raw.get(end) == Some(&0x07) { 1 } else { 2 };
+                continue;
+            }
+            if raw[index] == 0x07 {
+                offsets.push(index as i64);
+            }
+            index += 1;
+        }
+        offsets
+            .into_iter()
+            .map(|offset| {
+                self.chunks
+                    .iter()
+                    .take_while(|chunk| chunk["offset"].integer() <= offset)
+                    .last()
+                    .map_or(0, |chunk| chunk["atMs"].integer())
+            })
             .collect()
     }
 

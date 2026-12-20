@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/12
 type: story
 title: "Enter queues a draft while a Turn runs and Ctrl+X Enter sends it at once"
-status: ready-for-agent
+status: done
 blocked_by: [03]
 covers: [R55]
 areas: [composer/queued-messages]
