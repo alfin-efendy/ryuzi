@@ -6,12 +6,13 @@
 //! keep and the last find, as fixtures/terminal/vim-motions-120x40.json records them and
 //! chunk-d3cxpte3.js (`an`, `Qe`, `Ht`, `Jt`, `qt`, `wn`, `En`, `Rn` and `zt`) defines them.
 //! Operators act on these motions and selections (vim-operators-120x40.json), and operators and
-//! the visual modes on text objects (vim-text-objects-120x40.json). Register playback, repeat and
-//! NORMAL undo (47) are still pending.
+//! the visual modes on text objects (vim-text-objects-120x40.json); p and P put the register back,
+//! `.` repeats the last change and `u` undoes (vim-registers-and-repeat-120x40.json).
 
 mod motions;
 mod objects;
 mod operators;
+mod registers;
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -24,7 +25,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::{Composer, Draft, Effect, Key};
 use crate::domain::turn::is_whitespace;
 use motions::{Text, END};
-use operators::{Change, Register};
+use operators::{Action, Change, Register};
+use registers::enters_insert;
 
 /// How long after a remap's first key its second still completes it (chunk-d3cxpte3.js `Gt`):
 /// gaps of 316 and 901 ms remapped, 1108 and 1314 ms did not.
@@ -67,6 +69,19 @@ pub(super) struct Vim {
     last_find: Option<(char, Vec<char>)>,
     register: Option<Register>,
     change: Option<Change>,
+    /// The text typed since INSERT was entered (chunk-d3cxpte3.js `insertedText`).
+    inserted: String,
+    /// The draft's text when a command entered INSERT (`Ke`).
+    entered: Option<String>,
+    /// Whether the last change entered this INSERT and waits for its typed text (`le`).
+    insert_change: bool,
+    /// While `.` replays the last change, which records none.
+    repeating: bool,
+    /// Whether the last `.` changed the draft on its way, also when it ended on the same text.
+    repeat_edited: bool,
+    /// Whether a change was kept as an undo step since the mode last changed (chunk-7efwbsvy.js
+    /// `Oi`).
+    undo_stepped: bool,
 }
 
 /// The highest count (chunk-d3cxpte3.js `gt`).
@@ -111,6 +126,8 @@ enum Normal {
     /// `k` on the first line and `j` on the last recall the history (chunk-d3cxpte3.js `an`).
     HistoryUp,
     HistoryDown,
+    /// `u` undoes as `chat:undo` does (chunk-d3cxpte3.js `onUndo`).
+    Undo,
 }
 
 /// A typed grapheme that starts a remap: when it was typed and where the cursor was after it.
@@ -134,17 +151,57 @@ impl Vim {
             last_find: None,
             register: None,
             change: None,
+            inserted: String::new(),
+            entered: None,
+            insert_change: false,
+            repeating: false,
+            repeat_edited: false,
+            undo_stepped: false,
         }
     }
 
     /// INSERT to NORMAL, as Esc leaves it: the cursor one grapheme left unless a line starts
-    /// there. The draft is not changed.
+    /// there. The draft is not changed. The text typed joins the change that entered INSERT, or
+    /// is a change of its own (chunk-d3cxpte3.js `J`).
     fn leave_insert(&mut self, draft: &mut Draft) {
+        let inserted = std::mem::take(&mut self.inserted);
+        let entered = self.entered.take();
+        let waiting = std::mem::take(&mut self.insert_change);
+        match self.change.as_mut() {
+            Some(change) if waiting && matches!(change.action, Action::Visual { .. }) => {
+                change.inserted = Some(inserted);
+            }
+            Some(change)
+                if waiting
+                    && enters_insert(&change.action)
+                    && (!inserted.is_empty() || entered == Some(draft.text())) =>
+            {
+                change.inserted = Some(inserted);
+            }
+            _ if !inserted.is_empty() => {
+                self.change = Some(Change {
+                    action: Action::Insert(inserted),
+                    count: 1,
+                    inserted: None,
+                });
+            }
+            _ => {}
+        }
         let at = draft.cursor();
         if at > 0 && draft.chars()[at - 1] != '\n' {
             draft.left();
         }
         self.enter_normal();
+    }
+
+    /// INSERT entered by a command, with nothing typed yet (chunk-d3cxpte3.js `Ue`).
+    fn start_insert(&mut self, draft: &Draft) {
+        self.mode = Mode::Insert;
+        self.command = Command::Idle;
+        self.wanted = None;
+        self.inserted.clear();
+        self.insert_change = false;
+        self.entered = Some(draft.text());
     }
 
     /// NORMAL with no command waiting and no column kept.
@@ -177,6 +234,11 @@ impl Vim {
             Key::Left if idle && text.is_empty() => return Normal::Composer,
             Key::Char('k') if idle && first_line => return Normal::HistoryUp,
             Key::Char('j') if idle && last_line => return Normal::HistoryDown,
+            Key::Char('u') if matches!(self.command, Command::Idle | Command::Count(_)) => {
+                self.command = Command::Idle;
+                self.wanted = None;
+                return Normal::Undo;
+            }
             Key::Left => (!finding).then_some('h'),
             Key::Right => (!finding).then_some('l'),
             Key::Up => (!finding).then_some('k'),
@@ -455,9 +517,12 @@ impl Vim {
             }
             _ => return,
         }
-        self.mode = Mode::Insert;
-        self.command = Command::Idle;
-        self.wanted = None;
+        self.start_insert(draft);
+        let action = match key {
+            'o' | 'O' => Action::OpenLine(key == 'O'),
+            _ => Action::InsertCommand(key),
+        };
+        self.record(action, 1);
     }
 
     /// The characters before the cursor that `typed` removes when it completes the remap waiting
@@ -485,6 +550,7 @@ impl Vim {
     /// After `typed` was typed in INSERT: it waits for a second key when a remap starts with it.
     fn typed(&mut self, typed: char, now: Instant, draft: &Draft) {
         let grapheme: String = typed.to_string().nfc().collect();
+        self.inserted.push_str(&grapheme);
         if self.remaps.iter().any(|key| key.starts_with(&grapheme)) {
             self.pending = Some(Pending {
                 grapheme,
@@ -582,12 +648,20 @@ impl Composer {
                 let length = vim.completes(pending, c, now, draft)?;
                 let at = draft.cursor();
                 draft.replace(at - length, at, "");
+                // The remap's first key is no typed text (chunk-d3cxpte3.js `tn`).
+                let kept = vim.inserted.chars().count().saturating_sub(length);
+                vim.inserted = vim.inserted.chars().take(kept).collect();
                 vim.leave_insert(draft);
             }
             (Mode::Insert, _) => return None,
             (Mode::Normal, key) => match vim.normal_key(key, draft, width) {
                 Normal::Done => {}
                 Normal::Composer => return None,
+                Normal::Undo => {
+                    self.undo(now);
+                    // Undoing keeps no undo step of its own.
+                    self.undo_owed = None;
+                }
                 recall @ (Normal::HistoryUp | Normal::HistoryDown) => {
                     match recall {
                         Normal::HistoryUp => self.history_up(),
@@ -609,11 +683,50 @@ impl Composer {
     }
 
     /// After the composer handled `key` in INSERT: a typed character that starts a remap waits for
-    /// the next key.
+    /// the next key. A line break Enter or Ctrl+J inserted joins the typed text, in place of the
+    /// backslash Enter took (chunk-d3cxpte3.js `recordInsert`).
     pub(super) fn vim_typed(&mut self, key: Key, now: Instant) {
-        if let (Some(vim), Key::Char(c)) = (self.vim.as_mut(), key) {
-            if vim.mode == Mode::Insert {
-                vim.typed(c, now, &self.draft);
+        let Some(vim) = self.vim.as_mut().filter(|vim| vim.mode == Mode::Insert) else {
+            return;
+        };
+        match key {
+            Key::Char(c) => vim.typed(c, now, &self.draft),
+            Key::Enter | Key::Newline if self.draft.before_cursor() == Some('\n') => {
+                if key == Key::Enter && vim.inserted.ends_with('\\') {
+                    vim.inserted.pop();
+                }
+                vim.inserted.push('\n');
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether a change made by a key read in the mode `before` is an undo step of its own,
+    /// however soon after the last (chunk-7efwbsvy.js `immediate`): with Vim on, every change
+    /// outside INSERT and the first in each INSERT.
+    /// Whether the key just read was a `.` that changed the draft on its way to a text equal to
+    /// the one before it: the reference keeps the text before the key as an undo step then too.
+    pub(super) fn vim_repeat_edited(&mut self) -> bool {
+        self.vim
+            .as_mut()
+            .is_some_and(|vim| std::mem::take(&mut vim.repeat_edited))
+    }
+
+    pub(super) fn vim_undo_step(&mut self, before: Option<&str>) -> bool {
+        let Some(vim) = self.vim.as_mut() else {
+            return false;
+        };
+        let own = before != Some(Mode::Insert.name()) || !vim.undo_stepped;
+        vim.undo_stepped = true;
+        own
+    }
+
+    /// After a key read in the mode `before`: a mode change makes the next INSERT change an undo
+    /// step of its own (chunk-7efwbsvy.js, the vim input's `onModeChange`).
+    pub(super) fn vim_mode_after(&mut self, before: Option<&str>) {
+        if self.vim_mode() != before {
+            if let Some(vim) = self.vim.as_mut() {
+                vim.undo_stepped = false;
             }
         }
     }
@@ -1202,7 +1315,8 @@ mod tests {
             vim.change,
             Some(Change {
                 action: Action::Operator('d', Motion::Key('w')),
-                count: 4
+                count: 4,
+                inserted: None,
             })
         );
         assert_eq!(vim.register.as_ref().unwrap().text, "rest\n");
@@ -1639,8 +1753,189 @@ x
             composer.vim.unwrap().change,
             Some(Change {
                 action: Action::Operator('c', Motion::Object(true, 'w')),
-                count: 1
+                count: 1,
+                inserted: None,
             })
         );
+    }
+
+    // Each launch of vim-registers-and-repeat-120x40.json replays key by key.
+    fn replay_register(name: &str) {
+        let fixture = serde_json::from_str(include_str!(
+            "../../../../../../../tests/fixtures/terminal/vim-registers-and-repeat-120x40.json"
+        ))
+        .unwrap();
+        replay_case(&fixture, name);
+    }
+
+    #[test]
+    fn registers_empty_replay_the_recording() {
+        replay_register("empty");
+    }
+
+    #[test]
+    fn registers_chars_replay_the_recording() {
+        replay_register("chars");
+    }
+
+    #[test]
+    fn registers_lines_replay_the_recording() {
+        replay_register("lines");
+    }
+
+    #[test]
+    fn registers_multi_replay_the_recording() {
+        replay_register("multi");
+    }
+
+    #[test]
+    fn registers_visual_replay_the_recording() {
+        replay_register("visual");
+    }
+
+    #[test]
+    fn registers_insert_replay_the_recording() {
+        replay_register("insert");
+    }
+
+    #[test]
+    fn registers_delete_replay_the_recording() {
+        replay_register("delete");
+    }
+
+    #[test]
+    fn registers_objects_replay_the_recording() {
+        replay_register("objects");
+    }
+
+    #[test]
+    fn registers_replace_replay_the_recording() {
+        replay_register("replace");
+    }
+
+    #[test]
+    fn registers_indent_replay_the_recording() {
+        replay_register("indent");
+    }
+
+    #[test]
+    fn registers_join_replay_the_recording() {
+        replay_register("join");
+    }
+
+    #[test]
+    fn registers_vops_replay_the_recording() {
+        replay_register("vops");
+    }
+
+    #[test]
+    fn registers_misc_replay_the_recording() {
+        replay_register("misc");
+    }
+
+    #[test]
+    fn registers_cancel_replay_the_recording() {
+        replay_register("cancel");
+    }
+
+    #[test]
+    fn registers_delete2_replay_the_recording() {
+        replay_register("delete2");
+    }
+
+    #[test]
+    fn registers_join2_replay_the_recording() {
+        replay_register("join2");
+    }
+
+    #[test]
+    fn registers_indent2_replay_the_recording() {
+        replay_register("indent2");
+    }
+
+    #[test]
+    fn a_visual_paste_keeps_the_replaced_text_for_the_next_put() {
+        // chunk-d3cxpte3.js `Dt`: the selection's text becomes the register, linewise for VISUAL
+        // LINE, and P puts it back before the cursor.
+        let composer = operated("one two", "0yiwwviwp0P");
+        assert_eq!(composer.draft().text(), "twoone one");
+        assert_eq!(composer.draft().cursor(), 2);
+        let composer = operated("ab\ncd", "ggyyjVpggP");
+        assert_eq!(composer.draft().text(), "cd\nab\nab");
+        assert_eq!(composer.draft().cursor(), 0);
+    }
+
+    #[test]
+    fn a_count_before_dot_replaces_only_the_counts_fn_takes() {
+        // chunk-d3cxpte3.js `ft` and `Fn`: x, s, p, text objects and operators but h, l, Space,
+        // Backspace, gj, gk and % take the count typed before `.`; r and finds keep theirs.
+        for (before, keys, after) in [
+            ("abcdef", "0x3.", "ef"),
+            ("abcdef", "0rZl3.", "ZZcdef"),
+            ("a b c d e", "0dw2.", "d e"),
+            ("a b c d e", "0dl3.", "b c d e"),
+            ("abcabc", "0dfb2.", "c"),
+            ("ab", "0yl2p3.", "aaaaaab"),
+        ] {
+            let composer = operated(before, keys);
+            assert_eq!(composer.draft().text(), after, "{keys}");
+        }
+    }
+
+    #[test]
+    fn each_normal_change_is_an_undo_step_however_soon() {
+        // chunk-7efwbsvy.js `immediate`: with Vim on, a change outside INSERT is kept at once,
+        // also within a second of the last.
+        let composer = operated("abc", "0xxu");
+        assert_eq!(composer.draft().text(), "bc");
+        let composer = operated("abc", "0xxuu");
+        assert_eq!(composer.draft().text(), "abc");
+    }
+
+    #[test]
+    fn a_repeat_types_the_text_of_the_insert_it_entered() {
+        // chunk-d3cxpte3.js `J` and `ut`: the text typed after a change joins it; an INSERT left
+        // with nothing typed after i repeats nothing; o with nothing typed opens a line again.
+        // '!' is Esc.
+        for (before, keys, after, cursor) in [
+            ("ab cd", "0ciwXY!w.", "XY XY", 4),
+            ("ab", "0i!l.", "ab", 1),
+            ("ab", "0o!.", "ab\n\n", 4),
+            ("ab", "0iQ!l.", "QQab", 1),
+        ] {
+            let mut composer = composer_for(&serde_json::json!({"editorMode":"vim"}));
+            let now = Instant::now();
+            composer.prefill(before, now);
+            press(&mut composer, Key::Esc, now);
+            for key in keys.chars() {
+                let key = if key == '!' { Key::Esc } else { Key::Char(key) };
+                press(&mut composer, key, now);
+            }
+            assert_eq!(composer.draft().text(), after, "{keys}");
+            assert_eq!(composer.draft().cursor(), cursor, "{keys}");
+            assert_eq!(composer.vim_mode(), Some("NORMAL"), "{keys}");
+        }
+    }
+
+    #[test]
+    fn a_line_break_typed_with_enter_is_repeated() {
+        // chunk-d3cxpte3.js `recordInsert`: a backslash and Enter type a line break in place of
+        // the backslash. Esc leaves the cursor at the second line's start, where `.` types again.
+        let mut composer = composer_for(&serde_json::json!({"editorMode":"vim"}));
+        let now = Instant::now();
+        composer.prefill("ab", now);
+        press(&mut composer, Key::Esc, now);
+        for key in [
+            Key::Char('0'),
+            Key::Char('i'),
+            Key::Char('Q'),
+            Key::Char('\\'),
+            Key::Enter,
+            Key::Esc,
+            Key::Char('.'),
+        ] {
+            press(&mut composer, key, now);
+        }
+        assert_eq!(composer.draft().text(), "Q\nQ\nab");
     }
 }

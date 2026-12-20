@@ -40,6 +40,7 @@ impl Composer {
         }
         let lines = self.draft.lines();
         let before = self.draft.text();
+        let vim_before = self.vim_mode();
         let held = std::mem::take(&mut self.typing) && matches!(input, Input::Key(Key::Char(_)));
         let recall = matches!(
             input,
@@ -100,10 +101,14 @@ impl Composer {
         // keeps none. A submit forgets the steps and brings the stashed draft back.
         if !(refresh && held) {
             let owed = self.undo_owed.take();
-            if let Some(owed) = owed.filter(|owed| !recall && owed.text() != self.draft.text()) {
-                self.keep_undo(owed, now);
+            let edited = self.vim_repeat_edited();
+            let changed = |owed: &Draft| edited || owed.text() != self.draft.text();
+            if let Some(owed) = owed.filter(|owed| !recall && changed(owed)) {
+                let own = self.vim_undo_step(vim_before);
+                self.keep_undo(owed, now, own);
             }
         }
+        self.vim_mode_after(vim_before);
         if effects
             .iter()
             .any(|effect| matches!(effect, Effect::Submit(_)))

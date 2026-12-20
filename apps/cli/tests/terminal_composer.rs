@@ -2501,6 +2501,117 @@ fn vim_text_objects_vcancel_follow_the_recording() {
     replay_text_object("vcancel");
 }
 
+/// Replay each key of vim-registers-and-repeat-120x40.json: p and P, `.`, `u` and cancelled
+/// commands.
+fn replay_register(name: &str) {
+    replay_vim_keys(
+        &common::fixture("terminal/vim-registers-and-repeat-120x40.json"),
+        name,
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_empty_follow_the_recording() {
+    replay_register("empty");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_chars_follow_the_recording() {
+    replay_register("chars");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_lines_follow_the_recording() {
+    replay_register("lines");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_multi_follow_the_recording() {
+    replay_register("multi");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_visual_follow_the_recording() {
+    replay_register("visual");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_insert_follow_the_recording() {
+    replay_register("insert");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_delete_follow_the_recording() {
+    replay_register("delete");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_objects_follow_the_recording() {
+    replay_register("objects");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_replace_follow_the_recording() {
+    replay_register("replace");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_indent_follow_the_recording() {
+    replay_register("indent");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_join_follow_the_recording() {
+    replay_register("join");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_vops_follow_the_recording() {
+    replay_register("vops");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_misc_follow_the_recording() {
+    replay_register("misc");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_cancel_follow_the_recording() {
+    replay_register("cancel");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_delete2_follow_the_recording() {
+    replay_register("delete2");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_join2_follow_the_recording() {
+    replay_register("join2");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_indent2_follow_the_recording() {
+    replay_register("indent2");
+}
+
 /// fixtures/terminal/hidden-characters-120x40.json: a paste of a zero-width space, a no-break
 /// space and a tab between letters, sent, answered after a `cat` of the same text, with
 /// RYUZI_SHOW_HIDDEN_CHARACTERS unset, 1 and 0. The draft draws no marker in any case; the

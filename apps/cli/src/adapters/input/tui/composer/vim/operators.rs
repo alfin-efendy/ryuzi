@@ -8,23 +8,28 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::objects::{placeholder, scope, snap, OBJECTS};
+use super::registers::enters_insert;
 use super::{Command, Draft, Mode, Text, Vim, COUNT_CAP};
 
 /// The last text cut or yanked. A linewise register always ends in a newline.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Register {
     pub range: Range<usize>,
     pub text: String,
     pub linewise: bool,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+/// The last change, which `.` repeats (chunk-d3cxpte3.js `recordChange`).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Change {
     pub action: Action,
     pub count: usize,
+    /// The text typed in the INSERT the change entered, typed again by its repeat; none when the
+    /// change did not enter INSERT or INSERT has not ended (`insertedText`).
+    pub inserted: Option<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Action {
     Operator(char, Motion),
     Replace(char),
@@ -39,9 +44,26 @@ pub(super) enum Action {
         linewise: bool,
         replacement: Option<char>,
     },
+    /// Text typed in an INSERT that no change entered (`insert`).
+    Insert(String),
+    /// i, I, a or A (`insertCommand`).
+    InsertCommand(char),
+    /// o, or O for `true` (`openLine`).
+    OpenLine(bool),
+    /// p, or P for `false` (`paste`).
+    Paste(bool),
+    /// p or P over a selection (`visualPaste`): the register it put, the selection's span and
+    /// kind, and whether the selection ended a line and stayed on one line.
+    VisualPaste {
+        content: Register,
+        ends_line: bool,
+        one_line: bool,
+        span: usize,
+        linewise: bool,
+    },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Motion {
     Key(char),
     Find(char, char),
@@ -52,8 +74,17 @@ pub(super) enum Motion {
 }
 
 impl Vim {
-    fn record(&mut self, action: Action, count: usize) {
-        self.change = Some(Change { action, count });
+    /// A repeat records nothing. A change that entered INSERT waits there for its typed text.
+    pub(super) fn record(&mut self, action: Action, count: usize) {
+        if self.repeating {
+            return;
+        }
+        self.insert_change = self.mode == Mode::Insert && enters_insert(&action);
+        self.change = Some(Change {
+            action,
+            count,
+            inserted: None,
+        });
     }
 
     /// Qe, Cn, xn and Sn. A count on either side of an operator is capped
@@ -135,6 +166,10 @@ impl Vim {
                         self.command = Command::Object(inner);
                         return true;
                     }
+                    if matches!(key, 'p' | 'P') {
+                        self.visual_paste(draft);
+                        return true;
+                    }
                     if !"dcyxsXDCSRY~uU><oJ".contains(key) {
                         return false;
                     }
@@ -156,6 +191,8 @@ impl Vim {
                         ),
                         'S' => self.operate(draft, 'c', Motion::Key('c'), count, width),
                         'Y' => self.operate(draft, 'y', Motion::Key('y'), count, width),
+                        'p' | 'P' => self.paste(draft, key == 'p', count),
+                        '.' => self.repeat(prefix, draft, width),
                         _ => return false,
                     }
                 }
@@ -167,7 +204,14 @@ impl Vim {
 
     /// oe, ie, ve, Be and We. Logical vertical motions take whole lines.
     /// A screen motion takes the characters between the two offsets.
-    fn operate(&mut self, draft: &mut Draft, op: char, motion: Motion, count: usize, width: usize) {
+    pub(super) fn operate(
+        &mut self,
+        draft: &mut Draft,
+        op: char,
+        motion: Motion,
+        count: usize,
+        width: usize,
+    ) {
         if let Motion::Object(inner, key) = motion {
             return self.object_edit(draft, op, inner, key, count);
         }
@@ -271,8 +315,8 @@ impl Vim {
         let Some(range) = text.object(key, inner, draft.cursor()) else {
             if op == 'c' && count == 1 && inner && text.chars.is_empty() && "wW".contains(key) {
                 self.enter_normal();
-                self.mode = Mode::Insert;
                 draft.set_cursor(0);
+                self.start_insert(draft);
                 self.record(Action::Operator(op, motion), count);
             }
             return;
@@ -322,7 +366,7 @@ impl Vim {
     /// Pe, Oe and St. Save the original range before splicing. Removing
     /// the last line consumes its preceding separator, but the separator
     /// does not belong to the register.
-    fn edit(&mut self, draft: &mut Draft, op: char, target: Target) {
+    pub(super) fn edit(&mut self, draft: &mut Draft, op: char, target: Target) {
         let Target {
             range,
             linewise,
@@ -351,7 +395,7 @@ impl Vim {
                     linewise && end > start && chars[end - 1] == '\n' && !target.trailing_empty;
                 draft.replace(start, end, if keep_break { "\n" } else { "" });
                 draft.set_cursor(start);
-                self.mode = Mode::Insert;
+                self.start_insert(draft);
             }
             'd' => {
                 // St takes the line break before selected lines that end the draft.
@@ -378,7 +422,7 @@ impl Vim {
 
     /// Se, ke, Ve and Me stop at a line break. Only r requires the
     /// entire count to fit.
-    fn characters(&mut self, draft: &mut Draft, action: Action, count: usize) {
+    pub(super) fn characters(&mut self, draft: &mut Draft, action: Action, count: usize) {
         let text = Text::new(draft.chars());
         let start = draft.cursor();
         let end = text.line_end(start);
@@ -486,7 +530,7 @@ impl Vim {
     }
 
     /// Ae, Ye and vt. NORMAL counts lines, VISUAL counts shifts.
-    fn indent(&mut self, draft: &mut Draft, dir: char, count: usize) {
+    pub(super) fn indent(&mut self, draft: &mut Draft, dir: char, count: usize) {
         let text = Text::new(draft.chars());
         let at = draft.cursor();
         let visual = self.mode != Mode::Normal;
@@ -500,43 +544,12 @@ impl Vim {
         };
         let start = text.line_start(at.min(other));
         let end = text.line_end(at.max(other));
-        let old: String = text.chars[start..end].iter().collect();
-        let spaces = "  ".repeat(shifts);
-        let lines: Vec<_> = old
-            .split('\n')
-            .map(|mut line| {
-                if line.is_empty() {
-                    return String::new();
-                }
-                if dir == '>' {
-                    return format!("{spaces}{line}");
-                }
-                for _ in 0..shifts {
-                    if let Some(rest) = line.strip_prefix('\t') {
-                        line = rest;
-                    } else {
-                        let len = line
-                            .chars()
-                            .take(2)
-                            .take_while(|c| c.is_whitespace())
-                            .map(char::len_utf8)
-                            .sum::<usize>();
-                        if len == 0 {
-                            break;
-                        }
-                        line = &line[len..];
-                    }
-                }
-                line.to_owned()
-            })
-            .collect();
-        draft.replace(start, end, &lines.join("\n"));
-        draft.set_cursor(first_nonblank(&Text::new(draft.chars()), start));
+        let lines = shift_lines(draft, dir, start..end, shifts);
         self.enter_normal();
         let action = if visual {
             Action::Visual {
                 key: dir,
-                span: lines.len(),
+                span: lines,
                 linewise: true,
                 replacement: None,
             }
@@ -545,9 +558,56 @@ impl Vim {
         };
         self.record(action, count);
     }
+}
 
+/// Shifts the lines of `range` `shifts` times by two spaces, right for `>` and left for `<`
+/// (chunk-d3cxpte3.js `Ye`), and puts the cursor on the first one's first nonblank. The number of
+/// lines shifted.
+pub(super) fn shift_lines(
+    draft: &mut Draft,
+    dir: char,
+    range: Range<usize>,
+    shifts: usize,
+) -> usize {
+    let (start, end) = (range.start, range.end);
+    let old: String = draft.chars()[start..end].iter().collect();
+    let spaces = "  ".repeat(shifts);
+    let lines: Vec<_> = old
+        .split('\n')
+        .map(|mut line| {
+            if line.is_empty() {
+                return String::new();
+            }
+            if dir == '>' {
+                return format!("{spaces}{line}");
+            }
+            for _ in 0..shifts {
+                if let Some(rest) = line.strip_prefix('\t') {
+                    line = rest;
+                } else {
+                    let len = line
+                        .chars()
+                        .take(2)
+                        .take_while(|c| c.is_whitespace())
+                        .map(char::len_utf8)
+                        .sum::<usize>();
+                    if len == 0 {
+                        break;
+                    }
+                    line = &line[len..];
+                }
+            }
+            line.to_owned()
+        })
+        .collect();
+    draft.replace(start, end, &lines.join("\n"));
+    draft.set_cursor(first_nonblank(&Text::new(draft.chars()), start));
+    lines.len()
+}
+
+impl Vim {
     /// Xe, Rt and Tt. J leaves the cursor on the last join.
-    fn join(&mut self, draft: &mut Draft, count: usize) {
+    pub(super) fn join(&mut self, draft: &mut Draft, count: usize) {
         let text = Text::new(draft.chars());
         let at = draft.cursor();
         let visual = self.mode != Mode::Normal;
@@ -610,7 +670,7 @@ fn first_nonblank(text: &Text<'_>, start: usize) -> usize {
         .unwrap_or_else(|| text.last_char(start))
 }
 
-fn transform(chars: &[char], key: char, replacement: Option<char>) -> String {
+pub(super) fn transform(chars: &[char], key: char, replacement: Option<char>) -> String {
     let value: String = chars.iter().collect();
     value
         .graphemes(true)
@@ -625,13 +685,13 @@ fn transform(chars: &[char], key: char, replacement: Option<char>) -> String {
         .collect()
 }
 
-struct Target {
-    range: Range<usize>,
-    linewise: bool,
-    yank_at: usize,
-    trailing_empty: bool,
+pub(super) struct Target {
+    pub range: Range<usize>,
+    pub linewise: bool,
+    pub yank_at: usize,
+    pub trailing_empty: bool,
     /// Selected lines (St) rather than the lines a motion covers (Oe).
-    selection: bool,
+    pub selection: bool,
 }
 
 impl Target {

@@ -313,11 +313,13 @@ impl Composer {
     }
 
     /// Keeps `before`, the draft before an edit at `now`, as an undo step, unless the last step
-    /// was kept less than [`UNDO_STEP`] ago or holds the same text.
-    pub(super) fn keep_undo(&mut self, before: Draft, now: Instant) {
-        if self
-            .undo_kept
-            .is_some_and(|kept| now.saturating_duration_since(kept) < UNDO_STEP)
+    /// was kept less than [`UNDO_STEP`] ago and the edit is no step of its `own`, or the last step
+    /// holds the same text.
+    pub(super) fn keep_undo(&mut self, before: Draft, now: Instant, own: bool) {
+        if !own
+            && self
+                .undo_kept
+                .is_some_and(|kept| now.saturating_duration_since(kept) < UNDO_STEP)
         {
             return;
         }
