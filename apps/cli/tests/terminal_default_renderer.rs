@@ -27,7 +27,7 @@ use common::mock::{text_script, MockProvider};
 use common::shell::{
     assert_drawn_cursor, assert_restored, assert_rows, assert_screen, cell_width, ending_at,
     exit_by_ctrl_c_twice_apart, fixture_rows, forward, inverse_cells, keys, keys_apart, paste,
-    quick, raw, row, sleep, text, wait_exit, wait_for, wide_cells, Capture, Probe, Step, LOGO,
+    quick, raw, row, sleep, text, wait_exit, wait_for, wait_gone, wide_cells, Capture, Probe, Step, LOGO,
     PRODUCT, VERSION,
 };
 use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
@@ -55,6 +55,16 @@ fn composer() -> Step {
 
 fn rule(columns: usize) -> String {
     "─".repeat(columns)
+}
+
+/// Let the exit window close before the next trial. Observe the hint first so a slow
+/// redraw cannot satisfy the disappearance check before Ctrl+C has been handled.
+fn clear_draft(clear: &str, cleared: &str) -> [Step; 3] {
+    [
+        quick(keys(clear, &["Ctrl+C"])),
+        quick(wait_for(&format!("{clear}-hint"), CTRL_C_HINT)),
+        wait_gone(cleared, CTRL_C_HINT),
+    ]
 }
 
 fn exit_steps() -> Vec<Step> {
@@ -2415,18 +2425,19 @@ fn more_keys_after_esc() {
         for key in after_hold {
             trials.push((format!("{key}-100"), *key, 100));
         }
-        let mut steps = vec![composer(), sleep("idle", 2500)];
+        let mut steps = vec![composer()];
         for (name, key, gap) in &trials {
             steps.extend([
-                text(&format!("hello-{name}"), "hello world"),
-                sleep(&format!("pre-{name}"), 400),
+                quick(text(&format!("hello-{name}"), "hello world")),
+                wait_for(&format!("pre-{name}"), "hello world"),
                 keys_apart(&format!("pair-{name}"), &["Esc", key], *gap),
+                // withinHold: check the unchanged draft again at the recorded post gap.
                 sleep(&format!("post-{name}"), 400),
                 keys(&format!("esc-{name}"), &["Esc"]),
+                // Reset Esc can arm or clear depending on the measured pair gap.
                 sleep(&format!("esc-w-{name}"), 300),
-                keys(&format!("clear-{name}"), &["Ctrl+C"]),
-                sleep(&format!("window-{name}"), 1200),
             ]);
+            steps.extend(clear_draft(&format!("clear-{name}"), &format!("window-{name}")));
         }
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, SIZE, &steps);
@@ -2486,20 +2497,21 @@ fn more_keys_after_esc() {
             ));
         }
     }
-    let mut steps = vec![composer(), sleep("idle", 2500)];
+    let mut steps = vec![composer()];
     for (name, rights, _, pair) in &trials {
         steps.extend([
             text(&format!("draft-{name}"), "hello brave new world"),
             keys(&format!("home-{name}"), &["Home"]),
             keys_apart(&format!("rights-{name}"), &vec!["Right"; *rights], 30),
+            // kp-mid pre: Right moves only the drawn cursor.
             sleep(&format!("pre-{name}"), 300),
-            keys_apart(&format!("pair-{name}"), pair, 0),
-            sleep(&format!("post-{name}"), 400),
+            quick(keys_apart(&format!("pair-{name}"), pair, 0)),
+            wait_gone(&format!("post-{name}"), "hello brave new world"),
             keys(&format!("esc-{name}"), &["Esc"]),
+            // As above, a delayed pair can have armed Esc already.
             sleep(&format!("esc-w-{name}"), 300),
-            keys(&format!("clear-{name}"), &["Ctrl+C"]),
-            sleep(&format!("window-{name}"), 1200),
         ]);
+        steps.extend(clear_draft(&format!("clear-{name}"), &format!("window-{name}")));
     }
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
