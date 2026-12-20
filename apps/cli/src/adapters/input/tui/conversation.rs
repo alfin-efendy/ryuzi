@@ -1880,6 +1880,7 @@ impl Conversation {
             }
             self.chat.restore_journal(reopened);
         }
+        self.footer.rehydrate(&reopened.history);
         let mut points = Vec::new();
         let rows = transcript(
             &reopened.records,
