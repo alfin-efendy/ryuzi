@@ -65,6 +65,7 @@ mod enter_plan;
 mod escape;
 mod help;
 mod help_recordings;
+mod highlighting;
 mod hooks;
 mod lifecycle_hooks;
 mod mcp_recordings;
@@ -3909,16 +3910,27 @@ fn escape_before_running_event(detailed: bool) {
         assert!(Instant::now() < until);
         thread::yield_now();
     }
-    shell.key(Key::Esc);
+    escape_from(&mut shell, detailed);
     release.store(true, std::sync::atomic::Ordering::SeqCst);
     assert!(shell.conversation.busy());
     shell.wait(|s| !s.conversation.busy());
     assert_eq!(record.provider.requests().len(), 1);
-    assert_eq!(shell.conversation.detailed(), detailed);
-    if detailed {
-        shell.key(Key::CtrlO);
-    }
+    assert!(!shell.conversation.detailed());
     assert_eq!(shell.screen()[8..=10], no_result_rows("echo held"));
+}
+
+/// Esc as the composer takes it. In the detailed transcript with no panel open the first Esc is
+/// the Transcript context's `transcript:exit`: it leaves the view and stops nothing; the next is
+/// the composer's.
+fn escape_from(shell: &mut Shell, detailed: bool) {
+    if detailed && !shell.conversation.panel_open() {
+        let (cancel, _) = shell.conversation.turn_control();
+        let stopped = cancel.stopped();
+        shell.key(Key::Esc);
+        assert!(!shell.conversation.detailed());
+        assert_eq!(cancel.stopped(), stopped);
+    }
+    shell.key(Key::Esc);
 }
 
 type Steps = std::sync::mpsc::Receiver<(ToolStep, Sender<()>)>;
@@ -4009,7 +4021,7 @@ fn worker_escape_batch() {
             let second = at_step(&steps, ToolStep::Running);
             drop(steps);
             let (_, interrupt) = shell.conversation.turn_control();
-            shell.key(Key::Esc);
+            escape_from(&mut shell, detailed);
             second.send(()).unwrap();
             finish_turn(&mut shell);
             assert_eq!(interrupt.is_set(), web_second);
@@ -4067,7 +4079,7 @@ fn worker_escape_other_tools() {
             let resume = at_step(&steps, ToolStep::Running);
             drop(steps);
             let (_, interrupt) = shell.conversation.turn_control();
-            shell.key(Key::Esc);
+            escape_from(&mut shell, detailed);
             let busy = shell.conversation.busy();
             resume.send(()).unwrap();
             assert!(busy, "{name}");
@@ -4133,12 +4145,11 @@ fn plain_escape_detailed_tool_cancels() {
     assert_eq!(record.ran(), ["echo held"]);
     assert!(shell.screen().iter().any(|r| r.ends_with("Printing held")));
     shell.key(Key::CtrlO);
-    shell.key(Key::Esc);
+    escape_from(&mut shell, true);
     release.send(()).unwrap();
     finish_turn(&mut shell);
-    assert!(shell.conversation.detailed());
+    assert!(!shell.conversation.detailed());
     assert_eq!(record.provider.requests().len(), 1);
-    shell.key(Key::CtrlO);
     assert_eq!(shell.screen()[8..=10], no_result_rows("echo held"));
 }
 

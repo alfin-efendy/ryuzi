@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/11
 type: story
 title: "The draft enters Vim modes and shows the current mode"
-status: ready-for-agent
+status: done
 blocked_by: [03]
 covers: [R50]
 areas: [composer/vim-mode]

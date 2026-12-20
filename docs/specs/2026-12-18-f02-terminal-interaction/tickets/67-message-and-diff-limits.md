@@ -57,7 +57,7 @@ Out of scope: Changing runtime bounds, theme settings and the permission prompt.
 
 ## Hints (may be stale)
 
-Read [highlighting-engine.md](../research/highlighting-engine.md) and [highlighting-measurements.md](../research/highlighting-measurements.md) with [ADR 0084](../../../adr/0084-run-highlight-js-in-quickjs.md). See “Limits” and `chunk-jqy333nh.js` (`mr`), `chunk-tayyysaj.js` (`fTn`), `chunk-8330a729.js` (`dEt`, `G$t`) and `chunk-h3v5g6aa.js` (`ge`). Section 8 of the measurements lists the ordinary case differences.
+Read [highlighting-engine.md](../research/highlighting-engine.md) and [highlighting-measurements.md](../research/highlighting-measurements.md) with [ADR 0085](../../../adr/0085-run-highlight-js-in-quickjs.md). See “Limits” and `chunk-jqy333nh.js` (`mr`), `chunk-tayyysaj.js` (`fTn`), `chunk-8330a729.js` (`dEt`, `G$t`) and `chunk-h3v5g6aa.js` (`ge`). Section 8 of the measurements lists the ordinary case differences.
 
 ## Open questions
 

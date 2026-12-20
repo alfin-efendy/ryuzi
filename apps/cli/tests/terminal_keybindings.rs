@@ -615,3 +615,84 @@ fn ctrl_c_stops_a_running_turn_without_arming_the_exit() {
         mock.finish();
     }
 }
+
+/// fixtures/settings/settings-key-order-and-detailed-view-120x40.json, detailed-ctrlc-draft.
+/// With only a draft there is nothing to collapse. Both Ctrl+E presses leave the detailed
+/// transcript unchanged. Esc, q and Ctrl+C each return to the composer with the draft kept.
+/// Ryuzi's detailed footer is a prefix of the recorded one. The composer footer varies by mode.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_e_keeps_the_draft_only_view_and_esc_q_or_ctrl_c_restores_the_composer() {
+    const FOOTER: &str = "  Showing detailed transcript · ctrl+o to toggle";
+    let fixture = common::fixture("settings/settings-key-order-and-detailed-view-120x40.json");
+    let screens = &fixture["screens"];
+    let rows = |name: &str| -> Vec<(usize, String)> {
+        expected(&screens[name]["rows"])
+            .into_iter()
+            .map(|(at, text)| (at, text.replace("{boxRule}", &"─".repeat(120))))
+            .collect()
+    };
+    let (probe, ws, mock) = probe();
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("type", "c09 draft"),
+        wait_for("typed", "c09 draft"),
+    ];
+    for (key, leave) in [("esc", keys("esc", &["Esc"])), ("q", text("q", "q"))] {
+        steps.extend([
+            keys(&format!("{key}-ctrl-o"), &["Ctrl+O"]),
+            wait_for(&format!("{key}-detailed"), "Showing detailed transcript"),
+        ]);
+        if key == "esc" {
+            steps.extend([keys("ctrl-e-1", &["Ctrl+E"]), keys("ctrl-e-2", &["Ctrl+E"])]);
+        }
+        steps.extend([leave, wait_for(&format!("{key}-after"), "c09 draft")]);
+    }
+    steps.extend([
+        keys("ctrl-c-ctrl-o", &["Ctrl+O"]),
+        wait_for("ctrl-c-detailed", "Showing detailed transcript"),
+        keys("ctrl-c", &["Ctrl+C"]),
+        wait_for("ctrl-c-after", "c09 draft"),
+        // The first Ctrl+C's exit window (800 ms) passes before the session ends.
+        sleep("window", 1000),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = launch(&probe, &ws, &mock, &steps);
+    assert_eq!(capture.exit_code(), 0);
+    let composer: Vec<_> = rows("draftTyped")
+        .into_iter()
+        .filter(|(at, _)| *at < 39)
+        .collect();
+    let detailed = rows("draftDetailed");
+    assert!(detailed[1].1.starts_with(FOOTER), "{detailed:?}");
+    for (at, want) in &composer {
+        assert_eq!(&shown(capture.screen("typed"), *at), want, "typed row {at}");
+    }
+    let typed_footer = shown(capture.screen("typed"), 39);
+    for key in ["esc", "q", "ctrl-c"] {
+        let open = capture.screen(&format!("{key}-detailed"));
+        assert_eq!(shown(open, 38), detailed[0].1, "{key}: detailed row 38");
+        assert_eq!(shown(open, 39), FOOTER, "{key}: detailed row 39");
+        assert!(!open["rows"]
+            .strings()
+            .iter()
+            .any(|row| row.contains("c09 draft")));
+        let after = capture.screen(&format!("{key}-after"));
+        for (at, want) in rows("draftAfterCtrlC") {
+            if at < 39 {
+                assert_eq!(&shown(after, at), &want, "{key}: after row {at}");
+            }
+        }
+        if key != "ctrl-c" {
+            assert_eq!(shown(after, 39), typed_footer, "{key}: no exit hint");
+        }
+    }
+    for label in ["ctrl-e-1", "ctrl-e-2"] {
+        assert_eq!(
+            capture.screen(label)["rows"],
+            capture.screen("esc-detailed")["rows"],
+            "{label}"
+        );
+    }
+    assert!(mock.finish().is_empty(), "no request");
+}
