@@ -3,8 +3,8 @@ id: f02-terminal-interaction/00
 type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: record renumbered from 0084 to 0085 after main took 0084, 2026-12-20)"
-approved_digest: "sha256:2c315b721968b89151e944a191f2266e372c99431977a447f6cd9ee9df5433b6"
+approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: ticket 68, Ctrl+C in a cancellable dialog, 2026-12-20)"
+approved_digest: "sha256:0bb1889a245015fa49db3ee68ec614942caba4d51f45f9694468695443716c03"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
 spec_digest: "sha256:6bc7b247fc46101b4240d43ff64cd4aef20eb4fa1aa21a60cccf7eda66d0ca09"
 method: flow
@@ -91,6 +91,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 4 | 32 The footer shows the mode row, the badges and its items | story | 04 | M | low | review |
 | 4 | 44 Vim motions and finds move through the draft | story | 11 | M | medium | review |
 | 4 | 61 Run the published highlighter on demand within time and memory bounds | task | 55 | M | high | review |
+| 4 | 68 Ctrl+C asks before cancelling a dialog and Esc cancels at once | story | 04 | M | medium | review |
 | 5 | 25 The /focus command toggles focus view | story | 03, 24 | S | low | review |
 | 5 | 27 The mouse selects and copies text in the fullscreen renderer | story | 03, 26 | M | medium | review |
 | 5 | 31 subagentStatusLine draws a line for each background agent | story | 30 | M | medium | review |
@@ -170,7 +171,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R54 | 43 |
 | R55 | 12 |
 | R56 | 02 |
-| R57 | 03, 04, 60 |
+| R57 | 03, 04, 60, 68 |
 | R58 | 05 |
 | R59 | 14 |
 | R60 | 01 |

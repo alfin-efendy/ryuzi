@@ -593,7 +593,7 @@ pub(super) fn shortcut_rows(width: usize, columns: [&[&str]; 3]) -> Vec<String> 
     rows
 }
 
-/// The draft as drawn: its rows, the first after '❯' and a no-break space and the others
+/// The draft as drawn: its rows, the first after the pointer ('❯', or '>' without Unicode) and a no-break space and the others
 /// indented by two spaces, and the drawn cursor's row and cell column.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DraftView {
@@ -603,6 +603,9 @@ pub struct DraftView {
     pub history: Option<String>,
     pub name: Option<String>,
     pub agent: Option<String>,
+    /// The cells a Vim visual mode selects, drawn in inverse video in place of the cursor's, as
+    /// their row, first column and cells.
+    pub selection: Option<Vec<(usize, usize, usize)>>,
 }
 
 impl DraftView {
@@ -612,9 +615,13 @@ impl DraftView {
         let rows = rows
             .iter()
             .enumerate()
-            .map(|(index, row)| {
-                let prompt = if index == 0 { "❯\u{a0}" } else { "  " };
-                format!("{prompt}{}", draft.row_text(*row))
+            .map(|(index, row)| match index {
+                0 => format!(
+                    "{}\u{a0}{}",
+                    super::glyphs::glyphs().pointer,
+                    draft.row_text(*row)
+                ),
+                _ => format!("  {}", draft.row_text(*row)),
             })
             .collect();
         DraftView {
@@ -623,7 +630,26 @@ impl DraftView {
             history: None,
             name: None,
             agent: None,
+            selection: None,
         }
+    }
+
+    /// The view with the characters `start..end` of `draft` selected: their cells drawn in inverse
+    /// video in place of the cursor's (fixtures/terminal/vim-modes-120x40.json, v and V).
+    pub fn with_selection(
+        mut self,
+        draft: &Draft,
+        width: usize,
+        selection: Option<(usize, usize)>,
+    ) -> DraftView {
+        self.selection = selection.map(|(start, end)| {
+            draft
+                .cells_of(start, end, text_width(width))
+                .into_iter()
+                .map(|(row, column, cells)| (row, column + 2, cells))
+                .collect()
+        });
+        self
     }
 
     pub fn with_name(mut self, name: Option<String>) -> Self {
@@ -661,7 +687,7 @@ impl DraftView {
     /// (fixtures/terminal/error-401-120x40.json, connection-error-120x40.json).
     pub fn with_placeholder(mut self, placeholder: Option<&str>) -> DraftView {
         if let (Some(placeholder), [row]) = (placeholder, self.rows.as_mut_slice()) {
-            if row == "❯\u{a0}" {
+            if *row == format!("{}\u{a0}", super::glyphs::glyphs().pointer) {
                 row.push_str(placeholder);
             }
         }
@@ -803,7 +829,7 @@ impl Entry {
                     .flat_map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)))
                     .enumerate()
                     .map(|(index, row)| match index {
-                        0 => format!("❯ {row}"),
+                        0 => format!("{} {row}", super::glyphs::glyphs().pointer),
                         _ => format!("  {row}"),
                     });
                 if line.split_whitespace().next() == Some("/compact") {
@@ -968,7 +994,7 @@ pub fn export_text(text: &str, mask: &CredentialMask) -> String {
 /// (fixtures/terminal/tui-noops-120x40.json).
 pub fn already_using(command: &str, renderer: &str) -> Entry {
     Entry::Rows(vec![
-        format!("❯ {command}"),
+        format!("{} {command}", super::glyphs::glyphs().pointer),
         format!("  ⎿ \u{a0}Already using the {renderer} renderer."),
     ])
 }
@@ -994,6 +1020,38 @@ const RESULT_INDENT: usize = 5;
 
 /// How much narrower than the screen a submitted line's text column is.
 const ECHO_MARGIN: usize = 3;
+
+/// The commands whose submitted line ends its background one cell after its text in the
+/// fullscreen renderer (fixtures/terminal/command-echo-120x40.json). Every other line, /effort's
+/// and a prompt's among them, fills the row.
+const ENDED_ECHOES: [&str; 3] = ["/rename", "/tui", "/color"];
+
+/// The fullscreen rows and roles of a submitted command of [`ENDED_ECHOES`]: '❯ ' and the line
+/// wrapped one cell short of the right edge, its later rows at the left edge, each ending its
+/// background one cell after the widest, at the right edge at most, then the result's rows
+/// (fixtures/terminal/command-echo-120x40.json, wrap). None for any other entry.
+fn ended_echo(entry: &Entry, width: usize) -> Option<(Vec<String>, Vec<Role>)> {
+    let Entry::Submitted { line, result } = entry else {
+        return None;
+    };
+    let command = line.split_whitespace().next()?;
+    if !ENDED_ECHOES.contains(&command) || line.contains('\n') {
+        return None;
+    }
+    let mut rows = wrap::hard(
+        &format!("{} {line}", super::glyphs::glyphs().pointer),
+        width.saturating_sub(1),
+    );
+    let widest = rows
+        .iter()
+        .map(|row| wrap::cells(row.trim_end()))
+        .max()
+        .unwrap_or(0);
+    let mut roles = vec![Role::Command((widest + 1).min(width)); rows.len()];
+    rows.extend(result_rows(result, width));
+    roles.resize(rows.len(), Role::Result);
+    Some((rows, roles))
+}
 
 thread_local! {
     // Each shell renders on its own thread and refreshes this when it opens a Session.
@@ -1033,6 +1091,8 @@ pub struct Frame<'a> {
     pub info: Option<String>,
     pub startup: Option<String>,
     pub spinner: Option<String>,
+    /// The tip row under the spinner row.
+    pub tip: Option<String>,
     pub panel: Option<Vec<String>>,
     pub(super) plan: Option<super::plan::Layout<'a>>,
     /// The cursor cell the panel draws, as its row from the panel's first and its column.
@@ -1219,14 +1279,19 @@ impl Frame<'_> {
             }
             _ => None,
         };
-        // A running Turn's spinner takes the row above the notice row. Scrolled up, the view
-        // keeps the last prompt above it on its first row and says how to go back down on its
-        // last.
+        // A running Turn's spinner takes the row above the notice row, or the row above its tip
+        // row there. Scrolled up, the view keeps the last prompt above it on its first row and
+        // says how to go back down on its last.
         let bottom = above.len().saturating_sub(room);
         let scroll = self.scroll.min(bottom);
         let skipped = bottom - scroll;
-        if let (Some(spinner), Some(row)) = (&self.spinner, top.checked_sub(3)) {
+        let tip = self.tip.as_deref().filter(|_| self.spinner.is_some());
+        let above_tip = top.checked_sub(3 + usize::from(tip.is_some()));
+        if let (Some(spinner), Some(row)) = (&self.spinner, above_tip) {
             put(row, spinner, Role::Plain);
+        }
+        if let (Some(tip), Some(row)) = (tip, top.checked_sub(3)) {
+            put(row, tip, Role::Plain);
         }
         let end = list
             .as_ref()
@@ -1289,6 +1354,21 @@ impl Frame<'_> {
             for x in start..start + wrap::cells(count) {
                 if let Some(cell) = buf.cell_mut((area.x + x as u16, area.y + lower as u16 + 1)) {
                     cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
+                }
+            }
+            return (roles, marks);
+        }
+        if let Some(cells) = &self.draft.selection {
+            let shown_rows = skipped_rows..skipped_rows + shown;
+            for &(row, column, count) in cells.iter().filter(|cell| shown_rows.contains(&cell.0)) {
+                let row = top + row - skipped_rows;
+                for x in column..column + count {
+                    let at = (u16::try_from(x), u16::try_from(row));
+                    if let (Ok(x), Ok(y)) = at {
+                        if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
+                            cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
+                        }
+                    }
                 }
             }
             return (roles, marks);
@@ -1420,9 +1500,13 @@ impl Frame<'_> {
                     }
                 }
                 _ => {
-                    let rows = entry.rows(width);
+                    let (rows, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
+                        let rows = entry.rows(width);
+                        let entry_roles = entry_roles(entry, rows.len(), width);
+                        (rows, entry_roles)
+                    });
                     roles.resize(above.len(), Role::Plain);
-                    roles.extend(entry_roles(entry, rows.len(), width));
+                    roles.extend(entry_roles);
                     above.extend(rows);
                 }
             }
@@ -1481,7 +1565,10 @@ impl Frame<'_> {
         let top = lower.checked_sub(shown)?;
         Some((
             top,
-            top.saturating_sub(2 + usize::from(self.spinner.is_some())),
+            top.saturating_sub(
+                2 + usize::from(self.spinner.is_some())
+                    + usize::from(self.spinner.is_some() && self.tip.is_some()),
+            ),
         ))
     }
 
@@ -1562,7 +1649,10 @@ pub fn classic_header(
 
 /// The command and blank row above the busy classic frame at the switch.
 pub fn echo(command: &str) -> [String; 2] {
-    [format!("❯ {command}"), String::new()]
+    [
+        format!("{} {command}", super::glyphs::glyphs().pointer),
+        String::new(),
+    ]
 }
 
 /// The classic renderer's frame on a screen `width` columns wide and `height` rows high, drawn
@@ -1617,14 +1707,16 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     }
     if let Some(spinner) = &frame.spinner {
         rows.push(spinner.clone());
+        rows.extend(frame.tip.clone());
         rows.push(String::new());
     }
     rows.push(frame.draft.upper_rule(width, None));
     let (cursor_row, cursor_column) = frame.draft.cursor;
     for (index, text) in frame.draft.rows.iter().enumerate() {
-        rows.push(match index == cursor_row {
-            true => inverse_at(text, cursor_column),
-            false => text.clone(),
+        rows.push(match &frame.draft.selection {
+            Some(cells) => inverse_runs(text, cells, index),
+            None if index == cursor_row => inverse_at(text, cursor_column),
+            None => text.clone(),
         });
     }
     rows.push(rule(width));
@@ -1655,6 +1747,42 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     };
     rows.push(footer);
     rows
+}
+
+/// `text`, the draft's row `row`, with the selected `cells` on it in inverse video, a cell past
+/// its end as an inverse space.
+fn inverse_runs(text: &str, cells: &[(usize, usize, usize)], row: usize) -> String {
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for &(_, column, count) in cells.iter().filter(|cell| cell.0 == row) {
+        match runs.last_mut() {
+            Some(run) if run.1 == column => run.1 += count,
+            _ => runs.push((column, column + count)),
+        }
+    }
+    let mut text = text.to_owned();
+    for &(start, end) in runs.iter().rev() {
+        let (mut from, mut to, mut used) = (None, None, 0);
+        for (at, c) in text.char_indices() {
+            if used == start && from.is_none() {
+                from = Some(at);
+            }
+            if used == end {
+                to = Some(at);
+                break;
+            }
+            used += draft::cells(c);
+        }
+        let from = from.unwrap_or(text.len());
+        let to = to.unwrap_or(text.len());
+        let pad = " ".repeat(end.saturating_sub(start.max(used)));
+        text = format!(
+            "{}[7m{}{pad}[27m{}",
+            &text[..from],
+            &text[from..to],
+            &text[to..]
+        );
+    }
+    text
 }
 
 /// `text` with the character at cell `column` in inverse video, or an inverse space after it.
@@ -2824,6 +2952,31 @@ pub(super) mod tests {
         );
     }
 
+    /// fixtures/terminal/terminal-setup-120x40.json case none and key-decoding-120x40.json
+    /// launch altgr-no-wt: without a Unicode marker the draft's prompt and a submitted line's
+    /// echo take '>' where '❯' stands, in the same cell.
+    #[test]
+    fn the_prompt_and_echo_rows_take_the_fallback_pointer() {
+        let echo = Entry::Submitted {
+            line: "/terminal-setup".into(),
+            result: vec!["Terminal setup can't run from your current terminal.".into()],
+        };
+        super::super::glyphs::with_fallback(|| {
+            let view = DraftView::new(&draft("hello world"), 120);
+            assert_eq!(view.rows, [">\u{a0}hello world"]);
+            assert_eq!(view.cursor, (0, 13));
+            let empty = DraftView::new(&draft(""), 120).with_placeholder(Some("Try"));
+            assert_eq!(empty.rows, [">\u{a0}Try"]);
+            assert_eq!(trimmed(&echo, 120)[0], "> /terminal-setup");
+            assert_eq!(
+                already_using("/tui fullscreen", "fullscreen").rows(120)[0],
+                "> /tui fullscreen"
+            );
+            assert_eq!(super::echo("/tui classic")[0], "> /tui classic");
+        });
+        assert_eq!(trimmed(&echo, 120)[0], "❯ /terminal-setup");
+    }
+
     #[test]
     fn wrapped_notices_take_their_rows_in_the_transcript() {
         // long80 after its last notice: rows 6, 8-9, 11-12, 14 and 16-17.
@@ -2911,6 +3064,123 @@ pub(super) mod tests {
         let rows = classic_frame(40, 24, &frame);
         assert_eq!(rows[1], "❯\u{a0}\x1b[7m漢\x1b[27m字 one");
         assert_eq!(rows[3], "  Press Ctrl-C again to exit");
+    }
+
+    /// The fullscreen echo rows of a submitted `line` at `width` and their roles, as the frame
+    /// draws them.
+    fn echo_roles(line: &str, width: usize) -> Vec<(String, Role)> {
+        let entry = Entry::Submitted {
+            line: line.into(),
+            result: vec!["done".into()],
+        };
+        let (rows, roles) = ended_echo(&entry, width).unwrap_or_else(|| {
+            let rows = entry.rows(width);
+            let roles = entry_roles(&entry, rows.len(), width);
+            (rows, roles)
+        });
+        rows.into_iter()
+            .map(|row| row.trim_end().to_owned())
+            .zip(roles)
+            .filter(|(_, role)| *role != Role::Result)
+            .collect()
+    }
+
+    /// The '/rename' line whose echo, '❯ /rename ' and a name of 'N's, is `cells` wide.
+    fn rename_of(cells: usize) -> String {
+        format!(
+            "/rename {}",
+            "N".repeat(cells - "❯ /rename ".chars().count())
+        )
+    }
+
+    /// fixtures/terminal/command-echo-120x40.json, commands and prompts: /rename, /tui and /color
+    /// end their background one cell after the text, wide characters taking two cells.
+    #[test]
+    fn rename_tui_and_color_lines_end_one_cell_after_their_text() {
+        for (line, end) in [
+            ("/rename Alpha", 16),
+            ("/tui", 7),
+            ("/color red", 13),
+            ("/rename 日本語の名前", 23),
+        ] {
+            assert_eq!(
+                echo_roles(line, 120),
+                [(format!("❯ {line}"), Role::Command(end))],
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_typed_newline_keeps_full_width_submitted_rows() {
+        assert_eq!(
+            echo_roles("/rename Alpha\nBeta", 120),
+            [
+                ("❯ /rename Alpha".to_owned(), Role::Submitted),
+                ("  Beta".to_owned(), Role::Submitted),
+            ]
+        );
+    }
+
+    /// fixtures/terminal/command-echo-120x40.json, commands, prompts and wrap: /effort low and
+    /// prompts fill the row, wrapped rows two cells in.
+    #[test]
+    fn effort_and_prompt_lines_fill_the_row() {
+        for line in ["/effort low", "Say it.", "Say 日本語の名前 now."] {
+            assert_eq!(
+                echo_roles(line, 120),
+                [(format!("❯ {line}"), Role::Submitted)],
+                "{line}"
+            );
+        }
+        let words: Vec<String> = (1..=24).map(|n| format!("word{n:02}")).collect();
+        let roles = echo_roles(&format!("Say it. {}", words.join(" ")), 120);
+        assert_eq!(roles.len(), 2);
+        assert!(roles[1].0.starts_with("  word16"), "{:?}", roles[1].0);
+        assert!(roles.iter().all(|(_, role)| *role == Role::Submitted));
+    }
+
+    /// fixtures/terminal/command-echo-120x40.json, wrap: the end is the width at most; a line
+    /// wraps one cell short of the right edge, its later rows at the left edge, and every row
+    /// takes the end of the widest.
+    #[test]
+    fn command_lines_at_the_right_edge_and_wrapped() {
+        let n = |count: usize| "N".repeat(count);
+        assert_eq!(
+            echo_roles(&rename_of(118), 120),
+            [(format!("❯ {}", rename_of(118)), Role::Command(119))]
+        );
+        assert_eq!(
+            echo_roles(&rename_of(119), 120),
+            [(format!("❯ {}", rename_of(119)), Role::Command(120))]
+        );
+        assert_eq!(
+            echo_roles(&rename_of(120), 120),
+            [
+                ("❯ /rename".to_owned(), Role::Command(111)),
+                (n(110), Role::Command(111)),
+            ]
+        );
+        assert_eq!(
+            echo_roles(&rename_of(150), 120),
+            [
+                (format!("❯ /rename {}", n(109)), Role::Command(120)),
+                (n(31), Role::Command(120)),
+            ]
+        );
+    }
+
+    /// Outside the fullscreen frame (the classic renderer's printed rows) nothing records a
+    /// wrapped command: its later rows stay two cells in, under the result as before.
+    #[test]
+    fn a_wrapped_command_keeps_its_indent_outside_the_fullscreen_frame() {
+        let entry = Entry::Submitted {
+            line: rename_of(150),
+            result: vec!["done".into()],
+        };
+        let rows = trimmed(&entry, 120);
+        assert_eq!(rows[1], format!("  {}", "N".repeat(31)));
+        assert_eq!(rows[2], "  ⎿ \u{a0}done");
     }
 
     #[test]

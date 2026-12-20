@@ -13,6 +13,7 @@ mod permission_rows;
 mod picker;
 mod poll;
 mod running;
+mod spinner;
 mod submit;
 mod summarize;
 mod usage;
@@ -245,6 +246,8 @@ pub struct Conversation {
     /// The Session's policy and working directories as the /permissions panel and /add-dir show
     /// and change them, with the settings files they save changes in; none without Actions.
     policy: Option<Editor>,
+    /// The spinner tip picked when the last Turn ended, which the next Turns draw.
+    picked_tip: Option<spinner::Tip>,
     /// The theme the frame is drawn in, and the setting /theme saves.
     theme: Theme,
 }
@@ -1715,6 +1718,7 @@ impl Conversation {
             attach: None,
             judgement: Default::default(),
             policy: None,
+            picked_tip: None,
             theme: Theme::default(),
         }
     }
@@ -2542,6 +2546,11 @@ impl Conversation {
         self.detailed
     }
 
+    /// Closes the detailed transcript.
+    pub(super) fn leave_detailed(&mut self) {
+        self.detailed = false;
+    }
+
     /// The spinner row of a running Turn at `now`: the frame and verb, and from the first reply
     /// text on the elapsed time and the received text's length divided by four and rounded.
     /// Before any reply text, the elapsed time alone once [`TIMER`] has passed.
@@ -2562,7 +2571,7 @@ impl Conversation {
             true => STILL,
             false => SPINNER[frame],
         };
-        let mut row = format!("{glyph} Working…");
+        let mut row = format!("{glyph} {}…", running.look.verb);
         // From a thinking block's start until the next block starts, the spinner says it is
         // thinking; then, for a moment, how long the thinking took, in whole seconds rounded.
         let note = match (&running.thinking, running.thought) {
@@ -2583,6 +2592,28 @@ impl Conversation {
             row.push_str(&format!(" ({}{note})", duration(elapsed)));
         }
         Some(row)
+    }
+
+    /// The tip row under the spinner row: the tip picked when the last Turn ended, or the /btw
+    /// tip when the Turn's look allows it and the Turn was older than [`spinner::TIP_AFTER`]
+    /// when its rows were last drawn again; none while a retry row takes the spinner's place.
+    pub fn tip(&self) -> Option<String> {
+        if self.operation.is_some() {
+            return None;
+        }
+        let running = self
+            .running
+            .as_ref()
+            .filter(|running| running.wait.is_none())?;
+        let age = running.redrawn.saturating_duration_since(running.started);
+        spinner::tip_row(&running.look, self.picked_tip.as_ref(), age)
+    }
+
+    /// The screen was resized at `now`, which draws the running Turn's rows again.
+    pub fn turn_redrawn(&mut self, now: Instant) {
+        if let Some(running) = &mut self.running {
+            running.redrawn = now;
+        }
     }
 
     /// The running Turn's thinking group on a screen `width` columns wide at `now`, once its
@@ -3456,7 +3487,10 @@ mod tests {
         ] {
             assert!(text.contains(part), "{text}");
         }
-        assert!(start.elapsed() < Duration::from_secs(1));
+        // A guard against work that grows faster than the input, not a speed test: a quadratic pass
+        // over a 1 MiB description or value takes minutes. One second failed a debug build under the
+        // parallel suite's load (1.09 s on 2026-12-20), so the bound leaves room for a busy machine.
+        assert!(start.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

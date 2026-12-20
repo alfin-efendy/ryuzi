@@ -141,15 +141,19 @@ impl Conversation {
                     running.received += text.chars().count();
                     running.block.push_str(&text);
                 }
-                Event::Delta(Delta::BlockEnd) => match &mut running.thinking {
-                    Some(thinking) if thinking.stopped.is_none() => {
-                        thinking.stopped = Some(now.saturating_duration_since(running.started));
+                Event::Delta(Delta::BlockEnd) => {
+                    // A block's end draws the Turn's rows again.
+                    running.redrawn = now;
+                    match &mut running.thinking {
+                        Some(thinking) if thinking.stopped.is_none() => {
+                            thinking.stopped = Some(now.saturating_duration_since(running.started));
+                        }
+                        _ => {
+                            running.collapse_call(transcript);
+                            running.end_block(transcript);
+                        }
                     }
-                    _ => {
-                        running.collapse_call(transcript);
-                        running.end_block(transcript);
-                    }
-                },
+                }
                 Event::Delta(Delta::Retry(retrying)) => {
                     running.wait = Some(Wait::new(&retrying, now));
                 }
@@ -424,6 +428,16 @@ impl Conversation {
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
         self.running = None;
+        if matches!(ended, Ok(Some(_))) && !stopped {
+            if let Some(places) = &self.places {
+                match spinner::pick(places.root()) {
+                    Ok(tip) => self.picked_tip = tip,
+                    Err(error) => transcript.push(Entry::Notice(format!(
+                        "Could not save tip history: {error}"
+                    ))),
+                }
+            }
+        }
         if let Some(outgoing) = launched {
             self.launch_agents(outgoing, transcript);
         }
