@@ -126,7 +126,6 @@ impl Vim {
                 }
             }
             Command::OperatorFind(op, count, find) => {
-                self.last_find = Some((find, vec![key]));
                 self.operate(draft, op, Motion::Find(find, key), count, width);
             }
             Command::OperatorObject(op, count, inner) => {
@@ -225,7 +224,13 @@ impl Vim {
         };
         let target = match motion {
             Motion::Find(find, key) => {
-                let Some(to) = text.find(find, &[key], count, at) else {
+                let found = text.find(find, &[key], count, at);
+                // A typed find is remembered even on a miss. A repeat calls
+                // ve directly, which updates the last find only on a hit.
+                if !self.repeating || found.is_some() {
+                    self.last_find = Some((find, vec![key]));
+                }
+                let Some(to) = found else {
                     return;
                 };
                 let end = if matches!(find, 'F' | 'T') {

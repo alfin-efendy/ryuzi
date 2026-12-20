@@ -691,6 +691,13 @@ impl Composer {
         };
         match key {
             Key::Char(c) => vim.typed(c, now, &self.draft),
+            // Both keys trim the last typed grapheme, even when Delete edits
+            // the text ahead of the cursor (chunk-d3cxpte3.js `an`).
+            Key::Backspace | Key::Delete => {
+                if let Some((start, _)) = vim.inserted.grapheme_indices(true).next_back() {
+                    vim.inserted.truncate(start);
+                }
+            }
             Key::Enter | Key::Newline if self.draft.before_cursor() == Some('\n') => {
                 if key == Key::Enter && vim.inserted.ends_with('\\') {
                     vim.inserted.pop();
@@ -1941,6 +1948,43 @@ x
             assert_eq!(composer.draft().cursor(), cursor, "{keys}");
             assert_eq!(composer.vim_mode(), Some("NORMAL"), "{keys}");
         }
+    }
+
+    #[test]
+    fn register_review_repeat_after_insert_backspace() {
+        for keys in ["0iXY", "0iXY\u{301}"] {
+            let mut composer = operated("ab", keys);
+            let now = Instant::now();
+            for key in [Key::Backspace, Key::Esc, Key::Char('.')] {
+                press(&mut composer, key, now);
+            }
+            assert_eq!(composer.draft().text(), "XXab");
+        }
+    }
+
+    #[test]
+    fn register_review_repeat_after_insert_delete() {
+        // Delete removes the following 'a' from the draft and the last typed
+        // grapheme from the text to repeat (chunk-d3cxpte3.js an).
+        let mut composer = operated("ab", "0iXY");
+        let now = Instant::now();
+        for key in [Key::Delete, Key::Esc, Key::Char('.')] {
+            press(&mut composer, key, now);
+        }
+        assert_eq!(composer.draft().text(), "XXYb");
+    }
+
+    #[test]
+    fn register_review_repeated_operator_sets_the_last_find() {
+        // The second dfb leaves xcb. The next ; finds b again, not c (ve).
+        let composer = operated("abxcxbcb", "0dfbfc.;");
+        assert_eq!(composer.draft().text(), "xcb");
+        assert_eq!(composer.draft().cursor(), 2);
+
+        // If the repeated dfb misses, ; still finds c.
+        let composer = operated("abxcxc", "0dfbfc.;");
+        assert_eq!(composer.draft().text(), "xcxc");
+        assert_eq!(composer.draft().cursor(), 3);
     }
 
     #[test]
