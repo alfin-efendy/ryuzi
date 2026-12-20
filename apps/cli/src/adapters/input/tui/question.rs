@@ -120,7 +120,10 @@ impl Dialog {
         } else if self.items[page].multi_select {
             self.states[page].focus = 0;
         } else {
-            self.states[page].focus = self.states[page].single.unwrap_or(0);
+            // tests/fixtures/terminal/question-paging-120x40.json: a page answered with free text
+            // opens on option 1.
+            let count = self.items[page].options.len();
+            self.states[page].focus = self.states[page].single.filter(|&i| i < count).unwrap_or(0);
         }
     }
 
@@ -224,7 +227,9 @@ impl Dialog {
         let in_other = focus == count;
         match key {
             Key::Down if focus < max_focus => self.states[self.page].focus += 1,
-            Key::Up => self.states[self.page].focus = focus.saturating_sub(1),
+            // question-paging-120x40.json, paging-up-top: Up on option 1 focuses the free-text row.
+            Key::Up if focus == 0 => self.states[self.page].focus = count,
+            Key::Up => self.states[self.page].focus = focus - 1,
             Key::Tab if multi && in_other => self.states[self.page].focus += 1,
             Key::BackTab if multi && in_other => self.states[self.page].focus -= 1,
             Key::Left | Key::BackTab if !in_other && self.has_submit_tab() && self.page > 0 => {
@@ -624,6 +629,64 @@ mod tests {
             Some(Entry::Answered { row, result })
                 if row == "● Declined to answer Ryuzi's questions:" && result.len() == 3
         ));
+    }
+
+    #[test]
+    fn return_visits_and_up_on_option_one_follow_the_paging_recording() {
+        // tests/fixtures/terminal/question-paging-120x40.json, paging-up-top and paging-submit.
+        let items = sample_items();
+        let (tx, rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&items, tx);
+        let mut transcript = Vec::new();
+        let shows = |dialog: &Dialog, row: &str| dialog.rows(120, None).iter().any(|r| r == row);
+        let mut press = |dialog: &mut Dialog, key: Key| {
+            dialog.drawn = true;
+            assert!(!dialog.key(key, (120, 40), &mut transcript));
+        };
+        // Up on option 1 focuses the free-text row, then the last option.
+        press(&mut dialog, Key::Up);
+        assert!(shows(&dialog, "❯ 3. Type something."));
+        press(&mut dialog, Key::Up);
+        assert!(shows(&dialog, "❯ 2. Blue"));
+        press(&mut dialog, Key::Enter);
+        press(&mut dialog, Key::Up);
+        assert!(shows(&dialog, "❯ 4. [ ] Type something"));
+        press(&mut dialog, Key::Up);
+        press(&mut dialog, Key::Char(' '));
+        assert!(shows(&dialog, "❯ 3. [✔] C"));
+        press(&mut dialog, Key::Right);
+        press(&mut dialog, Key::Down);
+        press(&mut dialog, Key::Down);
+        for c in "Medium".chars() {
+            press(&mut dialog, Key::Char(c));
+        }
+        press(&mut dialog, Key::Enter);
+        assert!(dialog.on_review());
+        // A free-text answer keeps its tick, and the page opens on option 1.
+        press(&mut dialog, Key::Left);
+        assert!(shows(&dialog, "❯ 1. Small"));
+        assert!(shows(&dialog, "  3. Medium ✔"));
+        // A multi-select page opens on option 1 with its ticks.
+        press(&mut dialog, Key::BackTab);
+        assert!(shows(&dialog, "❯ 1. [ ] A"));
+        assert!(shows(&dialog, "  3. [✔] C"));
+        // A single-select page opens on its chosen option.
+        press(&mut dialog, Key::Left);
+        assert!(shows(&dialog, "❯ 2. Blue ✔"));
+        press(&mut dialog, Key::Up);
+        press(&mut dialog, Key::Enter);
+        press(&mut dialog, Key::Tab);
+        press(&mut dialog, Key::Tab);
+        dialog.drawn = true;
+        assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![
+                ("Which color?".into(), vec!["Red".into()]),
+                ("Which parts?".into(), vec!["C".into()]),
+                ("Which size?".into(), vec!["Medium".into()]),
+            ])
+        );
     }
 
     #[test]
