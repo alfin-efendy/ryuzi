@@ -176,8 +176,7 @@ fn a_chord_waits_three_seconds_for_its_next_key() {
     let (probe, ws, mock) = probe();
     let mut steps = vec![
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-        // Match chord-timing's 12 s window. The reference restores the effort indicator
-        // after a notice, Ryuzi does not, so compare row 35 after both hints have expired.
+        // Match chord-timing's 12 s window. An expired effort indicator stays gone.
         sleep("hints-go", 12_000),
         quick(keys("x", &["Ctrl+X"])),
         quick(sleep("x-wait", 2500)),
@@ -613,5 +612,125 @@ fn ctrl_c_stops_a_running_turn_without_arming_the_exit() {
         check("cc2", "key-cc2", &[]);
         check("after", "after", &[]);
         mock.finish();
+    }
+}
+
+fn notice_launch(mut steps: Vec<Step>) -> Capture {
+    let (probe, ws, mock) = probe();
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_coloured(
+        &["--model", MODEL],
+        &ws,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    assert!(mock.finish().is_empty());
+    capture
+}
+
+/// Compare row 35 including its padding and the visible styles of all 120 cells.
+fn assert_notice(capture: &Capture, label: &str, frame: &Json) {
+    let screen = capture.screen(label);
+    let expected = frame["rows"].get("35").map_or("", Json::str);
+    assert_eq!(row(screen, 35), expected, "{label}");
+    let mut styles = vec![""; 120];
+    for run in frame["styles"].array() {
+        if run[0].integer() == 35 {
+            styles[run[1].integer() as usize..run[2].integer() as usize].fill(run[3].str());
+        }
+    }
+    for (column, ch) in expected
+        .chars()
+        .chain(std::iter::repeat(' '))
+        .take(120)
+        .enumerate()
+    {
+        if ch == ' ' {
+            styles[column] = "";
+        }
+    }
+    assert_eq!(common::shell::cell_styles(screen, 35), styles, "{label}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn effort_notice_during_color_commands() {
+    let color = common::fixture("terminal/prompt-bar-colour-120x40.json");
+    let frames = &common::fixture("terminal/effort-notices-120x40.json")["frames"];
+    let medium = frames["medium"]["rows"]["35"].str().trim();
+    let high = frames["high"]["rows"]["35"].str().trim();
+    let capture = notice_launch(vec![
+        wait_for("start", medium),
+        raw("set-red", "/color red\r"),
+        wait_for("red", "Session color set to: red"),
+        raw("set-blue", "/color blue\r"),
+        wait_for("blue-answer", "Session color set to: blue"),
+        common::shell::wait_gone("blue", medium),
+        raw("open", "/effort\r"),
+        wait_for("panel", "Effort"),
+        keys("apply", &["Right", "Enter"]),
+        wait_for("applied", high),
+        common::shell::wait_gone("expired", high),
+    ]);
+    assert_notice(&capture, "start", &color["start"]);
+    assert_notice(&capture, "red", &color["colors"][0]);
+    assert_notice(&capture, "blue-answer", &frames["medium"]);
+    assert_notice(&capture, "blue", &color["colors"][1]);
+    assert_notice(&capture, "applied", &frames["panel-high"]);
+    assert_notice(&capture, "expired", &frames["panel-blank"]);
+
+    let capture = notice_launch(vec![
+        wait_for("start", medium),
+        raw("level", "/effort high\r"),
+        wait_for("changed", high),
+        raw("again", "/color red\r"),
+        wait_for("after-color", "Session color set to: red"),
+        common::shell::wait_gone("gone", high),
+    ]);
+    assert_notice(&capture, "changed", &frames["high"]);
+    assert_notice(&capture, "after-color", &frames["high"]);
+    assert_notice(&capture, "gone", &frames["blank"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn effort_notice_returns_without_input_after_key_feedback() {
+    let frames = &common::fixture("terminal/effort-notices-120x40.json")["frames"];
+    let medium = frames["medium"]["rows"]["35"].str().trim();
+    let timeout = frames["timeout"]["rows"]["35"].str().trim();
+    let none = frames["noneRunning"]["rows"]["35"].str().trim();
+    for replace in [false, true] {
+        let mut steps = vec![
+            wait_for("start", medium),
+            quick(keys("prefix", &["Ctrl+X"])),
+            wait_for("timeout", timeout),
+        ];
+        if replace {
+            // Overlap the last part of the timeout and cross its old deadline.
+            steps.extend([
+                sleep("overlap", 1350),
+                keys("kill", &["Ctrl+X", "Ctrl+K"]),
+                wait_for("replacement", none),
+            ]);
+        }
+        steps.extend([
+            wait_for("restored", medium),
+            common::shell::wait_gone("gone", medium),
+        ]);
+        let capture = notice_launch(steps);
+        assert_notice(&capture, "start", &frames["medium"]);
+        assert_notice(&capture, "timeout", &frames["timeout"]);
+        if replace {
+            assert_notice(&capture, "replacement", &frames["noneRunning"]);
+        }
+        assert_notice(&capture, "restored", &frames["medium"]);
+        assert_notice(&capture, "gone", &frames["blank"]);
+        let duration = capture.snapshot_time("gone") - capture.snapshot_time("restored");
+        assert!(
+            (9500..=10500).contains(&duration),
+            "restored for {duration} ms"
+        );
     }
 }
