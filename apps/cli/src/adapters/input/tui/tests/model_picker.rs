@@ -1198,8 +1198,10 @@ fn catalog_on_open_replaces_malformed_cache_without_private_fields() {
     let text = std::fs::read_to_string(cache).unwrap();
     assert!(text.contains("first"), "{text}");
     assert!(serde_json::from_str::<Value>(&text).is_ok());
-    for private in ["private-label", "@", "synthetic-catalog-token", "bad"] {
-        assert!(!text.contains(private));
+    // The listing is keyed by a digest of the account id, sixty-four hexadecimal digits made anew
+    // in each run: "bad" is in one of 67 of them, so the dropped id is looked for by "row".
+    for private in ["private-label", "@", "synthetic-catalog-token", "row"] {
+        assert!(!text.contains(private), "{private}: {text}");
     }
 }
 

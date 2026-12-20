@@ -21,6 +21,7 @@ mod export;
 mod footer;
 mod fullscreen_offer;
 mod glyphs;
+mod grouped;
 mod help;
 mod hidden;
 mod highlight;
