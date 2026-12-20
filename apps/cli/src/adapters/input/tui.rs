@@ -17,6 +17,7 @@ mod draft;
 mod editor;
 mod effort_panel;
 mod export;
+mod footer;
 mod fullscreen_offer;
 mod glyphs;
 mod help;

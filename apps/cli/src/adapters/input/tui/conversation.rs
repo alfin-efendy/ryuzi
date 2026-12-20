@@ -228,6 +228,7 @@ pub struct Conversation {
     started_servers: Vec<mcp::StartedServer>,
     // Retain the current journal chain until ToolSearch can see the server inventory.
     pub(super) mcp_startup: Option<(mcp::Startup, Vec<Record>)>,
+    pub(super) footer: super::footer::Footer,
     agents: background::Agents,
     /// Last snapshot before a Turn takes the Actions lock.
     footer_shells: Vec<tools::RunningShell>,
@@ -1706,6 +1707,7 @@ impl Conversation {
             started_servers: Vec::new(),
             mcp_state: None,
             mcp_startup: None,
+            footer: super::footer::Footer::default(),
             agents: background::Agents::default(),
             footer_shells: Vec::new(),
             shell_focus: false,
@@ -1967,6 +1969,7 @@ impl Conversation {
     }
 
     pub fn reset_session(&mut self) {
+        self.footer.clear();
         self.session_name = None;
         self.session_color = None;
         self.session_title = None;

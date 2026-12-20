@@ -679,7 +679,8 @@ fn public() -> Arc<dyn Provider> {
 /// (fixtures/terminal/model-origin-display.json); the comparator shows none for `--model` or
 /// `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json). A source that names no Model
 /// leaves it unset, and the shell still opens: a prompt is refused with why (ADR 0036).
-fn conversation(conversation: Conversation, selected: Selection) -> Conversation {
+fn conversation(mut conversation: Conversation, selected: Selection) -> Conversation {
+    conversation.footer = super::footer::Footer::load();
     let error = selected.refusal.map(|refusal| match refusal {
         Refusal::Combo(message) => message,
         Refusal::Model(refused) => selection::refused(&refused),

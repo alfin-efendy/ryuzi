@@ -801,6 +801,19 @@ fn read_settings(file: Option<&Path>) -> Option<Value> {
         .filter(Value::is_object)
 }
 
+/// Footer links are trusted settings. Never merge in the workspace or local files.
+/// As with spinner tips, managed settings have no source yet.
+pub fn footer_links() -> Vec<Value> {
+    let user = read_settings(user_settings_file().as_deref());
+    [flag_settings(), user.as_ref()]
+        .into_iter()
+        .flatten()
+        .filter_map(|source| source["footerLinksRegexes"].as_array())
+        .flatten()
+        .cloned()
+        .collect()
+}
+
 /// The settings of the `--settings` option, for the keys the shell reads from it.
 static FLAG_SETTINGS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
 
@@ -827,15 +840,18 @@ fn flag_settings_value(input: &str) -> Option<Value> {
 }
 
 /// Whether `input`, the value of `--settings`, a file or an inline JSON object, sets only the
-/// spinner's settings, which the shell reads from it.
-pub fn spinner_only_settings(input: &str) -> bool {
+/// spinner and footer settings, which the shell reads from it.
+pub fn shell_only_settings(input: &str) -> bool {
     flag_settings_value(input).is_some_and(|value| {
         value.as_object().is_some_and(|members| {
             !members.is_empty()
                 && members.keys().all(|key| {
                     matches!(
                         key.as_str(),
-                        "spinnerVerbs" | "spinnerTipsEnabled" | "spinnerTipsOverride"
+                        "spinnerVerbs"
+                            | "spinnerTipsEnabled"
+                            | "spinnerTipsOverride"
+                            | "footerLinksRegexes"
                     )
                 })
         })

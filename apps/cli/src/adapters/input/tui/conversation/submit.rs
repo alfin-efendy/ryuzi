@@ -326,7 +326,7 @@ impl Conversation {
     /// background/shell-turn-footer-120x40.json leaves a draft during a Turn
     /// unmeasured. Keep the mode alone there.
     pub fn shell_footer(&self, empty: bool, width: usize) -> String {
-        let mut row = view::MANUAL_MODE.to_owned();
+        let mut row = self.footer.mode();
         if self.busy() && !empty {
             return row;
         }
@@ -340,6 +340,8 @@ impl Conversation {
         }
         if self.busy() {
             row.push_str(" · esc to interrupt");
+        } else if count == 0 && self.footer.has_links() {
+            self.footer.append(&mut row);
         } else if empty && count == 0 {
             row.push_str(" · ? for shortcuts");
         }

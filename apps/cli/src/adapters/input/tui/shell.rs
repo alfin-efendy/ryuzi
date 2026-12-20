@@ -2187,6 +2187,7 @@ impl Shell<'_> {
                 {
                     offered = self.conversation.move_drawn();
                 }
+                self.conversation.footer.draw_links(drawn.buffer)?;
                 self.boot.drawn(Instant::now());
             }
             Screen::Classic(drawn) => {
@@ -2201,7 +2202,8 @@ impl Shell<'_> {
                     })
                     .collect();
                 let rendering = Instant::now();
-                let rows = view::classic_frame(width, height, &frame);
+                let mut rows = view::classic_frame(width, height, &frame);
+                self.conversation.footer.link_inline(&mut rows);
                 rendered = rendering.elapsed();
                 rewrite_inline(drawn, &printed, &rows)?;
                 // Classic has no second layout pass, but the console may
