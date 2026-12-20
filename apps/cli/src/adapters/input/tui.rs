@@ -19,6 +19,9 @@ mod effort_panel;
 mod export;
 mod fullscreen_offer;
 mod help;
+// Ticket 64 draws replies with it; until then only its tests call it.
+#[cfg_attr(not(test), allow(dead_code))]
+mod highlight;
 mod hooks_panel;
 mod joined;
 mod keybindings;

@@ -65,6 +65,7 @@ mod enter_plan;
 mod escape;
 mod help;
 mod help_recordings;
+mod highlighting;
 mod hooks;
 mod lifecycle_hooks;
 mod mcp_recordings;
