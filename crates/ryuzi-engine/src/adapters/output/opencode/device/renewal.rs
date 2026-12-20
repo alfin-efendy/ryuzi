@@ -14,7 +14,7 @@ pub(in crate::adapters::output) enum RenewalError {
 impl RenewalError {
     pub(in crate::adapters::output) fn message(&self) -> &'static str {
         match self {
-            Self::InvalidGrant | Self::Reconnect => "Reconnect OpenCode Console to continue.",
+            Self::InvalidGrant | Self::Reconnect => RECONNECT,
             Self::NoMembership => NO_ORG,
             Self::Unavailable => "Could not renew OpenCode Go access. Try again.",
             Self::Interrupted => "Interrupted.",
@@ -22,7 +22,7 @@ impl RenewalError {
     }
 }
 
-pub(in crate::adapters::output) fn reconnect(key: &Credential) -> bool {
+pub fn reconnect(key: &Credential) -> bool {
     key.authorization
         .as_deref()
         .is_some_and(|grant| grant["reconnect_required"] == true)
@@ -58,6 +58,7 @@ pub(super) fn current_at<P: Protect>(
 ) -> Result<Credential, RenewalError> {
     let console = Console::new(effort, stop);
     let mut rotated = false;
+    let mut rejected = false;
     let result = store.oauth_key_if(
         OpenCodeGo::ID,
         key,
@@ -68,15 +69,23 @@ pub(super) fn current_at<P: Protect>(
             Ok(grant["reconnect_required"] != true
                 && seconds(grant, "expires_at")? <= now().saturating_add(300))
         },
-        |grant| {
-            rotated = true;
-            console.rotate(grant, &now, timeout)
+        |grant| match console.rotate(grant, &now, timeout) {
+            // Commit the refusal under the same lock and revision check as a rotation.
+            Err(GrantError::Refused(400, _)) => {
+                rejected = true;
+                let mut blocked = grant.clone();
+                blocked["reconnect_required"] = json!(true);
+                Ok(blocked)
+            }
+            result => {
+                rotated = true;
+                result
+            }
         },
     );
     let mut fresh = result.map_err(|error| {
         effort.forget_go(key);
         match error {
-            GrantError::Refused(400, _) => RenewalError::InvalidGrant,
             GrantError::Interrupted => RenewalError::Interrupted,
             _ => RenewalError::Unavailable,
         }
@@ -88,9 +97,12 @@ pub(super) fn current_at<P: Protect>(
         // Even a confirmed membership cannot transfer the old Session to a new org.
         effort.forget_go(key);
         plan::forget_go(key);
+        if rejected {
+            return Err(RenewalError::InvalidGrant);
+        }
         if rotated {
             let orgs = console
-                .get(identity::ORGS, fresh.secret(), None)
+                .get(identity::ORGS, fresh.secret())
                 .map_err(|_| RenewalError::Unavailable)?;
             let org = fresh
                 .authorization

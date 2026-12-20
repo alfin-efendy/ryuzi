@@ -303,6 +303,9 @@ impl Conversation {
         if let Some(error) = &self.launch_error {
             warnings.push(error.clone());
         }
+        if self.go_reconnect_required() {
+            warnings.push(crate::adapters::output::opencode::device::RECONNECT.into());
+        }
         if active.is_none() && self.chat.model_id().is_none() {
             warnings.push("No model selected · Run /model to choose one".into());
         }

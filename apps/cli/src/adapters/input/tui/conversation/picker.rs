@@ -16,9 +16,7 @@ pub(super) struct State {
     configured: Vec<String>,
     pub(super) listed: BTreeMap<String, Vec<String>>,
     pub(super) pending: Option<Decision>,
-    failed: HashSet<String>,
-    /// Failed Providers whose account config permits no listed Model.
-    no_grant: HashSet<String>,
+    failed: BTreeMap<String, Failure>,
     // A disk hit still needs a refresh, even if Esc stopped the first attempt.
     cached: HashSet<String>,
     // A disk hit cannot grant access to a Console Model.
@@ -46,6 +44,7 @@ impl Conversation {
 enum Failure {
     Unavailable,
     NoGrant,
+    SsoRequired,
 }
 
 type Discovery = Result<Listing, Failure>;
@@ -306,16 +305,16 @@ impl Conversation {
                 }
                 models.push(row);
             }
-            let failed = self.picker.failed.contains(p);
-            if failed || models.len() == start {
-                let state = if failed && self.picker.no_grant.contains(p) {
-                    "OpenCode Go grant unavailable · r to retry or /connect"
-                } else if failed {
-                    "Catalog unavailable · r to retry"
-                } else if self.picker.listed.contains_key(p) {
-                    "No eligible models listed."
-                } else {
-                    NOT_LOADED
+            let failed = self.picker.failed.get(p);
+            if failed.is_some() || models.len() == start {
+                let state = match failed {
+                    Some(Failure::NoGrant) => {
+                        "OpenCode Go grant unavailable · r to retry or /connect"
+                    }
+                    Some(Failure::SsoRequired) => opencode::device::SSO,
+                    Some(Failure::Unavailable) => "Catalog unavailable · r to retry",
+                    None if self.picker.listed.contains_key(p) => "No eligible models listed.",
+                    None => NOT_LOADED,
                 };
                 models.push(Model {
                     heading,
@@ -323,6 +322,13 @@ impl Conversation {
                     ..Default::default()
                 });
             }
+        }
+        if !self.chat.has_access(OpenCodeGo::ID) && self.go_reconnect_required() {
+            models.push(Model {
+                heading: format!("OpenCode Go · {}", account(&self.chat, OpenCodeGo::ID)),
+                label: opencode::device::RECONNECT.into(),
+                ..Default::default()
+            });
         }
         if models.is_empty() {
             models.push(Model {
@@ -369,7 +375,6 @@ impl Conversation {
             self.picker.listed.remove(provider);
             self.picker.cached.remove(provider);
             self.picker.failed.remove(provider);
-            self.picker.no_grant.remove(provider);
             if let Some(options) = account
                 .filter(|_| codex)
                 .and_then(|id| self.effort.activate_codex(id))
@@ -381,7 +386,6 @@ impl Conversation {
 
     pub(super) fn remember_listing(&mut self, provider: String, listing: Listing) {
         self.picker.failed.remove(&provider);
-        self.picker.no_grant.remove(&provider);
         self.picker.cached.remove(&provider);
         if let Some(cache) = self.sign_in_store().catalog_cache() {
             cache.save(&provider, &listing, self.credential_mask());
@@ -437,7 +441,7 @@ impl Conversation {
                     return false;
                 }
                 !on_open
-                    || (!self.picker.failed.contains(p)
+                    || (!self.picker.failed.contains_key(p)
                         && (!self.picker.listed.contains_key(p) || self.picker.cached.contains(p)))
             })
             .map(|(p, _)| {
@@ -502,6 +506,9 @@ impl Conversation {
                         .and_then(|key| match catalogs.discover_go_for(&key, &stop) {
                             Ok(rows) => Ok(Listing::go(key, rows)),
                             Err(error) if error == opencode::device::NO_GO => Err(Failure::NoGrant),
+                            Err(error) if error == opencode::device::SSO => {
+                                Err(Failure::SsoRequired)
+                            }
                             Err(_) => Err(Failure::Unavailable),
                         });
                     let _ = tx.send(listing);
@@ -558,31 +565,30 @@ impl Conversation {
             self.picker.reload = None;
         }
         for (provider, listing) in ready {
-            let Ok(listing) = listing else {
-                if provider == OpenCodeGo::ID {
-                    self.effort.refresh_go(Vec::new());
-                    self.chat.update_listing(&provider, Vec::new());
-                    self.picker.listed.remove(&provider);
-                    self.picker.go_preview.clear();
-                    if self
-                        .chat
-                        .catalog_credential(&provider)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|key| key.is_plan())
-                    {
-                        if let Some(cache) = self.sign_in_store().catalog_cache() {
-                            cache.remove(&provider, None);
+            let listing = match listing {
+                Ok(listing) => listing,
+                Err(failure) => {
+                    if provider == OpenCodeGo::ID {
+                        self.effort.refresh_go(Vec::new());
+                        self.chat.update_listing(&provider, Vec::new());
+                        self.picker.listed.remove(&provider);
+                        self.picker.go_preview.clear();
+                        if self
+                            .chat
+                            .catalog_credential(&provider)
+                            .ok()
+                            .flatten()
+                            .is_some_and(|key| key.is_plan())
+                        {
+                            if let Some(cache) = self.sign_in_store().catalog_cache() {
+                                cache.remove(&provider, None);
+                            }
                         }
+                        self.check_go_access();
                     }
+                    self.picker.failed.insert(provider, failure);
+                    continue;
                 }
-                if matches!(listing, Err(Failure::NoGrant)) {
-                    self.picker.no_grant.insert(provider.clone());
-                } else {
-                    self.picker.no_grant.remove(&provider);
-                }
-                self.picker.failed.insert(provider);
-                continue;
             };
             if let Some((key, _)) = &listing.go {
                 if self

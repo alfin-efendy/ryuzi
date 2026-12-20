@@ -1,4 +1,4 @@
-//! Console device authorization for Go. Only renewal updates a saved account.
+//! Console device authorization, renewal and session checks for Go.
 use super::{catalog, identity, Credential, Interrupt, OpenCodeGo};
 use crate::adapters::output::credentials::{Protect, Protected};
 use crate::adapters::output::http::{self, Endpoint};
@@ -7,7 +7,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use url::Url;
 
 mod renewal;
-pub(in crate::adapters::output) use renewal::{current, reconnect, RenewalError};
+pub use renewal::reconnect;
+pub(in crate::adapters::output) use renewal::{current, RenewalError};
+
+pub const RECONNECT: &str = "Reconnect OpenCode Console to continue. Use /connect.";
+pub const SSO: &str = "Sign in with SSO again to use your OpenCode Console organization.";
 
 const INVALID: &str = "Incomplete OpenCode account sign-in. Try again.";
 const EXPIRED: &str = "The OpenCode device code expired. Sign in again.";
@@ -90,10 +94,6 @@ impl<'a> Console<'a> {
         let response = http::discovery(&self.endpoint, path, headers, body, Some(self.stop))
             .map_err(|_| UNAVAILABLE)?;
         let status = response.status;
-        if path == identity::CONFIG && status == 404 {
-            self.check()?;
-            return Ok(json!({}));
-        }
         let data = catalog::read_json(response).map_err(|_| INVALID)?;
         self.check()?;
         if (200..300).contains(&status)
@@ -113,9 +113,9 @@ impl<'a> Console<'a> {
         )
     }
 
-    fn get(&self, path: &str, token: &str, org: Option<&str>) -> Result<Value, String> {
+    fn get(&self, path: &str, token: &str) -> Result<Value, String> {
         let bearer = format!("Bearer {token}");
-        self.request(path, &identity::console_headers(Some(&bearer), org), None)
+        self.request(path, &identity::console_headers(Some(&bearer), None), None)
     }
 }
 
@@ -224,17 +224,19 @@ fn authorize(
     } else {
         Some(opaque(&pair, "org_id")?)
     };
-    let user = console.get(identity::USER, access, None)?;
+    let user = console.get(identity::USER, access)?;
     let id = field(&user, "id")?;
     field(&user, "email")?;
-    let orgs = console.get(identity::ORGS, access, None)?;
+    let orgs = console.get(identity::ORGS, access)?;
     let (name, org) = organization(&orgs, scoped)?;
     let grant = json!({
         "plan_provider":OpenCodeGo::ID, "client_id":identity::CLIENT_ID,
         "access_token":access, "refresh_token":refresh, "expires_at":expires_at,
         "server":identity::CONSOLE, "user_id":id, "org_id":org, "org_name":name
     });
-    let models = console.models(effort, &grant, Some(name))?;
+    let models = console
+        .models(effort, &grant, Some(name))
+        .map_err(ConfigError::message)?;
     Ok((Credential::oauth(grant, None).map_err(|_| INVALID)?, models))
 }
 
@@ -273,20 +275,90 @@ pub(in crate::adapters::output) fn permitted<P: Protect>(
     // Process-only test accounts have no saved label or protected store.
     #[cfg(any(test, feature = "testing"))]
     if key.account_label.is_none() && effort.go_port().is_some() {
-        return reload(effort, key, stop);
+        return reload(store, effort, key, stop);
     }
     let fresh = current(store, effort, key, stop).map_err(|e| e.message())?;
-    reload(effort, &fresh, stop)
+    reload(store, effort, &fresh, stop)
 }
 
-pub(super) fn reload(
+pub(super) fn reload<P: Protect>(
+    store: &Protected<P>,
     effort: &catalog::Effort,
     key: &Credential,
     stop: &Interrupt,
 ) -> Result<Vec<catalog::go::Model>, String> {
     Console::new(effort, stop)
         .models(effort, key.authorization.as_deref().ok_or(INVALID)?, None)
-        .inspect_err(|_| effort.forget_go(key))
+        .map_err(|error| {
+            effort.forget_go(key);
+            error.for_account(store, effort, key)
+        })
+}
+
+enum ConfigError {
+    SignedOut,
+    SsoRequired,
+    Other(String),
+}
+
+impl From<String> for ConfigError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
+impl From<&str> for ConfigError {
+    fn from(message: &str) -> Self {
+        Self::Other(message.into())
+    }
+}
+
+impl ConfigError {
+    fn message(self) -> String {
+        match self {
+            Self::SignedOut => RECONNECT.into(),
+            Self::SsoRequired => SSO.into(),
+            Self::Other(why) => why,
+        }
+    }
+
+    fn for_account<P: Protect>(
+        self,
+        store: &Protected<P>,
+        effort: &catalog::Effort,
+        key: &Credential,
+    ) -> String {
+        if matches!(self, Self::SignedOut) {
+            // A late challenge must not sign out a new login or even a rotated pair.
+            effort.forget_go(key);
+            super::super::plan::forget_go(key);
+            if store
+                .update_authorization(OpenCodeGo::ID, key, |grant| {
+                    grant.insert("reconnect_required".into(), json!(true));
+                })
+                .is_err()
+            {
+                return format!("{RECONNECT} Could not update the saved sign-in.");
+            }
+        }
+        self.message()
+    }
+}
+
+/// Explain a refused device request without repeating discovery or sending Session content.
+pub(super) fn recheck(
+    store: &Protected,
+    effort: &catalog::Effort,
+    key: &Credential,
+    stop: &Interrupt,
+) -> Option<String> {
+    let grant = key.authorization.as_deref()?;
+    let org = binding(grant).ok()?;
+    let error = Console::new(effort, stop).config(key.secret(), org).err()?;
+    match error {
+        ConfigError::Other(_) => None,
+        _ => Some(error.for_account(store, effort, key)),
+    }
 }
 
 pub(super) fn grant_tag(grant: &Value) -> String {
@@ -295,6 +367,38 @@ pub(super) fn grant_tag(grant: &Value) -> String {
 }
 
 impl Console<'_> {
+    fn config(&self, access: &str, org: &str) -> Result<Value, ConfigError> {
+        self.check()?;
+        let bearer = format!("Bearer {access}");
+        let response = http::request_with_timeout(
+            &self.endpoint,
+            identity::CONFIG,
+            &identity::console_headers(Some(&bearer), Some(org)),
+            None,
+            Duration::from_secs(5),
+            Some(self.stop),
+        )
+        .map_err(|_| UNAVAILABLE)?;
+        let status = response.status;
+        if status == 404 {
+            self.check()?;
+            return Ok(json!({}));
+        }
+        let data = catalog::read_json(response).map_err(|_| INVALID)?;
+        self.check()?;
+        match status {
+            200..=299 => Ok(data),
+            401 if data["_tag"] == "Unauthorized" => Err(ConfigError::SignedOut),
+            403 if data["_tag"] == "SsoRequired"
+                && data["orgId"].is_string()
+                && data["connectionId"].is_string() =>
+            {
+                Err(ConfigError::SsoRequired)
+            }
+            _ => Err(INVALID.into()),
+        }
+    }
+
     fn check_go(&self, access: &str, org: &str, login_name: Option<&str>) -> Result<(), String> {
         self.check()?;
         let bearer = format!("Bearer {access}");
@@ -322,11 +426,11 @@ impl Console<'_> {
         effort: &catalog::Effort,
         grant: &Value,
         login_name: Option<&str>,
-    ) -> Result<Vec<catalog::go::Model>, String> {
+    ) -> Result<Vec<catalog::go::Model>, ConfigError> {
         let access = opaque(grant, "access_token")?;
         let org = binding(grant)?;
         self.check_go(access, org, login_name)?;
-        let config = self.get(identity::CONFIG, access, Some(org))?;
+        let config = self.config(access, org)?;
         let rows = effort.discover_go(self.stop);
         self.check()?;
         let mut rows = rows?;

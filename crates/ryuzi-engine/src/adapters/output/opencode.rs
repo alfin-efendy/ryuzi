@@ -291,6 +291,9 @@ impl Provider for OpenCodeGo {
     }
 
     fn connect(&self, key: &Credential) -> Result<Catalog, String> {
+        if device::reconnect(key) {
+            return Err(device::RECONNECT.into());
+        }
         Ok(Catalog {
             models: Some(self.effort.go_ids(key)),
             default: None,

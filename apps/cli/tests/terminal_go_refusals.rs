@@ -175,6 +175,9 @@ fn replay_as(
             "GET /inference/go/v1/models",
             "POST /inference/go/openai/v1/responses",
         ]);
+        if account && matches!(status, 401 | 403) {
+            expected.push("GET /console/api/v2/config");
+        }
         assert_eq!(paths, expected, "{output}");
         let journal = tree(&probe.profile)
             .into_iter()

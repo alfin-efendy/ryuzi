@@ -396,8 +396,246 @@ fn go_refresh_only_400_invalid_grant_is_definitive() {
         let error = result.unwrap_err();
         assert_eq!(error, expected);
         assert!(!error.message().contains("test-"));
+        if error == RenewalError::InvalidGrant {
+            assert!(reconnect(&account.saved()));
+        } else {
+            assert_eq!(account.saved(), account.pinned);
+        }
+    }
+}
+
+#[test]
+fn go_signed_out_stops_pinned_readers_until_device_login() {
+    for refresh in [true, false] {
+        let account = Account::new(if refresh { 1 } else { u64::MAX });
+        let personal = account.store().named(GO, "personal").unwrap();
+        let cached = |key: &Credential| plan::cached(AccountUsage::new(GO, "work", false), key);
+        plan::observe(GO, &account.pinned, true, Some(json!({"used":23})), None);
+        assert!(cached(&account.pinned).is_some());
+        let reply = if refresh {
+            (400, json!({"error":"invalid_grant"}))
+        } else {
+            (401, json!({"_tag":"Unauthorized"}))
+        };
+        let stop = Interrupt::default();
+        let ((), calls) = serve_console(
+            vec![reply],
+            |_| {},
+            |effort| {
+                let store = account.store();
+                assert!(permitted(&store, effort, &account.pinned, &stop).is_err());
+                let saved = account.saved();
+                assert_eq!(saved.revision, account.pinned.revision);
+                for key in [&account.pinned, &saved] {
+                    assert!(permitted(&store, effort, key, &stop).is_err());
+                    assert!(cached(key).is_none());
+                    assert!(store.plan_key(GO, key, &stop).is_err());
+                }
+            },
+        );
+        assert_eq!(calls.len(), if refresh { 1 } else { 2 });
+        assert_eq!(account.store().named(GO, "personal").unwrap(), personal);
+
+        let login = run(vec![
+            (200, code()),
+            (200, token()),
+            (200, user()),
+            (200, json!([{"id":"test-org","name":"Work"}])),
+            (200, config()),
+            (200, catalog()),
+        ]);
+        let (key, _) = login.result.unwrap();
+        assert_eq!(login.requests.len(), 7);
+        account
+            .store()
+            .change(GO, Change::Add("work", &key, true))
+            .unwrap();
+        let next = account.saved();
+        assert_ne!(next.revision, account.pinned.revision);
+        let (result, calls) = serve_console(
+            vec![(200, config()), (200, catalog())],
+            |_| {},
+            |effort| {
+                assert!(account.current(effort, NOW).is_err());
+                permitted(&account.store(), effort, &next, &stop)
+            },
+        );
+        assert!(!result.unwrap().is_empty());
+        assert_eq!(calls.len(), 3);
+        assert!(calls[0]
+            .head
+            .contains("Authorization: Bearer test-go-access"));
+    }
+}
+
+#[test]
+fn go_signed_out_late_response_cannot_block_a_new_revision() {
+    for refresh in [true, false] {
+        let account = Account::new(if refresh { 1 } else { u64::MAX });
+        let last_request = if refresh { 1 } else { 2 };
+        let reply = if refresh {
+            (400, json!({"error":"invalid_grant"}))
+        } else {
+            (401, json!({"_tag":"Unauthorized"}))
+        };
+        let (result, calls) = serve_console(
+            vec![reply],
+            |i| {
+                if i == last_request {
+                    let mut grant = account.pinned.authorization.as_deref().unwrap().clone();
+                    grant["access_token"] = json!("test-replacement");
+                    grant["expires_at"] = json!(u64::MAX);
+                    let next = Credential::oauth(grant, None).unwrap();
+                    account
+                        .store()
+                        .change(GO, Change::Add("work", &next, true))
+                        .unwrap();
+                }
+            },
+            |effort| {
+                permitted(
+                    &account.store(),
+                    effort,
+                    &account.pinned,
+                    &Interrupt::default(),
+                )
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(calls.len(), last_request);
+        let next = account.saved();
+        assert_ne!(account.pinned.revision, next.revision);
+        let active = account
+            .store()
+            .plan_key(GO, &next, &Interrupt::default())
+            .unwrap();
+        assert_eq!(active.secret(), "test-replacement");
+    }
+}
+
+fn challenged(status: u16, check: (u16, Value), timeout: bool, reason: &str, revoked: bool) {
+    use crate::domain::turn::TurnError;
+    let account = Account::new(u64::MAX);
+    let refusal =
+        json!({"error":{"type":"EntitlementError","message":"OpenCode Go subscription required."}});
+    let replies = vec![(200, config()), (200, catalog()), (status, refusal), check];
+    let (error, calls) = serve_console(
+        replies,
+        |i| {
+            if i == 5 && timeout {
+                thread::sleep(Duration::from_secs(6));
+            }
+        },
+        |effort| {
+            let mut go = OpenCodeGo::new(effort.clone());
+            go.store = account.store();
+            let req = crate::application::chat::Request {
+                model: "m1".into(),
+                messages: vec![crate::domain::session::Message::User("test-history".into())],
+                tools: vec![],
+                context: Default::default(),
+            };
+            let send = || {
+                go.stream(
+                    &req,
+                    &account.pinned,
+                    &mut |_| panic!(),
+                    &mut |_| panic!(),
+                    &Interrupt::default(),
+                )
+            };
+            let error = send().unwrap_err();
+            if revoked {
+                assert!(send().is_err());
+                assert!(go
+                    .connect(&account.pinned)
+                    .unwrap()
+                    .models
+                    .unwrap()
+                    .is_empty());
+            }
+            error
+        },
+    );
+    let TurnError::Answered(answer) = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(answer.status, status);
+    assert_eq!(
+        answer.message,
+        format!("OpenCode Go HTTP {status}. {reason}")
+    );
+    assert_eq!(answer.should_retry.as_deref(), Some("false"));
+    assert_eq!(calls.len(), 5);
+    assert!(calls[3]
+        .head
+        .starts_with("POST /inference/go/openai/v1/chat/completions "));
+    let check = &calls[4];
+    assert!(check.head.starts_with("GET /console/api/v2/config "));
+    assert!(check
+        .head
+        .contains("Authorization: Bearer test-old-access\r\n"));
+    assert!(check.head.contains("x-org-id: test-org\r\n"));
+    assert!(!check.head.contains("x-opencode-org-id") && !check.head.contains("refresh"));
+    assert!(check.body.is_null());
+    assert_eq!(reconnect(&account.saved()), revoked);
+    if !revoked {
         assert_eq!(account.saved(), account.pinned);
     }
+}
+
+#[test]
+fn go_challenge_preserves_refusal_on_valid_config_or_untyped_denial() {
+    for check in [
+        (200, config()),
+        (401, json!({})),
+        (403, json!({"_tag":"Unauthorized"})),
+        (403, json!({"_tag":"SsoRequired"})),
+    ] {
+        challenged(
+            403,
+            check,
+            false,
+            "OpenCode Go subscription required.",
+            false,
+        );
+    }
+}
+
+#[test]
+fn go_challenge_timeout_cannot_confirm_revocation() {
+    challenged(
+        401,
+        (401, json!({"_tag":"Unauthorized"})),
+        true,
+        "Authentication refused. Use /connect.",
+        false,
+    );
+}
+
+#[test]
+fn go_challenge_requires_sso_without_revoking_access() {
+    challenged(
+        401,
+        (
+            403,
+            json!({"_tag":"SsoRequired","orgId":"test-org","connectionId":"test-private"}),
+        ),
+        false,
+        "Sign in with SSO again to use your OpenCode Console organization.",
+        false,
+    );
+}
+
+#[test]
+fn go_challenge_signed_out_stops_the_next_prompt() {
+    challenged(
+        403,
+        (401, json!({"_tag":"Unauthorized"})),
+        false,
+        "Reconnect OpenCode Console to continue. Use /connect.",
+        true,
+    );
 }
 
 #[test]

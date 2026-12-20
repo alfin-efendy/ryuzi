@@ -522,6 +522,7 @@ impl Conversation {
                 transcript.push(worked(self));
             }
             Err(error) => {
+                self.check_go_access();
                 let (status, kind) = match &error {
                     TurnError::Answered(a) | TurnError::Overloaded(a) => {
                         (Some(a.status), a.kind.clone())

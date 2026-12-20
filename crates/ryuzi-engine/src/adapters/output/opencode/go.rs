@@ -45,13 +45,14 @@ impl OpenCodeGo {
             let tag = device::grant_tag(grant);
             if model.as_ref().and_then(|m| m.grant_tag.as_ref()) != Some(&tag) {
                 // Rotation, failed renewal and disk-cached listings all require fresh access.
-                let rows = device::reload(&self.effort, key, interrupt).map_err(|why| {
-                    if interrupt.is_set() {
-                        TurnError::Interrupted
-                    } else {
-                        TurnError::Invalid(why)
-                    }
-                })?;
+                let rows =
+                    device::reload(&self.store, &self.effort, key, interrupt).map_err(|why| {
+                        if interrupt.is_set() {
+                            TurnError::Interrupted
+                        } else {
+                            TurnError::Invalid(why)
+                        }
+                    })?;
                 self.effort.refresh_go_for(key, rows);
                 model = self.effort.go_model_for(key, &request.model);
             }
@@ -191,9 +192,14 @@ impl OpenCodeGo {
         .and_then(|response| {
             if response.status != 200 {
                 let mut answer = refusal(response, key.combo);
-                if key.is_plan() && answer.status == 401 {
-                    answer.message =
-                        "OpenCode Go HTTP 401. Authentication refused. Use /connect.".into();
+                if key.is_plan() && matches!(answer.status, 401 | 403) {
+                    if let Some(reason) = device::recheck(&self.store, &self.effort, key, interrupt)
+                    {
+                        answer.message = format!("OpenCode Go HTTP {}. {reason}", answer.status);
+                    } else if answer.status == 401 {
+                        answer.message =
+                            "OpenCode Go HTTP 401. Authentication refused. Use /connect.".into();
+                    }
                     answer.should_retry = Some("false".into());
                 }
                 return Err(TurnError::Answered(Box::new(answer)));

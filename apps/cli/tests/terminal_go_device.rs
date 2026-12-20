@@ -243,6 +243,316 @@ fn save_account(probe: &Probe, expires: u64) {
         .unwrap();
 }
 
+const RECONNECT: &str = "Reconnect OpenCode Console to continue. Use /connect.";
+const PRINT_GO: &[&str] = &["-p", "--model", "opencode-go::m1", "Say hello"];
+
+fn signed_out_status(refresh: bool) {
+    let probe = Probe::new();
+    let workspace = workspace(&probe, true);
+    save_account(&probe, if refresh { 1 } else { now() + 3600 });
+    let mut store = Protected::at(Some(probe.profile.join("credentials.json")), Dpapi);
+    let key = Credential::api_key("test-go-key-0001");
+    store
+        .change(GO, Change::Add("personal", &key, false))
+        .unwrap();
+    let personal = store.named(GO, "personal").unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let extra = [
+        ("RYUZI_TEST_GO_PORT", port.clone()),
+        ("RYUZI_TEST_GO_USAGE_PORT", port),
+        ("ANTHROPIC_MODEL", CURRENT.into()),
+    ];
+    let (out, paths) = thread::scope(|scope| {
+        let task = scope.spawn(|| probe.run_piped_with(PRINT_GO, &workspace, &extra));
+        let paths = console_with(&listener, &task, |path, _| match path {
+            "/console/auth/device/token" => Some((400, json!({"error":"invalid_grant"}))),
+            "/console/api/v2/config" => Some((401, json!({"_tag":"Unauthorized"}))),
+            _ => None,
+        });
+        (task.join().unwrap(), paths)
+    });
+    if refresh {
+        assert_eq!(paths, ["/console/auth/device/token"]);
+    } else {
+        assert_eq!(paths, ["/zen/go/v1/usage", "/console/api/v2/config"]);
+    }
+    let first = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && first.contains(RECONNECT),
+        "{first}"
+    );
+
+    let status = probe.run_piped_with(&["auth", "status"], &workspace, &extra);
+    let state: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+    let go = state["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == GO)
+        .unwrap();
+    assert_eq!(go["loggedIn"], false);
+    assert_eq!(go["error"], RECONNECT);
+    let text_status = probe.run_piped_with(&["auth", "status", "--text"], &workspace, &extra);
+    assert!(String::from_utf8_lossy(&text_status.stdout).contains(RECONNECT));
+    let mut steps = vec![
+        wait_for("composer", CURRENT),
+        text("status", "/status"),
+        keys("open", &["Enter"]),
+        wait_for("diagnostics", "System diagnostics"),
+        keys("close", &["Esc"]),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &extra);
+    let shown = screen(&capture, "diagnostics");
+    assert!(shown.contains(RECONNECT), "{shown}");
+    for args in [PRINT_GO, &["usage", GO, "--account", "work"]] {
+        let task_paths = thread::scope(|scope| {
+            let task = scope.spawn(|| probe.run_piped_with(args, &workspace, &extra));
+            let paths = console(&listener, &task);
+            assert!(!task.join().unwrap().status.success());
+            paths
+        });
+        assert!(task_paths.is_empty(), "{task_paths:?}");
+    }
+    if refresh {
+        reconnect_and_print(&probe, &workspace, &extra, &listener);
+    } else {
+        // Status still identifies the affected sign-in after an explicit default change.
+        store.change(GO, Change::Use("personal")).unwrap();
+        let status = probe.run_piped_with(&["auth", "status"], &workspace, &extra);
+        let state: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+        let go = state["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == GO)
+            .unwrap();
+        assert_eq!(go["loggedIn"], true);
+        assert!(go.get("error").is_none());
+        let accounts = go["accounts"].as_array().unwrap();
+        let row = |name: &str| accounts.iter().find(|a| a["label"] == name).unwrap();
+        assert_eq!(row("work")["error"], RECONNECT);
+        assert!(row("personal").get("error").is_none());
+        let text_status = probe.run_piped_with(&["auth", "status", "--text"], &workspace, &extra);
+        assert!(String::from_utf8_lossy(&text_status.stdout)
+            .lines()
+            .any(|s| s.contains("work") && s.contains(RECONNECT)));
+    }
+    assert_eq!(store.named(GO, "personal").unwrap(), personal);
+    probe.assert_no_provider_request();
+}
+
+fn reconnect_and_print(
+    probe: &Probe,
+    workspace: &std::path::Path,
+    extra: &[(&'static str, String)],
+    listener: &TcpListener,
+) {
+    let mut steps = vec![
+        wait_for("composer", CURRENT),
+        text("logout", "/logout opencode-go"),
+        keys("remove", &["Enter"]),
+        wait_for("removed", LOGGED_OUT),
+        text("command", "/connect"),
+        keys("open", &["Enter"]),
+        wait_for("providers", "OpenCode Go ·"),
+        text("go", "5"),
+        wait_for("remaining", "personal · API key"),
+        keys("add", &["Up", "Enter"]),
+        wait_for("methods", "OpenCode account"),
+        keys("device", &["Enter"]),
+        wait_for("name", "Name this account"),
+        text("label", "work"),
+        keys("begin", &["Enter"]),
+        wait_for("pending", "TEST-CODE"),
+        wait_for("models", "Allowed model"),
+        keys("close", &["Esc"]),
+        wait_for("using", "Using it for this Session."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    thread::scope(|scope| {
+        let task = scope.spawn(|| probe.launch_with(&[], workspace, (120, 40), &steps, extra));
+        let paths = console(listener, &task);
+        assert_eq!(task.join().unwrap().exit_code(), 0);
+        assert_eq!(
+            paths,
+            [
+                "/console/auth/device/code",
+                "/console/auth/device/token",
+                "/console/api/user",
+                "/console/api/orgs",
+                "/zen/go/v1/usage",
+                "/console/api/v2/config",
+                "/inference/go/v1/models"
+            ]
+        );
+        let task = scope.spawn(|| probe.run_piped_with(PRINT_GO, workspace, extra));
+        let paths = console(listener, &task);
+        let reply = task.join().unwrap();
+        assert!(reply.status.success());
+        assert_eq!(
+            paths,
+            [
+                "/zen/go/v1/usage",
+                "/console/api/v2/config",
+                "/inference/go/v1/models",
+                "/inference/go/openai/v1/chat/completions"
+            ]
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&reply.stdout).trim(),
+            "Hello from Go"
+        );
+    });
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn go_signed_out_refresh_survives_restart() {
+    signed_out_status(true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn go_signed_out_config_survives_restart() {
+    signed_out_status(false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn go_signed_out_during_catalog_reload_shows_reconnect() {
+    check_catalog_challenge(401, json!({"_tag":"Unauthorized"}), RECONNECT);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn go_sso_during_catalog_reload_requests_sso() {
+    check_catalog_challenge(
+        403,
+        json!({"_tag":"SsoRequired","orgId":PRIVATE[4],"connectionId":"test-private"}),
+        "Sign in with SSO again",
+    );
+}
+
+fn check_catalog_challenge(status: u16, body: serde_json::Value, message: &str) {
+    let probe = Probe::new();
+    let workspace = workspace(&probe, true);
+    save_account(&probe, now() + 3600);
+    let mock = MockProvider::start(&probe.dir("mock"), "unused");
+    let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("HTTPS_PROXY", proxy.base_url()),
+        (
+            "RYUZI_TEST_GO_PORT",
+            listener.local_addr().unwrap().port().to_string(),
+        ),
+        ("ANTHROPIC_MODEL", CURRENT.into()),
+    ];
+    let mut steps = vec![
+        wait_for("composer", CURRENT),
+        text("list", "/model"),
+        keys("open", &["Enter"]),
+        wait_for("picker", "OpenCode Go"),
+        wait_gone("loaded", "Reloading catalogs"),
+        keys("close", &["Esc"]),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = thread::scope(|scope| {
+        let task = scope.spawn(|| probe.launch_with(&[], &workspace, (120, 40), &steps, &extra));
+        let paths = console_with(&listener, &task, |path, _| {
+            (path == "/console/api/v2/config").then(|| (status, body.clone()))
+        });
+        assert_eq!(paths, ["/zen/go/v1/usage", "/console/api/v2/config"]);
+        task.join().unwrap()
+    });
+    let shown = screen(&capture, "loaded");
+    assert!(shown.contains(message), "{shown}");
+    proxy.assert_opencode_tunnels(1);
+    assert_eq!(mock.finish().len(), 1);
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn go_signed_out_challenge_unsets_the_model_and_keeps_local_logout() {
+    let probe = Probe::new();
+    let workspace = workspace(&probe, true);
+    save_account(&probe, now() + 3600);
+    let mock = MockProvider::start(&probe.dir("mock"), "unused");
+    let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("HTTPS_PROXY", proxy.base_url()),
+        (
+            "RYUZI_TEST_GO_PORT",
+            listener.local_addr().unwrap().port().to_string(),
+        ),
+        ("ANTHROPIC_MODEL", CURRENT.into()),
+    ];
+    let mut steps = vec![
+        wait_for("composer", CURRENT),
+        text("list", "/model"),
+        keys("open", &["Enter"]),
+        wait_for("catalog", "Allowed model"),
+        wait_gone("loaded", "Reloading catalogs"),
+        keys("close", &["Esc"]),
+        text("model", "/model opencode-go::m1"),
+        keys("select", &["Enter"]),
+        wait_for("active", "Set model to m1"),
+        text("prompt", "First synthetic prompt"),
+        keys("send", &["Enter"]),
+        wait_for("failed", "OpenCode Go HTTP 403"),
+        text("status", "/status"),
+        keys("show", &["Enter"]),
+        wait_for("diagnostics", "System diagnostics"),
+        keys("back", &["Esc"]),
+        text("logout", "/logout opencode-go"),
+        keys("confirm", &["Enter"]),
+        wait_for("removed", LOGGED_OUT),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let (paths, capture) = thread::scope(|scope| {
+        let task = scope.spawn(|| probe.launch_with(&[], &workspace, (120, 40), &steps, &extra));
+        let mut challenged = false;
+        let paths = console_with(&listener, &task, |path, _| match path {
+            "/inference/go/openai/v1/chat/completions" => {
+                challenged = true;
+                Some((403, json!({})))
+            }
+            "/console/api/v2/config" if challenged => Some((401, json!({"_tag":"Unauthorized"}))),
+            _ => None,
+        });
+        (paths, task.join().unwrap())
+    });
+    assert_eq!(
+        paths,
+        [
+            "/zen/go/v1/usage",
+            "/console/api/v2/config",
+            "/inference/go/v1/models",
+            "/inference/go/openai/v1/chat/completions",
+            "/console/api/v2/config"
+        ]
+    );
+    assert!(screen(&capture, "failed").contains(RECONNECT));
+    let status = screen(&capture, "diagnostics");
+    assert!(
+        status.contains(RECONNECT) && status.contains("No model selected"),
+        "{status}"
+    );
+    assert!(screen(&capture, "removed").contains("First synthetic prompt"));
+    proxy.assert_opencode_tunnels(1);
+    assert_eq!(mock.finish().len(), 1);
+    probe.assert_no_provider_request();
+}
+
 // A print run is a Session of its own, so a saved OpenCode account warns there as well.
 #[test]
 fn go_device_print_session_warns_once_unless_disabled() {

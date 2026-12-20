@@ -133,6 +133,8 @@ fn serve_with_usage<T: Send>(
             reader.read_exact(&mut bytes).unwrap();
             let body = if size == 0 {
                 Value::Null
+            } else if head.contains("Content-Encoding: gzip") {
+                serde_json::from_reader(flate2::read::GzDecoder::new(&bytes[..])).unwrap()
             } else {
                 serde_json::from_slice(&bytes).unwrap()
             };

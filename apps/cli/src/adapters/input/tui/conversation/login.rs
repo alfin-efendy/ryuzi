@@ -1,7 +1,33 @@
 use super::*;
-use crate::adapters::output::opencode::OpenCodeGo;
+use crate::adapters::output::opencode::{device, OpenCodeGo};
 
 impl Conversation {
+    /// A Session pins its credential, but a worker may have since blocked that revision.
+    pub(super) fn go_reconnect_required(&self) -> bool {
+        let provider = OpenCodeGo::ID;
+        if self.chat.name(provider).is_none() {
+            return false;
+        }
+        let Ok(Some((key, _))) = self.chat.credential(provider) else {
+            return false;
+        };
+        device::reconnect(&key)
+            || (key.is_plan()
+                && key.account_id.as_deref().is_some_and(|id| {
+                    self.sign_in_store().by_id(provider, id).is_ok_and(|saved| {
+                        saved.revision == key.revision && device::reconnect(&saved)
+                    })
+                }))
+    }
+
+    pub(super) fn check_go_access(&mut self) {
+        if self.chat.has_access(OpenCodeGo::ID) && self.go_reconnect_required() {
+            self.chat.lose_access(OpenCodeGo::ID);
+            self.switch_catalog(OpenCodeGo::ID, None);
+            self.settle();
+        }
+    }
+
     /// The Provider list for the panel: each Provider's state, saved count and account labels,
     /// never a secret (DECISIONS.md section 1).
     pub(super) fn connect_providers(&self) -> Vec<connect::Provider> {
@@ -546,7 +572,10 @@ impl Conversation {
         }
         // A second logout must not remove a saved default that was never
         // selected in place of the disconnected Session account.
-        if provider == OpenCodeGo::ID && !self.chat.has_access(provider) {
+        if provider == OpenCodeGo::ID
+            && !self.chat.has_access(provider)
+            && !self.go_reconnect_required()
+        {
             transcript.push(Entry::Submitted {
                 line,
                 result: vec!["No account in use for OpenCode Go in this Session.".into()],

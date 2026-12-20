@@ -1490,12 +1490,17 @@ impl Chat {
             reason: error.0,
         })?;
         self.selected_accounts.retain(|(p, _, _)| p != provider);
-        self.subscriptions.retain(|(p, _)| p != provider);
         self.environment.retain(|(id, _, _)| id != provider);
         self.defaults.retain(|(p, _)| p != provider);
+        self.lose_access(provider);
+        Ok(())
+    }
+
+    /// Revocation keeps the account pinned for local logout. Do not pick a different default.
+    pub fn lose_access(&mut self, provider: &str) {
+        self.subscriptions.retain(|(p, _)| p != provider);
         self.access.retain(|(id, _)| id != provider);
         self.session.lose(provider);
-        Ok(())
     }
 
     /// The approved environment source remains visible even with a saved Session choice.
