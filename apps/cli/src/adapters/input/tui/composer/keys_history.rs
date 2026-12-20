@@ -225,6 +225,15 @@ impl Composer {
             Key::Modified(d) if d.name == Name::Escape && self.list_open() => return Vec::new(),
             _ => key.handler(),
         };
+        // Any key but one that deletes text for Ctrl+Y, and Ctrl+Y itself, ends the run of
+        // deletions that add to one text (chunk-vd2jpngb.js `Ur`, `vn` and `Ln`).
+        let kills = matches!(
+            key,
+            Key::CtrlK | Key::CtrlU | Key::CtrlW | Key::CtrlY | Key::Meta('d') | Key::MetaBackspace
+        );
+        if !kills {
+            self.killed.interrupt();
+        }
         let draft = &mut self.draft;
         match key {
             Key::CtrlC => {
@@ -281,15 +290,29 @@ impl Composer {
             Key::Char(c) => draft.insert(c.encode_utf8(&mut [0; 4])),
             Key::CtrlA => draft.move_to_line_start(),
             Key::CtrlU => {
-                let start = draft.line_start();
-                if start < draft.cursor() {
-                    draft.replace_before_cursor(start, "");
-                    // The deletion hint replaces the restore notice (composer-stash-replacement).
+                let killed = draft.kill_to_row_start(width);
+                // The deletion hint, for three UTF-16 units or more, replaces the restore notice
+                // (chunk-vd2jpngb.js Sn; composer-stash-replacement, composer-kill-yank).
+                if killed.text().encode_utf16().count() >= 3 {
                     self.post_key_notice(
                         "ctrl+y to paste deleted text",
                         now,
                         Duration::from_secs(5),
                     );
+                }
+                self.killed.kill(killed, true);
+            }
+            Key::CtrlK => {
+                let killed = draft.kill_to_row_end(width);
+                self.killed.kill(killed, false);
+            }
+            Key::CtrlW => {
+                let killed = draft.kill_word_before();
+                self.killed.kill(killed, true);
+            }
+            Key::CtrlY => {
+                if let Some(killed) = self.killed.yank() {
+                    draft.put_back(killed);
                 }
             }
             Key::Backspace => draft.backspace(),
@@ -313,8 +336,14 @@ impl Composer {
             Key::End => draft.end(width),
             Key::Meta('b') => draft.word_left(),
             Key::Meta('f') => draft.word_right(),
-            Key::Meta('d') => draft.delete_word_after(),
-            Key::MetaBackspace => draft.delete_word_before(),
+            Key::Meta('d') => {
+                let killed = draft.delete_word_after();
+                self.killed.kill(killed, false);
+            }
+            Key::MetaBackspace => {
+                let killed = draft.delete_word_before();
+                self.killed.kill(killed, true);
+            }
             Key::MetaEnter if draft.before_cursor() == Some('\\') => return self.enter(),
             Key::MetaEnter => draft.insert("\n"),
             // meta-p opens the model picker, which waits for the Active Model (ADR 0018). The

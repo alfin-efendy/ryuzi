@@ -539,7 +539,15 @@ pub fn run_with_hooks<E: Effects>(
                     }
                     Check::ModeDenied(result) => break (result, Report::Denied),
                     Check::Collect(item) => {
-                        let answer = ask(call, Inquiry::Collect(&item));
+                        // The images pasted into the dialog follow every result of the reply
+                        // (fixtures/terminal/question-attachments-120x40.json, keep2).
+                        let answer = match ask(call, Inquiry::Collect(&item)) {
+                            Answer::Pasted(answer, images) => {
+                                said.extend(images.into_iter().map(Content::Image));
+                                *answer
+                            }
+                            answer => answer,
+                        };
                         break question::result(&call.id, &item, answer);
                     }
                     Check::ApprovePlan(approval) => {
@@ -675,6 +683,7 @@ pub fn run_with_hooks<E: Effects>(
                         | Answer::PlanEntered
                         | Answer::Selected(_)
                         | Answer::Annotated(..)
+                        | Answer::Pasted(..)
                         | Answer::Chat(_)
                         | Answer::PlanApproved { .. } => {
                             break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
