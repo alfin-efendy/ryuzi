@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/34
 type: story
 title: "Sign in to OpenCode Go with a device code"
-status: ready-for-agent
+status: done
 blocked_by: [33]
 covers: [R64]
 areas: [access/go-device]
