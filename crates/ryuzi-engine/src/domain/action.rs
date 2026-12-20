@@ -117,4 +117,7 @@ pub enum Content {
     },
     ToolUse(ToolUse),
     ToolResult(ToolResult),
+    /// An image a prompt carries, such as one pasted into the draft
+    /// (fixtures/terminal/image-paste-120x40.json).
+    Image(Image),
 }

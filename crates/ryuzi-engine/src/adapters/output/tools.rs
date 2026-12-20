@@ -709,7 +709,7 @@ fn random_id(prefix: &str, length: usize) -> String {
 
 /// The 16 hex digits that name a working directory's folder under `ryuzi/`: FNV-1a over its
 /// path, as the comparator names one per project.
-fn folder_key(cwd: &Path) -> String {
+pub(super) fn folder_key(cwd: &Path) -> String {
     let hash = cwd
         .to_string_lossy()
         .to_lowercase()
@@ -1674,7 +1674,9 @@ mod tests {
             let _ = answer.send(local.bash(&shell, &cancel));
         });
         let held = writer.recv_timeout(Duration::from_secs(10)).unwrap();
-        let run = result.recv_timeout(Duration::from_secs(5));
+        // The writer is cloned before Bash even starts. Allow for spawn, the
+        // command timeout and cleanup while still holding the pipe open.
+        let run = result.recv_timeout(Duration::from_secs(20));
         drop(held);
         let run = run.expect("foreground Bash waited for the outside pipe writer");
         worker.join().unwrap();
