@@ -33,7 +33,9 @@
     }
   ],
   "coverage": [
-    "The tool result reaches the Provider verbatim. The transcript groups cat as Read 1 file. Expanded tool output is unmeasured (chunk-wt4btwz5.js, CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS)."
+    "The tool result reaches the Provider verbatim. The transcript groups cat as Read 1 file. Expanded tool output is unmeasured (chunk-wt4btwz5.js, CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS).",
+    "Compared by ticket f02-terminal-interaction/43 (terminal_composer hidden_characters_follow_the_variable_as_recorded, R54): the draft row 37 and its drawn cursor at column 20, the console cursor being hidden (not where it rests), the reply row and its inverse marker cells, the echo row and the call row's place counted from the reply row, the composer's drawn cursor, and the request's no-break space and four spaces with no marker text.",
+    "Left for the ticket that cleans the prompt of invisible characters on Enter (not R54): the key-send notice row 35, the U+200B missing from the request, and the echo row where it differs only by the kept U+200B. The tool-row text Read 1 file (the comparator counts cat as a read) is the tool rows' grouping and is not compared by ticket 43."
   ],
   "cases": {
     "unset": {

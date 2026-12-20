@@ -1346,6 +1346,7 @@ pub(super) fn paint(
     colours: Colours,
     bar: Option<&str>,
 ) {
+    paint_hidden(buf, area, roles, marks);
     let Some(palette) = colours.palette else {
         return;
     };
@@ -1453,6 +1454,30 @@ fn diff_sign(text: &str) -> Option<usize> {
 
 /// Paints the rows of `area` by their `roles` and the reply cells' `marks` in `palette`'s
 /// colours.
+/// A reply's hidden-character markers in inverse video, with or without colours
+/// (fixtures/terminal/hidden-characters-120x40.json, case 1).
+fn paint_hidden(buf: &mut Buffer, area: Rect, roles: &[Role], marks: &[Vec<Marked>]) {
+    for (y, role) in roles.iter().enumerate() {
+        let (Role::Reply(index) | Role::Prose(index), Ok(row)) = (role, u16::try_from(y)) else {
+            continue;
+        };
+        if row >= area.height {
+            break;
+        }
+        for &(from, to, mark) in marks.get(*index).into_iter().flatten() {
+            if mark != Mark::Hidden {
+                continue;
+            }
+            for x in from..to.min(usize::from(area.width)) {
+                if let Ok(x) = u16::try_from(x) {
+                    buf[(area.x + x, area.y + row)]
+                        .set_style(Style::new().add_modifier(Modifier::REVERSED));
+                }
+            }
+        }
+    }
+}
+
 fn paint_roles(
     buf: &mut Buffer,
     area: Rect,
@@ -1537,6 +1562,8 @@ fn paint_roles(
                         (Mark::Struck, _) => {
                             set(from, to, Style::new().add_modifier(Modifier::CROSSED_OUT));
                         }
+                        // Drawn in every colour level, by [`paint_hidden`].
+                        (Mark::Hidden, _) => {}
                     }
                 }
             }
@@ -1771,6 +1798,27 @@ mod tests {
             None,
         );
         buf
+    }
+
+    #[test]
+    fn hidden_markers_are_inverse_without_colours() {
+        let area = Rect::new(0, 0, 30, 2);
+        let mut buf = Buffer::empty(area);
+        buf.set_string(0, 0, "● Mint<U+200B>Bee", Style::new());
+        buf.set_string(0, 1, "<U+200B>", Style::new());
+        paint(
+            &mut buf,
+            area,
+            &[Role::Reply(0), Role::Plain],
+            &[vec![(6, 14, Mark::Hidden)]],
+            Colours::default(),
+            None,
+        );
+        let inverse: Vec<(u16, u16)> = (0..2)
+            .flat_map(|y| (0..30).map(move |x| (x, y)))
+            .filter(|&(x, y)| buf[(x, y)].modifier.contains(Modifier::REVERSED))
+            .collect();
+        assert_eq!(inverse, (6..14).map(|x| (x, 0)).collect::<Vec<_>>());
     }
 
     #[test]

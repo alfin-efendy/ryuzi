@@ -12,6 +12,7 @@ use ratatui::widgets::Widget;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::draft::{self, Draft};
+use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
 use super::theme::{self, Colours, Role, Span};
@@ -1439,6 +1440,22 @@ impl Frame<'_> {
         Vec<Role>,
         Vec<Vec<Marked>>,
     ) {
+        self.above_with(width, hidden::shown())
+    }
+
+    /// [`Frame::above`], with a reply's hidden characters shown as markers when `reveal`.
+    #[allow(clippy::type_complexity)]
+    fn above_with(
+        &self,
+        width: usize,
+        reveal: bool,
+    ) -> (
+        Vec<String>,
+        Vec<usize>,
+        Vec<usize>,
+        Vec<Role>,
+        Vec<Vec<Marked>>,
+    ) {
         let mut above = vec![String::new()];
         let header = header(width, self.workspace, self.model.as_deref());
         let mut roles: Vec<Role> = std::iter::once(Role::Plain)
@@ -1487,11 +1504,23 @@ impl Frame<'_> {
                     agent_label = Some(format!("{}{label}", " ".repeat(padding)));
                 }
                 Entry::Reply(text) => {
-                    // A reply's rows with the marks of their cells, two cells in.
+                    // A reply's rows with the marks of their cells, two cells in; with hidden
+                    // characters shown, each as its marker in inverse video.
                     let width = width.saturating_sub(2);
                     let prose = MAX_PROSE_WIDTH.get().unwrap_or(width);
-                    let (rows, row_marks) =
+                    let revealed = reveal.then(|| hidden::reveal(text));
+                    let text = revealed.as_deref().unwrap_or(text);
+                    let (rows, mut row_marks) =
                         markdown::marked(text, width, prose, self.colours.struck, self.plain_code);
+                    if revealed.is_some() {
+                        for (row, runs) in rows.iter().zip(&mut row_marks) {
+                            runs.extend(
+                                hidden::marker_cells(row)
+                                    .into_iter()
+                                    .map(|(from, to)| (from, to, markdown::Mark::Hidden)),
+                            );
+                        }
+                    }
                     roles.resize(above.len(), Role::Plain);
                     marks.resize(above.len(), Vec::new());
                     for (index, (row, runs)) in
@@ -1716,7 +1745,8 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         return rows;
     }
     if frame.detailed {
-        let (mut rows, ..) = frame.above(width);
+        // The classic renderer's hidden characters are not measured: no markers there.
+        let (mut rows, ..) = frame.above_with(width, false);
         let skip = rows.len().saturating_sub(height.saturating_sub(3));
         rows.drain(..skip);
         rows.push(rule(width));

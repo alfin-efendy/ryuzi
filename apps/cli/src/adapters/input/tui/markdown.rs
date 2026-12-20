@@ -49,6 +49,8 @@ pub enum Mark {
     Code,
     Language,
     Struck,
+    /// A hidden character's marker (RYUZI_SHOW_HIDDEN_CHARACTERS).
+    Hidden,
 }
 
 /// A run of a row's cells drawn with a mark: its first column, its end column (exclusive) and
