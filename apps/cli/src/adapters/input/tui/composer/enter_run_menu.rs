@@ -4,17 +4,31 @@
 use super::*;
 
 impl Composer {
+    /// A Chat command shortcut runs the catalog entry without submitting the user's draft.
+    pub(in super::super) fn bound_command(&mut self, name: &str) -> Vec<Effect> {
+        let Some(command) = self.catalog.find(name).cloned() else {
+            return Vec::new();
+        };
+        let draft = std::mem::take(&mut self.draft);
+        let effects = self.run(&command, name, "", Vec::new()).unwrap_or_default();
+        self.draft = draft;
+        effects
+    }
+
     /// Enter after a backslash replaces it with a newline. Enter on a command runs it; on an
     /// unknown one it adds a notice to the transcript, with the name it most likely meant, and
     /// another with its arguments; on a lone '/' the form of a command. Both clear the draft and
     /// keep its line in the history as typed, without its trailing spaces, unless the text after
     /// '/' holds secret-like text (fixtures/discovery/history-line-as-typed-120x40.json,
     /// slash-args-row-120x40.json). The shell queues prompts while a Turn runs.
-    pub(super) fn enter(&mut self) -> Vec<Effect> {
+    pub(super) fn enter(&mut self, now: Instant) -> Vec<Effect> {
         if self.draft.before_cursor() == Some('\\') {
             self.draft.backspace();
             self.draft.insert("\n");
             return vec![Effect::BackslashReturn];
+        }
+        if let Some(held) = self.clean_prompt(now) {
+            return held;
         }
         let typed = self.draft.text();
         let text = typed.trim();
@@ -252,6 +266,7 @@ impl Composer {
             },
             ("permissions", _) => Effect::Permissions { line: line.clone() },
             ("terminal-setup", _) => Effect::TerminalSetup(line.clone()),
+            ("keybindings", _) => Effect::Keybindings(line.clone()),
             ("add-dir", path) => Effect::AddDirectory {
                 path: path.to_owned(),
                 line: line.clone(),

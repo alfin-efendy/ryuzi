@@ -13,6 +13,7 @@ use std::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
+use super::prompt_cleaning::{self, Removed};
 use crate::domain::action::Image;
 
 /// One drawn row of the draft: the characters `start..end` of its text.
@@ -737,6 +738,51 @@ impl Draft {
         (row, span_cells(&self.text, rows[row].start, at))
     }
 
+    /// The draft without the invisible characters of its text and of its pastes' texts, the
+    /// cursor at its end, and what was removed (chunk-19h2agpx.js `Xpt`). A paste whose line
+    /// breaks change gets the placeholder of its new count. With nothing removed the draft is
+    /// returned as it is.
+    pub fn without_invisible(&self) -> (Draft, Removed) {
+        let cleaned = prompt_cleaning::clean(&self.text);
+        let mut removed = cleaned.removed;
+        let moved = |at: usize| at - cleaned.dropped.partition_point(|dropped| *dropped < at);
+        let mut draft = Draft {
+            text: cleaned.text,
+            cursor: 0,
+            pastes: Vec::new(),
+            images: self.images.clone(),
+        };
+        // Each placeholder is put back at its moved place, shifted by the placeholders before
+        // it that changed length.
+        let mut shift = 0isize;
+        for paste in &self.pastes {
+            let text: Vec<char> = paste.text.chars().collect();
+            let pasted = prompt_cleaning::clean(&text);
+            removed.add(&pasted.removed);
+            let start = moved(paste.start).saturating_add_signed(shift);
+            let mut end = moved(paste.end).saturating_add_signed(shift);
+            let breaks = |text: &[char]| text.iter().filter(|c| **c == '\n').count();
+            let now = breaks(&pasted.text);
+            if now != breaks(&text) {
+                let marker: Vec<char> = placeholder(paste.number, now).chars().collect();
+                shift += marker.len() as isize - (end - start) as isize;
+                draft.text.splice(start..end, marker.iter().copied());
+                end = start + marker.len();
+            }
+            draft.pastes.push(Paste {
+                start,
+                end,
+                number: paste.number,
+                text: pasted.text.iter().collect::<String>().into(),
+            });
+        }
+        if removed.total == 0 {
+            return (self.clone(), removed);
+        }
+        draft.cursor = draft.text.len();
+        (draft, removed)
+    }
+
     /// Moves the cursor to the character index `at`, at most the text's end.
     pub fn set_cursor(&mut self, at: usize) {
         self.cursor = at.min(self.text.len());
@@ -1278,6 +1324,60 @@ mod tests {
         draft.word_right();
         draft.backspace();
         assert_eq!(draft.text(), "ell world");
+    }
+
+    /// Enter cleans the draft and the texts of its pastes: the placeholder of a paste whose line
+    /// breaks change takes the new count, the spans after a removal move with the text and the
+    /// cursor goes to the end (fixtures/terminal/prompt-cleaning-120x40.json, paste-count).
+    #[test]
+    fn cleaning_renumbers_a_paste_whose_lines_change() {
+        let mut draft = typed("Re\u{200b}ad ");
+        draft.insert_paste(
+            1,
+            3,
+            "row one\nrow\u{202e}two\u{2028}half\nrow three\nrow four".into(),
+        );
+        draft.insert(" and \u{200b}");
+        draft.insert_paste(2, 2, "a\u{200b}\nb\nc".into());
+        draft.rewind();
+        let (cleaned, removed) = draft.without_invisible();
+        assert_eq!(
+            cleaned.text(),
+            "Read [Pasted text #1 +4 lines] and [Pasted text #2 +2 lines]"
+        );
+        assert_eq!(cleaned.cursor(), cleaned.chars().len());
+        assert_eq!(
+            removed,
+            Removed {
+                total: 5,
+                bidi: 1,
+                zero_width: 3,
+                other: 1,
+                ..Removed::default()
+            }
+        );
+        assert_eq!(
+            cleaned.pastes().collect::<Vec<_>>(),
+            [
+                (1, "row one\nrowtwo\nhalf\nrow three\nrow four"),
+                (2, "a\nb\nc")
+            ]
+        );
+        assert_eq!(
+            cleaned.paste_spans(),
+            [(5, 30), (35, cleaned.chars().len())]
+        );
+    }
+
+    /// A draft with nothing to remove comes back as it was, the cursor where it was.
+    #[test]
+    fn cleaning_leaves_a_clean_draft_as_it_is() {
+        let mut draft = typed("one \r\n two");
+        draft.insert_paste(1, 3, "a\nb\nc\nd".into());
+        draft.rewind();
+        let (cleaned, removed) = draft.without_invisible();
+        assert_eq!(removed, Removed::default());
+        assert_eq!(cleaned, draft);
     }
 
     #[test]

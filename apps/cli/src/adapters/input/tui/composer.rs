@@ -8,6 +8,7 @@
 //! mention-keys-120x40.json and agent-mentions-120x40.json). Submitting a draft that is not a
 //! command, and the commands Ryuzi does not run yet, wait for M2 (ADR 0007).
 
+mod cleaning;
 mod completion;
 mod editor_helpers;
 mod emoji;
@@ -60,6 +61,7 @@ pub struct Composer {
     bypass_notice: Option<Instant>,
     /// The chord waiting for its next key.
     chords: Chords,
+    pub(super) keybindings: Option<keybindings::file::Profile>,
     pub(super) bindings: Option<Vec<keybindings::Binding>>,
     /// The notice a key posted, such as a chord's timeout, and when it ends.
     key_notice: Option<(Instant, String)>,
@@ -116,6 +118,8 @@ pub struct Composer {
     /// The drafts Ctrl+_ goes back to, oldest first, and when the last was kept.
     undo: Vec<Draft>,
     undo_kept: Option<Instant>,
+    /// A quick Vim INSERT edit becomes a separate undo step if no edit or undo intervenes.
+    undo_pending: Option<(Instant, Draft)>,
     /// The draft before the change being typed, kept as an undo step once the change ends.
     undo_owed: Option<Draft>,
     /// The text the deleting keys kept for Ctrl+Y.

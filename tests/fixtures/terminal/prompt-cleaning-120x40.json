@@ -1,0 +1,1357 @@
+{
+  "case": "prompt-cleaning-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "5b0e7c52-74a1-4c3e-9d2f-0c7a4e1b8f74",
+  "platform": "Windows",
+  "host": "conhost via conpty-capture, fullscreen 120x40",
+  "conditions": [
+    "Reference build 2.1.337 (SHA-256 prefix 22c67de30d21ccd5), one interactive launch per case with a fresh home, profile and trusted workspace, loopback mock Provider. The profile's settings.json is {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}; no CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS.",
+    "Each case pastes a draft (bracketed paste) and presses Enter; a held draft is edited or confirmed with a second Enter. Every snapshot is taken 1.5 s after its step. Row and column numbers start at zero; rows 0 to 4 (the header) and the composer's rules are left out, blank rows are left out and only trailing blanks are trimmed.",
+    "requests lists the user text of each main request in order (title requests left out); <pasted_content id> values are masked as <id>. The completion row is masked as '\u273b {pastVerb} for {seconds}s \u00b7 done {clock}'."
+  ],
+  "steps": {
+    "plain": [
+      {
+        "paste": "Plain words here"
+      },
+      {
+        "snapshot": "clean-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "clean-enter"
+      },
+      {
+        "paste": "Mint\u200bBee"
+      },
+      {
+        "snapshot": "one-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "one-enter"
+      },
+      {
+        "paste": "Ash\u200bElm\u00adFig\ufe0fOak\udb40\udc41Yew"
+      },
+      {
+        "snapshot": "multi-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "multi-enter"
+      },
+      {
+        "replies": [
+          "R-CLEAN",
+          "R-ONE",
+          "R-MULTI"
+        ]
+      }
+    ],
+    "bidi": [
+      {
+        "paste": "abc\u202edef"
+      },
+      {
+        "snapshot": "bidi-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "bidi-enter"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "bidi-confirm-enter"
+      },
+      {
+        "replies": [
+          "R-BIDI"
+        ]
+      }
+    ],
+    "slash": [
+      {
+        "paste": "\u200b/zzq"
+      },
+      {
+        "snapshot": "slash-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "slash-enter"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "slash-confirm"
+      },
+      {
+        "replies": [
+          "R-SLASH"
+        ]
+      }
+    ],
+    "bang": [
+      {
+        "paste": "\u200b!echo hi"
+      },
+      {
+        "snapshot": "bang-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "bang-enter"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "bang-confirm"
+      },
+      {
+        "replies": [
+          "R-BANG"
+        ]
+      }
+    ],
+    "quit": [
+      {
+        "paste": "quit\u200b"
+      },
+      {
+        "snapshot": "quit-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "quit-enter"
+      },
+      {
+        "type": " later"
+      },
+      {
+        "snapshot": "quit-edited"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "quit-confirm-enter"
+      },
+      {
+        "replies": [
+          "R-QUIT"
+        ]
+      }
+    ],
+    "empty": [
+      {
+        "paste": "\u200b\u200b"
+      },
+      {
+        "snapshot": "empty-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "empty-enter"
+      },
+      {
+        "replies": [
+          "R-EMPTY"
+        ]
+      }
+    ],
+    "paste": [
+      {
+        "type": "Read "
+      },
+      {
+        "paste": "line one\u200b\nline\u2028two\nline three\nline four"
+      },
+      {
+        "snapshot": "paste-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "paste-enter"
+      },
+      {
+        "replies": [
+          "R-PASTE"
+        ]
+      }
+    ],
+    "paste-bidi": [
+      {
+        "type": "Read "
+      },
+      {
+        "paste": "row one\nrow\u202etwo\nrow three\nrow four"
+      },
+      {
+        "snapshot": "pb-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "pb-enter"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "pb-confirm-enter"
+      },
+      {
+        "replies": [
+          "R-PBIDI"
+        ]
+      }
+    ],
+    "paste-count": [
+      {
+        "type": "Read "
+      },
+      {
+        "paste": "row one\nrow\u202etwo\u2028half\nrow three\nrow four"
+      },
+      {
+        "snapshot": "pc-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "pc-enter"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "pc-confirm-enter"
+      },
+      {
+        "replies": [
+          "R-PCOUNT"
+        ]
+      }
+    ],
+    "inline": [
+      {
+        "paste": "a\u2028b"
+      },
+      {
+        "snapshot": "inline-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "inline-enter"
+      },
+      {
+        "replies": [
+          "R-INLINE"
+        ]
+      }
+    ],
+    "scripts": [
+      {
+        "paste": "ab\u200bcd \u1780\u200b\u1781 \u0e01\u200b\u0e02 \u0e81\u200b\u0e82 \u1000\u200b\u1001 \u0e01\u200b5 5\u200b\u0e01 1\u200b2 \u0e01\u200bx \u0e01\u0e31\u200b\u0e02 \u0e01\u200b\u0e31"
+      },
+      {
+        "snapshot": "scripts-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "scripts-enter"
+      },
+      {
+        "paste": "\ud83d\udc68\u200d\ud83d\udc69 a\u200db \u00a9\ufe0f a\ufe0f 1\ufe0f\u20e3 \u0645\u064a\u200c\u062e \u0915\u094d\u200d\u0937 a\u200cb \ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f x\udb40\udc41"
+      },
+      {
+        "snapshot": "joiners-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "joiners-enter"
+      },
+      {
+        "replies": [
+          "R-SCRIPTS",
+          "R-JOINERS"
+        ]
+      }
+    ],
+    "shell": [
+      {
+        "type": "!"
+      },
+      {
+        "snapshot": "shell-mode"
+      },
+      {
+        "paste": "echo\u200b hi"
+      },
+      {
+        "snapshot": "shell-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "shell-enter"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "shell-confirm"
+      },
+      {
+        "replies": [
+          "R-SHELL"
+        ]
+      }
+    ]
+  },
+  "coverage": [
+    "Compared by ticket f02-terminal-interaction/74 (terminal_composer prompt_cleaning_sends_the_cleaned_prompt_as_recorded, prompt_cleaning_holds_the_draft_for_review_as_recorded and prompt_cleaning_sends_nothing_when_nothing_is_left, R78): in each snapshot of every case but shell, the transcript rows 5 to 34, the notice row 35 and the draft row 37 with its drawn cursor, and the requests of each case. Not compared: the masked completion row, row 35 where it holds the timed effort hint, and row 35 where the recording shows a notice gone after its 5 s while the replay, which does not idle 1.5 s between steps, may still show it. The space after the prompt is drawn as a no-break space or not as the comparator happened to write the row; it is compared as a space.",
+    "Display, not compared (R54, chunk-sgwgm3b0.js Iae): the draft rows before Enter of bidi (U+202E drawn as U+FFFD), inline (U+2028 drawn in a cell), multi, scripts and joiners (soft hyphen, tags, joiners and selectors in no cell), and the transcript rows of the scripts case, where the comparator draws kept joiners and selectors in no cell and reorders right-to-left text. The scripts-enter and joiners-enter snapshots also skip the cleared draft row and its drawn cursor because the renderer leaves stale cells even when clearing the same text without cleaning.",
+    "Recorded and not built: the shell case. Ryuzi's composer has no shell mode yet (R67, ticket f02-terminal-interaction/13); the recording shows the cleaned draft held for review in shell mode (chunk-19h2agpx.js DFn, its mode guard) and run on the next Enter.",
+    "Source only, checked by unit tests (chunk-sgwgm3b0.js ub and ef, chunk-19h2agpx.js DFn): the direction marks and the Arabic letter mark by line, the combining grapheme joiner, the Khmer, Mongolian, Brahmi, Egyptian and Duployan format characters, the variation selectors 1 to 3 and the counts by class.",
+    "Unmeasured: the classic renderer, other screen sizes, a typed invisible character, Enter while a Turn runs and the inline paste entries of chunk-19h2agpx.js Xpt (Ryuzi keeps no record of an inline paste; its text is cleaned with the draft). Out of scope: the launch prompt and piped text (the sent and review_typed notices of wYt)."
+  ],
+  "cases": {
+    "plain": {
+      "clean-ready": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f\u00a0Plain words here",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            18,
+            19,
+            "inverse"
+          ]
+        ]
+      },
+      "clean-enter": {
+        "rows": {
+          "6": "\u276f Plain words here",
+          "8": "\u25cf R-CLEAN",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts \u00b7 \u2190 for agents"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "one-ready": {
+        "rows": {
+          "6": "\u276f Plain words here",
+          "8": "\u25cf R-CLEAN",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "37": "\u276f\u00a0MintBee",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            9,
+            10,
+            "inverse"
+          ]
+        ]
+      },
+      "one-enter": {
+        "rows": {
+          "6": "\u276f Plain words here",
+          "8": "\u25cf R-CLEAN",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "12": "\u276f MintBee",
+          "14": "\u25cf R-ONE",
+          "16": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                                        Removed 1 invisible character from your prompt",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "multi-ready": {
+        "rows": {
+          "6": "\u276f Plain words here",
+          "8": "\u25cf R-CLEAN",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "12": "\u276f MintBee",
+          "14": "\u25cf R-ONE",
+          "16": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "37": "\u276f\u00a0AshElmFigOakYew",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 35,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            17,
+            18,
+            "inverse"
+          ]
+        ]
+      },
+      "multi-enter": {
+        "rows": {
+          "6": "\u276f Plain words here",
+          "8": "\u25cf R-CLEAN",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "12": "\u276f MintBee",
+          "14": "\u25cf R-ONE",
+          "16": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "18": "\u276f AshElmFigOakYew",
+          "20": "\u25cf R-MULTI",
+          "22": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                                       Removed 4 invisible characters from your prompt",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "Plain words here",
+        "MintBee",
+        "AshElmFigOakYew"
+      ]
+    },
+    "bidi": {
+      "bidi-ready": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f\u00a0abc\ufffddef",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            9,
+            10,
+            "inverse"
+          ]
+        ]
+      },
+      "bidi-enter": {
+        "rows": {
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "\u276f\u00a0abcdef",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            8,
+            9,
+            "inverse"
+          ]
+        ]
+      },
+      "bidi-confirm-enter": {
+        "rows": {
+          "6": "\u276f abcdef",
+          "8": "\u25cf R-BIDI",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "abcdef"
+      ]
+    },
+    "slash": {
+      "slash-ready": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f\u00a0/zzq",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            6,
+            7,
+            "inverse"
+          ]
+        ]
+      },
+      "slash-enter": {
+        "rows": {
+          "35": "  No commands match \"/zzq\"",
+          "37": "\u276f\u00a0/zzq",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 35,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            6,
+            7,
+            "inverse"
+          ]
+        ]
+      },
+      "slash-confirm": {
+        "rows": {
+          "6": "\u2237 Unknown command: /zzq",
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": []
+    },
+    "bang": {
+      "bang-ready": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f\u00a0!echo hi",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            10,
+            11,
+            "inverse"
+          ]
+        ]
+      },
+      "bang-enter": {
+        "rows": {
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "\u276f\u00a0!echo hi",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            10,
+            11,
+            "inverse"
+          ]
+        ]
+      },
+      "bang-confirm": {
+        "rows": {
+          "6": "\u276f !echo hi",
+          "8": "\u25cf R-BANG",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "!echo hi"
+      ]
+    },
+    "quit": {
+      "quit-ready": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f\u00a0quit",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            6,
+            7,
+            "inverse"
+          ]
+        ]
+      },
+      "quit-enter": {
+        "rows": {
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "\u276f\u00a0quit",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            6,
+            7,
+            "inverse"
+          ]
+        ]
+      },
+      "quit-edited": {
+        "rows": {
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "\u276f\u00a0quit later",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 13,
+          "pendingWrap": false,
+          "row": 37,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            12,
+            13,
+            "inverse"
+          ]
+        ]
+      },
+      "quit-confirm-enter": {
+        "rows": {
+          "6": "\u276f quit later",
+          "8": "\u25cf R-QUIT",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 118,
+          "pendingWrap": false,
+          "row": 35,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "quit later"
+      ]
+    },
+    "empty": {
+      "empty-ready": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "empty-enter": {
+        "rows": {
+          "35": "                                                                 Removed 2 invisible characters \u00b7 nothing left to send",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts \u00b7 \u2190 for agents"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": []
+    },
+    "paste": {
+      "paste-ready": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f\u00a0Read [Pasted text #1 +3 lines]",
+          "39": "  paste again to expand"
+        },
+        "cursor": {
+          "col": 23,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            32,
+            33,
+            "inverse"
+          ]
+        ]
+      },
+      "paste-enter": {
+        "rows": {
+          "6": "\u276f Read",
+          "7": "  line one",
+          "8": "  line",
+          "9": "  two",
+          "10": "  line three",
+          "11": "  line four",
+          "13": "\u25cf R-PASTE",
+          "15": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                                       Removed 2 invisible characters from your prompt",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts \u00b7 \u2190 for agents"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "Read \n\n<pasted_content id=\"<id>\">\nline one\nline\ntwo\nline three\nline four\n</pasted_content id=\"<id>\">\n"
+      ]
+    },
+    "paste-bidi": {
+      "pb-ready": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f\u00a0Read [Pasted text #1 +3 lines]",
+          "39": "  paste again to expand"
+        },
+        "cursor": {
+          "col": 23,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            32,
+            33,
+            "inverse"
+          ]
+        ]
+      },
+      "pb-enter": {
+        "rows": {
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "\u276f\u00a0Read [Pasted text #1 +3 lines]",
+          "39": "  paste again to expand"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            32,
+            33,
+            "inverse"
+          ]
+        ]
+      },
+      "pb-confirm-enter": {
+        "rows": {
+          "6": "\u276f Read",
+          "7": "  row one",
+          "8": "  rowtwo",
+          "9": "  row three",
+          "10": "  row four",
+          "12": "\u25cf R-PBIDI",
+          "14": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "Read \n\n<pasted_content id=\"<id>\">\nrow one\nrowtwo\nrow three\nrow four\n</pasted_content id=\"<id>\">\n"
+      ]
+    },
+    "paste-count": {
+      "pc-ready": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f\u00a0Read [Pasted text #1 +3 lines]",
+          "39": "  paste again to expand"
+        },
+        "cursor": {
+          "col": 23,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            32,
+            33,
+            "inverse"
+          ]
+        ]
+      },
+      "pc-enter": {
+        "rows": {
+          "35": "                                                       Removed 2 invisible characters \u00b7 review and press Enter to send",
+          "37": "\u276f\u00a0Read [Pasted text #1 +4 lines]",
+          "39": "  paste again to expand"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            32,
+            33,
+            "inverse"
+          ]
+        ]
+      },
+      "pc-confirm-enter": {
+        "rows": {
+          "6": "\u276f Read",
+          "7": "  row one",
+          "8": "  rowtwo",
+          "9": "  half",
+          "10": "  row three",
+          "11": "  row four",
+          "13": "\u25cf R-PCOUNT",
+          "15": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                       Removed 2 invisible characters \u00b7 review and press Enter to send",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "Read \n\n<pasted_content id=\"<id>\">\nrow one\nrowtwo\nhalf\nrow three\nrow four\n</pasted_content id=\"<id>\">\n"
+      ]
+    },
+    "inline": {
+      "inline-ready": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f\u00a0a\u2028b",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            5,
+            6,
+            "inverse"
+          ]
+        ]
+      },
+      "inline-enter": {
+        "rows": {
+          "6": "\u276f a",
+          "7": "  b",
+          "9": "\u25cf R-INLINE",
+          "11": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                                        Removed 1 invisible character from your prompt",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts \u00b7 \u2190 for agents"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "a\nb"
+      ]
+    },
+    "scripts": {
+      "scripts-ready": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f\u00a0abcd \u1780\u1781 \u0e01\u0e02 \u0e81\u0e82 \u1000\u1001 \u0e015 5\u0e01 12 \u0e01x \u0e01\u0e31\u0e02\u0e01",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            34,
+            35,
+            "inverse"
+          ]
+        ]
+      },
+      "scripts-enter": {
+        "rows": {
+          "6": "\u276f abcd \u1780\u1781 \u0e01\u0e02 \u0e81\u0e82 \u1000\u1001 \u0e015 5\u0e01 12 \u0e01x \u0e01\u0e31\u0e02\u0e01\u0e31",
+          "8": "\u25cf R-SCRIPTS",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                                       Removed 4 invisible characters from your prompt",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts \u00b7 \u2190 for agents"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "joiners-ready": {
+        "rows": {
+          "6": "\u276f abcd \u1780\u1781 \u0e01\u0e02 \u0e81\u0e82 \u1000\u1001 \u0e015 5\u0e01 12 \u0e01x \u0e01\u0e31\u0e02\u0e01\u0e31",
+          "8": "\u25cf R-SCRIPTS",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f\u00a0\ud83d\udc68 ab \u00a9\ufe0f a 1\ufe0f \u062e\u064a\u0645 \u0915\u094d ab \ud83c\udff4 x",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            27,
+            28,
+            "inverse"
+          ]
+        ]
+      },
+      "joiners-enter": {
+        "rows": {
+          "6": "\u276f abcd \u1780\u1781 \u0e01\u0e02 \u0e81\u0e82 \u1000\u1001 \u0e015 5\u0e01 12 \u0e01x \u0e01\u0e31\u0e02\u0e01\u0e31",
+          "8": "\u25cf R-SCRIPTS",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "12": "\u276f \ud83d\udc68 ab \u00a9\ufe0f a 1\ufe0f \u062e\u064a\u0645 \u0915\u094d ab \ud83c\udff4 x",
+          "14": "\u25cf R-JOINERS",
+          "16": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                                       Removed 4 invisible characters from your prompt",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "abcd \u1780\u200b\u1781 \u0e01\u200b\u0e02 \u0e81\u200b\u0e82 \u1000\u200b\u1001 \u0e01\u200b5 5\u200b\u0e01 12 \u0e01x \u0e01\u0e31\u200b\u0e02 \u0e01\u0e31",
+        "\ud83d\udc68\u200d\ud83d\udc69 ab \u00a9\ufe0f a 1\ufe0f\u20e3 \u0645\u064a\u200c\u062e \u0915\u094d\u200d\u0937 ab \ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f x"
+      ]
+    },
+    "shell": {
+      "shell-mode": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "!",
+          "39": "  ! for shell mode"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "shell-ready": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "!\u00a0echo hi",
+          "39": "  ! for shell mode"
+        },
+        "cursor": {
+          "col": 10,
+          "pendingWrap": false,
+          "row": 37,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            9,
+            10,
+            "inverse"
+          ]
+        ]
+      },
+      "shell-enter": {
+        "rows": {
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "!\u00a0echo hi",
+          "39": "  ! for shell mode"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            9,
+            10,
+            "inverse"
+          ]
+        ]
+      },
+      "shell-confirm": {
+        "rows": {
+          "6": "! echo hi",
+          "7": "  \u23bf \u00a0hi",
+          "9": "\u25cf R-SHELL",
+          "11": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        [
+          "<bash-input>echo hi</bash-input>\n",
+          "<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>"
+        ]
+      ]
+    }
+  }
+}

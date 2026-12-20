@@ -40,6 +40,7 @@ impl Composer {
         }
         let lines = self.draft.lines();
         let before = self.draft.text();
+        let vim_before = self.vim_mode();
         let held = std::mem::take(&mut self.typing) && matches!(input, Input::Key(Key::Char(_)));
         let recall = matches!(
             input,
@@ -102,10 +103,14 @@ impl Composer {
         // keeps none. A submit forgets the steps and brings the stashed draft back.
         if !(refresh && held) {
             let owed = self.undo_owed.take();
-            if let Some(owed) = owed.filter(|owed| !recall && owed.text() != self.draft.text()) {
-                self.keep_undo(owed, now);
+            let edited = self.vim_repeat_edited();
+            let changed = |owed: &Draft| edited || owed.text() != self.draft.text();
+            if let Some(owed) = owed.filter(|owed| !recall && changed(owed)) {
+                let own = self.vim_undo_step(vim_before);
+                self.keep_undo(owed, now, own);
             }
         }
+        self.vim_mode_after(vim_before);
         if effects
             .iter()
             .any(|effect| matches!(effect, Effect::Submit(_)))
@@ -286,7 +291,7 @@ impl Composer {
                 self.esc = Some(now);
                 self.restart_effort(now);
             }
-            Key::Enter => return self.enter(),
+            Key::Enter => return self.enter(now),
             Key::Newline => draft.insert("\n"),
             Key::CtrlG => return vec![Effect::EditDraft],
             // A '!' that starts an empty draft enters shell mode and is not typed.
@@ -341,7 +346,7 @@ impl Composer {
                 let killed = draft.delete_word_before();
                 self.killed.kill(killed, true);
             }
-            Key::MetaEnter if draft.before_cursor() == Some('\\') => return self.enter(),
+            Key::MetaEnter if draft.before_cursor() == Some('\\') => return self.enter(now),
             Key::MetaEnter => draft.insert("\n"),
             // meta-p opens the model picker, which waits for the Active Model (ADR 0018). The
             // shell takes Shift+Tab before the composer, for the mode cycle.
