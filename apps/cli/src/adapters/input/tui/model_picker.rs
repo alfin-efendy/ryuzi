@@ -7,6 +7,7 @@ use super::{
 use crate::adapters::input::combos::{self, Stale};
 use crate::application::combo::Combo;
 
+pub(super) const NOT_LOADED: &str = "Catalog not loaded · r to reload";
 pub(super) const MAX_WARNING: &str = "May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.";
 
 #[derive(Clone, Default)]
@@ -366,7 +367,9 @@ impl Picker {
                 entries.push(format!("  {heading}"));
             }
             if model.selector.is_none() {
-                entries.push(format!("    {}", model.label));
+                if !self.loading || model.label != NOT_LOADED {
+                    entries.push(format!("    {}", model.label));
+                }
                 continue;
             }
             if i == self.focus {

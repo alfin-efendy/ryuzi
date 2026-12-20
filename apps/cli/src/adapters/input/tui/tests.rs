@@ -3688,6 +3688,8 @@ fn cancelling_catalog_reload_keeps_the_picker_open() {
     });
     let mut shell = shell(&mut boot, conversation);
     shell.enter("/model");
+    assert!(shell.screen().iter().any(|r| r.contains("Reloading")));
+    shell.key(Key::Esc);
     let before = shell.screen();
     shell.key(Key::Char('r'));
     assert!(shell.screen().iter().any(|r| r.contains("Reloading")));

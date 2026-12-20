@@ -299,6 +299,12 @@ impl<P: Protect> Protected<P> {
         Protected { file, protector }
     }
 
+    pub fn catalog_cache(&self) -> Option<super::catalog::cache::Cache> {
+        Some(super::catalog::cache::Cache::new(
+            self.file.as_ref()?.parent()?,
+        ))
+    }
+
     /// What a failure with the file at `path` reads as, naming the file.
     fn failed(path: &Path, why: impl fmt::Display) -> StoreError {
         StoreError(format!("{}: {why}", path.display()))
@@ -835,17 +841,30 @@ impl<P: Protect> Protected<P> {
             .file
             .as_ref()
             .ok_or_else(|| StoreError("no profile folder to save it in".into()))?;
+        let deleting = matches!(
+            change,
+            Change::Remove | Change::Delete(_) | Change::DeleteSelected(..)
+        );
         if matches!(change, Change::Remove) && !path.exists() {
+            if let Some(cache) = self.catalog_cache() {
+                cache.remove(provider, None);
+            }
             return Ok(false);
         }
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir).map_err(|e| Self::failed(path, e))?;
         }
         let mut result = Ok(false);
+        let mut removed_codex = None;
         profile::update_object(path, |saved| {
-            result = self.mutate(provider, saved, change);
+            result = self.mutate(provider, saved, change, &mut removed_codex);
         })
         .map_err(|e| StoreError(e.to_string()))?;
+        if deleting && result.is_ok() {
+            if let Some(cache) = self.catalog_cache() {
+                cache.remove(provider, removed_codex.as_deref());
+            }
+        }
         result
     }
 
@@ -854,6 +873,7 @@ impl<P: Protect> Protected<P> {
         provider: &str,
         saved: &mut Map<String, Value>,
         change: Change<'_>,
+        removed_codex: &mut Option<String>,
     ) -> Result<bool, StoreError> {
         let (mut rows, mut default) = match saved.get(provider) {
             None => (vec![], Value::Null),
@@ -973,7 +993,10 @@ impl<P: Protect> Protected<P> {
                 if Some(i) == active {
                     default = Value::Null;
                 }
-                rows.remove(i);
+                let removed = rows.remove(i);
+                if provider == "openai" && removed["method"] == "plan" {
+                    *removed_codex = removed["id"].as_str().map(str::to_owned);
+                }
             }
         }
         if rows.is_empty() {

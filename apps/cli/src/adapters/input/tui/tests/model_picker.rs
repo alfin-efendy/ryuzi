@@ -935,3 +935,193 @@ fn consent_no_keeps_model_and_effort() {
         Some("high")
     );
 }
+
+#[test]
+fn catalog_on_open_loads_once_per_provider_and_only_r_retries_failures() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static CALLS: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+    let mut boot = Boot::default();
+    let mut chat = chat(&[
+        Recording::new("anthropic", "Anthropic", &[], None).shared(),
+        Recording::new("openai", "OpenAI", &[], None).shared(),
+    ]);
+    chat.login("anthropic").unwrap();
+    chat.login("openai").unwrap();
+    let (mut conversation, _) = talk(chat);
+    conversation.script_catalogs(|p, _| {
+        let first = CALLS[usize::from(p == "openai")].fetch_add(1, Ordering::SeqCst) == 0;
+        (p == "anthropic" || !first).then(|| vec![format!("{p}::listed")])
+    });
+    let mut shell = shell(&mut boot, conversation);
+    let counts = || CALLS.each_ref().map(|c| c.load(Ordering::SeqCst));
+    assert_eq!(counts(), [0, 0]);
+    open(&mut shell);
+    let screen = shell.screen().join("\n");
+    assert!(
+        screen.contains("Reloading") && !screen.contains("Catalog not loaded"),
+        "{screen}"
+    );
+    shell.wait(|s| !s.screen().join("\n").contains("Reloading"));
+    let screen = shell.screen().join("\n");
+    assert!(screen.contains(". listed"));
+    assert!(screen.contains("Catalog unavailable · r to retry"));
+    shell.key(Key::Esc);
+    open(&mut shell);
+    assert!(!shell.screen().join("\n").contains("Reloading"));
+    assert_eq!(counts(), [1, 1]);
+    shell.key(Key::Char('r'));
+    shell.wait(|s| !s.screen().join("\n").contains("Reloading"));
+    assert_eq!(counts(), [2, 2]);
+    assert_eq!(shell.screen().join("\n").matches(". listed").count(), 2);
+}
+
+fn codex_shell<'a>(boot: &'a mut Boot, file: &Path) -> Shell<'a> {
+    let store = Protected::at(Some(file.to_owned()), Scrambling);
+    let provider = Recording::new("openai", "OpenAI", &[], None).shared();
+    let mut chat = chat_over(&[provider], Box::new(store));
+    chat.login("openai").unwrap();
+    let (mut conversation, _) = talk(chat);
+    conversation.use_sign_in_file(file.to_owned());
+    conversation.script_catalogs(|_, _| Some(vec!["openai::fresh".into()]));
+    shell(boot, conversation)
+}
+
+fn seed_codex(file: &Path, label: &str, id: &'static str) {
+    use credentials::Change;
+    let mut store = Protected::at(Some(file.to_owned()), Scrambling);
+    let key = Credential::oauth(
+        json!({
+            "plan_provider":"openai", "access_token":"synthetic-catalog-token"
+        }),
+        None,
+    )
+    .unwrap();
+    store
+        .change("openai", Change::Add(label, &key, false))
+        .unwrap();
+    store.change("openai", Change::Use(label)).unwrap();
+    let mut boot = Boot::default();
+    let mut shell = codex_shell(&mut boot, file);
+    shell.conversation.script_catalogs(match id {
+        "first" => |_, _| {
+            Some(vec![
+                "openai::first".into(),
+                "openai::user@example.test".into(),
+                "openai::synthetic-catalog-token".into(),
+                "openai::bad\nrow".into(),
+            ])
+        },
+        _ => |_, _| Some(vec!["openai::second".into()]),
+    });
+    open(&mut shell);
+    assert!(!shell.screen().join("\n").contains(". first"));
+    shell.wait(|s| s.screen().join("\n").contains(&format!(". {id}")));
+}
+
+#[test]
+fn catalog_on_open_shows_cached_rows_before_refresh_and_keeps_them_on_failure() {
+    let scratch = Scratch::new("catalog-restart");
+    let file = scratch.0.join(credentials::FILE);
+    seed_codex(&file, "private-label", "first");
+    let mut boot = Boot::default();
+    {
+        let mut shell = codex_shell(&mut boot, &file);
+        shell.conversation.script_catalogs(|_, _| None);
+        open(&mut shell);
+        let rows = shell.screen().join("\n");
+        assert!(rows.contains(". first"), "{rows}");
+        assert!(rows.contains("Reloading"));
+        shell.wait(|s| s.screen().join("\n").contains("Catalog unavailable"));
+        assert!(shell.screen().join("\n").contains(". first"));
+    }
+    let mut shell = codex_shell(&mut boot, &file);
+    open(&mut shell);
+    assert!(shell.screen().join("\n").contains(". first"));
+    shell.wait(|s| s.screen().join("\n").contains(". fresh"));
+    assert!(!shell.screen().join("\n").contains(". first"));
+}
+
+#[test]
+fn catalog_on_open_is_scoped_and_logout_forgets_only_that_account() {
+    let scratch = Scratch::new("catalog-accounts");
+    let file = scratch.0.join(credentials::FILE);
+    seed_codex(&file, "private-label", "first");
+    seed_codex(&file, "other-label", "second");
+    let mut boot = Boot::default();
+    let mut shell = codex_shell(&mut boot, &file);
+    open(&mut shell);
+    let rows = shell.screen().join("\n");
+    assert!(
+        rows.contains(". second") && !rows.contains(". first"),
+        "{rows}"
+    );
+    shell.key(Key::Esc);
+    shell.key(Key::Esc);
+    shell.enter("/logout openai");
+    let cache = std::fs::read_to_string(scratch.0.join("model-catalogs.json")).unwrap();
+    assert!(cache.contains("first") && !cache.contains("second"));
+    let mut store = Protected::at(Some(file), Scrambling);
+    store
+        .change("openai", credentials::Change::Delete("private-label"))
+        .unwrap();
+    let cache = std::fs::read_to_string(scratch.0.join("model-catalogs.json")).unwrap();
+    assert!(!cache.contains("first"));
+}
+
+#[test]
+fn catalog_on_open_replaces_malformed_cache_without_private_fields() {
+    let scratch = Scratch::new("catalog-malformed");
+    let cache = scratch.0.join("model-catalogs.json");
+    std::fs::write(&cache, "{").unwrap();
+    seed_codex(&scratch.0.join(credentials::FILE), "private-label", "first");
+    let text = std::fs::read_to_string(cache).unwrap();
+    assert!(text.contains("first"), "{text}");
+    assert!(serde_json::from_str::<Value>(&text).is_ok());
+    for private in ["private-label", "@", "synthetic-catalog-token", "bad"] {
+        assert!(!text.contains(private));
+    }
+}
+
+#[test]
+fn catalog_on_open_feeds_the_combo_editor_but_login_does_not_fetch() {
+    let mut boot = Boot::default();
+    let (mut conversation, _) = talk(chat(&[]));
+    conversation.script_catalogs(|p, _| Some(vec![format!("{p}::public-choice")]));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/login opencode-free");
+    assert!(!shell.screen().join("\n").contains("Reloading"));
+    shell.key(Key::Esc);
+    shell.enter("/model");
+    shell.wait(|s| !s.screen().join("\n").contains("Reloading"));
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    shell.conversation.paste("daily");
+    shell.key(Key::Enter);
+    let rows = shell.screen().join("\n");
+    assert!(rows.contains("public-choice"), "{rows}");
+}
+
+#[test]
+fn catalog_on_open_logout_removes_unscoped_listing_even_before_open() {
+    let scratch = Scratch::new("catalog-logout");
+    let file = scratch.0.join(credentials::FILE);
+    let cache = scratch.0.join("model-catalogs.json");
+    let mut store = Protected::at(Some(file), Scrambling);
+    store
+        .change(
+            "anthropic",
+            credentials::Change::Add("test", &Credential::api_key(ANTHROPIC_KEY), false),
+        )
+        .unwrap();
+    let mut chat = chat_over(&[anthropic().shared()], Box::new(store));
+    chat.login("anthropic").unwrap();
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat).0);
+    std::fs::write(
+        &cache,
+        r#"{"anthropic":{"fetchedAt":1,"models":[{"id":"old"}]}}"#,
+    )
+    .unwrap();
+    shell.enter("/logout anthropic");
+    assert!(!std::fs::read_to_string(cache).unwrap().contains("old"));
+}

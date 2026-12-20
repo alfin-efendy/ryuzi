@@ -1072,7 +1072,15 @@ fn esc_pairs_and_the_keys_after_esc() {
         ]);
     }
     steps.extend(exit_steps());
-    let capture = probe.launch(&workspace, SIZE, &steps);
+    let mock = MockProvider::start(&probe.dir("mock"), "unused");
+    let capture = probe.launch_with(
+        &[],
+        &workspace,
+        SIZE,
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    mock.finish();
     for (name, key, _) in &trials {
         let label = format!("pair-{name}");
         let gap = gap_of(&capture, &label);
