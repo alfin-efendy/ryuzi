@@ -1131,7 +1131,7 @@ impl<'a> Client<'a> {
             if !cursors.insert(cursor.to_owned()) {
                 return Err("Model listing repeated its page cursor.".into());
             }
-            path = format!("{base}?after_id={}", encode_query(cursor));
+            path = format!("{base}?after_id={}", encode_component(cursor));
         }
         let models = models
             .into_iter()
@@ -1216,7 +1216,8 @@ pub fn interactive(
     dispatch(provider, &credential, operation, stop, effort, &env_value)
 }
 
-fn encode_query(value: &str) -> String {
+/// Encode one path segment or query value, leaving only unreserved bytes.
+pub(super) fn encode_component(value: &str) -> String {
     let mut encoded = String::new();
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {

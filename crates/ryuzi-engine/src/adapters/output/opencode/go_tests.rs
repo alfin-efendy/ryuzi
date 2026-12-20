@@ -1,4 +1,6 @@
 //! Personal-key inference captured after keyless discovery on the same loopback server.
+mod gemini;
+
 use super::*;
 use crate::adapters::output::{
     catalog::tests::{serve, WireRequest},
@@ -964,6 +966,12 @@ fn a_reply_without_visible_output_is_followed_up_once_on_each_route() {
             EMPTY_MESSAGES,
             MESSAGES,
             "anthropic/v1/messages",
+        ),
+        (
+            json!({"id":"g","recommended_api":"generate-content"}),
+            "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n",
+            gemini::GEMINI,
+            "google/v1beta/models/g:streamGenerateContent?alt=sse",
         ),
     ] {
         let id = entry["id"].as_str().unwrap().to_owned();

@@ -387,6 +387,7 @@ fn go_logout_bare_and_panel_remove_the_session_grant_without_fallback() {
             let task =
                 scope.spawn(|| probe.launch_with(&[], &workspace, (120, 40), &steps, &extra));
             let paths = console(&listener, &task);
+            // Reload checks the workspace subscription before config. Logout stays offline.
             assert_eq!(
                 paths,
                 [

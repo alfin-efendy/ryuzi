@@ -1,6 +1,12 @@
 //! OpenCode endpoints and ordered request headers.
 
-use super::super::{catalog::go::Api, digest, history, profile};
+use super::super::{
+    catalog::{
+        encode_component,
+        go::{Api, Model},
+    },
+    digest, history, profile,
+};
 use crate::application::retry::RequestTurn;
 use crate::identity::{COMMAND, USER_AGENT};
 use serde_json::Value;
@@ -21,12 +27,16 @@ impl GoIdentity {
         }
     }
 
+    pub(super) fn session<'a>(&'a self, turn: Option<&'a RequestTurn>) -> &'a str {
+        turn.map_or(self.fallback_session.as_str(), |t| t.session_id.as_str())
+    }
+
     pub(super) fn headers<'a>(
         &'a self,
         turn: Option<&'a RequestTurn>,
         route: &'a GoRoute,
     ) -> Vec<(&'static str, &'a str)> {
-        let session = turn.map_or(self.fallback_session.as_str(), |t| t.session_id.as_str());
+        let session = self.session(turn);
         let parent = turn.and_then(|t| t.parent_session_id.as_deref());
         let affinity = parent.unwrap_or(session);
         let mut headers = vec![
@@ -63,28 +73,35 @@ impl GoIdentity {
 }
 
 pub(super) struct GoRoute {
-    pub path: &'static str,
+    pub path: String,
     auth: (&'static str, String),
     betas: Option<String>,
 }
 
-pub(super) fn go_route(api: Api, key: &str, body: &Value) -> GoRoute {
-    match api {
+pub(super) fn go_route(model: &Model, key: &str, body: &Value) -> GoRoute {
+    match model.api {
         Api::ChatCompletions | Api::Responses => GoRoute {
-            path: if api == Api::Responses {
-                "/openai/v1/responses"
+            path: if model.api == Api::Responses {
+                "/openai/v1/responses".into()
             } else {
-                "/openai/v1/chat/completions"
+                "/openai/v1/chat/completions".into()
             },
             auth: ("Authorization", format!("Bearer {key}")),
             betas: None,
         },
         Api::Messages => GoRoute {
-            path: "/anthropic/v1/messages",
+            path: "/anthropic/v1/messages".into(),
             auth: ("x-api-key", key.into()),
             betas: Some(go_betas(body)),
         },
-        Api::GenerateContent => unreachable!("GenerateContent has no Go binding yet"),
+        Api::GenerateContent => GoRoute {
+            path: format!(
+                "/google/v1beta/models/{}:streamGenerateContent?alt=sse",
+                encode_component(&model.id)
+            ),
+            auth: ("x-goog-api-key", key.into()),
+            betas: None,
+        },
     }
 }
 

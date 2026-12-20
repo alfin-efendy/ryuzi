@@ -91,7 +91,12 @@ fn go_catalog_discovery_and_reload_show_names_and_select_exact_ids() {
     let worker = thread::spawn(move || {
         for data in [
             json!([{"id":"old","name":"Earlier"}]),
-            json!([{"id":"z/2::exact","name":"Current"},{"id":"a"}]),
+            json!([
+                {"id":"z/2::exact","name":"Current"},{"id":"a"},
+                {"id":"gemini-4-argon","name":"Gemini 4 Argon","recommended_api":"interactions",
+                 "api":{"generate-content":{},"interactions":{}}},
+                {"id":"interactions-only","name":"Interactions only","api":{"interactions":{}}}
+            ]),
             json!([]),
         ] {
             let (mut socket, _) = server.accept().unwrap();
@@ -129,6 +134,10 @@ fn go_catalog_discovery_and_reload_show_names_and_select_exact_ids() {
     shell.wait(|s| s.screen().join("\n").contains("1. Current"));
     let screen = shell.screen().join("\n");
     assert!(!screen.contains("Earlier") && screen.contains("2. a"));
+    assert!(
+        screen.contains("3. Gemini 4 Argon") && !screen.contains("Interactions only"),
+        "{screen}"
+    );
     shell.key(Key::Char('1'));
     assert_eq!(saved(&saves), ["opencode-go::z/2::exact"]);
     open(&mut shell);
