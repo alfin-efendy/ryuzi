@@ -35,6 +35,27 @@ use crate::domain::turn::{Event, Limit, Reply, TurnError};
 const INVALID_CUSTOM_HEADERS: &str =
     "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable";
 
+#[derive(Clone, Copy, Default)]
+struct PromptCache {
+    force_short: bool,
+    enable_hour: bool,
+    short_messages: bool,
+    main: Option<bool>,
+    other: Option<bool>,
+}
+
+impl PromptCache {
+    fn hour(self, main: bool, key: &Credential) -> bool {
+        if self.force_short {
+            return false;
+        }
+        let setting = if main { self.main } else { self.other };
+        setting.unwrap_or_else(|| {
+            self.enable_hour || (main && !super::super::plan::claude_overage(key))
+        })
+    }
+}
+
 /// The Messages endpoint of one Anthropic-compatible server, or why this build cannot reach its
 /// base URL, with the environment's key, if any, and the user's custom headers, or the message
 /// that refuses them.
@@ -42,6 +63,7 @@ pub struct Anthropic {
     pub effort: super::super::catalog::Effort,
     pub betas: Option<String>,
     subscription: bool,
+    cache: PromptCache,
     pub(super) endpoint: Result<Endpoint, String>,
     /// The `host:port` of the base URL when it is not the Anthropic API's own, which the
     /// comparator names in its messages for server errors.
@@ -60,6 +82,16 @@ pub struct Anthropic {
 impl Anthropic {
     /// The Provider's ID (ADR 0020), as `<provider-id>::<model-id>` names it (ADR 0001).
     pub const PROVIDER: &str = "anthropic";
+
+    /// Only the executable tests' synthetic grant can reach the loopback mock.
+    #[cfg(feature = "testing")]
+    pub fn mock_grant(port: u16) -> Value {
+        json!({
+            "plan_provider": Self::PROVIDER, "client_id": identity::CLAUDE_CLIENT,
+            "scope": "user:inference user:profile", "expires_at": u64::MAX,
+            "access_token": format!("mock-claude-{port}"), "refresh_token": "synthetic-refresh",
+        })
+    }
 
     /// Resolves a configured WebFetch helper on this Provider alone (ADR 0042).
     pub fn fetch_model(var: impl Fn(&str) -> Option<String>) -> Option<String> {
@@ -83,18 +115,42 @@ impl Anthropic {
             .map(|model| model.id)
     }
 
+    /// Read the Session's settings once. Each subscription request still uses
+    /// its own source and the current target's limit observation.
+    pub fn for_session(var: impl Fn(&str) -> Option<String>, workspace: &std::path::Path) -> Self {
+        let mut client = Self::new(var);
+        (client.cache.main, client.cache.other) =
+            super::super::settings::prompt_cache_hours(workspace);
+        client
+    }
+
     /// The adapter as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_CUSTOM_HEADERS`
     /// configure it, looked up by `var`; an empty value counts as unset. The shell's Provider
     /// even without a key. Invalid endpoint URLs fail before anything is sent.
     pub fn new(var: impl Fn(&str) -> Option<String>) -> Anthropic {
         let var = |name| var(name).filter(|value: &String| !value.is_empty());
         let base_url = var("ANTHROPIC_BASE_URL").unwrap_or_else(|| DEFAULT_BASE_URL.to_owned());
+        let enabled = |name| {
+            var(name).is_some_and(|value| {
+                matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                )
+            })
+        };
         let endpoint = Endpoint::parse(&base_url)
             .ok_or_else(|| "Invalid Anthropic base URL. Use HTTP or HTTPS.".to_owned());
         Anthropic {
             effort: Default::default(),
             betas: None,
             subscription: false,
+            cache: PromptCache {
+                force_short: base_url.trim_end_matches('/') != DEFAULT_BASE_URL
+                    || enabled("FORCE_PROMPT_CACHING_5M"),
+                enable_hour: enabled("ENABLE_PROMPT_CACHING_1H"),
+                short_messages: var("RYUZI_MESSAGES_PROMPT_CACHE_TTL").as_deref() == Some("5m"),
+                ..Default::default()
+            },
             gateway: endpoint.as_ref().ok().map(Endpoint::host_header),
             endpoint,
             api_key: var("ANTHROPIC_API_KEY"),
@@ -119,6 +175,7 @@ impl Anthropic {
     pub(super) fn subscription(&self) -> Self {
         Self {
             subscription: true,
+            cache: self.cache,
             effort: self.effort.clone(),
             ..Self::new(|_| None)
         }
@@ -315,6 +372,13 @@ impl Anthropic {
             || self.subscription
         {
             let mut json: Value = serde_json::from_str(&body).map_err(|e| failed(e.to_string()))?;
+            // The shell and print conversation correspond to repl_main_thread* and sdk.
+            let main = !request.context.compacting
+                && request.search.is_none()
+                && !interrupt.turn().is_some_and(|turn| turn.helper);
+            if self.subscription && self.cache.hour(main, credential) {
+                super::request::extend_cache(&mut json, self.cache.short_messages);
+            }
             // `Effort::level` decides, the Model's default included, on a subscription as with
             // a key; a Model without effort gets no member.
             if let Some(effort) = effort {
@@ -760,6 +824,19 @@ impl Anthropic {
                 event,
                 interrupt,
                 |key, delta, event| {
+                    #[cfg(feature = "testing")]
+                    if let Some(port) = key
+                        .secret()
+                        .strip_prefix("mock-claude-")
+                        .and_then(|port| port.parse::<u16>().ok())
+                    {
+                        let mut client = self.subscription();
+                        client.endpoint =
+                            Ok(Endpoint::parse(&format!("http://127.0.0.1:{port}")).unwrap());
+                        client.bootstrap_account_uuid =
+                            Some("00000000-0000-4000-8000-000000000001".into());
+                        return client.send(outbound, key, delta, event, interrupt);
+                    }
                     self.subscription()
                         .send(outbound, key, delta, event, interrupt)
                 },
@@ -1205,6 +1282,7 @@ mod tests {
             effort: Default::default(),
             betas: None,
             subscription: false,
+            cache: Default::default(),
             endpoint: Ok(Endpoint::parse("http://127.0.0.1:9").unwrap()),
             gateway: None,
             api_key: Some("k".to_owned()),
@@ -1572,7 +1650,10 @@ mod tests {
         let base = format!("http://{}/api", endpoint.host_header());
         let plan = plan_client(endpoint);
         let api = Anthropic::new(|name| (name == "ANTHROPIC_BASE_URL").then(|| base.clone()));
-        let messages = [Message::User("hello".into())];
+        let messages = [
+            Message::User("hello".into()),
+            Message::Assistant("reply".into()),
+        ];
         let send = |client: &Anthropic, key: &Credential| {
             client.send(
                 &outbound("fixture", &messages),
@@ -1730,7 +1811,20 @@ mod tests {
         assert!(!edge.exhausted);
         assert_eq!(edge.session.unwrap().remaining, Some(1.0));
         assert!(edge.weekly.unwrap().remaining > Some(0.0));
-        assert_eq!(worker.join().unwrap().len(), 10);
+        let requests = worker.join().unwrap();
+        assert_eq!(requests.len(), 10);
+        // Only the next request to four follows a successful full window.
+        // An API key (4) and that extra-usage request (6) stay at five minutes.
+        let hours = requests
+            .iter()
+            .map(|request| {
+                request.body["messages"][1]["content"][0]["cache_control"]["ttl"] == "1h"
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            hours,
+            [true, true, true, true, false, true, false, true, true, true]
+        );
     }
 
     /// Capture one loopback request. Supplying the account UUID avoids a subscription bootstrap.
@@ -1768,6 +1862,53 @@ mod tests {
             )
             .unwrap();
         worker.join().unwrap().pop().unwrap()
+    }
+
+    #[test]
+    fn compaction_cache_ttl_uses_the_side_request_setting() {
+        let messages = [
+            Message::User("hello".into()),
+            Message::Assistant("reply".into()),
+            Message::User("summarize".into()),
+        ];
+        let context = Context {
+            compacting: true,
+            ..Default::default()
+        };
+        let request = Outbound {
+            context: &context,
+            ..outbound("claude-opus-5-5", &messages)
+        };
+        for enabled in [false, true] {
+            let client = Anthropic::new(|name| {
+                (enabled && name == "ENABLE_PROMPT_CACHING_1H").then(|| "1".into())
+            });
+            let sent = capture_outbound(client.subscription(), &request);
+            let mark = &sent.body["messages"][1]["content"][0]["cache_control"];
+            assert_eq!(mark["type"], "ephemeral");
+            assert_eq!(mark["ttl"] == "1h", enabled);
+            assert_eq!(sent.head.contains("extended-cache-ttl"), enabled);
+        }
+    }
+
+    #[test]
+    fn cache_ttl_survives_folding_the_environment_into_a_user_message() {
+        let messages = [Message::User("hello".into())];
+        let context = Context {
+            environment: Some("environment".into()),
+            ..Default::default()
+        };
+        let request = Outbound {
+            context: &context,
+            ..outbound("claude-haiku-4-5", &messages)
+        };
+        let sent = capture_outbound(Anthropic::new(|_| None).subscription(), &request);
+        let folded = &sent.body["messages"][0]["content"][1];
+        assert_eq!(folded["text"], "environment");
+        assert_eq!(
+            folded["cache_control"],
+            json!({"type":"ephemeral","ttl":"1h"})
+        );
     }
 
     #[test]

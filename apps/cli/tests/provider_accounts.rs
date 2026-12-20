@@ -1670,6 +1670,319 @@ fn seed_plan_accounts(
     .unwrap();
 }
 
+fn mock_claude(profile: &std::path::Path, mock: &MockProvider) {
+    use ryuzi_engine::adapters::output::anthropic::Anthropic;
+    seed_plan_accounts(
+        profile,
+        "anthropic",
+        &[(
+            "work",
+            "11111111-2222-4333-8444-555555555555",
+            Anthropic::mock_grant(mock.port()),
+        )],
+    );
+}
+
+fn cache_print(dirs: &FreshDirs) -> std::process::Command {
+    let mut command = dirs.command(&[
+        "-p",
+        "hello",
+        "--model",
+        "anthropic::claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ]);
+    command.env("RYUZI_CONFIG_DIR", dirs.dir("config"));
+    command
+}
+
+fn check_cache(request: &common::json::Json, system_hour: bool, message_hour: bool) {
+    let beta = request["headers"]
+        .array()
+        .iter()
+        .find(|h| h[0].str().eq_ignore_ascii_case("anthropic-beta"))
+        .map(|h| h[1].str())
+        .unwrap_or_default();
+    let body: serde_json::Value = serde_json::from_str(request["bodyUtf8"].str()).unwrap();
+    let mut marks = Vec::new();
+    for list in [&body["system"], &body["tools"]].into_iter().chain(
+        body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| &m["content"]),
+    ) {
+        marks.extend(
+            list.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|b| b.get("cache_control").cloned()),
+        );
+    }
+    let mark = |hour| {
+        if hour {
+            serde_json::json!({"type":"ephemeral","ttl":"1h"})
+        } else {
+            serde_json::json!({"type":"ephemeral"})
+        }
+    };
+    assert_eq!(
+        marks,
+        [mark(system_hour), mark(system_hour), mark(message_hour)],
+        "{beta}"
+    );
+    assert_eq!(beta.contains("extended-cache-ttl"), system_hour, "{beta}");
+    if system_hour {
+        assert!(
+            beta.ends_with(
+                "effort-2025-11-24,extended-cache-ttl-2025-04-11,cache-diagnosis-2026-04-07"
+            ),
+            "{beta}"
+        );
+    }
+}
+
+#[test]
+fn print_subscription_cache_ttl() {
+    let dirs = FreshDirs::new();
+    let mock = MockProvider::start(dirs.harness(), "hello");
+    mock_claude(dirs.dir("config"), &mock);
+    let output = cache_print(&dirs).output().unwrap();
+    let requests = mock.finish();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    check_cache(&requests[0], true, true);
+}
+
+#[test]
+fn combo_subscription_cache_ttl_after_a_limit() {
+    use ryuzi_engine::adapters::output::anthropic::Anthropic;
+    let dirs = FreshDirs::new();
+    let first = MockProvider::start_with(
+        dirs.harness(),
+        &[
+            "--respond",
+            "status:429;anthropic-ratelimit-unified-overage-status=rejected",
+        ],
+    );
+    let second = MockProvider::start(dirs.dir("temp"), "reply");
+    seed_plan_accounts(
+        dirs.dir("config"),
+        "anthropic",
+        &[
+            (
+                "first",
+                "11111111-2222-4333-8444-555555555555",
+                Anthropic::mock_grant(first.port()),
+            ),
+            (
+                "second",
+                "22222222-2222-4333-8444-555555555555",
+                Anthropic::mock_grant(second.port()),
+            ),
+        ],
+    );
+    configure_combo(
+        &dirs,
+        &[
+            "combo",
+            "set",
+            "team",
+            "priority",
+            "anthropic:first:claude-opus-5-5",
+            "anthropic:second:claude-opus-5-5",
+        ],
+        "",
+    );
+    let output = dirs
+        .command(&["-p", "hello", "--model", "combo::team"])
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let (first, second) = (first.finish(), second.finish());
+    assert_eq!((first.len(), second.len()), (1, 1));
+    check_cache(&first[0], true, true);
+    check_cache(&second[0], true, true);
+}
+
+#[test]
+fn continued_session_cache_ttl() {
+    let dirs = FreshDirs::new();
+    let mock = MockProvider::start(dirs.harness(), "first-reply");
+    mock_claude(dirs.dir("config"), &mock);
+    assert!(cache_print(&dirs).output().unwrap().status.success());
+    assert!(cache_print(&dirs)
+        .arg("--continue")
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[1]["bodyUtf8"].str().contains("first-reply"));
+    check_cache(&requests[1], true, true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn shell_subscription_cache_ttl() {
+    use common::shell::{keys, sleep, text, wait_exit, wait_for, Probe, PRODUCT, VERSION};
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mock = MockProvider::start(&probe.dir("mock"), "CACHE_REPLY");
+    mock_claude(&probe.dir("profile"), &mock);
+    let capture = probe.launch_unsetting(
+        &["--model", "anthropic::claude-opus-5-5"],
+        &workspace,
+        (120, 40),
+        &[
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            sleep("idle", 400),
+            text("prompt", "hello"),
+            keys("submit", &["Enter"]),
+            wait_for("answered", "CACHE_REPLY"),
+            keys("exit-1", &["Ctrl+C"]),
+            keys("exit-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ],
+        (&[], &["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]),
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let requests = mock.finish();
+    check_cache(requests.last().unwrap(), true, true);
+}
+
+#[test]
+fn cache_ttl_overrides_and_api_key() {
+    for (settings, var, key, system, message) in [
+        (
+            r#"{"promptCacheTtl":"1h"}"#,
+            "FORCE_PROMPT_CACHING_5M",
+            false,
+            false,
+            false,
+        ),
+        (
+            r#"{"promptCacheTtl":"5m"}"#,
+            "ENABLE_PROMPT_CACHING_1H",
+            false,
+            false,
+            false,
+        ),
+        (
+            r#"{"promptCacheTtl":"1h"}"#,
+            "ENABLE_PROMPT_CACHING_1H",
+            true,
+            false,
+            false,
+        ),
+        (
+            r#"{"promptCacheTtl":"1h"}"#,
+            "ANTHROPIC_BASE_URL",
+            false,
+            false,
+            false,
+        ),
+        (
+            r#"{"promptCacheTtl":"1h"}"#,
+            "RYUZI_MESSAGES_PROMPT_CACHE_TTL",
+            false,
+            true,
+            false,
+        ),
+    ] {
+        let dirs = FreshDirs::new();
+        let mock = MockProvider::start(dirs.harness(), "reply");
+        std::fs::write(dirs.dir("config").join("settings.json"), settings).unwrap();
+        let mut command = cache_print(&dirs);
+        if key {
+            command
+                .env("ANTHROPIC_BASE_URL", mock.base_url())
+                .env("ANTHROPIC_API_KEY", "dummy-key");
+        } else {
+            mock_claude(dirs.dir("config"), &mock);
+        }
+        let value = match var {
+            "ANTHROPIC_BASE_URL" => mock.base_url(),
+            "RYUZI_MESSAGES_PROMPT_CACHE_TTL" => "5m".into(),
+            _ => "1".into(),
+        };
+        let output = command.env(var, value).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        check_cache(&mock.finish()[0], system, message);
+    }
+}
+
+fn check_agent_cache(settings: &str, enable: bool, child: bool) {
+    let dirs = FreshDirs::new();
+    let script = dirs.harness().join("agent.sse");
+    std::fs::write(
+        &script,
+        common::mock::tool_use_script(
+            "msg_agent",
+            "toolu_1",
+            "Agent",
+            r#"{"description":"Say hello","prompt":"Say hello.","run_in_background":false}"#,
+        ),
+    )
+    .unwrap();
+    let mock = MockProvider::start_with(
+        dirs.harness(),
+        &[
+            "--queue-events",
+            script.to_str().unwrap(),
+            "--reply",
+            "hello",
+        ],
+    );
+    mock_claude(dirs.dir("config"), &mock);
+    std::fs::write(dirs.dir("config").join("settings.json"), settings).unwrap();
+    let mut command = cache_print(&dirs);
+    if enable {
+        command.env("ENABLE_PROMPT_CACHING_1H", "1");
+    }
+    let output = command.output().unwrap();
+    let requests = mock.finish();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(requests.len(), 3);
+    check_cache(&requests[1], child, child);
+    check_cache(&requests[2], true, true);
+}
+
+#[test]
+fn subagent_cache_ttl() {
+    check_agent_cache("{}", false, false);
+}
+
+#[test]
+fn subagent_cache_ttl_setting() {
+    check_agent_cache(r#"{"subagentPromptCacheTtl":"1h"}"#, false, true);
+    check_agent_cache(r#"{"subagentPromptCacheTtl":"5m"}"#, true, false);
+}
+
+#[test]
+fn subagent_cache_ttl_env() {
+    check_agent_cache("{}", true, true);
+}
+
 #[test]
 fn antigravity_setup_reuses_saved_accounts_and_combo_accepts_it() {
     use std::io::BufRead;
