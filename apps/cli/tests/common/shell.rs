@@ -5,6 +5,15 @@
 //! account's home directory, with nothing between a probe and the drive root that holds
 //! `AGENTS.md`, `.ryuzi`, `.ryuzi.json` or `.git`. `HTTPS_PROXY` and `HTTP_PROXY` point at the
 //! stand-in below unless `RYUZI_TEST_PROXY` names another loopback address.
+//!
+//! Every launch asks the harness for a quiet window of [`QUIET_MS`] after a step, and to hurry
+//! once the program has exited (`fastAfterExit`, tools/conpty-capture/README.md). When
+//! `HARNESS_TIMING_DIR` names a directory, each launch appends one line to `<pid>.jsonl` in it,
+//! `<pid>` being the test process's: the test's arguments (`args`), its thread (`thread`), `pid`,
+//! the launch's number in the process (`run`), the milliseconds spent finding or building the
+//! harness (`toolMs`) and running it (`wallMs`), the console `size`, the first record of the
+//! harness's `chunks.jsonl` (`firstOutput`, or `null`) and the lines of its `timing.jsonl`
+//! (`steps`). The name has no `RYUZI_` prefix, since the gate's runner removes those variables.
 
 use std::env;
 use std::fs;
@@ -14,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use super::json::{quote, Json};
 
@@ -41,6 +50,12 @@ pub const TEMPORARY: [&str; 1] = ["ryuzi"];
 pub const KEY_FINGERPRINT: &str =
     "04a1aaf040f29e9491dca6efa62e378e5cbfc80dcdd0ced0bffc32758ec8a632";
 
+/// The dummy key every launch finds in `ANTHROPIC_API_KEY`.
+pub const DUMMY_KEY: &str = "sk-ant-api03-p02-dummy-key-0000-NOT-REAL-abcdefghijklmnop0123456789";
+
+/// The milliseconds without output after which the harness takes a step's snapshot.
+const QUIET_MS: u64 = 150;
+
 /// A launch step for the harness, as a JSON object.
 #[derive(Clone)]
 pub struct Step(String);
@@ -54,6 +69,15 @@ pub fn wait_for(label: &str, text: &str) -> Step {
 pub fn wait_for_within(label: &str, text: &str, timeout_ms: u64) -> Step {
     Step(format!(
         r#"{{"label": {}, "waitFor": {}, "timeoutMs": {timeout_ms}, "required": true}}"#,
+        quote(label),
+        quote(text)
+    ))
+}
+
+/// Waits until `text` is no longer visible, then lets the output settle.
+pub fn wait_gone(label: &str, text: &str) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "waitForGone": {}, "timeoutMs": 20000, "required": true}}"#,
         quote(label),
         quote(text)
     ))
@@ -177,6 +201,12 @@ pub fn wait_exit_within(label: &str, timeout_ms: u64) -> Step {
         quote(label)
     ))
 }
+
+/// The milliseconds a consent dialog, such as the question whether to send the conversation
+/// history to another endpoint, waits after its frame before it takes a key: the shell's
+/// `HISTORY_QUIET` (apps/cli/src/adapters/input/tui/terminal.rs). A key read earlier is
+/// discarded and starts the wait again.
+pub const CONSENT_QUIET_MS: u64 = 300;
 
 /// The milliseconds within which a second Ctrl+C exits (fixtures/terminal/exit-paths.json).
 const EXIT_WINDOW_MS: i64 = 800;
@@ -325,15 +355,16 @@ fn restore_mock_listing(listing: MockListing) {
             .get_mut("modelSettings")
             .and_then(serde_json::Value::as_object_mut)
         {
+            // Removed in place, so that the keys after it keep the order the shell wrote.
             for (key, value) in &listing.injected {
                 if model_settings.get(key) == Some(value) {
-                    model_settings.remove(key);
+                    model_settings.shift_remove(key);
                 }
             }
             empty = model_settings.is_empty();
         }
         if empty && !listing.had_model_settings {
-            object.remove("modelSettings");
+            object.shift_remove("modelSettings");
         }
     }
     let mut text = serde_json::to_string_pretty(&value).unwrap();
@@ -536,8 +567,48 @@ impl Probe {
             cwd,
             size,
             steps,
-            extra,
+            (extra, &[]),
             Some(&mut observe),
+        )
+    }
+
+    /// Like launch_with, without `NO_COLOR` in the environment, so that the shell draws its
+    /// theme's colours.
+    pub fn launch_coloured(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+        extra: &[(&'static str, String)],
+    ) -> Capture {
+        self.run_with(
+            (env!("CARGO_BIN_EXE_ryuzi"), args),
+            cwd,
+            size,
+            steps,
+            (extra, &["NO_COLOR"]),
+            None,
+        )
+    }
+
+    /// Like launch_with, with the probe's variables named in `unset` left out of the
+    /// environment, such as `NO_COLOR` or `WT_SESSION`.
+    pub fn launch_unsetting(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+        (extra, unset): (&[(&'static str, String)], &[&str]),
+    ) -> Capture {
+        self.run_with(
+            (env!("CARGO_BIN_EXE_ryuzi"), args),
+            cwd,
+            size,
+            steps,
+            (extra, unset),
+            None,
         )
     }
 
@@ -575,7 +646,7 @@ impl Probe {
         steps: &[Step],
         extra: &[(&'static str, String)],
     ) -> Capture {
-        self.run_with((executable, args), cwd, size, steps, extra, None)
+        self.run_with((executable, args), cwd, size, steps, (extra, &[]), None)
     }
 
     /// Runs the packaged binary with no arguments in `cwd`, with stdin, stdout and stderr piped
@@ -639,10 +710,7 @@ impl Probe {
             ("LOCALAPPDATA", path(&self.home.join(r"AppData\Local"))),
             ("TEMP", path(&self.temp)),
             ("TMP", path(&self.temp)),
-            (
-                "ANTHROPIC_API_KEY",
-                "sk-ant-api03-p02-dummy-key-0000-NOT-REAL-abcdefghijklmnop0123456789".into(),
-            ),
+            ("ANTHROPIC_API_KEY", DUMMY_KEY.into()),
             ("ANTHROPIC_BASE_URL", stand_in),
             ("HTTPS_PROXY", proxy.clone()),
             ("HTTP_PROXY", proxy),
@@ -658,7 +726,7 @@ impl Probe {
         size: (usize, usize),
         steps: &[Step],
     ) -> Capture {
-        self.run_with((executable, args), cwd, size, steps, &[], None)
+        self.run_with((executable, args), cwd, size, steps, (&[], &[]), None)
     }
 
     fn run_with(
@@ -667,14 +735,17 @@ impl Probe {
         cwd: &Path,
         size: (usize, usize),
         steps: &[Step],
-        extra: &[(&'static str, String)],
+        (extra, unset): (&[(&'static str, String)], &[&str]),
         observe: Option<&mut dyn FnMut(&Json)>,
     ) -> Capture {
         static RUNS: AtomicUsize = AtomicUsize::new(0);
         let path = |dir: &Path| dir.to_string_lossy().into_owned();
         let mut environment = self.environment();
-        // A variable in `extra` replaces the probe's own, such as a PATH with git on it.
-        environment.retain(|(name, _)| !extra.iter().any(|(added, _)| added == name));
+        // A variable in `extra` replaces the probe's own, such as a PATH with git on it, and one
+        // in `unset` is left out.
+        environment.retain(|(name, _)| {
+            !extra.iter().any(|(added, _)| added == name) && !unset.contains(name)
+        });
         environment.extend(extra.iter().cloned());
         let env: Vec<String> = environment
             .iter()
@@ -686,7 +757,8 @@ impl Probe {
             r#"{{"executable": {executable}, "args": [{args}], "cwd": {cwd},
 "inheritEnv": ["SystemRoot", "windir", "SystemDrive", "ComSpec", "PATHEXT", "OS"],
 "env": {{{env}}}, "size": {{"columns": {columns}, "rows": {rows}}}, "scrollback": 5000,
-"replies": "none", "steps": [{steps}]}}"#,
+"replies": "none", "settle": {{"quietMs": {QUIET_MS}}}, "fastAfterExit": true,
+"steps": [{steps}]}}"#,
             executable = quote(executable),
             args = args.join(", "),
             cwd = quote(&path(cwd)),
@@ -702,7 +774,11 @@ impl Probe {
         fs::write(&scenario_path, scenario).unwrap();
         let out = harness.join("capture");
         let listing = inject_mock_listing(&self.profile);
-        let mut child = Command::new(conpty_capture())
+        let looked_up = Instant::now();
+        let tool = conpty_capture();
+        let tool_ms = looked_up.elapsed().as_millis();
+        let launched = Instant::now();
+        let mut child = Command::new(tool)
             .arg(&scenario_path)
             .arg(&out)
             .spawn()
@@ -711,6 +787,10 @@ impl Probe {
             follow_steps(&mut child, &out.join("steps.jsonl"), observe);
         }
         let status = child.wait().expect("wait for conpty-capture");
+        if let Some(dir) = env::var_os("HARNESS_TIMING_DIR") {
+            let wall_ms = launched.elapsed().as_millis();
+            record_timing(Path::new(&dir), &out, run, tool_ms, wall_ms, size);
+        }
         if let Some(listing) = listing {
             restore_mock_listing(listing);
         }
@@ -745,6 +825,40 @@ impl Probe {
             Ok((_, peer)) => panic!("a connection reached the Provider stand-in from {peer}"),
             Err(error) => panic!("accept: {error}"),
         }
+    }
+}
+
+/// Appends the launch's line to `<dir>/<pid>.jsonl`, as the module comment describes it.
+fn record_timing(
+    dir: &Path,
+    out: &Path,
+    run: usize,
+    tool_ms: u128,
+    wall_ms: u128,
+    size: (usize, usize),
+) {
+    use std::io::Write;
+    let steps = fs::read_to_string(out.join("timing.jsonl")).unwrap_or_default();
+    let steps: Vec<&str> = steps.lines().collect();
+    let first_output = fs::read_to_string(out.join("chunks.jsonl"))
+        .ok()
+        .and_then(|text| text.lines().next().map(str::to_owned))
+        .unwrap_or_else(|| "null".into());
+    let arguments: Vec<String> = env::args().skip(1).map(|arg| quote(&arg)).collect();
+    let line = format!(
+        r#"{{"args": [{}], "thread": {}, "pid": {}, "run": {run}, "toolMs": {tool_ms}, "wallMs": {wall_ms}, "size": [{}, {}], "firstOutput": {first_output}, "steps": [{}]}}"#,
+        arguments.join(", "),
+        quote(std::thread::current().name().unwrap_or("?")),
+        process::id(),
+        size.0,
+        size.1,
+        steps.join(", "),
+    );
+    let file = dir.join(format!("{}.jsonl", process::id()));
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(file) {
+        // One write for the line and its end: a test that launches from two threads at once
+        // would otherwise put both records on one line.
+        let _ = file.write_all(format!("{line}\n").as_bytes());
     }
 }
 
@@ -909,6 +1023,44 @@ impl Capture {
         &self.raw[start as usize..end as usize]
     }
 
+    /// The events of `kind` the harness parsed from the output, in order, each with the arrival
+    /// time of the output chunk that carried it, in milliseconds from start.
+    fn events(&self, kind: &str) -> Vec<(i64, &Json)> {
+        self.records
+            .iter()
+            .flat_map(|record| record["events"].array())
+            .filter(|event| event["kind"].str() == kind)
+            .map(|event| {
+                let offset = event["offset"].integer();
+                let at = self
+                    .chunks
+                    .iter()
+                    .take_while(|chunk| chunk["offset"].integer() <= offset)
+                    .last()
+                    .map_or(0, |chunk| chunk["atMs"].integer());
+                (at, &event["detail"])
+            })
+            .collect()
+    }
+
+    /// The terminal title changes (OSC 0 and 2), in order, with their arrival times.
+    pub fn titles(&self) -> Vec<(i64, String)> {
+        self.events("title")
+            .into_iter()
+            .map(|(at, title)| (at, title.str().to_owned()))
+            .collect()
+    }
+
+    /// The payloads of the OSC strings numbered `number` (the text after `<number>;`), in order,
+    /// with their arrival times. OSC 8 links are not among them.
+    pub fn osc(&self, number: &str) -> Vec<(i64, String)> {
+        self.events("osc")
+            .into_iter()
+            .filter(|(_, detail)| matches!(&detail["number"], Json::String(n) if n == number))
+            .map(|(at, detail)| (at, detail["payload"].str().to_owned()))
+            .collect()
+    }
+
     /// The raw output from the first output chunk at or after the last input write of step
     /// `label` to the end of the capture.
     pub fn output_after(&self, label: &str) -> &[u8] {
@@ -999,6 +1151,30 @@ pub fn assert_rows(screen: &Json, expected: &[(usize, String)], context: &str) {
             "{context}: row {index}"
         );
     }
+}
+
+/// The two esc-key-pairs fixtures share the text of esc-in-pickers. The Provider's
+/// catalogue and effort levels determine the intervening rows and the picker's height.
+pub fn assert_meta_p_picker(screen: &Json, rule: &str, context: &str) {
+    let fixture = super::fixture("terminal/esc-in-pickers-120x40.json");
+    let expected = &fixture["expected"]["model"]["picker"]["rows"];
+    let rows = screen["rows"].strings();
+    let title = rows
+        .iter()
+        .position(|line| line.trim_end() == expected["27"].str())
+        .unwrap_or_else(|| panic!("{context}: missing Select model"));
+    assert_eq!(row(screen, title + 1), expected["28"].str(), "{context}");
+    assert!(
+        rows[title + 2..]
+            .iter()
+            .any(|line| line.trim_end() == expected["39"].str()),
+        "{context}: missing picker controls"
+    );
+    assert!(
+        rows.iter().all(|line| !line.contains("esc again to clear")),
+        "{context}: unexpected clear hint"
+    );
+    assert_eq!(row(screen, title - 1), rule, "{context}: picker rule");
 }
 
 /// A fixture's `{"row": "text"}` object as row indices and texts, with the product identity
@@ -1111,6 +1287,64 @@ pub fn inverse_cells(screen: &Json) -> Vec<(usize, usize)> {
         .filter(|run| run[3].str().split(',').any(|attr| attr == "inverse"))
         .map(|run| (run[0].integer() as usize, run[1].integer() as usize))
         .collect()
+}
+
+/// The runs of cells drawn in inverse video, as (row, first column, column after the last).
+pub fn inverse_runs(screen: &Json) -> Vec<(usize, usize, usize)> {
+    screen["styles"]
+        .array()
+        .iter()
+        .filter(|run| run[3].str().split(',').any(|attr| attr == "inverse"))
+        .map(|run| {
+            (
+                run[0].integer() as usize,
+                run[1].integer() as usize,
+                run[2].integer() as usize,
+            )
+        })
+        .collect()
+}
+
+/// The screen's two-cell entries as their row, first column and text, in screen order.
+pub fn wide_cells(screen: &Json) -> Vec<(usize, usize, String)> {
+    screen["wideCells"]
+        .array()
+        .iter()
+        .map(|cell| {
+            (
+                cell[0].integer() as usize,
+                cell[1].integer() as usize,
+                cell[2].str().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// The attributes of each cell of `row`, as the harness's `styles` give them ("" for none), from
+/// column 0 to the screen's width. A blank cell keeps only its background and inverse video,
+/// which are all that show on it.
+pub fn cell_styles(screen: &Json, row: usize) -> Vec<String> {
+    let text: Vec<char> = screen["rows"][row].str().chars().collect();
+    let columns = screen["size"]["columns"].integer() as usize;
+    let mut cells = vec![String::new(); columns];
+    for run in screen["styles"].array() {
+        if run[0].integer() as usize != row {
+            continue;
+        }
+        for cell in &mut cells[run[1].integer() as usize..run[2].integer() as usize] {
+            *cell = run[3].str().to_owned();
+        }
+    }
+    for (column, cell) in cells.iter_mut().enumerate() {
+        if matches!(text.get(column), None | Some(' ' | '\u{a0}')) {
+            let shown: Vec<&str> = cell
+                .split(',')
+                .filter(|attr| attr.starts_with("bg=") || *attr == "inverse")
+                .collect();
+            *cell = shown.join(",");
+        }
+    }
+    cells
 }
 
 /// Requires the screen's only inverse cell, the composer's drawn cursor, at `row`, `column`.

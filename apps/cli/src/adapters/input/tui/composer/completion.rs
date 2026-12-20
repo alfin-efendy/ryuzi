@@ -4,6 +4,16 @@
 use super::*;
 
 impl Composer {
+    /// The menu owns Esc even when there is a running Turn behind it.
+    pub(in super::super) fn dismiss_list(&mut self, now: Instant) {
+        self.list = None;
+        self.dismissed = true;
+        if self.redrawn_clearing {
+            self.redrawn_clearing = false;
+            self.esc = Some(now);
+        }
+    }
+
     /// The keys an open list takes: Up and Down move its selection and wrap, Tab completes, Enter
     /// chooses and Esc closes it. Returns the effects, and whether the list is to be made again
     /// from the draft; `None` when the list does not take the key. The no-match row takes no key:
@@ -23,12 +33,7 @@ impl Composer {
             // menu's recorded Esc (fixtures/discovery/esc-in-filtered-menu.json). A list an edit
             // redrew after ending armed clearing arms it again here, as an ordinary first Esc does.
             (Key::Esc, _) => {
-                self.list = None;
-                self.dismissed = true;
-                if self.redrawn_clearing {
-                    self.redrawn_clearing = false;
-                    self.esc = Some(now);
-                }
+                self.dismiss_list(now);
                 Some((Vec::new(), false))
             }
             (Key::Up | Key::Down, List::Commands { found, selected }) => {

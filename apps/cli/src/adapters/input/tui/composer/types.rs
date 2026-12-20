@@ -27,6 +27,15 @@ pub(super) const ESC_WINDOW: Duration = Duration::from_millis(800);
 pub(super) const EDITOR_HINT: Duration = Duration::from_secs(5);
 /// The effort notice shows this long after its first frame or a picker posts it.
 pub(super) const EFFORT_NOTICE: Duration = Duration::from_secs(10);
+/// A chord's timeout notice shows this long (chunk-b91r404j.js, `timeoutMs:3000`;
+/// fixtures/terminal/key-chords-120x40.json).
+pub(super) const CHORD_NOTICE: Duration = Duration::from_secs(3);
+/// A second stop chord at most this long after the one that asked for it stops the background
+/// agents, and the question shows this long (chunk-7efwbsvy.js, `Prt=3000`).
+pub(super) const KILL_AGENTS_WINDOW: Duration = Duration::from_secs(3);
+/// What the first stop chord asks (chunk-7efwbsvy.js, `kill-agents-confirm`;
+/// fixtures/terminal/kill-agents-120x40.json).
+pub(super) const KILL_AGENTS_CONFIRM: &str = "Press ctrl+x ctrl+k again to stop background agents";
 /// The paste hint shows this long after a paste becomes a placeholder.
 pub(super) const PASTE_HINT: Duration = Duration::from_secs(8);
 /// A paste longer than this many characters becomes a placeholder.
@@ -75,6 +84,8 @@ pub enum Effect {
     Exit,
     /// Switches to this renderer, run by this command.
     Switch(Renderer, String),
+    /// `Yes, try it` on the fullscreen offer: the trial of the fullscreen renderer.
+    TryFullscreen,
     /// Adds this entry to the transcript.
     Transcript(Entry),
     /// Submits this prompt.
@@ -84,6 +95,8 @@ pub enum Effect {
         line: String,
     },
     Memory,
+    /// Opens the theme picker of /theme.
+    Theme,
     Help(Vec<menu::HelpCommand>, bool),
     Usage,
     Status,
@@ -95,6 +108,11 @@ pub enum Effect {
     Rewind,
     Resume(Resume),
     Rename(String, String),
+    /// /color: its line and the colour it sets.
+    Color {
+        line: String,
+        color: String,
+    },
     Redraw,
     Context {
         line: String,
@@ -133,6 +151,8 @@ pub enum Effect {
     Permissions {
         line: String,
     },
+    /// `/terminal-setup`, typed as `line`.
+    TerminalSetup(String),
     /// `/add-dir <path>`, or bare `/add-dir` with `path` empty, typed as `line`.
     AddDirectory {
         path: String,

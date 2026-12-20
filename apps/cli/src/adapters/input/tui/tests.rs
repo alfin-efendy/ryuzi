@@ -26,7 +26,7 @@ use super::shell::{
 use super::skills::Skills;
 use super::tool_hooks::ToolHooks;
 use super::*;
-use crate::adapters::input::session::{Opened, Opener};
+use crate::adapters::input::session::Opened;
 use crate::adapters::output::credentials::tests::Scrambling;
 use crate::adapters::output::credentials::{self, Memory, Protected};
 use crate::adapters::output::journal::{Entrypoint, Writer};
@@ -65,6 +65,7 @@ mod enter_plan;
 mod escape;
 mod help;
 mod help_recordings;
+mod highlighting;
 mod hooks;
 mod lifecycle_hooks;
 mod mcp_recordings;
@@ -480,6 +481,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         panel_scroll: 0,
         list_start: None,
         boot,
+        status: None,
     }
 }
 
@@ -3936,16 +3938,27 @@ fn escape_before_running_event(detailed: bool) {
         assert!(Instant::now() < until);
         thread::yield_now();
     }
-    shell.key(Key::Esc);
+    escape_from(&mut shell, detailed);
     release.store(true, std::sync::atomic::Ordering::SeqCst);
     assert!(shell.conversation.busy());
     shell.wait(|s| !s.conversation.busy());
     assert_eq!(record.provider.requests().len(), 1);
-    assert_eq!(shell.conversation.detailed(), detailed);
-    if detailed {
-        shell.key(Key::CtrlO);
-    }
+    assert!(!shell.conversation.detailed());
     assert_eq!(shell.screen()[8..=10], no_result_rows("echo held"));
+}
+
+/// Esc as the composer takes it. In the detailed transcript with no panel open the first Esc is
+/// the Transcript context's `transcript:exit`: it leaves the view and stops nothing; the next is
+/// the composer's.
+fn escape_from(shell: &mut Shell, detailed: bool) {
+    if detailed && !shell.conversation.panel_open() {
+        let (cancel, _) = shell.conversation.turn_control();
+        let stopped = cancel.stopped();
+        shell.key(Key::Esc);
+        assert!(!shell.conversation.detailed());
+        assert_eq!(cancel.stopped(), stopped);
+    }
+    shell.key(Key::Esc);
 }
 
 type Steps = std::sync::mpsc::Receiver<(ToolStep, Sender<()>)>;
@@ -4036,7 +4049,7 @@ fn worker_escape_batch() {
             let second = at_step(&steps, ToolStep::Running);
             drop(steps);
             let (_, interrupt) = shell.conversation.turn_control();
-            shell.key(Key::Esc);
+            escape_from(&mut shell, detailed);
             second.send(()).unwrap();
             finish_turn(&mut shell);
             assert_eq!(interrupt.is_set(), web_second);
@@ -4094,7 +4107,7 @@ fn worker_escape_other_tools() {
             let resume = at_step(&steps, ToolStep::Running);
             drop(steps);
             let (_, interrupt) = shell.conversation.turn_control();
-            shell.key(Key::Esc);
+            escape_from(&mut shell, detailed);
             let busy = shell.conversation.busy();
             resume.send(()).unwrap();
             assert!(busy, "{name}");
@@ -4160,12 +4173,11 @@ fn plain_escape_detailed_tool_cancels() {
     assert_eq!(record.ran(), ["echo held"]);
     assert!(shell.screen().iter().any(|r| r.ends_with("Printing held")));
     shell.key(Key::CtrlO);
-    shell.key(Key::Esc);
+    escape_from(&mut shell, true);
     release.send(()).unwrap();
     finish_turn(&mut shell);
-    assert!(shell.conversation.detailed());
+    assert!(!shell.conversation.detailed());
     assert_eq!(record.provider.requests().len(), 1);
-    shell.key(Key::CtrlO);
     assert_eq!(shell.screen()[8..=10], no_result_rows("echo held"));
 }
 
@@ -5696,13 +5708,13 @@ fn resume_mode_measurements() {
     use ModeOpening::{Launch, Picker};
     let uuid = "11111111-1111-4111-8111-111111111111";
     let id = cli::Reopen::Resume(uuid.into());
-    let resume = Launch(Opener::Shell, &id);
-    let continue_session = Launch(Opener::Shell, &cli::Reopen::Continue);
+    let resume = Launch(Entrypoint::Shell, &id);
+    let continue_session = Launch(Entrypoint::Shell, &cli::Reopen::Continue);
     let fork_id = cli::Reopen::Fork {
         source: Box::new(id.clone()),
         id: None,
     };
-    let fork = Launch(Opener::Shell, &fork_id);
+    let fork = Launch(Entrypoint::Shell, &fork_id);
     let continue_fork = cli::Reopen::Fork {
         source: Box::new(cli::Reopen::Continue),
         id: None,
@@ -5711,8 +5723,8 @@ fn resume_mode_measurements() {
         source: Box::new(id.clone()),
         id: Some("22222222-2222-4222-8222-222222222222".into()),
     };
-    let print = Launch(Opener::Print, &id);
-    let fork_latest = Launch(Opener::Shell, &continue_fork);
+    let print = Launch(Entrypoint::Print, &id);
+    let fork_latest = Launch(Entrypoint::Shell, &continue_fork);
     let named_continue = cli::Reopen::Fork {
         source: Box::new(cli::Reopen::Continue),
         id: Some(uuid.into()),
@@ -5762,8 +5774,8 @@ fn resume_mode_measurements() {
         ("continue-fork-dontAsk", Some(A), Some(N), None, fork_latest, N),
         ("continue-fork-bypass", Some(A), Some(B), None, fork_latest, B),
         ("continue-fork-option", Some(A), None, Some(D), fork_latest, D),
-        ("named-continue-fork", Some(A), None, None, Launch(Opener::Shell, &named_continue), D),
-        ("named-fork", Some(A), None, None, Launch(Opener::Shell, &named_fork), D),
+        ("named-continue-fork", Some(A), None, None, Launch(Entrypoint::Shell, &named_continue), D),
+        ("named-fork", Some(A), None, None, Launch(Entrypoint::Shell, &named_fork), D),
         ("fork-accept", Some(P), Some(A), None, fork, A),
         ("fork-dontAsk", Some(A), Some(N), None, fork, N),
         ("fork-bypass", Some(A), Some(B), None, fork, B),
@@ -5773,7 +5785,7 @@ fn resume_mode_measurements() {
         ("unreadable", None, None, None, resume, D),
         ("print-accept", Some(A), None, None, print, D),
         ("print-plan", Some(P), Some(A), None, print, A),
-        ("bare-resume", Some(A), None, None, Launch(Opener::Shell, &cli::Reopen::Pick), D),
+        ("bare-resume", Some(A), None, None, Launch(Entrypoint::Shell, &cli::Reopen::Pick), D),
         ("fork-option", Some(A), None, Some(D), fork, D),
         ("continue-option", Some(A), None, Some(N), continue_session, N),
     ];
@@ -5844,10 +5856,10 @@ fn resume_mode_measurements() {
         ("q-continue-option", switch, None, Some(D), continue_session, D),
         ("q-fork-option", switch, None, Some(D), fork, D),
         ("q-cfork-option", switch, None, Some(D), fork_latest, D),
-        ("q-named-fork", switch, None, None, Launch(Opener::Shell, &named_fork), D),
-        ("q-named-cfork", switch, None, None, Launch(Opener::Shell, &named_continue), D),
-        ("q-title", switch, None, None, Launch(Opener::Shell, &title), D),
-        ("q-bare", switch, None, None, Launch(Opener::Shell, &cli::Reopen::Pick), D),
+        ("q-named-fork", switch, None, None, Launch(Entrypoint::Shell, &named_fork), D),
+        ("q-named-cfork", switch, None, None, Launch(Entrypoint::Shell, &named_continue), D),
+        ("q-title", switch, None, None, Launch(Entrypoint::Shell, &title), D),
+        ("q-bare", switch, None, None, Launch(Entrypoint::Shell, &cli::Reopen::Pick), D),
         ("q-print", switch, None, None, print, D),
         ("q-foreign", foreign, None, None, resume, D),
         ("q-damaged", damaged, None, None, resume, D),
@@ -8651,7 +8663,7 @@ fn plan_dialog_short_journal() {
             Mode::Default,
             mode,
             &permission::Launch::default(),
-            ModeOpening::Launch(Opener::Shell, &cli::Reopen::Resume(id.into())),
+            ModeOpening::Launch(Entrypoint::Shell, &cli::Reopen::Resume(id.into())),
         ),
         Mode::Default
     );
@@ -12394,6 +12406,31 @@ fn saved_account(name: &str, secret: &str) -> Credential {
     key
 }
 
+#[test]
+fn clear_and_resume_read_the_new_sessions_prose_width() {
+    let scratch = Scratch::new("session-prose-width");
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, vec![text("Done.")], allow_bash(), None);
+    shell.workspace = scratch.0.clone();
+    shell.session_data = Some(scratch.0.join("data"));
+    let dir = scratch.0.join(".ryuzi");
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("settings.json");
+    let reply = Entry::Reply("word ".repeat(11));
+    std::fs::write(&file, r#"{"maxProseWidth":40}"#).unwrap();
+    assert!(shell.clear("/clear".into()));
+    assert_eq!(reply.rows(120).len(), 2);
+    shell.prompt("Original.");
+    std::fs::write(&file, r#"{"maxProseWidth":60}"#).unwrap();
+    assert!(shell.clear("/clear".into()));
+    assert_eq!(reply.rows(120).len(), 1);
+    std::fs::write(&file, r#"{"maxProseWidth":40}"#).unwrap();
+    shell.enter("/rewind");
+    shell.key(Key::Home);
+    approve_previous(&mut shell);
+    assert_eq!(reply.rows(120).len(), 2);
+}
+
 // Saved-account bindings use credentials::fingerprint, whose non-Windows HMAC returns None.
 #[cfg(windows)]
 #[test]
@@ -12582,7 +12619,7 @@ fn previous_session_decline_escape_and_open_error_keep_current_state() {
         sessions::open_in(
             Some(scratch.0.join("data")),
             &cli::Reopen::Resume(id.into()),
-            Opener::Shell,
+            Entrypoint::Shell,
             true,
             &scratch.0,
             None,
@@ -13469,7 +13506,9 @@ fn entry_rows(shell: &Shell, row: &str) -> Vec<String> {
         .transcript
         .iter()
         .find_map(|entry| match entry {
-            Entry::Rows(rows) if rows.first().is_some_and(|first| first == row) => {
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows)
+                if rows.first().is_some_and(|first| first == row) =>
+            {
                 Some(rows.clone())
             }
             _ => None,

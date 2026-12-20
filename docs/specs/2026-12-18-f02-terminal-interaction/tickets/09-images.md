@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/09
 type: story
 title: "Images are pasted into the draft and drawn inline"
-status: draft
+status: ready-for-agent
 blocked_by: [03]
 covers: [R34, R43]
 areas: [terminal/images]
@@ -25,7 +25,7 @@ The image-paste key reads an image from the clipboard as an attachment of the dr
 
 R34 is unmeasured: nothing records inline images, and Ryuzi draws none. R43 is unmeasured: nothing records image paste or the attachments row, and Ryuzi has neither. Spec: f02-terminal-interaction R34, R43.
 
-On Windows and WSL the reference binds `chat:imagePaste` to `alt+v`, and on WSL also to `ctrl+v` (chunk-z0vtgbmd.js `h`, `m`). The spec text says Ctrl+V. The source decides. With no image on the clipboard the reference shows a notice with the key as bound (chunk-7efwbsvy.js: `no image in clipboard · alt+v to paste images`, row-1 hint `no image in clipboard`, 1000 ms) and falls back to pasting the clipboard text. On Windows it reads the clipboard by starting `powershell -NoProfile -NonInteractive -Sta -Command ...` and saving the image to a temporary `clipboard.png` (chunk-5kd81x6n.js).
+On Windows and WSL the reference binds `chat:imagePaste` to `alt+v`, and on WSL also to `ctrl+v` (chunk-z0vtgbmd.js `h`, `m`). With no image on the clipboard the reference shows a notice with the key as bound (chunk-7efwbsvy.js: `no image in clipboard · alt+v to paste images`, row-1 hint `no image in clipboard`, 1000 ms) and falls back to pasting the clipboard text. On Windows it reads the clipboard by starting `powershell -NoProfile -NonInteractive -Sta -Command ...` and saving the image to a temporary `clipboard.png` (chunk-5kd81x6n.js).
 
 ## Interfaces
 
@@ -37,20 +37,19 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's image paste is recorded as a fixture under `tests/fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`, at 120x40. The clipboard is read through a stand-in `powershell.exe` that the harness seeds first on the launch's PATH. The stand-in saves a fixed PNG to the path its `-Command` text names, or exits with code 2 for the no-image case. No real clipboard is read and nothing starts the system PowerShell. The recording covers: Alt+V with an image and the attachments row that follows; Left, Right, Backspace and Delete on that row; Esc and Down out of it; Alt+V with no image; and the send of a draft with the attachment (the request's image block). Verify: manual: the fixture exists, its `comparator` field names build 2.1.337, its `size` is 120x40, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 First record an Alt+V paste and its kitty graphics sequence in `image-paste-120x40.json` through the stock harness. Compare `raw.vt` with `CLAUDE_CODE_FORCE_TERMINAL_IMAGES` set to 1 and unset. In chunk-cj49k6cx.js `P` the force flag settles support even without a terminal reply. Without it, expect no graphics on an unanswered probe. If the paste fails to arrive or the forced sequence fails to reach `raw.vt` on the ADR 0001 pseudo console, stop before implementation. Return a `needs-decision` report with what was sent and what arrived, including the bytes and observed rows. The Windows Terminal console host via `CONPTY_DLL` in `tools/conpty-capture` is being added to the harness. Try that host next when available. Building it is outside this ticket. The clipboard is read through a stand-in `powershell.exe` that the harness seeds first on the launch's PATH. The stand-in saves a fixed PNG to the path its `-Command` text names, or exits with code 2 for the no-image case. No real clipboard is read and nothing starts the system PowerShell. Capture Alt+V with an image, then Left, Right, Backspace, Delete, Esc and Down on the attachments row. Include an oversized image, text only and an empty clipboard. Submit an attachment and inspect the request’s image block. Verify: manual: the fixture exists, its `comparator` field names build 2.1.337, its `size` is 120x40, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 R43: Given the AC1 stand-in and the recorded keys, then the draft rows, the attachments row, the notice text and the drawn cursor after each key are those of the AC1 fixture, and the request that carries the attachment has the image block as the fixture records. Verify: AS2 test against the AC1 fixture at 120x40, with the same stand-in on PATH.
 - [ ] AC3 R43: Given a Windows launch, then `chat:imagePaste` is bound to `alt+v` and the notice names `alt+v`. Verify: unit test of the table's entry and the notice text.
-- [ ] AC4 The ledger row of R43 in `ledger.md` has the state `delivered`, names the new tests as proof and has no gap, and `index.md` is regenerated. Verify: read the row; `make docs-check` prints no failure; `make docs-index` leaves no change.
-
-AC for R34 is not written: see the open questions.
+- [ ] AC4 Given each AC1 launch with the corresponding `RYUZI_FORCE_TERMINAL_IMAGES` value, match which images draw, their positions, dimensions and the kitty graphics payload or its absence. The comparator’s progress mascot is its identity (ADR 0003). Omit it and name that difference in `coverage`. Verify: AS2 compares the decoded sequences and surrounding cells against AC1.
+- [ ] AC5 Update R43 and R34 with the screen, request and sequence tests. Keep the mascot exclusion in R34 and regenerate the index. Verify: inspect both rows and run `make docs-check`.
 
 ## Test seam
 
-AS2 of the root spec on conhost under `tools/conpty-capture/` (ADR 0001), at 120x40. The shell the clipboard read starts is the stand-in, so the test starts no system shell and touches no real clipboard. Request bodies are observed at the mock Provider.
+AS2 of the root spec on conhost under `tools/conpty-capture/` (ADR 0001), at 120x40. Keep the fixture under `tests/fixtures/terminal/`. The recording wins. Cite source-only cases in `coverage`. The shell the clipboard read starts is the stand-in, so the test starts no system shell and touches no real clipboard. Request bodies are observed at the mock Provider.
 
 ## Edge cases to pin
 
-- An image larger than the reference's limit is resized or refused as the recording shows. Not yet recorded.
+- An image larger than the reference's limit is resized or refused as the recording shows. Keep dimensions and the request or refusal in AC1.
 - Paste with no image and text on the clipboard puts the text in the draft.
 
 ## Scope
@@ -65,4 +64,4 @@ The reference reads the clipboard in chunk-5kd81x6n.js, and the capability check
 
 ## Open questions
 
-- Which images the reference draws inline, and whether the pseudo console passes the kitty graphics sequence to the harness. The code shows that the image variable settles the kitty graphics capability, and that the reference's inline images include its own mascot above progress bars (chunk-ysk8xgv5.js: `Clawd shows as text in this terminal, only above progress bars`), which is product identity (ADR 0003). No recording shows either, and conhost may not pass the sequence to `raw.vt`. Recommended: try the recording first, and if the sequence does not reach `raw.vt`, change R34 to a deferred row by a spec change.
+None.

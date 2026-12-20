@@ -1,0 +1,235 @@
+{
+ "case": "terminal-glyphs",
+ "family": "F02",
+ "status": "source",
+ "platform": "any",
+ "comparator": "Claude Code 2.1.337, read from its modules; the binary was not run for this file",
+ "staticReading": "chunk-hek8j1zg.js exports We, imported by chunk-7efwbsvy.js and chunk-apeq4vjx.js: function i(){let r=process.env,l=r.TERM??\"\";return[\"alacritty\",\"rxvt-unicode\",\"rxvt-unicode-256color\",\"xterm-256color\"].includes(l)||[\"Terminus-Sublime\",\"vscode\"].includes(r.TERM_PROGRAM??\"\")||r.TERMINAL_EMULATOR===\"JetBrains-JediTerm\"||r.ConEmuTask===\"{cmd::Cmder}\"||Boolean(r.TERMINUS_SUBLIME||r.WT_SESSION)}var e=!i(),o={...},We=o. The table is chosen once, when the module loads, on every platform: e true (no variable marks a Unicode terminal) takes the first string of each e?fallback:unicode pair.",
+ "unicodeMarkers": {
+  "TERM": [
+   "alacritty",
+   "rxvt-unicode",
+   "rxvt-unicode-256color",
+   "xterm-256color"
+  ],
+  "TERM_PROGRAM": [
+   "Terminus-Sublime",
+   "vscode"
+  ],
+  "TERMINAL_EMULATOR": [
+   "JetBrains-JediTerm"
+  ],
+  "ConEmuTask": [
+   "{cmd::Cmder}"
+  ],
+  "anyNonEmpty": [
+   "TERMINUS_SUBLIME",
+   "WT_SESSION"
+  ]
+ },
+ "glyphs": {
+  "checkboxOff": {
+   "unicode": "☐",
+   "fallback": "[ ]"
+  },
+  "checkboxOn": {
+   "unicode": "☒",
+   "fallback": "[×]"
+  },
+  "circle": {
+   "unicode": "◯",
+   "fallback": "( )"
+  },
+  "circleDouble": {
+   "unicode": "◎",
+   "fallback": "( )"
+  },
+  "circleFilled": {
+   "unicode": "◉",
+   "fallback": "(*)"
+  },
+  "cross": {
+   "unicode": "✘",
+   "fallback": "×"
+  },
+  "info": {
+   "unicode": "ℹ",
+   "fallback": "i"
+  },
+  "lozenge": {
+   "unicode": "◆",
+   "fallback": "♦"
+  },
+  "pointer": {
+   "unicode": "❯",
+   "fallback": ">"
+  },
+  "radioOff": {
+   "unicode": "◯",
+   "fallback": "( )"
+  },
+  "radioOn": {
+   "unicode": "◉",
+   "fallback": "(*)"
+  },
+  "squareSmall": {
+   "unicode": "◻",
+   "fallback": "□"
+  },
+  "squareSmallFilled": {
+   "unicode": "◼",
+   "fallback": "■"
+  },
+  "star": {
+   "unicode": "★",
+   "fallback": "✶"
+  },
+  "tick": {
+   "unicode": "✔",
+   "fallback": "√"
+  },
+  "triangleLeft": {
+   "unicode": "◀",
+   "fallback": "◄"
+  },
+  "triangleRight": {
+   "unicode": "▶",
+   "fallback": "►"
+  },
+  "warning": {
+   "unicode": "⚠",
+   "fallback": "‼"
+  }
+ },
+ "invariant": {
+  "arrowDown": "↓",
+  "arrowLeft": "←",
+  "arrowRight": "→",
+  "arrowUp": "↑",
+  "bullet": "●",
+  "ellipsis": "…",
+  "pointerSmall": "›",
+  "triangleDownSmall": "▾",
+  "triangleRightSmall": "▸",
+  "triangleUp": "▲"
+ },
+ "uses": {
+  "chunk-7efwbsvy.js": {
+   "arrowDown": 5,
+   "arrowRight": 2,
+   "arrowUp": 3,
+   "checkboxOff": 3,
+   "checkboxOn": 3,
+   "circle": 7,
+   "circleDouble": 2,
+   "circleFilled": 1,
+   "cross": 2,
+   "lozenge": 2,
+   "pointer": 14,
+   "radioOff": 1,
+   "radioOn": 1,
+   "star": 1,
+   "tick": 6,
+   "triangleDownSmall": 3,
+   "triangleRightSmall": 3,
+   "warning": 3
+  },
+  "chunk-apeq4vjx.js": {
+   "bullet": 6,
+   "circle": 1,
+   "cross": 2,
+   "info": 1,
+   "star": 2,
+   "tick": 2,
+   "warning": 4
+  }
+ },
+ "cases": [
+  {
+   "name": "rxvt-unicode",
+   "variables": {
+    "TERM": "rxvt-unicode"
+   },
+   "unicode": true
+  },
+  {
+   "name": "rxvt-unicode-88color",
+   "variables": {
+    "TERM": "rxvt-unicode-88color"
+   },
+   "unicode": false
+  },
+  {
+   "name": "xterm-256color-upper",
+   "variables": {
+    "TERM": "XTERM-256COLOR"
+   },
+   "unicode": false
+  },
+  {
+   "name": "xterm",
+   "variables": {
+    "TERM": "xterm"
+   },
+   "unicode": false
+  },
+  {
+   "name": "terminus-sublime-program",
+   "variables": {
+    "TERM_PROGRAM": "Terminus-Sublime"
+   },
+   "unicode": true
+  },
+  {
+   "name": "terminus-sublime",
+   "variables": {
+    "TERMINUS_SUBLIME": "1"
+   },
+   "unicode": true
+  },
+  {
+   "name": "terminus-sublime-empty",
+   "variables": {
+    "TERMINUS_SUBLIME": ""
+   },
+   "unicode": false
+  },
+  {
+   "name": "cmder",
+   "variables": {
+    "ConEmuTask": "{cmd::Cmder}"
+   },
+   "unicode": true
+  },
+  {
+   "name": "conemu-task",
+   "variables": {
+    "ConEmuTask": "{cmd::Other}"
+   },
+   "unicode": false
+  },
+  {
+   "name": "jetbrains-other",
+   "variables": {
+    "TERMINAL_EMULATOR": "JetBrains-Other"
+   },
+   "unicode": false
+  },
+  {
+   "name": "vscode-upper",
+   "variables": {
+    "TERM_PROGRAM": "VSCode"
+   },
+   "unicode": false
+  },
+  {
+   "name": "plain-term-and-vscode",
+   "variables": {
+    "TERM": "xterm",
+    "TERM_PROGRAM": "vscode"
+   },
+   "unicode": true
+  }
+ ],
+ "coverage": "Read from the source, not recorded. Recorded elsewhere: the pointer only, as '>' or '❯' in the menu row and the first result row of every case of tests/fixtures/terminal/terminal-setup-120x40.json (identity.notThisTicket; WT_SESSION, TERM_PROGRAM=vscode, TERM=xterm-256color, alacritty and rxvt-unicode-256color, TERMINAL_EMULATOR=JetBrains-JediTerm, none, empty and conflicting markers) and in the draft row of launch altgr-no-wt of tests/fixtures/terminal/key-decoding-120x40.json. Source-only: the variable tests of cases (TERM=rxvt-unicode, TERM values outside the four by exact, case-sensitive comparison, so rxvt-unicode-88color is no marker; TERM_PROGRAM=Terminus-Sublime; TERMINUS_SUBLIME; ConEmuTask={cmd::Cmder}) and both strings of every glyph but pointer: checkboxOff, checkboxOn, circle, circleDouble, circleFilled, cross, info, lozenge, radioOff, radioOn, squareSmall, squareSmallFilled, star, tick, triangleLeft, triangleRight, warning. The invariant members are the same string in both tables. uses counts each member's We.<name> in the two modules that import the table; the prompt and the command menu's pointer are drawn by neither module's We.pointer, so the module that draws them was not identified, and screens drawn outside these modules (pickers, permission prompts, other panels) are not known to take the table."
+}

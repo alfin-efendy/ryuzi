@@ -16,3 +16,8 @@ libc = "0.2"
 signal-hook = "0.3"
 rcgen = "0.13.2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+# The highlighter's QuickJS (ADR 0085) is optimised in test builds too, so that the tests run its
+# C code on as much stack and in as much time as the release build does.
+[profile.dev.package.rquickjs-sys]
+opt-level = 3

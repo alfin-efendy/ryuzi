@@ -79,22 +79,18 @@ impl Conversation {
         let settings = crate::adapters::output::settings::auto_compact(
             self.places.as_ref().and_then(Places::root),
         );
-        if let Some(outgoing) =
+        if let Some(compaction) =
             self.chat
                 .automatic_compaction(&settings, &submission.request, &mentioned.attached)
         {
             let path = self.journal.as_ref().and_then(transcript_path);
             self.start_operation(line, "Compacting conversation…".into(), move |stop| {
-                let reply = outgoing
-                    .run(&mut |_| {}, &stop)
+                let (summary, _) = compaction
+                    .run(path.as_deref(), &stop, None)
                     .map_err(|error| failure::reason(&error).into_owned())?;
-                crate::domain::context::summary_message(
-                    &reply.text,
-                    path.as_deref(),
-                    &outgoing.request.messages,
-                )
-                .map(OperationResult::Compacted)
-                .ok_or_else(|| "No usable summary returned. The conversation is unchanged.".into())
+                summary.map(OperationResult::Automatic).ok_or_else(|| {
+                    "No usable summary returned. The conversation is unchanged.".into()
+                })
             });
             self.operation.as_mut().unwrap().automatic = Some(Box::new(AutomaticSubmission {
                 submission,
@@ -116,10 +112,7 @@ impl Conversation {
         transcript: &mut Vec<Entry>,
     ) {
         let line = submission.draft.echo();
-        let actions = self
-            .actions
-            .as_ref()
-            .map(|(actions, _)| (actions.clone(), self.turn_hooks()));
+        let hooks = self.actions.as_ref().and_then(|_| self.turn_hooks());
         let debug_command = invocation
             .as_ref()
             .is_some_and(|i| i.command.file.is_none());
@@ -135,7 +128,6 @@ impl Conversation {
                     journal.protect(self.credential_mask());
                     journal.bind_recipient(self.recipient(true).as_deref());
                 }
-                let journal = self.journal.clone();
                 self.points.push(Point {
                     line: line.clone(),
                     sent: now,
@@ -154,8 +146,7 @@ impl Conversation {
                     Some(submission.draft),
                     (submission.recorded, mode),
                     attached,
-                    actions,
-                    journal,
+                    hooks,
                     now,
                 );
                 running.invocation = invocation;
@@ -239,7 +230,7 @@ impl Conversation {
         let Some(first) = batch.first() else {
             return false;
         };
-        let actions = Some((actions.clone(), self.turn_hooks()));
+        let hooks = self.turn_hooks();
         self.panel = None;
         self.shells_changed(transcript);
         let at = transcript.len();
@@ -274,7 +265,6 @@ impl Conversation {
         let Ok(outgoing) = outgoing else {
             return true;
         };
-        let journal = self.journal.clone();
         self.points.push(Point {
             line: first.prompt.clone(),
             sent: now,
@@ -291,8 +281,7 @@ impl Conversation {
             None,
             (recorded, mode),
             Vec::new(),
-            actions,
-            journal,
+            hooks,
             now,
         );
         running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
@@ -723,7 +712,8 @@ impl Conversation {
         }
         let (running, saved) = self.stop_turn(Stop::Withdraw, transcript)?;
         // Plan instructions and exits travel with the prompt, before any reply.
-        if running.delivered
+        if running.keep_prompt
+            || running.delivered
             || saved
                 .iter()
                 .any(|m| !tools::plan::is_reminder(m) && !tools::plan::is_exit(m))
@@ -779,6 +769,14 @@ impl Conversation {
         Some(!self.stopping())
     }
 
+    /// The next stop of the running Turn keeps its prompt, with the interruption row, as
+    /// Esc or Ctrl+C with a draft waiting stops it.
+    pub(in super::super) fn keep_prompt_on_stop(&mut self) {
+        if let Some(running) = &mut self.running {
+            running.keep_prompt = true;
+        }
+    }
+
     pub(in super::super) fn stopping(&self) -> bool {
         self.running.as_ref().is_some_and(|r| r.stopping.is_some())
     }
@@ -791,21 +789,20 @@ impl Conversation {
 
 /// Submits a `prompt`'s request through the Session's handle, `turns`, whose owner thread runs
 /// it in the engine's Turn driver. The shell polls its events. The Turn first
-/// records the prompt in `journal`, after the files its mentions `attached`, and sends nothing
-/// when it cannot, or when the Turn was withdrawn meanwhile. With the shell's `actions`, the Turn
+/// records the prompt after its attachments in the Session's journal. If recording fails or
+/// the user withdraws the Turn, it sends nothing. With the Session's Actions, the Turn
 /// runs its tool loop: it asks the shell about each call that needs approval and waits for the
 /// answer, and reports each call as it runs and ends, with the Turn's tool hooks around each call
-/// when it has any. The Turn's messages go to `journal` as they come (ADR 0010, part 4).
+/// when it has any. The Turn's messages go to the journal as they come (ADR 0010, part 4).
 #[allow(clippy::too_many_arguments)]
 fn start(
-    turns: &mut driver::Handle<Box<dyn Effects + Send>>,
+    turns: &mut Turns,
     outgoing: Outgoing,
     fallback: Option<&ModelRef>,
     prompt: Option<Draft>,
     (recorded, mode): (Message, Mode),
     attached: Vec<Attachment>,
-    actions: Option<(SharedActions, Option<driver::TurnHooks>)>,
-    journal: Option<SharedRecorder>,
+    hooks: Option<driver::TurnHooks>,
     now: Instant,
 ) -> Running {
     let log = Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor)));
@@ -816,7 +813,7 @@ fn start(
                 && outgoing.request.model != model.id
         })
         .map(|model| model.id.clone());
-    let submitted = turns.submit(driver::Turn {
+    let submitted = turns.submit_prompt(driver::Submission {
         options: driver::Options {
             fallback,
             ..driver::Options::default()
@@ -828,8 +825,7 @@ fn start(
         recorded,
         mode,
         attached,
-        actions,
-        journal,
+        hooks,
         log: log.clone(),
     });
     Running {
@@ -858,13 +854,14 @@ fn start(
         thinking: None,
         thought: None,
         said: None,
+        keep_prompt: false,
     }
 }
 
 /// What the Turn driver reaches of the shell's adapters: the automatic compaction settings of
 /// the Workspace, the cap on Stop hook blocks, and the debug log, which writes each Turn's start
 /// and end once /debug turned it on, and no line for each request.
-pub(super) const TURNS: driver::Environment = driver::Environment {
+pub(in super::super) const TURNS: driver::Environment = driver::Environment {
     auto_compact: crate::adapters::output::settings::auto_compact,
     stop_block_cap: super::super::super::stop_block_cap,
     turn_start: debug::turn_start,

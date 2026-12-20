@@ -46,7 +46,9 @@ pub fn words(text: &str, width: usize) -> Vec<String> {
 /// it follows unless that takes more rows than starting a new one. A space that a mark or a joiner
 /// follows is no break but part of the word around it
 /// (fixtures/terminal/reply-line-end-spaces.json, joined-space-after-full-row and
-/// joined-space-before-long-word).
+/// joined-space-before-long-word); a space that a skin tone modifier follows is a break, and the
+/// modifier starts the next word (fixtures/terminal/reply-wrap-and-markdown-more-120x40.json,
+/// space-mod-1f3fb).
 pub fn hard(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
     text.split('\n')
@@ -59,7 +61,7 @@ fn hard_line(line: &str, width: usize) -> Vec<String> {
     let mut words = Vec::new();
     let mut start = 0;
     for (at, grapheme) in line.grapheme_indices(true) {
-        if grapheme == " " {
+        if breaks(grapheme) {
             words.push(&line[start..at]);
             start = at + 1;
         }
@@ -96,11 +98,21 @@ fn hard_line(line: &str, width: usize) -> Vec<String> {
     rows
 }
 
+/// Whether `grapheme` is a space a line breaks at: a lone space, or one a skin tone modifier
+/// follows, which starts the next word.
+fn breaks(grapheme: &str) -> bool {
+    grapheme == " "
+        || grapheme
+            .strip_prefix(' ')
+            .and_then(|rest| rest.chars().next())
+            .is_some_and(|c| ('\u{1f3fb}'..='\u{1f3ff}').contains(&c))
+}
+
 /// A row after a line's first as the comparator draws it: without the lone space a break after a
 /// full row started it with, unless nothing would be left to see.
 fn unseen_space(row: String) -> String {
     match row.graphemes(true).next() {
-        Some(" ") if cells(&row[1..]) > 0 => row[1..].to_owned(),
+        Some(first) if breaks(first) && cells(&row[1..]) > 0 => row[1..].to_owned(),
         _ => row,
     }
 }
@@ -139,10 +151,11 @@ pub fn cells(text: &str) -> usize {
 /// The cells a grapheme takes as the comparator counts them ([`draft::grapheme_cells`]), but one
 /// for a space that a mark or a joiner follows (fixtures/terminal/reply-line-end-spaces.json,
 /// joined-space-before-long-word: a space U+200D joins takes one cell, as one U+0301 or U+FE0F
-/// joins does).
+/// joins does), and one more for a spacing mark that follows the space
+/// (reply-wrap-and-markdown-more-120x40.json, space-mod-0903).
 fn grapheme_cells(grapheme: &str) -> usize {
     match grapheme.starts_with(' ') {
-        true => 1,
+        true => grapheme.graphemes(false).count(),
         false => draft::grapheme_cells(grapheme),
     }
 }
@@ -172,6 +185,40 @@ mod tests {
     const SAFETY: &str = "Quick safety check: Is this a project you created or one you trust? \
         (Like your own code, a well-known open source project, or work from your team). If not, \
         take a moment to review what's in this folder first.";
+
+    #[test]
+    fn a_space_breaks_before_a_skin_tone_but_not_before_a_spacing_mark() {
+        // fixtures/terminal/reply-wrap-and-markdown-more-120x40.json, space-mod-1f3fb: the reply's
+        // rows at 118 cells and the echo's at 117, without the space a row ends with.
+        let hard = |text: &str, width| -> Vec<String> {
+            hard(text, width)
+                .into_iter()
+                .map(|row| row.trim_end().to_owned())
+                .collect()
+        };
+        let reply = format!("{} \u{1f3fb} REPLY_CELLS", "r".repeat(117));
+        assert_eq!(
+            hard(&reply, 118),
+            ["r".repeat(117), "\u{1f3fb} REPLY_CELLS".into()]
+        );
+        let echo = format!("{} \u{1f3fb} ECHO_CELLS", "e".repeat(117));
+        assert_eq!(
+            hard(&echo, 117),
+            ["e".repeat(117), "\u{1f3fb} ECHO_CELLS".into()]
+        );
+        // space-mod-0903: a space a spacing mark follows is part of the word; the mark takes a
+        // cell.
+        let mark = format!("{} \u{903} REPLY_CELLS", "r".repeat(117));
+        assert_eq!(
+            hard(&mark, 118),
+            ["r".repeat(117), " \u{903} REPLY_CELLS".into()]
+        );
+        let mark = format!("{} \u{903} ECHO_CELLS", "e".repeat(116));
+        assert_eq!(
+            hard(&mark, 117),
+            ["e".repeat(116), " \u{903} ECHO_CELLS".into()]
+        );
+    }
 
     #[test]
     fn the_safety_paragraph_at_120_columns() {

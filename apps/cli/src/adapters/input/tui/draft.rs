@@ -73,14 +73,27 @@ pub fn cells(c: char) -> usize {
 /// zero-width joiner or a skin-tone modifier, else the sum of its characters' cells, which is two
 /// for a flag's pair of regional indicators
 /// (fixtures/terminal/header-emoji-and-combining-paths-120x40.json,
-/// emoji-sequences-draft-transcript-header-120x40.json).
+/// emoji-sequences-draft-transcript-header-120x40.json). A spacing mark joined to the character
+/// before it takes a cell of its own (reply-wrap-and-markdown-more-120x40.json, space-mod-0903).
 pub fn grapheme_cells(grapheme: &str) -> usize {
     let joined = grapheme
         .chars()
         .any(|c| c == '\u{200d}' || ('\u{1f3fb}'..='\u{1f3ff}').contains(&c));
     match joined {
         true => 2,
-        false => grapheme.chars().map(cells).sum(),
+        // A legacy cluster after the first starts with what only an extended grapheme joins: a
+        // spacing mark.
+        false => grapheme
+            .graphemes(false)
+            .enumerate()
+            .map(|(index, cluster)| {
+                let cells: usize = cluster.chars().map(cells).sum();
+                match index {
+                    0 => cells,
+                    _ => cells.max(1),
+                }
+            })
+            .sum(),
     }
 }
 
@@ -410,6 +423,17 @@ impl Draft {
         true
     }
 
+    pub(super) fn line_start(&self) -> usize {
+        self.text[..self.cursor]
+            .iter()
+            .rposition(|&c| c == '\n')
+            .map_or(0, |i| i + 1)
+    }
+
+    pub(super) fn move_to_line_start(&mut self) {
+        self.cursor = self.line_start();
+    }
+
     /// To the start of the cursor's row, or from there to the start of the row above
     /// (fixtures/terminal/composer-keys-queued-120x40.json).
     pub fn home(&mut self, width: usize) {
@@ -439,11 +463,38 @@ impl Draft {
 
     /// The cursor's row and cell column among `rows`.
     pub fn position(&self, rows: &[Row]) -> (usize, usize) {
-        let row = rows
-            .iter()
-            .rposition(|row| row.start <= self.cursor)
-            .unwrap_or(0);
-        (row, span_cells(&self.text, rows[row].start, self.cursor))
+        self.position_at(rows, self.cursor)
+    }
+
+    /// The row and cell column of the character index `at` among `rows`.
+    fn position_at(&self, rows: &[Row], at: usize) -> (usize, usize) {
+        let row = rows.iter().rposition(|row| row.start <= at).unwrap_or(0);
+        (row, span_cells(&self.text, rows[row].start, at))
+    }
+
+    /// Moves the cursor to the character index `at`, at most the text's end.
+    pub fn set_cursor(&mut self, at: usize) {
+        self.cursor = at.min(self.text.len());
+    }
+
+    /// The cells of the characters `start..end` among the rows the text wraps into at `width`
+    /// cells, grapheme by grapheme, as their row, first column and cells: a line break takes one
+    /// cell at its line's end, and an `end` past the text one cell after it.
+    pub fn cells_of(&self, start: usize, end: usize, width: usize) -> Vec<(usize, usize, usize)> {
+        let rows = self.rows(width);
+        let length = self.text.len();
+        let mut cells: Vec<_> = graphemes(&self.text, start.min(length), end.min(length))
+            .into_iter()
+            .map(|(from, _, size)| {
+                let (row, column) = self.position_at(&rows, from);
+                (row, column, if self.text[from] == '\n' { 1 } else { size })
+            })
+            .collect();
+        if end > length && start <= length {
+            let (row, column) = self.position_at(&rows, length);
+            cells.push((row, column, 1));
+        }
+        cells
     }
 }
 
@@ -612,6 +663,15 @@ fn break_word(text: &[char], start: usize, end: usize, width: usize, rows: &mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_spacing_mark_after_a_character_takes_a_cell() {
+        // fixtures/terminal/reply-wrap-and-markdown-more-120x40.json, space-mod-0903.
+        assert_eq!(grapheme_cells(" \u{903}"), 2);
+        assert_eq!(grapheme_cells("e\u{301}"), 1);
+        assert_eq!(grapheme_cells(" \u{1f3fb}"), 2);
+        assert_eq!(grapheme_cells("\u{6f22}"), 2);
+    }
 
     fn typed(text: &str) -> Draft {
         let mut draft = Draft::default();

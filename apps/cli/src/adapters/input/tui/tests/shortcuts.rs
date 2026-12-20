@@ -21,6 +21,131 @@ fn send(shell: &mut Shell, keys: &str) {
 }
 
 #[test]
+fn running_turn_keeps_the_prompt_with_a_draft() {
+    for key in [Key::CtrlC, Key::Esc] {
+        let mut boot = Boot::default();
+        let (mut shell, _hold) = scripted(&mut boot, vec![Delta::Text("late".into())], None);
+        shell.enter("Say hi.");
+        send(&mut shell, "keep me");
+        shell.key(key);
+        assert!(!shell.conversation.busy());
+        assert_eq!(shell.composer.draft().text(), "keep me");
+        assert_eq!(shell.screen()[6], "❯ Say hi.", "{key:?}");
+        assert!(shell.screen()[8].contains("Interrupted"));
+        assert!(shell.key(Key::CtrlC).is_empty());
+        assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+    }
+}
+
+#[test]
+fn running_turn_gives_escape_to_the_open_menu() {
+    let mut boot = Boot::default();
+    let (mut shell, _hold) = scripted(&mut boot, vec![Delta::Text("late".into())], None);
+    shell.enter("Say hi.");
+    send(&mut shell, "/he");
+    assert!(shell.composer.list_open());
+    shell.key(Key::Esc);
+    assert!(shell.conversation.turn_running());
+    assert!(!shell.composer.list_open());
+    assert_eq!(shell.composer.draft().text(), "/he");
+}
+
+#[test]
+fn waiting_chord_ends_when_a_turn_finishes() {
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, vec![Delta::Text("Done.".into())], None);
+    shell.enter("Say hi.");
+    send(&mut shell, "\x18");
+    drop(release);
+    shell.wait(|s| !s.conversation.busy());
+    shell.key(Key::CtrlC);
+    assert_eq!(
+        shell.composer.footer(),
+        Some("  Press Ctrl-C again to exit")
+    );
+}
+
+#[test]
+fn waiting_chord_ends_when_a_question_opens() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
+    shell.enter("Ping it.");
+    send(&mut shell, "\x18");
+    shell.wait(|s| s.conversation.modal());
+    shell.key(Key::CtrlC);
+    assert!(!shell.conversation.modal());
+}
+
+#[test]
+fn running_turn_sends_the_queued_prompt_on_control_enter() {
+    let mut boot = Boot::default();
+    let (mut shell, _hold) = scripted(&mut boot, vec![Delta::Text("late".into())], None);
+    shell.enter("First.");
+    shell.enter("Next.");
+    assert!(shell.has_prompts());
+    send(&mut shell, "\x1b[13;5u");
+    assert!(!shell.has_prompts());
+    assert!(shell.screen().iter().any(|row| row.contains("Next.")));
+}
+
+#[test]
+fn running_turn_dialogs_get_control_c_first() {
+    for make in [permission_shell, plan_dialog_shell] {
+        let mut boot = Boot::default();
+        let mut shell = make(&mut boot);
+        shell.conversation.drawn();
+        assert!(shell.conversation.turn_running());
+        send(&mut shell, "\x1b[99;5u");
+        assert!(!shell.conversation.modal());
+        assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+    }
+    let mut boot = Boot::default();
+    let (mut shell, _hold) = scripted(&mut boot, vec![Delta::Text("late".into())], None);
+    shell.enter("Say hi.");
+    shell.enter("/status");
+    assert!(shell.conversation.modal());
+    send(&mut shell, "\x1b[99;5u");
+    assert!(!shell.conversation.modal());
+    assert!(shell.conversation.turn_running());
+}
+
+#[test]
+fn waiting_chord_ends_before_the_next_cancel_key() {
+    for key in [Key::Esc, Key::CtrlC] {
+        for end in ["\x1b[27u", "\x1b[99;5u", "\x1b[200~abc\x1b[201~", ""] {
+            let mut boot = Boot::default();
+            let mut shell = shell(&mut boot, talk(chat(&[])).0);
+            send(&mut shell, "draft\x18");
+            let mut at = Instant::now();
+            if end.is_empty() {
+                at += Duration::from_secs(3);
+            } else {
+                send(&mut shell, end);
+            }
+            let draft = shell.composer.draft().text();
+            assert_eq!(
+                draft,
+                if end.contains("abc") {
+                    "draftabc"
+                } else {
+                    "draft"
+                }
+            );
+            shell.input(Input::Key(key), at, WIDTH, HEIGHT);
+            if key == Key::Esc {
+                shell.input(
+                    Input::Key(key),
+                    at + Duration::from_millis(100),
+                    WIDTH,
+                    HEIGHT,
+                );
+            }
+            assert!(shell.composer.draft().is_empty(), "{end:?} {key:?}");
+        }
+    }
+}
+
+#[test]
 fn only_an_empty_draft_opens() {
     let mut boot = Boot::default();
     let mut shell = shell(&mut boot, talk(chat(&[])).0);
@@ -204,6 +329,35 @@ fn other_keys_keep_their_handlers_and_detailed_view_owns_its_keys() {
     assert_eq!(shell.screen()[39], ACCEPT_EDITS_FOOTER);
     send(&mut shell, "?\x1b[200~?\x1b[201~");
     assert_eq!(shell.composer.draft().text(), "?");
+}
+
+/// The detailed view's Transcript context takes Esc from Chat: while a Turn runs, Esc leaves the
+/// view and the Turn runs on, as the reference's cancel keys are inactive on its transcript
+/// screen (chunk-7efwbsvy.js, `ge!=="transcript"`).
+#[test]
+fn escape_leaves_the_detailed_view_while_a_turn_runs() {
+    let mut boot = Boot::default();
+    let (mut shell, _hold) = scripted(&mut boot, vec![Delta::Text("late".into())], None);
+    shell.enter("Say hi.");
+    send(&mut shell, "\x0f");
+    assert!(shell.conversation.detailed());
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.detailed());
+    assert!(shell.conversation.turn_running());
+    assert!(!shell.screen().iter().any(|row| row.contains("Interrupted")));
+}
+
+/// `agents:find` is Ctrl+F only in the agents view, which the shell does not have: in the
+/// composer Ctrl+F leaves the draft and the screen as they are.
+#[test]
+fn ctrl_f_without_the_agents_view_changes_nothing() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    send(&mut shell, "find me");
+    let before = shell.screen();
+    send(&mut shell, "\x06");
+    assert_eq!(shell.composer.draft().text(), "find me");
+    assert_eq!(shell.screen(), before);
 }
 
 #[test]

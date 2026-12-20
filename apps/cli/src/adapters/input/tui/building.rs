@@ -4,6 +4,7 @@
 use std::io;
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::sync::{Arc, PoisonError};
+use std::time::Instant;
 
 use super::composer::{Composer, Paths};
 use super::conversation::{self, Conversation, Pin, Save, SaveRule};
@@ -11,9 +12,13 @@ use super::dialogs::{ask, fix_prompt, Answer, Dialog};
 use super::shell::Shell;
 use super::skills::Skills;
 use super::terminal::Console;
+use super::theme::{self, Theme};
 use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
-use super::{memory, permissions, quit, resume, terminal, Boot, Ending, EnvironmentKey, Launched};
+use super::{
+    memory, onboarding, permissions, quit, resume, terminal, terminal_setup, Boot, Ending,
+    EnvironmentKey, Launched,
+};
 use crate::adapters::input::session as sessions;
 use crate::adapters::input::{cli, combos, print, selection};
 use crate::adapters::output::assembly as assembly_files;
@@ -201,6 +206,13 @@ pub(super) fn session<P: Profile>(
     let mut mcp_notices = Vec::new();
     let mut project_servers: Vec<(String, mcp::StdioConfig)> = Vec::new();
     let mut mcp_checked = false;
+    // A profile that has not completed onboarding goes through the first-run screens first, which
+    // also ask about the environment's keys (fixtures/terminal/first-run-120x40.json).
+    if opening.needs_onboarding() {
+        if let Some(ending) = onboarding::run(console, &mut opening, &key)? {
+            return Ok(ending);
+        }
+    }
     loop {
         let decision = opening.next_decision();
         // The environment's key is asked about once the Workspace is trusted and before the
@@ -361,6 +373,7 @@ pub(super) fn session<P: Profile>(
         directories: Vec::new(),
         ..launch.permissions
     };
+    view::set_max_prose_width(settings::max_prose_width(&workspace));
     let user_file = settings::user_settings_file();
     let (settings, consent) = settings::tool_settings(&workspace, user_file.as_deref());
     let sources: Vec<_> = settings
@@ -410,7 +423,14 @@ pub(super) fn session<P: Profile>(
         .map(|skills| skills.catalog.clone())
         .unwrap_or_default();
     let paths = WorkspaceFiles(workspace.clone());
-    let shown = view::shown_workspace(&workspace, home.as_deref());
+    // The reference reads CLAUDE_CODE_HIDE_CWD as a boolean after JavaScript's trim,
+    // which removes U+FEFF and keeps U+0085 (ADR 0004, header-hidden-path-120x40.json).
+    let hide = std::env::var("RYUZI_HIDE_CWD").unwrap_or_default();
+    let hide = hide.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}');
+    let shown = match hide.to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => String::new(),
+        _ => view::shown_workspace(&workspace, home.as_deref()),
+    };
     let save: Save = Box::new(move |edit| {
         let file = settings::user_settings_file().ok_or("No user settings folder.")?;
         edit.save(&file)
@@ -434,6 +454,7 @@ pub(super) fn session<P: Profile>(
     let (sources, web_search) = assembly_files::Disk.read(&workspace);
     let environment = |name: &str| std::env::var(name).ok();
     let inputs = assembly::Inputs {
+        turns: conversation::TURNS,
         entrypoint: Entrypoint::Shell,
         workspace: workspace.clone(),
         added: added.clone(),
@@ -522,14 +543,18 @@ pub(super) fn session<P: Profile>(
     let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
     let startup_actions = assembled.actions.clone();
-    let mut conversation = conversation(chat, selected, pin, save)
-        .with_fallback(fallback)
-        .with_effort(launch.models.effort)
-        .with_actions(assembled.actions, rule_saver(&workspace))
-        .with_attach(Box::new(move |prompt| {
-            files::attachments(prompt, &mentioned)
-        }))
-        .with_files(Box::new(SettingsFiles(workspace.clone())));
+    let mut conversation = conversation(
+        Conversation::with_turns(chat, pin, save, assembled.turns),
+        selected,
+    )
+    .with_fallback(fallback)
+    .with_effort(launch.models.effort)
+    .with_reduced_motion(settings::reduced_motion(&workspace))
+    .with_actions(assembled.actions, rule_saver(&workspace))
+    .with_attach(Box::new(move |prompt| {
+        files::attachments(prompt, &mentioned)
+    }))
+    .with_files(Box::new(SettingsFiles(workspace.clone())));
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
     if let Some(data) = profile::data_dir() {
@@ -589,6 +614,14 @@ pub(super) fn session<P: Profile>(
     }
     composer.set_mcp_configured(has_mcp);
     composer.set_renderer(renderer);
+    composer.set_terminal_setup(terminal_setup::description_here());
+    let editor = settings::editor_settings(&workspace);
+    if editor.vim {
+        composer.set_vim(&editor.insert_remaps);
+    }
+    if let Some(text) = &launch.prefill {
+        composer.prefill(text, Instant::now());
+    }
     let mut shell = Shell {
         first_composer: true,
         session_data: profile::data_dir(),
@@ -612,6 +645,7 @@ pub(super) fn session<P: Profile>(
         panel_scroll: 0,
         list_start: None,
         boot,
+        status: None,
     };
     shell.run(console, renderer, picked, initial_prompt)
 }
@@ -644,14 +678,22 @@ fn public() -> Arc<dyn Provider> {
 /// (fixtures/terminal/model-origin-display.json); the comparator shows none for `--model` or
 /// `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json). A source that names no Model
 /// leaves it unset, and the shell still opens: a prompt is refused with why (ADR 0036).
-fn conversation(chat: Chat, selected: Selection, pin: Option<Pin>, save: Save) -> Conversation {
+fn conversation(conversation: Conversation, selected: Selection) -> Conversation {
     let error = selected.refusal.map(|refusal| match refusal {
         Refusal::Combo(message) => message,
         Refusal::Model(refused) => selection::refused(&refused),
     });
-    let conversation = Conversation::new(chat, pin, save)
+    // The level decides which colours are drawn: the terminal writer must not drop them all
+    // under NO_COLOR, which FORCE_COLOR overrides and the diff rows ignore.
+    crossterm::style::force_color_output(true);
+    let conversation = conversation
         .with_launch_error(error)
-        .with_model_sources(selected.sources);
+        .with_model_sources(selected.sources)
+        .with_theme(
+            Theme::from_environment(settings::user_theme())
+                .with_syntax_setting(settings::user_syntax_highlighting_disabled())
+                .with_customs(theme::read_customs()),
+        );
     match selected.origin {
         Some(Origin::ProjectSettings) => conversation.with_origin(&project_file("settings.json")),
         _ => conversation,
@@ -671,7 +713,7 @@ pub(super) fn launched(
     let mut sources = sources;
     Conversation::resolve_saved_alias(&chat, &mut sources);
     let selected = assembly::select(&mut chat, sources, route, &combos::resolve, &public());
-    conversation(chat, selected, pin, save)
+    conversation(Conversation::new(chat, pin, save), selected)
 }
 
 /// Why the `model` user setting was not saved to `file`: the file as the shell shows it, and that
@@ -746,6 +788,16 @@ fn use_key(
 /// (fixtures/access/api-key-approval-relaunch-120x40.json, ADR 0010). Where no fingerprint can
 /// be made, the dialog asks at every launch. `Err` ends the shell.
 fn approved(console: &mut Console, key: &EnvironmentKey) -> io::Result<Result<bool, Ending>> {
+    approved_with(console, key, ask)
+}
+
+/// As `approved`, with the dialog drawn by `ask`, as the first-run screens draw it below their
+/// welcome rows.
+pub(super) fn approved_with(
+    console: &mut Console,
+    key: &EnvironmentKey,
+    ask: impl FnOnce(&mut Console, &Dialog) -> io::Result<Answer>,
+) -> io::Result<Result<bool, Ending>> {
     let print = if key.provider == "openai" {
         credentials::fingerprint(&format!("openai\0{}", key.credential.secret().trim()))
     } else {

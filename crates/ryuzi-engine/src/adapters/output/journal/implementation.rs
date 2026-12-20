@@ -210,7 +210,7 @@ impl Journal for Writer {
     }
 
     fn tool_results(&self) -> Option<PathBuf> {
-        Some(self.journal.with_extension("").join("tool-results"))
+        Some(super::projects::results_of(&self.journal))
     }
 
     fn append_checkpoint(&mut self, record: &Record) -> Result<(), String> {

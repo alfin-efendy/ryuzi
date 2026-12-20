@@ -576,8 +576,10 @@ impl Session {
 /// that is not about an answer follows it. Actions start as print mode's.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Entrypoint {
+    /// `--continue` takes the project's newest Session of either kind or starts a new one.
     #[default]
     Print,
+    /// `--continue` takes the project's newest shell Session or is refused.
     Shell,
 }
 

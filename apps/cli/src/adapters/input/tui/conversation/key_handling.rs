@@ -26,6 +26,12 @@ impl Conversation {
                     self.panel = None;
                 }
             }
+            Some(Panel::Offer(offer)) => {
+                if let Some(answer) = offer.key(key) {
+                    self.panel = None;
+                    self.offer_answer = Some(answer);
+                }
+            }
             Some(Panel::Status {
                 panel,
                 first_frame,
@@ -287,6 +293,52 @@ impl Conversation {
                     None => {}
                 }
             }
+            Some(Panel::Theme(picker)) => match picker.key(key) {
+                Some(super::super::theme::Decision::Cancel) => self.panel = None,
+                Some(super::super::theme::Decision::Choose(value)) => {
+                    self.panel = None;
+                    // The picker applies the theme for this Session even when saving fails.
+                    // Report that failure separately, as the comparator's saveFailed event does.
+                    if let Err(error) = crate::adapters::output::settings::set_user_theme(&value) {
+                        debug::log(
+                            debug::Level::Error,
+                            &format!("Could not save the theme to user settings: {error}"),
+                        );
+                    }
+                    self.theme.set(&value);
+                    let notice = match self.theme.custom(&value) {
+                        Some(custom) => format!("Using custom theme \"{}\"", custom.name),
+                        None => format!("Theme set to {value}"),
+                    };
+                    self.context_notice("/theme".into(), notice, transcript);
+                }
+                // Ctrl+T writes the setting at once; Esc does not undo it (syntaxToggle).
+                Some(super::super::theme::Decision::ToggleSyntax) => {
+                    if let Some(disabled) = self.theme.toggle_syntax() {
+                        let saved = crate::adapters::output::settings::set_user_syntax_highlighting_disabled(
+                            disabled,
+                        );
+                        if let Err(error) = saved {
+                            debug::log(
+                                debug::Level::Error,
+                                &format!(
+                                    "Could not save syntax highlighting to user settings: {error}"
+                                ),
+                            );
+                        }
+                    }
+                }
+                Some(super::super::theme::Decision::Save(custom)) => {
+                    if let Err(error) = crate::adapters::output::themes::write(&custom.file()) {
+                        debug::log(
+                            debug::Level::Error,
+                            &format!("Could not save the custom theme {}: {error}", custom.slug),
+                        );
+                    }
+                    self.theme.save_custom(&custom);
+                }
+                None => {}
+            },
             Some(Panel::Collect(dialog)) => {
                 if dialog.key(key, size, transcript) {
                     self.panel = None;

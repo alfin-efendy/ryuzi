@@ -1,3 +1,4 @@
+use super::super::glyphs::glyphs;
 use super::super::{background_panel, Input};
 use super::*;
 use std::collections::HashMap;
@@ -32,6 +33,11 @@ impl Conversation {
         }
         self.panel = Some(Panel::BackgroundExit(Default::default()));
         true
+    }
+
+    /// Whether a background agent runs: what `chat:killAgents` stops.
+    pub(in super::super) fn agents_running(&self) -> bool {
+        !self.agents.active.is_empty()
     }
 
     pub(in super::super) fn exit_confirmed(&self) -> bool {
@@ -315,7 +321,7 @@ impl Agents {
                 " "
             }
         };
-        let main = if viewing { "◯" } else { "●" };
+        let main = if viewing { glyphs().circle } else { "●" };
         rows.push_str(&format!("\n\n{} {main} main", pointer(0)));
         for (index, task) in self.visible().enumerate() {
             let agent = task.launched.as_ref()?;
@@ -324,7 +330,7 @@ impl Agents {
             let icon = if self.view.as_ref() == Some(&task.task.id) {
                 "●"
             } else {
-                "◯"
+                glyphs().circle
             };
             let elapsed = duration(task.shell.started.elapsed());
             let status = match &agent.end {

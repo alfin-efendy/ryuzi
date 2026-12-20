@@ -1,0 +1,291 @@
+{
+  "case": "key-chords-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "564a9b85-6eee-4eee-9f21-e5f0b637bdbe",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, using the alternate screen",
+  "conditions": [
+    "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5. One interactive launch per case with a fresh home, profile, temporary directory and trusted workspace {ws}. The default fullscreen renderer starts in manual mode.",
+    "The harness seeds {profile}\\.claude.json with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved in customApiKeyResponses and hasTrustDialogAccepted true for the workspace. {profile}\\settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The harness inherits no environment variables. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under {home}, TEMP and TMP are {home}\\temp, and CLAUDE_CONFIG_DIR is {profile}. DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. WT_SESSION is set.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} for the loopback mock Provider. HTTPS_PROXY and HTTP_PROXY point to the closed port at http://127.0.0.1:{proxyPort}. NO_PROXY=127.0.0.1,localhost.",
+    "The driver waits up to 90000 ms for the composer, sleeps 1500 ms and records the start snapshot. Keys and text are win32-input-mode records, each key in its own write. A key step does not wait for quiet output; the steps after it are timed sleeps, each followed by a snapshot. The exit sequence is Ctrl+C twice, then a wait for exit of up to 20000 ms.",
+    "The case ran on the host, not in a command sandbox.",
+    "chord: Ctrl+X then 4.5 s of screens every 250 ms; Ctrl+X, 300 ms, Ctrl+K; Ctrl+X, 300 ms, z, then Backspace; Ctrl+X, 300 ms, Ctrl+X, 600 ms, Ctrl+K; the draft 'late kill' with the cursor at its start (Home), Ctrl+X, 3500 ms, Ctrl+K. Each part starts 1500 ms after the one before.",
+    "chord-timing: 12 s after start (the effort indicator and the agents hint gone), Ctrl+X, 2600 ms, then screens every 100 ms; Ctrl+X, 200 ms, Ctrl+K, then screens every 100 ms; Ctrl+X, 3400 ms, a, then screens every 100 ms.",
+    "chord-cancel-keys: the draft 'abc'; Ctrl+X, 300 ms, Esc; Ctrl+X, 300 ms, Ctrl+C; Ctrl+X, 300 ms, Ctrl+C, Ctrl+C, then a wait of 2500 ms for an exit.",
+    "No request reached the mock Provider in any of the three launches."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "expected": {
+    "notices": {
+      "chordTimeout": {
+        "text": "ctrl+x cancelled · no next key within 3s",
+        "row": 35,
+        "endColumn": 118,
+        "timing": {
+          "firstSeenMs": 3121,
+          "lastSeenMs": 5954,
+          "lastBeforeMs": 3010,
+          "firstGoneMs": 6063
+        },
+        "whileTyping": {
+          "firstSeenMs": 3478,
+          "lastSeenMs": 5971,
+          "firstGoneMs": 6082
+        }
+      },
+      "killAgentsNone": {
+        "text": "No background agents running",
+        "row": 35,
+        "endColumn": 118,
+        "timing": {
+          "firstSeenMs": 172,
+          "lastSeenMs": 1941,
+          "firstGoneMs": 2052
+        }
+      },
+      "typedDuringNotice": {
+        "after": "t-y-a-01",
+        "keys": "a, 3478 ms after Ctrl+X",
+        "rows": {
+          "35": "{padTo78}ctrl+x cancelled · no next key within 3s",
+          "37": "❯ a"
+        },
+        "note": "A key typed while the notice shows is typed, and the notice stays."
+      }
+    },
+    "cases": {
+      "chord": {
+        "steps": [
+          {
+            "after": "start",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "36": "{ruleFullWidth}",
+              "37": "❯",
+              "38": "{ruleFullWidth}"
+            },
+            "drawnCursor": [
+              37,
+              2
+            ]
+          },
+          {
+            "after": "x-wait-11",
+            "keys": "Ctrl+X, then silence",
+            "atMs": 2872,
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "❯"
+            },
+            "note": "Nothing is drawn while the chord waits."
+          },
+          {
+            "after": "x-wait-12",
+            "atMs": 3125,
+            "rows": {
+              "35": "{padTo78}ctrl+x cancelled · no next key within 3s",
+              "37": "❯"
+            },
+            "drawnCursor": [
+              37,
+              2
+            ],
+            "note": "The chord is cancelled about 3 s after Ctrl+X, and the notice replaces the effort indicator."
+          },
+          {
+            "after": "xk-k-01",
+            "keys": "Ctrl+X, 300 ms, Ctrl+K",
+            "rows": {
+              "35": "{padTo90}No background agents running",
+              "37": "❯"
+            },
+            "drawnCursor": [
+              37,
+              2
+            ],
+            "note": "Ctrl+X Ctrl+K is chat:killAgents; with nothing running in the background it posts this notice."
+          },
+          {
+            "after": "xz-z-08",
+            "keys": "Ctrl+X, 300 ms, z",
+            "rows": {
+              "37": "❯"
+            },
+            "drawnCursor": [
+              37,
+              2
+            ],
+            "note": "z ends the chord unmatched and is not typed: the draft stays empty, and row 35 shows no notice (it shows the effort indicator, which comes back once the notices are over)."
+          },
+          {
+            "after": "xx-k-08",
+            "keys": "Ctrl+X, 300 ms, Ctrl+X, 600 ms, Ctrl+K",
+            "rows": {
+              "37": "❯"
+            },
+            "note": "The second Ctrl+X cancels the chord and starts none: Ctrl+K is then a key of its own on the empty draft, and row 35 shows no killAgents notice (it shows the effort indicator)."
+          },
+          {
+            "after": "late-draft",
+            "keys": "late kill, Home",
+            "rows": {
+              "37": "❯ late kill"
+            }
+          },
+          {
+            "after": "late-wait",
+            "keys": "Ctrl+X, then 3500 ms",
+            "rows": {
+              "35": "{padTo78}ctrl+x cancelled · no next key within 3s",
+              "37": "❯ late kill"
+            }
+          },
+          {
+            "after": "late-k-08",
+            "keys": "Ctrl+K",
+            "rows": {
+              "35": "{padTo78}ctrl+x cancelled · no next key within 3s",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "note": "A Ctrl+K after the 3 s is no chord: it is the draft's own key (kill to the end of the line, here the whole draft), and no killAgents notice appears."
+          }
+        ]
+      },
+      "chord-timing": {
+        "steps": [
+          {
+            "after": "let-hints-go",
+            "rows": {
+              "35": "",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "note": "12 s after start the effort indicator and the agents suffix are over."
+          },
+          {
+            "after": "t-x-pre",
+            "keys": "Ctrl+X, then 2600 ms",
+            "rows": {
+              "35": "",
+              "37": "❯"
+            },
+            "note": "Nothing is drawn while the chord waits."
+          },
+          {
+            "after": "t-x-04",
+            "rows": {
+              "35": "{padTo78}ctrl+x cancelled · no next key within 3s",
+              "37": "❯"
+            },
+            "drawnCursor": [
+              37,
+              2
+            ]
+          },
+          {
+            "after": "t-x-31",
+            "rows": {
+              "35": "",
+              "37": "❯"
+            },
+            "note": "The notice is over; row 35 is blank."
+          },
+          {
+            "after": "t-xk-k-01",
+            "keys": "Ctrl+X, 200 ms, Ctrl+K",
+            "rows": {
+              "35": "{padTo90}No background agents running",
+              "37": "❯"
+            }
+          },
+          {
+            "after": "t-xk-k-18",
+            "rows": {
+              "35": ""
+            }
+          }
+        ]
+      },
+      "chord-cancel-keys": {
+        "steps": [
+          {
+            "after": "draft",
+            "keys": "abc",
+            "rows": {
+              "37": "❯ abc",
+              "39": "  ⏸ manual mode on"
+            },
+            "drawnCursor": [
+              37,
+              5
+            ]
+          },
+          {
+            "after": "ce-esc-06",
+            "keys": "Ctrl+X, 300 ms, Esc",
+            "rows": {
+              "37": "❯ abc",
+              "39": "  ⏸ manual mode on"
+            },
+            "note": "Esc ends the chord and does nothing else: the draft stays, and row 35 keeps the effort indicator ({padTo100}◐ medium · /effort), with no 'esc again to clear'."
+          },
+          {
+            "after": "cc-c-04",
+            "keys": "Ctrl+X, 300 ms, Ctrl+C",
+            "rows": {
+              "37": "❯ abc",
+              "39": "  ⏸ manual mode on"
+            },
+            "note": "Ctrl+C ends the chord and does nothing else: the draft stays, no exit hint."
+          },
+          {
+            "after": "key-cc2-c2",
+            "keys": "Ctrl+X, 300 ms, Ctrl+C, 280 ms, Ctrl+C",
+            "rows": {
+              "37": "❯",
+              "39": "  Press Ctrl-C again to exit"
+            },
+            "note": "The Ctrl+C that ended the chord did not arm the exit: the next one is a first press."
+          },
+          {
+            "after": "after",
+            "rows": {
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "note": "No exit followed."
+          }
+        ]
+      }
+    },
+    "requests": []
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code 2.1.337 is the captured product and version.",
+      "profile": "The seeded profile file is .claude.json. CLAUDE_CONFIG_DIR, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL name the comparator. ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL name its Provider.",
+      "model": "claude-opus-5-5 is the launch Model.",
+      "labels": "Opus 5.5 and API Usage Billing on row 2 are comparator labels; no compared row holds them.",
+      "assistant": "{assistantName} stands for the comparator's assistant name in the interruption row."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws directory and {profile} its profile directory. Paths use backslashes.",
+    "{dummyKey} stands for the offline API key, {mockPort} for the loopback Provider port and {proxyPort} for the unused proxy port. WT_SESSION is recorded only as set.",
+    "Only listed rows are compared. Rows and columns count from zero. The after field names the capture step. The drawnCursor pair gives the row and column of the inverse cell. Compare U+00A0 as a space and ignore trailing spaces. {ruleFullWidth} is 120 copies of ─. {padToN} pads with spaces to column N.",
+    "Times are milliseconds after the write of the key the entry names, read from the capture's input log and snapshot times: firstSeenMs and lastSeenMs bound the snapshots that show the text, lastBeforeMs is the last snapshot before it and firstGoneMs the first after it."
+  ],
+  "coverage": "Three launches, one run each. The chord is named as the comparator names it, ctrl+x. Only the chords of the Chat context were pressed; the effort chords, ctrl+x enter, ctrl+x ctrl+e, ctrl+x ctrl+a, ctrl+x tab and ctrl+x ctrl+b were not, and neither was a chord with a background agent or shell running (the killAgents confirmation). A paste during a pending chord and the classic renderer were not measured."
+}

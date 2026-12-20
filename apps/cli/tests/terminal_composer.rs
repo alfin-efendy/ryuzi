@@ -1,7 +1,8 @@
 //! Editing a draft in the composer on a Windows pseudo console, driven through
 //! `tools/conpty-capture` and checked against the terminal fixtures after Ryuzi's identity
 //! substitutions (seams S2 and S4): editing in the fullscreen and the classic renderer at 120x40
-//! and 80x24, resizing with a draft, and the lone-Esc hold with its Esc-key pairs.
+//! and 80x24, resizing with a draft, the lone-Esc hold with its Esc-key pairs, and the keys of
+//! the kitty keyboard encoding and modifyOtherKeys with AltGr text (key-decoding-120x40.json).
 //!
 //! Default-mode footers follow authorization/mode-cycle-no-auto-120x40.json and
 //! authorization/turn-keys-120x40.json. The timed agents suffix is omitted (ADR 0025).
@@ -21,8 +22,9 @@ use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
     assert_drawn_cursor, assert_restored, assert_rows, assert_screen, assert_shell_modes,
-    composer_header, ending_at, inverse_cells, keys, keys_apart, paste, raw, resize, row, sleep,
-    substitute, text, tree, wait_exit, wait_for, Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
+    composer_header, ending_at, inverse_cells, inverse_runs, keys, keys_apart, paste, quick, raw,
+    resize, row, sleep, substitute, text, tree, wait_exit, wait_for, Capture, Probe, Step, PRODUCT,
+    TEMPORARY, VERSION,
 };
 use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
 
@@ -367,7 +369,10 @@ fn composer_editing_in_the_fullscreen_renderer() {
         let mut steps = vec![composer()];
         steps.extend(edits.iter().map(|edit| edit.step.clone()));
         steps.extend([
-            sleep("paste-hint-over", 8000),
+            // The paste hint lasts PASTE_HINT, 8 s from the paste
+            // (apps/cli/src/adapters/input/tui/composer/types.rs). The snapshot comes 300 ms
+            // after that at the earliest, time for the frame that ends it.
+            sleep("paste-hint-over", 8300),
             keys("clear-1", &["Ctrl+C"]),
             sleep("window-1", 1000),
             text("shift", "shift"),
@@ -635,7 +640,8 @@ fn composer_editing_in_the_classic_renderer() {
         let mut steps = vec![composer()];
         steps.extend(edits.iter().map(|edit| edit.step.clone()));
         steps.extend([
-            sleep("paste-hint-over", 8000),
+            // As in the fullscreen test: 300 ms past PASTE_HINT for the frame that ends the hint.
+            sleep("paste-hint-over", 8300),
             keys("clear-1", &["Ctrl+C"]),
             sleep("window-1", 1000),
             text("kitty", "kitty"),
@@ -1109,4 +1115,577 @@ fn esc_and_b_are_meta_b_within_the_hold() {
     }
     assert!(seen.0 && seen.1, "both outcomes measured: {seen:?}");
     assert_eq!(capture.exit_code(), 0);
+}
+
+/// The case `name` of fixtures/terminal/prefill-at-launch-120x40.json.
+fn prefill_case<'a>(fixture: &'a Json, name: &str) -> &'a Json {
+    fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"))
+}
+
+/// A launch with `case`'s arguments against the mock Provider, with the Model selected.
+fn prefill_launch(probe: &Probe, case: &Json, mock: &MockProvider, steps: &[Step]) -> Capture {
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let args = case["args"].strings();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    probe.launch_with(
+        &args,
+        &workspace,
+        (120, 40),
+        steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ("ANTHROPIC_SMALL_FAST_MODEL", "claude-haiku-5-5".into()),
+        ],
+    )
+}
+
+/// The request bodies the mock Provider received.
+fn request_bodies(mock: &MockProvider) -> Vec<Json> {
+    mock.log()
+        .iter()
+        .filter(|item| item["type"].str() == "request")
+        .map(|item| Json::parse(item["bodyUtf8"].str()))
+        .collect()
+}
+
+/// Compares the snapshot's rows from row 4 on with the screen: each recorded row, with its
+/// rules written out, and every other row blank. The effort notice is timed and left out where
+/// either side shows it, as is the timed agents suffix of the comparator's footer (ADR 0025).
+fn assert_prefill_snapshot(screen: &Json, snapshot: &Json, context: &str) {
+    let Json::Object(rows) = &snapshot["rows"] else {
+        panic!("{context}: rows")
+    };
+    for index in 4..40 {
+        let want = rows
+            .iter()
+            .find(|(row, _)| row.parse::<usize>().unwrap() == index)
+            .map_or(String::new(), |(_, text)| {
+                text.str()
+                    .replace("{120 × ─}", &rule(120))
+                    .replace(" · ← for agents", "")
+            });
+        let shown = row(screen, index);
+        let effort = |text: &str| text.ends_with("◐ medium · /effort");
+        if effort(&want) || (want.is_empty() && effort(&shown)) {
+            continue;
+        }
+        assert_eq!(shown, want, "{context}: row {index}");
+    }
+    let inverse = snapshot["inverse"].array();
+    assert_eq!(inverse.len(), 1, "{context}: the fixture");
+    assert_drawn_cursor(
+        screen,
+        inverse[0][0].integer() as usize,
+        inverse[0][1].integer() as usize,
+        context,
+    );
+}
+
+/// fixtures/terminal/prefill-at-launch-120x40.json, pf-short, pf-long, pf-two-lines and pf-b64:
+/// the text of --prefill is the draft at launch, the notice under it, and nothing is sent; Ctrl+C
+/// clears both. --prefill-b64 alone leaves the draft empty.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prefill_puts_the_text_in_the_draft_without_sending_it() {
+    let fixture = common::fixture("terminal/prefill-at-launch-120x40.json");
+    for name in ["pf-short", "pf-long", "pf-two-lines", "pf-b64"] {
+        let case = prefill_case(&fixture, name);
+        let probe = Probe::new();
+        let mock = MockProvider::start(&probe.dir("mock"), "ok");
+        let mut steps = vec![
+            composer(),
+            sleep("start", 1500),
+            sleep("later", 4000),
+            keys("ctrl-c", &["Ctrl+C"]),
+            sleep("clear", 1000),
+        ];
+        steps.extend(common::shell::exit_by_ctrl_c_twice());
+        let capture = prefill_launch(&probe, case, &mock, &steps);
+        for (index, label) in ["start", "later", "clear"].into_iter().enumerate() {
+            let snapshot = &case["snapshots"][index];
+            assert_eq!(snapshot["label"].str(), label, "{name}: the fixture");
+            assert_prefill_snapshot(capture.screen(label), snapshot, &format!("{name}: {label}"));
+        }
+        assert!(
+            request_bodies(&mock).is_empty(),
+            "{name}: a request was sent"
+        );
+        assert_eq!(capture.exit_code(), 0, "{name}");
+    }
+}
+
+/// fixtures/terminal/prefill-at-launch-120x40.json, pf-enter: Enter sends the prefilled text as
+/// the prompt, and the notice goes with the draft.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prefill_is_sent_on_enter() {
+    let fixture = common::fixture("terminal/prefill-at-launch-120x40.json");
+    let case = prefill_case(&fixture, "pf-enter");
+    let probe = Probe::new();
+    let mock = MockProvider::start(&probe.dir("mock"), "ok");
+    let mut steps = vec![
+        composer(),
+        sleep("start", 1500),
+        keys("enter", &["Enter"]),
+        wait_for("reply", "● ok"),
+    ];
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let capture = prefill_launch(&probe, case, &mock, &steps);
+    assert_prefill_snapshot(
+        capture.screen("start"),
+        &case["snapshots"][0],
+        "pf-enter: start",
+    );
+    let recorded = case["providerRequests"].array();
+    assert_eq!(recorded.len(), 1, "the fixture");
+    let bodies = request_bodies(&mock);
+    assert_eq!(bodies.len(), 1);
+    let messages = bodies[0]["messages"].array();
+    let user = messages
+        .iter()
+        .rfind(|m| m["role"].str() == "user")
+        .unwrap();
+    let texts: Vec<&Json> = user["content"]
+        .array()
+        .iter()
+        .filter(|block| block["type"].str() == "text")
+        .collect();
+    assert_eq!(
+        texts.last().unwrap()["text"].str(),
+        recorded[0]["lastUserText"].str()
+    );
+    let reply = capture.screen("reply");
+    assert!(
+        (0..40).all(|index| !row(reply, index).contains("Pre-filled")),
+        "the notice stays after Enter"
+    );
+    assert_eq!(row(reply, 37), case["snapshots"][2]["rows"]["37"].str());
+    assert_eq!(capture.exit_code(), 0);
+}
+
+/// fixtures/terminal/key-decoding-120x40.json: the keys of one launch, by name.
+fn decoding_launch<'a>(fixture: &'a Json, name: &str) -> &'a Json {
+    fixture["expected"]["launches"]
+        .array()
+        .iter()
+        .find(|launch| launch["name"].str() == name)
+        .unwrap_or_else(|| panic!("no launch {name}"))
+}
+
+/// The bytes of a recorded key: 'ESC ' is 0x1b, and the rest is written as it is.
+fn key_bytes(key: &Json) -> String {
+    key.str().replace("ESC ", "\x1b")
+}
+
+/// A recorded row with its '{padToN}' written out.
+fn padded(text: &str) -> String {
+    match text
+        .strip_prefix("{padTo")
+        .and_then(|rest| rest.split_once('}'))
+    {
+        Some((count, text)) => format!("{}{text}", " ".repeat(count.parse().unwrap())),
+        None => text.to_owned(),
+    }
+}
+
+/// The steps of one recorded case, as the recording wrote them: the draft in one write, the
+/// keys one write each (`gapMs` apart), the snapshot compared at the last key, then 1.2 s, Ctrl+C,
+/// which clears the draft, and 1.2 s more, so that the exit window has run out.
+fn decoding_steps(case: &Json, draft: &str) -> Vec<Step> {
+    let label = case["label"].str();
+    let mut steps = Vec::new();
+    if !draft.is_empty() {
+        steps.push(text(&format!("type-{label}"), draft));
+    }
+    let written = case["keys"].array();
+    for (index, key) in written.iter().enumerate() {
+        if index + 1 == written.len() {
+            steps.push(raw(&format!("key-{label}"), &key_bytes(key)));
+        } else {
+            let gap = case["gapMs"].integer() as u64;
+            steps.push(quick(raw(&format!("key-{label}-{index}"), &key_bytes(key))));
+            steps.push(sleep(&format!("gap-{label}-{index}"), gap));
+        }
+    }
+    steps.extend([
+        sleep(&format!("after-{label}"), 1200),
+        keys(&format!("reset-{label}"), &["Ctrl+C"]),
+        sleep(&format!("rest-{label}"), 1200),
+    ]);
+    steps
+}
+
+/// Compares the draft rows and the drawn cursor of a recorded case with the screen, and the hint
+/// rows the key changed: the Esc hint on row 35 and the exit hints on row 39.
+fn assert_decoded(screen: &Json, case: &Json, context: &str) {
+    assert_draft_rows(screen, case, context);
+    let cursor = &case["drawnCursor"];
+    assert_drawn_cursor(
+        screen,
+        cursor["row"].integer() as usize,
+        cursor["column"].integer() as usize,
+        context,
+    );
+    let hints = case.get("rows");
+    if let Some(Json::Object(rows)) = hints {
+        for (index, text) in rows {
+            assert_eq!(
+                row(screen, index.parse().unwrap()),
+                padded(text.str()),
+                "{context}: row {index}"
+            );
+        }
+    }
+    if hints.and_then(|rows| rows.get("35")).is_none() {
+        assert_ne!(row(screen, 35).trim(), ESC_HINT, "{context}: Esc hint");
+    }
+}
+
+/// The draft rows of a recorded case, as [`assert_decoded`] compares them: the prompt is '❯', or
+/// '>' without a Unicode marker such as WT_SESSION, and the no-break space after it the
+/// recording writes as a space.
+fn assert_draft_rows(screen: &Json, case: &Json, context: &str) {
+    let Json::Object(draft) = &case["draftRows"] else {
+        panic!("{context}: no draft rows")
+    };
+    for (index, text) in draft {
+        let want = match text.str() {
+            prompt @ ("❯" | ">") => format!("{prompt}\u{a0}"),
+            text => match text.split_once(' ') {
+                Some((prompt @ ("❯" | ">"), rest)) => format!("{prompt}\u{a0}{rest}"),
+                _ => text.to_owned(),
+            },
+        };
+        let shown = row(screen, index.parse().unwrap());
+        assert_eq!(shown, want, "{context}: draft row {index}");
+    }
+}
+
+/// Launches the composer with `extra` variables, runs the typed-draft cases of a recorded launch,
+/// then `more`.
+fn run_decoding(launch: &Json, extra: &[(&'static str, String)], more: Vec<Step>) -> Capture {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mut steps = vec![composer(), sleep("idle", 1500)];
+    for case in launch["cases"].array() {
+        let draft = case.get("draft").map_or(launch["draft"].str(), Json::str);
+        if case.get("exitCode").is_none() && case.get("panelRow").is_none() {
+            steps.extend(decoding_steps(case, draft));
+        }
+    }
+    steps.extend(more);
+    probe.launch_with(&[], &workspace, (120, 40), &steps, extra)
+}
+
+/// The last steps of a launch: Ctrl+C twice and the exit.
+fn exit_steps() -> [Step; 3] {
+    [
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ]
+}
+
+/// fixtures/terminal/key-decoding-120x40.json, launches mods and event: the kitty keyboard
+/// encoding and modifyOtherKeys, written to a typed draft, edit it as the recording shows. A kitty
+/// key with an event type after its modifiers is no key.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn encoded_keys_edit_the_draft_as_recorded() {
+    let fixture = common::fixture("terminal/key-decoding-120x40.json");
+    for name in ["mods", "event"] {
+        let launch = decoding_launch(&fixture, name);
+        let capture = run_decoding(launch, &[], exit_steps().into());
+        for case in launch["cases"].array() {
+            let label = case["label"].str();
+            let context = format!("{name}: {label} ({})", case["decoded"].to_text());
+            assert_decoded(capture.screen(&format!("key-{label}")), case, &context);
+        }
+        assert_eq!(capture.exit_code(), 0, "{name}");
+    }
+}
+
+/// fixtures/terminal/key-decoding-120x40.json, launch cancel: the kitty Esc and the kitty and
+/// modifyOtherKeys Ctrl+C and Ctrl+D act as the keys do: Esc clears a typed draft and closes
+/// /usage, and two Ctrl+C 300 ms apart exit. A Windows Terminal 1.25 console host sends them so
+/// once the shell has asked for kitty flags 5; the inbox console host used here never encodes a
+/// key this way, so the bytes are written as they are.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn encoded_esc_and_ctrl_c_cancel_as_recorded() {
+    let fixture = common::fixture("terminal/key-decoding-120x40.json");
+    let launch = decoding_launch(&fixture, "cancel");
+    let cases = launch["cases"].array();
+    let usage = cases.iter().find(|case| case.get("panelRow").is_some());
+    let exit = cases.iter().find(|case| case.get("exitCode").is_some());
+    let (usage, exit) = (usage.unwrap(), exit.unwrap());
+    let interrupt = key_bytes(&exit["keys"][0]);
+    let capture = run_decoding(
+        launch,
+        &[],
+        vec![
+            text("type-usage", "/usage"),
+            keys("open-usage", &["Enter"]),
+            wait_for("usage", "Estimated cost:"),
+            raw("key-usage-esc", &key_bytes(&usage["keys"][2])),
+            sleep("rest-usage", 1200),
+            quick(raw("exit-1", &interrupt)),
+            sleep("exit-gap", exit["gapMs"].integer() as u64),
+            raw("exit-2", &interrupt),
+            wait_exit("exit"),
+        ],
+    );
+    for case in cases.iter().filter(|case| case.get("exitCode").is_none()) {
+        let label = case["label"].str();
+        let context = format!("cancel: {label} ({})", case["decoded"].to_text());
+        let screen = capture.screen(&format!("key-{label}"));
+        assert_decoded(screen, case, &context);
+        let shown = screen["rows"].strings().join("\n");
+        assert!(!shown.contains("Estimated cost:"), "{context}: {shown}");
+    }
+    assert_eq!(capture.exit_code(), exit["exitCode"].integer());
+}
+
+/// fixtures/terminal/key-decoding-120x40.json, the AltGr launches: Ctrl+Alt with a printable
+/// key is text as RYUZI_ALTGR_AS_TEXT (the reference's CLAUDE_CODE_ALTGR_AS_TEXT, ADR 0004) and
+/// WT_SESSION decide, and the ticket's demo path: '@', then the kitty Ctrl+J.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn altgr_text_follows_the_variable_as_recorded() {
+    let fixture = common::fixture("terminal/key-decoding-120x40.json");
+    for (name, extra) in [
+        ("altgr-unset", vec![]),
+        ("altgr-1", vec![("RYUZI_ALTGR_AS_TEXT", "1".to_owned())]),
+        ("altgr-0", vec![("RYUZI_ALTGR_AS_TEXT", "0".to_owned())]),
+        ("altgr-no-wt", vec![("WT_SESSION", String::new())]),
+    ] {
+        let launch = decoding_launch(&fixture, name);
+        let demo = launch
+            .get("demo")
+            .map_or(&[][..], |demo| demo["cases"].array());
+        let mut more: Vec<Step> = demo
+            .iter()
+            .map(|case| {
+                let label = format!("key-{}", case["label"].str());
+                raw(&label, &key_bytes(&case["keys"][0]))
+            })
+            .collect();
+        if !demo.is_empty() {
+            more.extend([keys("demo-reset", &["Ctrl+C"]), sleep("demo-rest", 1200)]);
+        }
+        more.extend(exit_steps());
+        let capture = run_decoding(launch, &extra, more);
+        for case in launch["cases"].array().iter().chain(demo) {
+            let label = case["label"].str();
+            let context = format!("{name}: {label} ({})", case["decoded"].to_text());
+            let screen = capture.screen(&format!("key-{label}"));
+            assert_decoded(screen, case, &context);
+        }
+        assert_eq!(capture.exit_code(), 0, "{name}");
+    }
+}
+
+/// fixtures/terminal/key-decoding-120x40.json, launch backtab: the kitty Shift+Tab (CSI 9;2u),
+/// which a Windows Terminal 1.25 console host sends, cycles the mode as Shift+Tab does. The timed
+/// agents suffix of the mode row is omitted (ADR 0025).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn encoded_shift_tab_cycles_the_mode_as_recorded() {
+    let fixture = common::fixture("terminal/key-decoding-120x40.json");
+    let launch = decoding_launch(&fixture, "backtab");
+    let cases = launch["cases"].array();
+    let mut steps = vec![composer(), sleep(cases[0]["label"].str(), 1500)];
+    for case in &cases[1..] {
+        let label = case["label"].str();
+        let key = &case["keys"][0];
+        steps.push(match key.str() {
+            "Shift+Tab" => keys(label, &["Shift+Tab"]),
+            _ => raw(label, &key_bytes(key)),
+        });
+    }
+    steps.extend(exit_steps());
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    for case in cases {
+        let label = case["label"].str();
+        let screen = capture.screen(label);
+        let mode = case["modeRow"].str().replace(" · ← for agents", "");
+        assert_eq!(row(screen, 39), mode, "backtab: {label}");
+        assert_decoded(screen, case, &format!("backtab: {label}"));
+    }
+    assert_eq!(capture.exit_code(), 0);
+}
+
+/// The recorded case `name` of fixtures/terminal/vim-modes-120x40.json.
+fn vim_case(fixture: &Json, name: &str) -> Vec<Json> {
+    fixture["expected"]["cases"][name]["steps"].array().to_vec()
+}
+
+/// A recorded footer row as Ryuzi draws it on the left: no timed agents suffix and, on the
+/// classic footer row, no effort notice after it.
+fn vim_footer(text: &str) -> String {
+    let left = text.split("   ").next().unwrap_or_default();
+    left.replace(" · ← for agents", "").trim_end().to_owned()
+}
+
+/// The keys of a recorded step as steps labelled `label`: its text in one write, a key, or keys
+/// `gap_ms` apart (a recorded pair's gap, moved off the remap window's edge by the caller).
+fn vim_keys(label: &str, step: &Json, gap_ms: Option<u64>) -> Step {
+    let pressed = step["keys"].str();
+    if let Some(typed) = pressed.strip_prefix("text ") {
+        return text(label, Json::parse(typed).str());
+    }
+    let names: Vec<&str> = pressed.split(", ").collect();
+    match gap_ms {
+        Some(gap) => keys_apart(label, &names, gap),
+        None => keys(label, &names),
+    }
+}
+
+/// Launches with the settings of the recorded case `name`, presses each step's keys, waits for
+/// the footer row it recorded, and compares the rows from the rule above the draft to the footer
+/// and the inverse cells among them. `idle_ms` waits before each step, as the recording did,
+/// where a remap could join two steps' keys; `gap` maps a recorded pair's gap to the one sent.
+fn replay_vim_case(name: &str, idle_ms: u64, gap: impl Fn(u64) -> u64) {
+    let fixture = common::fixture("terminal/vim-modes-120x40.json");
+    let case = &fixture["expected"]["cases"][name];
+    let recorded = vim_case(&fixture, name);
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(&case["settings"].to_text());
+    let footer_row = |step: &Json| -> String {
+        let Json::Object(rows) = &step["rows"] else {
+            panic!("no rows")
+        };
+        rows.last().unwrap().0.clone()
+    };
+    let mut steps = vec![composer()];
+    for step in &recorded {
+        let label = step["after"].str();
+        let footer = vim_footer(step["rows"][footer_row(step).as_str()].str());
+        if label != "start" {
+            if idle_ms > 0 {
+                steps.push(sleep(&format!("idle-{label}"), idle_ms));
+            }
+            let recorded_gap = step
+                .get("gapsMs")
+                .map(|gaps| gap(gaps.array()[0].integer() as u64));
+            steps.push(vim_keys(&format!("keys-{label}"), step, recorded_gap));
+        }
+        steps.push(wait_for(label, &footer));
+    }
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    for step in &recorded {
+        let label = step["after"].str();
+        let context = format!("{name}: {label}");
+        let screen = capture.screen(label);
+        let Json::Object(rows) = &step["rows"] else {
+            panic!("no rows")
+        };
+        let listed: Vec<usize> = rows.iter().map(|(at, _)| at.parse().unwrap()).collect();
+        let (first, footer) = (listed[0], *listed.last().unwrap());
+        for (at, text) in rows {
+            let at: usize = at.parse().unwrap();
+            let shown = row(screen, at).replace('\u{a0}', " ");
+            let want = text.str().replace('\u{a0}', " ");
+            if at == footer {
+                assert_eq!(vim_footer(&shown), vim_footer(&want), "{context}: footer");
+            } else {
+                assert_eq!(shown.trim_end(), want, "{context}: row {at}");
+            }
+        }
+        let want: Vec<(usize, usize, usize)> = step["inverse"]
+            .array()
+            .iter()
+            .map(|run| {
+                let at = |i: usize| run.array()[i].integer() as usize;
+                (at(0), at(1), at(2))
+            })
+            .collect();
+        let drawn: Vec<_> = inverse_runs(screen)
+            .into_iter()
+            .filter(|(at, ..)| (first..footer).contains(at))
+            .collect();
+        assert_eq!(drawn, want, "{context}: inverse cells");
+    }
+    assert_eq!(capture.exit_code(), 0, "{name}");
+}
+
+/// fixtures/terminal/vim-modes-120x40.json, modes-single: with editorMode vim the draft starts in
+/// INSERT; Esc, i I a A o O, v V and their changes and exits move the drawn cursor, the
+/// selection and the footer's indicator as recorded.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_modes_on_one_line_follow_the_recording() {
+    replay_vim_case("modes-single", 0, |gap| gap);
+}
+
+/// fixtures/terminal/vim-modes-120x40.json, modes-empty: on an empty draft NORMAL shows the
+/// shortcuts hint, Esc repeated arms nothing, and VISUAL draws no inverse cell.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_modes_on_an_empty_draft_follow_the_recording() {
+    replay_vim_case("modes-empty", 0, |gap| gap);
+}
+
+/// fixtures/terminal/vim-modes-120x40.json, modes-multiline: I A o O V v and i on the middle
+/// line of three.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_modes_on_three_lines_follow_the_recording() {
+    replay_vim_case("modes-multiline", 0, |gap| gap);
+}
+
+/// fixtures/terminal/vim-modes-120x40.json, remap-jj: jj remaps to Esc within 1000 ms and types
+/// both keys after it. The recorded gaps of 901 and 1108 ms are sent 600 and 1400 ms apart, off
+/// the window's edge, which the unit replay checks at the recorded gaps; each step waits the
+/// recording's 1500 ms first.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn jj_remaps_to_esc_within_its_window() {
+    replay_vim_case("remap-jj", 1500, |gap| match gap {
+        800..=999 => 600,
+        1000..=1200 => 1400,
+        gap => gap,
+    });
+}
+
+/// The rejected keys and targets stay literal. The full-width pair, NFC equivalent and
+/// mixed-case <Esc> target enter NORMAL as recorded in vim-modes-120x40.json.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_remap_filter_follows_the_recording() {
+    replay_vim_case("remap-invalid", 1500, |gap| gap);
+    replay_vim_case("remap-wide", 1500, |gap| gap);
+    replay_vim_case("remap-nfd", 1500, |gap| gap);
+}
+
+/// fixtures/terminal/vim-modes-120x40.json, literal cases: with editorMode normal, absent
+/// or emacs, Vim's keys and a jj remap are typed and no indicator shows. Each step waits
+/// the recording's 1500 ms first, so its two Esc presses stay out of the clearing window.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn other_editor_modes_type_vim_keys() {
+    replay_vim_case("literal-normal", 1500, |gap| gap);
+    replay_vim_case("literal-absent", 1500, |gap| gap);
+    replay_vim_case("literal-invalid", 1500, |gap| gap);
+}
+
+/// fixtures/terminal/vim-modes-120x40.json, modes-classic: the classic renderer draws the same
+/// indicator before the mode label and VISUAL LINE's cells.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_modes_in_the_classic_renderer_follow_the_recording() {
+    replay_vim_case("modes-classic", 0, |gap| gap);
 }

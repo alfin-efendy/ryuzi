@@ -183,13 +183,16 @@ fn closed_terminal_still_reports_the_read_error() {
 }
 
 #[test]
-fn running_turn_exits_directly() {
+fn running_turn_stops_at_the_first_ctrl_c() {
     let mut boot = Boot::default();
     let (mut shell, _, _release) = started(&mut boot, 1);
     shell.enter("Wait for second turn.");
     assert!(shell.conversation.turn_running());
+    // The first Ctrl+C stops the Turn and does not arm the exit, so the second is a first press
+    // (fixtures/terminal/ctrlc-during-turn-120x40.json, ctrlc-turn-quick).
     assert!(shell.key(Key::CtrlC).is_empty());
-    assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+    assert!(shell.key(Key::CtrlC).is_empty());
+    assert!(!shell.conversation.modal());
 }
 
 #[test]

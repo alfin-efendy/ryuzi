@@ -67,6 +67,8 @@ A running tool loop that stays on its target loses nothing, because that target 
 
 **Print mode with a Combo** reads the saved accounts' quota and the remembered limits from the protected store, and connects no default account the Combo does not name.
 
+**Amended 2026-12-20 (effort with a Combo of one Model).** The orchestrator decided under the owner's delegation that the workers of a run can use one Model over several accounts at an effort chosen per task. When every target names the same Provider and Model, print mode applies `--effort` as it does for that Model alone ([ADR 0034](0034-apply-fallback-model-and-effort-cap-without-a-notice.md)). The choice holds on every request, including a tool follow-up that moves to another account with `continueTurn` and requests in later Turns. A Combo of several Models and the public free lane still refuse both `--effort` and `--fallback-model`. Every Combo refuses `--fallback-model`. Where the Combo accepts effort, the refusal reads `Cannot apply --fallback-model to this route.`
+
 ## Options not chosen
 
 Fixing an origin-less block to a destination at a transfer was not kept, because a rewind, a second transfer or a failed write could separate that record from its blocks.

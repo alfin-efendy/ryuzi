@@ -77,10 +77,11 @@ pub fn path(data: &Path, workspace: &Path, session: &str) -> PathBuf {
 /// `workspace` (fixtures/authorization/bash-failures-print.json:
 /// `projects/{projectKey}/{sessionId}/tool-results/`).
 pub fn tool_results(data: &Path, workspace: &Path, session: &str) -> PathBuf {
-    data.join("projects")
-        .join(project_key(workspace))
-        .join(session)
-        .join("tool-results")
+    results_of(&path(data, workspace, session))
+}
+
+pub(super) fn results_of(journal: &Path) -> PathBuf {
+    journal.with_extension("").join("tool-results")
 }
 
 /// The journal of Session `session` in any project of the profile at `data`.
@@ -544,6 +545,20 @@ mod tests {
         assert_ne!(key, project_key(Path::new(&format!("{long}b"))));
     }
 
+    #[test]
+    fn both_entrypoints_keep_tool_results_beside_the_writing_journal() {
+        let scratch = Scratch::new("journal-tool-results");
+        let data = &scratch.0;
+        let workspace = Path::new("work");
+        let expected = data.join("projects/work/child/tool-results");
+        assert_eq!(tool_results(data, workspace, "child"), expected);
+        for entrypoint in [Entrypoint::Print, Entrypoint::Shell] {
+            let writer = Writer::create(path(data, workspace, "child"), workspace, entrypoint);
+            let recorder = Recorder::new(Box::new(writer));
+            assert_eq!(recorder.tool_results().as_ref(), Some(&expected));
+        }
+    }
+
     /// A project's journals are listed modified last first; `--continue` takes the one modified
     /// last, of the shell's Sessions only when asked; `--resume` finds a journal in any project.
     #[test]
@@ -688,16 +703,16 @@ mod tests {
     /// persistence, which only reads.
     #[test]
     fn resume_and_continue_open_a_session_with_the_old_trigger() {
-        use crate::application::session::{open, Opener, Reopen};
+        use crate::application::session::{open, Reopen};
         let cases = [
-            (Reopen::Resume(OLD_TRIGGER.into()), Opener::Shell, true),
-            (Reopen::Continue, Opener::Shell, true),
-            (Reopen::Resume(OLD_TRIGGER.into()), Opener::Print, false),
+            (Reopen::Resume(OLD_TRIGGER.into()), Entrypoint::Shell, true),
+            (Reopen::Continue, Entrypoint::Shell, true),
+            (Reopen::Resume(OLD_TRIGGER.into()), Entrypoint::Print, false),
         ];
-        for (at, (reopen, opener, persist)) in cases.into_iter().enumerate() {
+        for (at, (reopen, entrypoint, persist)) in cases.into_iter().enumerate() {
             let reopened =
                 reads_the_old_trigger_alike(&format!("old-trigger-open-{at}"), |store, _| {
-                    open(Some(store), &reopen, opener, persist, || unreachable!())
+                    open(Some(store), &reopen, entrypoint, persist, || unreachable!())
                         .unwrap()
                         .reopened
                 });
@@ -711,15 +726,21 @@ mod tests {
 
     #[test]
     fn a_fork_opens_a_session_with_the_old_trigger() {
-        use crate::application::session::{open, Opener, Reopen};
+        use crate::application::session::{open, Reopen};
         let reopened = reads_the_old_trigger_alike("old-trigger-fork", |store, child| {
             let fork = Reopen::Fork {
                 source: Box::new(Reopen::Resume(OLD_TRIGGER.into())),
                 id: Some(child.into()),
             };
-            open(Some(store), &fork, Opener::Shell, true, || unreachable!())
-                .unwrap()
-                .reopened
+            open(
+                Some(store),
+                &fork,
+                Entrypoint::Shell,
+                true,
+                || unreachable!(),
+            )
+            .unwrap()
+            .reopened
         });
         assert_eq!(
             summaries(&reopened),

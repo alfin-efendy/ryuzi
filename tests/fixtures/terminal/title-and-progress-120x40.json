@@ -1,0 +1,1106 @@
+{
+  "case": "title-and-progress-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "181cdaec-21d3-48c8-ac1d-ad94aab2be97",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost); not Windows Terminal itself. WT_SESSION is set to {wtSession} unless a launch's env sets it, an empty value included",
+  "comparator": "the reference build 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "each launch has its own fresh profile, home, app data, temporary directory and workspace under one probe root on another drive than the account's home; the workspace is trusted and onboarding is done; no ancestor holds .claude, CLAUDE.md, AGENTS.md or .git",
+    "environment built from scratch: system variables, a minimal PATH, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater disabled, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1; a dummy API key and ANTHROPIC_BASE_URL at a loopback mock; the proxy variables name a dead loopback port",
+    "the default fullscreen renderer; keys are win32-input-mode records; terminal queries go unanswered",
+    "a launch's env and userSettings members are added to that environment and written as the profile's settings file"
+  ],
+  "provider": {
+    "tool": "the comparator harness's loopback mock",
+    "held": "each Turn's main-model request is answered 12000 ms after it arrives with one text block (RENAME-TURN-DONE, DISABLE-TURN-DONE, PROGRESS-TURN-DONE, TOPIC-FIRST-DONE, TOPIC-SECOND-DONE)",
+    "other": "every other request, the session-title request included, is answered at once with the text 'ok'; in the launch 'a generated Session topic' with {\"title\": \"Alpha JSON title\"}"
+  },
+  "stepsLegend": {
+    "composer": "wait for the composer's first frame, then 1.5 s idle and a snapshot (start)",
+    "rename": "type '/rename Beta name', press Enter, 1.5 s idle, snapshot",
+    "turn": "type 'Say hi.' (first: 'Alpha topic.', second: 'Say more.'), press Enter, a snapshot 2.5 s later while the Turn runs, wait for the reply text, snapshots 1.5 s and 4.5 s after it",
+    "exit": "Ctrl+C twice, wait for the exit; the title is read again once the pseudo console closes",
+    "question": "type 'Run it.', press Enter, wait for 'Do you want to proceed?', snapshots 1.5 s and 6.5 s after it; then Esc",
+    "approve": "after the question's snapshot and a 3 s hold, Enter answers Yes; wait for the reply text"
+  },
+  "launches": [
+    {
+      "name": "rename, terminalTitleFromRename unset",
+      "env": {},
+      "userSettings": {
+        "theme": "auto"
+      },
+      "runs": 2,
+      "steps": [
+        "composer",
+        "start",
+        "rename",
+        "turn",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "titleAfterRename": "✳ Beta name",
+        "renameTitlesObserved": [
+          "◐ Beta name -> ✳ Beta name",
+          "◐ {productName} -> ◐ Beta name -> ✳ Beta name"
+        ],
+        "turns": [
+          {
+            "turn": "turn",
+            "firstFrame": "◐ Beta name",
+            "frameTitles": [
+              "◐ Beta name",
+              "◑ Beta name"
+            ],
+            "alternates": true,
+            "end": "✳ Beta name",
+            "observed": {
+              "frames": [
+                13,
+                13
+              ],
+              "framePeriodMs": [
+                946,
+                978
+              ],
+              "endAfterFirstFrameMs": [
+                12048,
+                12049
+              ]
+            }
+          }
+        ],
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [],
+        "osc9Phases": []
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "rename, terminalTitleFromRename true",
+      "env": {},
+      "userSettings": {
+        "theme": "auto",
+        "terminalTitleFromRename": true
+      },
+      "runs": 1,
+      "steps": [
+        "composer",
+        "start",
+        "rename",
+        "turn",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "titleAfterRename": "✳ Beta name",
+        "renameTitlesObserved": [
+          "◐ Beta name -> ✳ Beta name"
+        ],
+        "turns": [
+          {
+            "turn": "turn",
+            "firstFrame": "◐ Beta name",
+            "frameTitles": [
+              "◐ Beta name",
+              "◑ Beta name"
+            ],
+            "alternates": true,
+            "end": "✳ Beta name",
+            "observed": {
+              "frames": [
+                13
+              ],
+              "framePeriodMs": [
+                959,
+                962
+              ],
+              "endAfterFirstFrameMs": [
+                12070
+              ]
+            }
+          }
+        ],
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [],
+        "osc9Phases": []
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "rename, terminalTitleFromRename false",
+      "env": {},
+      "userSettings": {
+        "theme": "auto",
+        "terminalTitleFromRename": false
+      },
+      "runs": 1,
+      "steps": [
+        "composer",
+        "start",
+        "rename",
+        "turn",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "titleAfterRename": "✳ {productName}",
+        "renameTitlesObserved": [
+          "◐ {productName} -> ✳ {productName}"
+        ],
+        "turns": [
+          {
+            "turn": "turn",
+            "firstFrame": "◐ {productName}",
+            "frameTitles": [
+              "◐ {productName}",
+              "◑ {productName}"
+            ],
+            "alternates": true,
+            "end": "✳ {productName}",
+            "observed": {
+              "frames": [
+                13
+              ],
+              "framePeriodMs": [
+                954,
+                968
+              ],
+              "endAfterFirstFrameMs": [
+                12064
+              ]
+            }
+          }
+        ],
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [],
+        "osc9Phases": []
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "title variable set",
+      "env": {
+        "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"
+      },
+      "userSettings": {
+        "theme": "auto"
+      },
+      "runs": 2,
+      "steps": [
+        "composer",
+        "start",
+        "rename",
+        "turn",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{executable}"
+        ],
+        "titleAfterStart": "{executable}",
+        "titleAfterRename": "{executable}",
+        "renameTitlesObserved": [
+          ""
+        ],
+        "turns": [
+          {
+            "turn": "turn",
+            "frames": 0
+          }
+        ],
+        "exitTitles": [],
+        "titleAfterExit": "{executable}",
+        "osc9": [],
+        "osc9Phases": []
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "a generated Session topic",
+      "env": {},
+      "userSettings": {
+        "theme": "auto"
+      },
+      "runs": 1,
+      "steps": [
+        "composer",
+        "start",
+        "first",
+        "second",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "turns": [
+          {
+            "turn": "first",
+            "firstFrame": "◐ {productName}",
+            "frameTitles": [
+              "◐ Alpha JSON title",
+              "◐ {productName}",
+              "◑ Alpha JSON title"
+            ],
+            "alternates": false,
+            "end": "✳ Alpha JSON title",
+            "observed": {
+              "frames": [
+                14
+              ],
+              "framePeriodMs": [
+                15,
+                975
+              ],
+              "endAfterFirstFrameMs": [
+                12053
+              ]
+            }
+          },
+          {
+            "turn": "second",
+            "firstFrame": "◐ Alpha JSON title",
+            "frameTitles": [
+              "◐ Alpha JSON title",
+              "◑ Alpha JSON title"
+            ],
+            "alternates": true,
+            "end": "✳ Alpha JSON title",
+            "observed": {
+              "frames": [
+                13
+              ],
+              "framePeriodMs": [
+                947,
+                969
+              ],
+              "endAfterFirstFrameMs": [
+                12024
+              ]
+            }
+          }
+        ],
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [],
+        "osc9Phases": []
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "a permission question",
+      "env": {},
+      "userSettings": {
+        "theme": "auto"
+      },
+      "argv": [
+        "--permission-mode",
+        "default"
+      ],
+      "runs": 1,
+      "steps": [
+        "composer",
+        "start",
+        "question",
+        "deny",
+        "exit"
+      ],
+      "provider": "the main-model request is answered at once with a Bash call {\"command\": \"mkdir made\", \"description\": \"Make a folder\"}, which the default mode asks about; Esc answers the question and ends the Turn without another request",
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "turnTitles": [
+          "◐ {productName}",
+          "✳ {productName}"
+        ],
+        "titleWhileAsked": "✳ {productName}",
+        "titlesWhileAsked": [],
+        "titleAfterAnswer": "✳ {productName}",
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [],
+        "osc9Phases": []
+      },
+      "observed": {
+        "idleTitleAfterFirstFrameMs": 133,
+        "askedMs": 5000,
+        "note": "the idle title came as the question was drawn; nothing changed the title while the question stayed open, during the 5 s hold, or after Esc"
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "a permission question answered Yes",
+      "env": {},
+      "userSettings": {
+        "theme": "auto"
+      },
+      "argv": [
+        "--permission-mode",
+        "default"
+      ],
+      "runs": 1,
+      "steps": [
+        "composer",
+        "start",
+        "question",
+        "approve",
+        "exit"
+      ],
+      "provider": "the first main-model request is answered at once with the Bash call of 'a permission question'; Enter answers Yes, the command runs, and the second request's text reply YES-TURN-DONE is held 6000 ms",
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "turnTitles": [
+          "◐ {productName}",
+          "✳ {productName}"
+        ],
+        "titleWhileAsked": "✳ {productName}",
+        "titlesWhileAsked": [],
+        "afterYes": {
+          "firstFrame": "◐ {productName}",
+          "frameTitles": [
+            "◐ {productName}",
+            "◑ {productName}"
+          ],
+          "alternates": true,
+          "end": "✳ {productName}"
+        },
+        "exitTitles": [
+          ""
+        ],
+        "osc9": []
+      },
+      "observed": {
+        "askedMs": 3000,
+        "firstFrameAfterYesMs": 60,
+        "framesAfterYes": 7,
+        "framePeriodMs": [
+          946,
+          976
+        ],
+        "note": "the frames start again from the first one when Yes is pressed, on their own clock, until the held reply ends the Turn"
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "ghostty 1.2.0, terminalProgressBarEnabled unset",
+      "env": {
+        "TERM_PROGRAM": "ghostty",
+        "TERM_PROGRAM_VERSION": "1.2.0",
+        "WT_SESSION": ""
+      },
+      "userSettings": {
+        "theme": "auto"
+      },
+      "runs": 2,
+      "steps": [
+        "composer",
+        "start",
+        "turn",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "turns": [
+          {
+            "turn": "turn",
+            "firstFrame": "◐ {productName}",
+            "frameTitles": [
+              "◐ {productName}",
+              "◑ {productName}"
+            ],
+            "alternates": true,
+            "end": "✳ {productName}",
+            "observed": {
+              "frames": [
+                13,
+                13
+              ],
+              "framePeriodMs": [
+                946,
+                982
+              ],
+              "endAfterFirstFrameMs": [
+                12049,
+                12090
+              ]
+            }
+          }
+        ],
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [
+          "4;0;",
+          "4;3;",
+          "4;3;",
+          "4;3;",
+          "4;0;",
+          "4;0;",
+          "4;0;"
+        ],
+        "osc9Phases": [
+          "launch",
+          "turn",
+          "turn",
+          "turn",
+          "turn",
+          "exit",
+          "exit"
+        ],
+        "osc9RepeatObservedMs": [
+          5001,
+          5008
+        ]
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "ghostty 1.2.0, terminalProgressBarEnabled true",
+      "env": {
+        "TERM_PROGRAM": "ghostty",
+        "TERM_PROGRAM_VERSION": "1.2.0",
+        "WT_SESSION": ""
+      },
+      "userSettings": {
+        "theme": "auto",
+        "terminalProgressBarEnabled": true
+      },
+      "runs": 1,
+      "steps": [
+        "composer",
+        "start",
+        "turn",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "turns": [
+          {
+            "turn": "turn",
+            "firstFrame": "◐ {productName}",
+            "frameTitles": [
+              "◐ {productName}",
+              "◑ {productName}"
+            ],
+            "alternates": true,
+            "end": "✳ {productName}",
+            "observed": {
+              "frames": [
+                13
+              ],
+              "framePeriodMs": [
+                958,
+                964
+              ],
+              "endAfterFirstFrameMs": [
+                12058
+              ]
+            }
+          }
+        ],
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [
+          "4;0;",
+          "4;3;",
+          "4;3;",
+          "4;3;",
+          "4;0;",
+          "4;0;",
+          "4;0;"
+        ],
+        "osc9Phases": [
+          "launch",
+          "turn",
+          "turn",
+          "turn",
+          "turn",
+          "exit",
+          "exit"
+        ],
+        "osc9RepeatObservedMs": [
+          5001,
+          5002
+        ]
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "ghostty 1.2.0, terminalProgressBarEnabled false",
+      "env": {
+        "TERM_PROGRAM": "ghostty",
+        "TERM_PROGRAM_VERSION": "1.2.0",
+        "WT_SESSION": ""
+      },
+      "userSettings": {
+        "theme": "auto",
+        "terminalProgressBarEnabled": false
+      },
+      "runs": 1,
+      "steps": [
+        "composer",
+        "start",
+        "turn",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "turns": [
+          {
+            "turn": "turn",
+            "firstFrame": "◐ {productName}",
+            "frameTitles": [
+              "◐ {productName}",
+              "◑ {productName}"
+            ],
+            "alternates": true,
+            "end": "✳ {productName}",
+            "observed": {
+              "frames": [
+                13
+              ],
+              "framePeriodMs": [
+                957,
+                965
+              ],
+              "endAfterFirstFrameMs": [
+                12054
+              ]
+            }
+          }
+        ],
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [
+          "4;0;",
+          "4;0;"
+        ],
+        "osc9Phases": [
+          "exit",
+          "exit"
+        ]
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "ghostty 1.10.0",
+      "env": {
+        "TERM_PROGRAM": "ghostty",
+        "TERM_PROGRAM_VERSION": "1.10.0",
+        "WT_SESSION": ""
+      },
+      "userSettings": {
+        "theme": "auto"
+      },
+      "runs": 1,
+      "steps": [
+        "composer",
+        "start",
+        "turn",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "turns": [
+          {
+            "turn": "turn",
+            "firstFrame": "◐ {productName}",
+            "frameTitles": [
+              "◐ {productName}",
+              "◑ {productName}"
+            ],
+            "alternates": true,
+            "end": "✳ {productName}",
+            "observed": {
+              "frames": [
+                13
+              ],
+              "framePeriodMs": [
+                945,
+                983
+              ],
+              "endAfterFirstFrameMs": [
+                12045
+              ]
+            }
+          }
+        ],
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [
+          "4;0;",
+          "4;3;",
+          "4;3;",
+          "4;3;",
+          "4;0;",
+          "4;0;",
+          "4;0;"
+        ],
+        "osc9Phases": [
+          "launch",
+          "turn",
+          "turn",
+          "turn",
+          "turn",
+          "exit",
+          "exit"
+        ],
+        "osc9RepeatObservedMs": [
+          5001,
+          5002
+        ]
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "ghostty 1.1.9",
+      "env": {
+        "TERM_PROGRAM": "ghostty",
+        "TERM_PROGRAM_VERSION": "1.1.9",
+        "WT_SESSION": ""
+      },
+      "userSettings": {
+        "theme": "auto"
+      },
+      "runs": 1,
+      "steps": [
+        "composer",
+        "start",
+        "turn",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "turns": [
+          {
+            "turn": "turn",
+            "firstFrame": "◐ {productName}",
+            "frameTitles": [
+              "◐ {productName}",
+              "◑ {productName}"
+            ],
+            "alternates": true,
+            "end": "✳ {productName}",
+            "observed": {
+              "frames": [
+                13
+              ],
+              "framePeriodMs": [
+                958,
+                962
+              ],
+              "endAfterFirstFrameMs": [
+                12058
+              ]
+            }
+          }
+        ],
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [],
+        "osc9Phases": []
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "ghostty 1.2.0 with WT_SESSION set",
+      "env": {
+        "TERM_PROGRAM": "ghostty",
+        "TERM_PROGRAM_VERSION": "1.2.0",
+        "WT_SESSION": "{wtSession}"
+      },
+      "userSettings": {
+        "theme": "auto"
+      },
+      "runs": 1,
+      "steps": [
+        "composer",
+        "start",
+        "turn",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "turns": [
+          {
+            "turn": "turn",
+            "firstFrame": "◐ {productName}",
+            "frameTitles": [
+              "◐ {productName}",
+              "◑ {productName}"
+            ],
+            "alternates": true,
+            "end": "✳ {productName}",
+            "observed": {
+              "frames": [
+                13
+              ],
+              "framePeriodMs": [
+                950,
+                971
+              ],
+              "endAfterFirstFrameMs": [
+                12044
+              ]
+            }
+          }
+        ],
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [],
+        "osc9Phases": []
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "iTerm.app 3.6.6",
+      "env": {
+        "TERM_PROGRAM": "iTerm.app",
+        "TERM_PROGRAM_VERSION": "3.6.6",
+        "WT_SESSION": ""
+      },
+      "userSettings": {
+        "theme": "auto"
+      },
+      "runs": 1,
+      "steps": [
+        "composer",
+        "start",
+        "turn",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "turns": [
+          {
+            "turn": "turn",
+            "firstFrame": "◐ {productName}",
+            "frameTitles": [
+              "◐ {productName}",
+              "◑ {productName}"
+            ],
+            "alternates": true,
+            "end": "✳ {productName}",
+            "observed": {
+              "frames": [
+                13
+              ],
+              "framePeriodMs": [
+                950,
+                970
+              ],
+              "endAfterFirstFrameMs": [
+                12056
+              ]
+            }
+          }
+        ],
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [
+          "4;0;",
+          "4;3;",
+          "4;0;",
+          "4;0;",
+          "4;0;"
+        ],
+        "osc9Phases": [
+          "launch",
+          "turn",
+          "turn",
+          "exit",
+          "exit"
+        ]
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "iTerm.app 3.6.5",
+      "env": {
+        "TERM_PROGRAM": "iTerm.app",
+        "TERM_PROGRAM_VERSION": "3.6.5",
+        "WT_SESSION": ""
+      },
+      "userSettings": {
+        "theme": "auto"
+      },
+      "runs": 1,
+      "steps": [
+        "composer",
+        "start",
+        "turn",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "turns": [
+          {
+            "turn": "turn",
+            "firstFrame": "◐ {productName}",
+            "frameTitles": [
+              "◐ {productName}",
+              "◑ {productName}"
+            ],
+            "alternates": true,
+            "end": "✳ {productName}",
+            "observed": {
+              "frames": [
+                13
+              ],
+              "framePeriodMs": [
+                948,
+                965
+              ],
+              "endAfterFirstFrameMs": [
+                12064
+              ]
+            }
+          }
+        ],
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [],
+        "osc9Phases": []
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "ConEmuANSI set",
+      "env": {
+        "ConEmuANSI": "ON",
+        "WT_SESSION": ""
+      },
+      "userSettings": {
+        "theme": "auto"
+      },
+      "runs": 1,
+      "steps": [
+        "composer",
+        "start",
+        "turn",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "turns": [
+          {
+            "turn": "turn",
+            "firstFrame": "◐ {productName}",
+            "frameTitles": [
+              "◐ {productName}",
+              "◑ {productName}"
+            ],
+            "alternates": true,
+            "end": "✳ {productName}",
+            "observed": {
+              "frames": [
+                13
+              ],
+              "framePeriodMs": [
+                951,
+                970
+              ],
+              "endAfterFirstFrameMs": [
+                12115
+              ]
+            }
+          }
+        ],
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [
+          "4;0;",
+          "4;3;",
+          "4;0;",
+          "4;0;",
+          "4;0;"
+        ],
+        "osc9Phases": [
+          "launch",
+          "turn",
+          "turn",
+          "exit",
+          "exit"
+        ]
+      },
+      "exitCode": 0
+    },
+    {
+      "name": "no terminal named, WT_SESSION empty",
+      "env": {
+        "WT_SESSION": ""
+      },
+      "userSettings": {
+        "theme": "auto"
+      },
+      "runs": 1,
+      "steps": [
+        "composer",
+        "start",
+        "turn",
+        "exit"
+      ],
+      "expect": {
+        "launchTitles": [
+          "{command}",
+          "{productName}",
+          "✳ {productName}"
+        ],
+        "titleAfterStart": "✳ {productName}",
+        "turns": [
+          {
+            "turn": "turn",
+            "firstFrame": "◐ {productName}",
+            "frameTitles": [
+              "◐ {productName}",
+              "◑ {productName}"
+            ],
+            "alternates": true,
+            "end": "✳ {productName}",
+            "observed": {
+              "frames": [
+                13
+              ],
+              "framePeriodMs": [
+                948,
+                970
+              ],
+              "endAfterFirstFrameMs": [
+                12016
+              ]
+            }
+          }
+        ],
+        "exitTitles": [
+          ""
+        ],
+        "titleAfterExit": "",
+        "osc9": [],
+        "osc9Phases": []
+      },
+      "exitCode": 0
+    }
+  ],
+  "normalizations": [
+    "{productName} is the reference's product name and {command} its command name; Ryuzi's are its own (ADR 0003). The reference's title glyph ✳ is Ryuzi's ▜ (ADR 0082); the Turn frames ◐ and ◑ are compared as written.",
+    "{executable} is the conhost title of a process that never sets one: the full path of the launched executable.",
+    "{wtSession} is the harness's own WT_SESSION value.",
+    "launchTitles are the title changes before the first snapshot; exitTitles those from the first Ctrl+C on. titleAfter* are the titles of the snapshots.",
+    "A Turn's frames are the title changes from its submission until the idle title: firstFrame is written when the Turn starts, frameTitles lists the distinct frames, alternates says each frame differs from the one before, end is the title once the Turn ends. Their count and times are observed values, set by the 12000 ms hold.",
+    "osc9 lists the payloads of OSC 9 (after '9;') in order, every one terminated by BEL; osc9Phases names the part of the launch each was written in: launch (before the first snapshot), turn, exit. Their order relative to the title changes is not compared: at a Turn's end the two came in either order in the two runs of ghostty 1.2.0 unset.",
+    "'observed', 'renameTitlesObserved' and 'osc9RepeatObservedMs' values are recorded, not compared. renameTitlesObserved: /rename is shown as running for 30-60 ms, so a spinner frame with the old or the new name comes before the settled title; which one is a race.",
+    "turnTitles of 'a permission question' are the title changes from the Turn's submission until the question is answered; titlesWhileAsked those from the question's first snapshot until its answer."
+  ],
+  "coverage": "One run per launch in a fresh profile ('a permission question answered Yes' runs the shell's mkdir on the host; a first try of 'a permission question' called 'echo hi', which ran without a question, and was replaced by 'mkdir made'), a second run of 'rename, terminalTitleFromRename unset', 'title variable set' and 'ghostty 1.2.0, terminalProgressBarEnabled unset'; the runs agreed on every compared value. With the title variable set, no title sequence was written at all: not at launch, on the Turn, on /rename or at exit, so the conhost title (the executable path) stayed. The progress sequences were written with WT_SESSION empty for ghostty 1.2.0 and 1.10.0, iTerm.app 3.6.6 and ConEmuANSI; not for ghostty 1.1.9, iTerm.app 3.6.5, no named terminal, or ghostty 1.2.0 with WT_SESSION set. Only ghostty repeated 4;3; during a Turn, every 5000 ms. With terminalProgressBarEnabled false in ghostty, only the two 4;0; at exit were written. The other ConEmu variables (ConEmuPID, ConEmuTask), a stdout that is not a terminal and a progress state other than 3 (indeterminate) and 0 (clear) were not recorded. A generated Session topic needs the shell's title request, which F06 owns: its launch is recorded and not compared until the shell sets that title; the title of a Turn with a Session topic is compared through the /rename launches."
+}

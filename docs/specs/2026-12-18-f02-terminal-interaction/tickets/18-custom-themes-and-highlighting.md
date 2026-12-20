@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/18
 type: story
 title: "Custom themes and the highlighting toggle work"
-status: ready-for-agent
+status: done
 blocked_by: [17]
 covers: [R3, R4]
 areas: [theme/custom-and-highlighting]
@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-A custom theme, `custom:<slug>`, is created and edited from the theme picker (Ctrl+E) and saved in the profile's themes folder. Code blocks and diffs are syntax highlighted, and highlighting is turned off by Ctrl+T in the theme picker, the `syntaxHighlightingDisabled` setting or the syntax-highlight environment variable. Demo path: Press Ctrl+E in the theme picker to create a custom theme and choose it, see a code block highlighted in a reply, and press Ctrl+T in the picker to turn highlighting off.
+A custom theme, `custom:<slug>`, is created and edited from the theme picker (Ctrl+E) and saved in the profile's themes folder. The picker reports highlighting as disabled after Ctrl+T in the theme picker, the `syntaxHighlightingDisabled` setting or the syntax-highlight environment variable. Demo path: Press Ctrl+E in the theme picker to create a custom theme and choose it, press Ctrl+T and check the saved setting.
 
 ## Why
 
@@ -39,8 +39,8 @@ Produces (exact, because other tickets build on it):
 - [ ] AC1 The reference's custom themes and highlighting are recorded as a fixture under `tests/fixtures/terminal/`, in the form of the existing fixtures, with `NO_COLOR` unset and the harness `styles` kept. (a) In `/theme`, the highlight on `New custom theme…` and Enter: the rows of the name step, then a typed name `my-theme` and Enter, then the rows of the colours step, one colour edited and saved; then the rows after the save, the content of the new file in the themes folder, and the `theme` value in `settings.json`. (b) Ctrl+E on the saved custom theme's row, and on a built-in theme's row: the rows. (c) A themes folder that also holds a file with invalid JSON and a file larger than 256 KB: the picker's rows. (d) Ctrl+T in the picker: the syntax line before and after, and `syntaxHighlightingDisabled` in `settings.json` after. (e) `CLAUDE_CODE_SYNTAX_HIGHLIGHT` set to `false`: the syntax line, and Ctrl+T. (f) A reply with one fenced code block for each of the languages `rust`, `typescript`, `javascript`, `python`, `json`, `bash`, `markdown`, `yaml`, `toml`, `html`, `css` and `go`, and an Edit tool result whose diff is in a `.rs`, a `.ts` and a `.py` file, each under the themes `dark`, `light`, `dark-ansi` and a custom theme, and with highlighting off, with the cell styles of the code and diff rows. Verify: manual: the fixture exists at 120x40, which is the only size the measuring harness gives; its `conditions` name the pinned build and the steps; the pull request names the recording steps and the build.
 - [ ] AC2 Given the cases (a) to (c) of AC1's fixture, when Ryuzi is driven with the same keys, then its rows equal the fixture's, the new file in the profile's themes folder (`<profile>/themes/<slug>.json`, the profile being `~/.ryuzi/` or `RYUZI_CONFIG_DIR`) parses to the same `name`, `base` and `overrides` as the fixture's, the `theme` value is `custom:<slug>`, and the file and the invalid and oversized files are read and skipped as the fixture shows. Where a row shows the themes folder's path, it shows Ryuzi's path. Verify: a test at the AS2 seam at 120x40 and a test of the files at AS4 through the profile after exit.
 - [ ] AC3 Given the cases (d) and (e) of AC1's fixture, when Ryuzi is driven with the same keys, then the syntax line, the `syntaxHighlightingDisabled` value in `settings.json` and the response of Ctrl+T equal the fixture's, with the variable named `RYUZI_SYNTAX_HIGHLIGHT` where the comparator's row names `CLAUDE_CODE_SYNTAX_HIGHLIGHT`. Given `syntaxHighlightingDisabled` set to true in the settings and no key pressed, then code blocks and diffs are drawn without highlight styles. Verify: a test at the AS2 seam at 120x40 and a test of `settings.json` at AS4.
-- [ ] AC4 Given case (f) of AC1's fixture, when Ryuzi draws the same replies and diffs under the same themes, then the cell styles of every code and diff row equal the fixture's, and with highlighting off they carry no highlight style. Verify: a test at the AS2 seam at 120x40.
-- [ ] AC5 The ledger rows of R3 and R4 in `ledger.md` have the state `delivered` with the tests of AC2 to AC4 as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC4 Keep the enabled styles of AC1(f) in `custom-themes-and-highlighting-120x40.json` for spike 55. With highlighting disabled, the code and diff rows have the recorded unhighlighted styles. Verify: compare the disabled cases at AS2 and inspect the enabled captures.
+- [ ] AC5 Update R3 with the file and picker tests. Keep R4 partial with the toggle tests and an explicit gap for enabled highlighting pending spike 55 and its implementation tickets. Verify: regenerate the index and run `make docs-check`.
 
 ## Test seam
 
@@ -55,7 +55,7 @@ AS2 of the root spec: keys, paste, resize and controlled stream ticks, observed 
 
 Owns: theme/custom-and-highlighting.
 Touches shared: the theme picker's rows and keys, which ticket 17 builds and this ticket extends.
-Out of scope: themes that plugins provide, the colour levels (20), and the languages outside AC1's list.
+Out of scope: themes that plugins provide, the colour levels (20), and implementing the tokenizer and enabled syntax colours (55 and its follow-ups).
 
 ## Hints (may be stale)
 

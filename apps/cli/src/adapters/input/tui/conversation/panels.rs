@@ -8,20 +8,20 @@ impl Conversation {
     }
 
     /// The open panel's rows on a screen `width` columns wide and `height` rows high, from the
-    /// overline down.
+    /// top rule down.
     #[cfg(test)]
     pub fn panel_at(&self, width: usize, height: usize) -> Option<Vec<String>> {
-        self.panel_rows(width, height, &mut None)
+        self.panel_rows(width, height, false, &mut None)
     }
 
     /// These lists normally clip around the selection. Paging moves the
     /// viewport independently, without changing the selected action.
-    pub(in super::super) fn list_rows(&self, width: usize) -> Option<Vec<String>> {
+    pub(in super::super) fn list_rows(&self, width: usize, classic: bool) -> Option<Vec<String>> {
         let height = usize::MAX;
         Some(match self.panel.as_ref()? {
             Panel::Connect(panel) => panel.rows(width, height),
             Panel::Accounts(panel) => panel.rows(width, height),
-            Panel::ModelPicker(panel) => panel.rows(width, height),
+            Panel::ModelPicker(panel) => panel.rows(width, height, classic || self.picker.by_key),
             Panel::Skills(panel) => panel.rows(width, height),
             Panel::Hooks(panel) => panel.rows(width, height),
             Panel::Plugins(panel) => panel.rows(width, height),
@@ -34,11 +34,13 @@ impl Conversation {
         &'a self,
         width: usize,
         height: usize,
+        classic: bool,
         plan: &mut Option<super::super::plan::Layout<'a>>,
     ) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
             Panel::Background(panel) => Some(panel.rows(width)),
             Panel::BackgroundExit(dialog) => Some(dialog.rows(width, &self.footer_shells)),
+            Panel::Offer(offer) => Some(offer.rows(width)),
             Panel::Status {
                 picker: Some(picker),
                 plans,
@@ -71,8 +73,15 @@ impl Conversation {
             Panel::Mcp(panel) => Some(panel.rows(width, height)),
             Panel::Accounts(panel) => Some(panel.rows(width, height)),
             Panel::Skills(panel) => Some(panel.rows(width, height)),
-            Panel::ModelPicker(picker) => Some(picker.rows(width, height)),
+            Panel::ModelPicker(picker) => {
+                Some(picker.rows(width, height, classic || self.picker.by_key))
+            }
             Panel::Effort(panel) => Some(panel.rows(width)),
+            Panel::Theme(picker) => Some(
+                picker
+                    .rows(width, self.colours().panel_palette(), self.theme.syntax())
+                    .0,
+            ),
             Panel::Transfer {
                 destination,
                 confirm,
@@ -122,6 +131,18 @@ impl Conversation {
             Panel::Key { name, secret, .. } => Some(key_rows(name, secret, width)),
             Panel::Permissions { panel, .. } => Some(panel.rows(width, self.host())),
             Panel::AddDir { dialog, .. } => Some(dialog.rows(width)),
+        }
+    }
+
+    /// The cells the open panel draws in a style of the theme: the theme picker's.
+    pub fn panel_styles(&self, width: usize) -> Vec<super::super::theme::Span> {
+        match &self.panel {
+            Some(Panel::Theme(picker)) => {
+                picker
+                    .rows(width, self.colours().panel_palette(), self.theme.syntax())
+                    .1
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -402,6 +423,7 @@ impl Conversation {
             Panel::Permission(prompt) => prompt,
             Panel::Permissions { panel, .. } => return panel.cursor(width, self.host()),
             Panel::AddDir { dialog, .. } => return dialog.cursor(width),
+            Panel::Theme(picker) => return picker.cursor(width),
             _ => return None,
         };
         prompt_cursor(prompt, width, height)

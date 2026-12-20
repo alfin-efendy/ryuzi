@@ -59,6 +59,7 @@ impl Composer {
         }
         let over = |since: Option<Instant>, period| since.filter(|since| now < *since + period);
         self.bypass_notice = self.bypass_notice.filter(|end| now < *end);
+        self.key_notice = self.key_notice.take().filter(|(end, _)| now < *end);
         self.exit = self.exit.filter(|(_, since)| now < *since + EXIT_WINDOW);
         self.esc = over(self.esc, ESC_WINDOW);
         self.empty_esc = over(self.empty_esc, ESC_WINDOW);
@@ -69,6 +70,10 @@ impl Composer {
             .is_some_and(|(end, _)| now >= *end)
         {
             self.effort_notice = None;
+        }
+        // A chord can outlast the effort indicator. Only restart it if still active.
+        if let Some(shown) = self.chords.expire(now) {
+            self.post_key_notice(keybindings::timeout_notice(&shown), now, CHORD_NOTICE);
         }
         self.paste_hint = self
             .paste_hint
@@ -89,6 +94,8 @@ impl Composer {
             self.esc.map(|since| since + ESC_WINDOW),
             self.editor_hint.map(|since| since + EDITOR_HINT),
             self.bypass_notice,
+            self.chords.deadline(),
+            self.key_notice.as_ref().map(|(end, _)| *end),
             self.effort_notice.as_ref().map(|(end, _)| *end),
             self.paste_hint
                 .as_ref()
@@ -115,13 +122,14 @@ impl Composer {
         self.effort_notice.is_some()
     }
 
-    /// Immediate hints give an unexpired notice a fresh timeout when the last hint
-    /// ends, including when a key dismisses it early (slash-menu-120x40.json).
+    /// Effort gets a fresh window when the last hint or key notice ends, including
+    /// after replacement (effort-notices-120x40.json) or dismissal (slash-menu-120x40.json).
     pub(super) fn restart_effort(&mut self, now: Instant) {
         if let Some((end, _)) = &mut self.effort_notice {
             let esc = self.esc.map(|since| since + ESC_WINDOW);
             let editor = self.editor_hint.map(|since| since + EDITOR_HINT);
-            *end = esc.max(editor).unwrap_or(now) + EFFORT_NOTICE;
+            let key = self.key_notice.as_ref().map(|(end, _)| *end);
+            *end = esc.max(editor).max(key).unwrap_or(now) + EFFORT_NOTICE;
         }
     }
 
@@ -138,9 +146,17 @@ impl Composer {
         }
     }
 
+    /// The notice under the draft from the launch until the draft is first empty.
+    pub fn prefill_notice(&self) -> Option<&str> {
+        self.prefilled.as_deref()
+    }
+
     /// The notice on the right: above the draft in the fullscreen renderer, at the end of the
     /// footer row in the classic one.
     pub fn notice(&self) -> Option<String> {
+        if let Some((_, text)) = &self.key_notice {
+            return Some(text.clone());
+        }
         if self.esc.is_some() {
             return Some("esc again to clear".into());
         }
@@ -151,4 +167,76 @@ impl Composer {
             .map(|_| format!("ctrl+g to edit in {}", editor_name()))
             .or_else(|| self.effort_notice.as_ref().map(|(_, text)| text.clone()))
     }
+
+    /// Reads `key`, read at `at`, against the bindings of the `focused` contexts, with the chord
+    /// that waits for its next key. A chord whose time ran out first posts its notice.
+    pub(in super::super) fn bind(
+        &mut self,
+        focused: &[Context],
+        key: Decoded,
+        at: Instant,
+    ) -> Resolved {
+        self.expire(at);
+        self.chords.press(keybindings::table(), focused, key, at)
+    }
+
+    /// A paste, a resize or a change of input owner ends a waiting chord.
+    pub(in super::super) fn cancel_chord(&mut self) {
+        self.chords.cancel();
+    }
+
+    /// Shows `text` on the notice row for `period` from `now`.
+    pub(in super::super) fn post_key_notice(
+        &mut self,
+        text: impl Into<String>,
+        now: Instant,
+        period: Duration,
+    ) {
+        self.key_notice = Some((now + period, text.into()));
+        self.restart_effort(now);
+    }
+
+    /// Whether the stop chord at `now` is the second press, at most 3 s after the one that asked
+    /// for it; then its question goes. Otherwise it asks for another press for 3 s.
+    pub(in super::super) fn confirm_kill_agents(&mut self, now: Instant) -> bool {
+        if self
+            .kill_agents
+            .is_some_and(|asked| now.saturating_duration_since(asked) <= KILL_AGENTS_WINDOW)
+        {
+            self.kill_agents = None;
+            self.key_notice = self
+                .key_notice
+                .take()
+                .filter(|(_, text)| text != KILL_AGENTS_CONFIRM);
+            return true;
+        }
+        self.kill_agents = Some(now);
+        self.post_key_notice(KILL_AGENTS_CONFIRM, now, KILL_AGENTS_WINDOW);
+        false
+    }
+
+    /// Whether a list (the command menu, the @ list or a command's choices) is open under the
+    /// draft: the Autocomplete context.
+    pub(in super::super) fn list_open(&self) -> bool {
+        !matches!(self.list, None | Some(List::NoMatch))
+    }
+}
+
+/// The notice of a prefilled `text`: past 1000 characters it gives their count, grouped by
+/// thousands, and asks to scroll (fixtures/terminal/prefill-at-launch-120x40.json, pf-long).
+/// Characters are counted as the comparator's string length counts them, in UTF-16 units.
+pub(super) fn prefilled(text: &str) -> String {
+    let count = text.encode_utf16().count();
+    if count <= 1000 {
+        return "⚠ Pre-filled prompt · review before pressing Enter".into();
+    }
+    let digits = count.to_string();
+    let mut grouped = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    format!("⚠ Pre-filled prompt ({grouped} chars) · scroll to review it all before pressing Enter")
 }

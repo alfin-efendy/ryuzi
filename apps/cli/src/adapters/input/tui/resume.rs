@@ -30,7 +30,7 @@ pub(super) fn pick(
         settings: settings::model_settings(workspace),
     };
     console.enter_alternate()?;
-    terminal::write(&format!("\x1b]0;{} · resume\x07", view::COMMAND))?;
+    terminal::write(&terminal::title(&format!("{} · resume", view::COMMAND)))?;
     let mut terminal = Terminal::new(backend())?;
     let selected = choose_masked(
         console,
@@ -203,7 +203,9 @@ pub(super) fn choose_masked(
             continue;
         };
         let key = match input {
-            Input::Key(key) => key,
+            // Only the shell's action table reads a key that has no key of its own.
+            Input::Key(Key::Other(_)) => continue,
+            Input::Key(key) => key.handler(),
             Input::Paste(text) => {
                 let line = text.split(['\r', '\n']).next().unwrap_or_default();
                 if let Some(draft) = &mut rename {

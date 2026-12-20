@@ -23,11 +23,12 @@ use std::fs;
 use std::os::windows::ffi::OsStrExt;
 
 use common::json::Json;
-use common::mock::MockProvider;
+use common::mock::{text_script, MockProvider};
 use common::shell::{
-    assert_drawn_cursor, assert_restored, assert_rows, assert_screen, ending_at,
-    exit_by_ctrl_c_twice_apart, forward, inverse_cells, keys, keys_apart, paste, quick, raw, row,
-    sleep, text, wait_exit, wait_for, Capture, Probe, Step, LOGO, PRODUCT, VERSION,
+    assert_drawn_cursor, assert_restored, assert_rows, assert_screen, cell_width, ending_at,
+    exit_by_ctrl_c_twice_apart, fixture_rows, forward, inverse_cells, keys, keys_apart, paste,
+    quick, raw, row, sleep, text, wait_exit, wait_for, wait_gone, wide_cells, Capture, Probe, Step,
+    LOGO, PRODUCT, VERSION,
 };
 use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
 
@@ -54,6 +55,16 @@ fn composer() -> Step {
 
 fn rule(columns: usize) -> String {
     "─".repeat(columns)
+}
+
+/// Let the exit window close before the next trial. Observe the hint first so a slow
+/// redraw cannot satisfy the disappearance check before Ctrl+C has been handled.
+fn clear_draft(clear: &str, cleared: &str) -> [Step; 3] {
+    [
+        quick(keys(clear, &["Ctrl+C"])),
+        quick(wait_for(&format!("{clear}-hint"), CTRL_C_HINT)),
+        wait_gone(cleared, CTRL_C_HINT),
+    ]
 }
 
 fn exit_steps() -> Vec<Step> {
@@ -613,7 +624,7 @@ fn header_paths_are_cut_by_grapheme_and_cell() {
                 format!("{kept}…")
             }
         };
-        let mut steps = vec![composer(), sleep("idle", 2500)];
+        let mut steps = vec![wait_for("idle", shown_path.trim_end())];
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, SIZE, &steps);
         let context = format!("{case}: {}", shown_path.replace(&root, "<root>"));
@@ -638,54 +649,381 @@ fn header_paths_are_cut_by_grapheme_and_cell() {
     }
 }
 
+/// The Model of the header recordings' launches, which Ryuzi's header labels by its ID with the
+/// billing label of an API key (model-origin-display.json).
+const HEADER_MODEL: &str = "claude-opus-5-5";
+
+/// The settings file of the classic renderer, as the header recordings seed it.
+const CLASSIC_SETTINGS: &str = "{\n  \"theme\": \"auto\",\n  \"tui\": \"default\"\n}\n";
+
+/// A recorded row of the header recordings in Ryuzi's identity: `{logo}` is the logo of header
+/// row `index - top`, the Model label is Ryuzi's, `{workspace[a:b]}` and `{workspace}` the path
+/// as the header shows it, `{padToN}` pads the row to N cells, the prompt keeps its no-break
+/// space, and the footer is Ryuzi's manual-mode footer: auto mode stays out of the terminal
+/// program (spec D21, ADR 0025) and the timed agents suffix is omitted (ADR 0025).
+fn recorded_row(text: &str, index: usize, top: usize, columns: usize, workspace: &str) -> String {
+    let mut text = repeats_filled(text);
+    text = fill(&text, columns, workspace)
+        .replace("{version}", VERSION)
+        .replace("{workspace}", workspace)
+        .replace(
+            "{activeModelLabel} · {billingLabel}",
+            &format!("{HEADER_MODEL} · API Usage Billing"),
+        );
+    if let Some(rest) = text.strip_prefix("{logo}") {
+        text = format!("{}{rest}", LOGO[index - top]);
+    }
+    for footer in [
+        "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents",
+        "  ⏵⏵ auto mode on",
+    ] {
+        if let Some(rest) = text.strip_prefix(footer) {
+            text = format!("{DEFAULT_FOOTER}{rest}");
+        }
+    }
+    if let Some((head, rest)) = text.split_once("{padTo") {
+        let (width, tail) = rest.split_once('}').unwrap();
+        let width: usize = width.parse().unwrap();
+        let used: usize = head.chars().chain(tail.chars()).map(cell_width).sum();
+        text = format!("{head}{}{tail}", " ".repeat(width - used));
+    }
+    if text.trim_end() == "❯" {
+        text = PROMPT.to_owned();
+    }
+    text.trim_end_matches(' ').to_owned()
+}
+
+/// `text` with the recordings' `{N spaces}` and `{N × c}` written out.
+fn repeats_filled(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('{') {
+        let Some(end) = rest[start..].find('}').map(|end| start + end) else {
+            break;
+        };
+        let inner = &rest[start + 1..end];
+        let repeated = match inner.split_once(' ') {
+            Some((count, "spaces")) => count.parse().ok().map(|n: usize| " ".repeat(n)),
+            Some((count, unit)) => match (count.parse::<usize>(), unit.strip_prefix("× ")) {
+                (Ok(n), Some(unit)) => Some(unit.repeat(n)),
+                _ => None,
+            },
+            None => None,
+        };
+        out.push_str(&rest[..start]);
+        match repeated {
+            Some(repeated) => out.push_str(&repeated),
+            None => out.push_str(&rest[start..=end]),
+        }
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A fixture's `{"row": "text"}` object as rows in Ryuzi's identity (`recorded_row`).
+fn recorded_rows(rows: &Json, top: usize, columns: usize, workspace: &str) -> Vec<(usize, String)> {
+    let Json::Object(members) = rows else {
+        panic!("rows is not an object: {rows:?}")
+    };
+    members
+        .iter()
+        .map(|(index, text)| {
+            let index: usize = index.parse().unwrap();
+            (
+                index,
+                recorded_row(text.str(), index, top, columns, workspace),
+            )
+        })
+        .collect()
+}
+
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn the_header_and_frame_at_narrow_widths() {
-    let sizes = [
-        (70, 24, false),
-        (60, 20, false),
-        (40, 20, false),
-        (30, 20, true),
-        (20, 12, true),
-        (30, 50, true),
-        (20, 60, true),
-    ];
-    for (columns, rows, long) in sizes {
-        let probe = Probe::new();
-        let workspace = match long {
-            true => probe.dir_of_length(170),
-            false => probe.dir("ws"),
+fn the_header_hides_its_path_as_the_recording_does() {
+    // header-hidden-path-120x40.json: CLAUDE_CODE_HIDE_CWD, read as RYUZI_HIDE_CWD (ADR 0004),
+    // hides the path for 1 and shows it for 0, false, the empty text and when unset, in both
+    // renderers. The recording ran in manual mode, as Ryuzi does (spec D21).
+    let fixture = common::fixture("terminal/header-hidden-path-120x40.json");
+    let launches = fixture["launches"].array();
+    assert_eq!(launches.len(), 10);
+    for launch in launches {
+        let renderer = launch["renderer"].str();
+        let value = match &launch["CLAUDE_CODE_HIDE_CWD"] {
+            Json::Null => None,
+            value => Some(value.str().to_owned()),
         };
+        let path = launch["path"].str();
+        let context = format!("{renderer}, RYUZI_HIDE_CWD {value:?}");
+        let probe = Probe::new();
+        // In the home directory, as the recording's workspace was: the header shows '~\ws'.
+        let workspace = probe.dir(r"home\ws");
         probe.seed_profile(&[&workspace]);
-        let shown = workspace.to_string_lossy().into_owned();
-        // Below 30 columns the name and version take a row each.
-        let mut steps = vec![
-            wait_for("composer", &format!("v{VERSION}")),
-            sleep("idle", 2500),
-            sleep("late", 8500),
-        ];
-        steps.extend(exit_steps());
-        let capture = probe.launch(&workspace, (columns, rows), &steps);
-        let context = format!("{columns}x{rows}");
-
-        // Above the frame: a blank row, the header and a blank row, the start scrolled away
-        // when they do not fit above the indicator row.
-        let header = header(columns, &shown);
-        let room = rows - 5;
-        let skipped = (header.len() + 2).saturating_sub(room);
-        let mut expected: Vec<(usize, String)> = header
-            .into_iter()
-            .filter_map(|(index, text)| Some((index.checked_sub(skipped)?, text)))
-            .collect();
-        expected.extend(frame_rows(columns, rows, PROMPT));
-        for label in ["composer", "idle", "late"] {
-            let screen = capture.screen(label);
-            assert_eq!(screen["buffer"].str(), "alternate", "{context}");
-            assert_screen(screen, &expected, &format!("{context}: {label}"));
-            assert_drawn_cursor(screen, rows - 3, 2, &format!("{context}: {label}"));
+        let classic = renderer == "classic";
+        if classic {
+            probe.write_settings(CLASSIC_SETTINGS);
         }
-        assert_clean_exit(&capture, &context);
+        let mut extra = vec![("ANTHROPIC_MODEL", HEADER_MODEL.to_owned())];
+        if let Some(value) = &value {
+            extra.push(("RYUZI_HIDE_CWD", value.clone()));
+        }
+        let mut steps = vec![composer(), sleep("idle", 2500)];
+        steps.extend(exit_steps());
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+        let expected = &fixture["expected"][renderer][path];
+        let top = if classic { 0 } else { 1 };
+        let rows = recorded_rows(&expected["rows"], top, SIZE.0, r"~\ws");
+        let cursor = &expected["drawnCursor"];
+        for label in ["composer", "idle"] {
+            let screen = capture.screen(label);
+            let context = format!("{context}: {label}");
+            assert_eq!(
+                screen["buffer"].str(),
+                expected["buffer"].str(),
+                "{context}"
+            );
+            assert_screen(screen, &rows, &context);
+            assert_drawn_cursor(
+                screen,
+                cursor["row"].integer() as usize,
+                cursor["column"].integer() as usize,
+                &context,
+            );
+        }
+        assert_eq!(capture.exit_code(), 0, "{context}");
     }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_trims_the_hide_setting_as_javascript_does() {
+    // The reference's boolean reader trims U+FEFF but keeps U+0085.
+    let shown = ["\u{feff}YeS\t", "on\u{85}"].map(|value| {
+        let probe = Probe::new();
+        let workspace = probe.dir(r"home\ws");
+        probe.seed_profile(&[&workspace]);
+        let mut steps = vec![composer()];
+        steps.extend(exit_steps());
+        let extra = [("RYUZI_HIDE_CWD", value.to_owned())];
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+        assert_clean_exit(&capture, value);
+        row(capture.screen("composer"), 3).contains(r"~\ws")
+    });
+    assert_eq!(shown, [false, true]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_classic_header_cuts_a_long_path() {
+    // classic-header-path.json at both sizes: the path of 170 characters cut to columns - 15
+    // cells, the header three rows, the same 2.5 s later; a path that fits is shown whole
+    // (negativePath). The recording ran in auto mode: its auto-mode paragraph has no row in
+    // Ryuzi (spec D21), whose frame follows the header as the comparator's does in manual mode
+    // (header-hidden-path-120x40.json, classic): two blank rows, then the frame from row 5.
+    let fixture = common::fixture("terminal/classic-header-path.json");
+    let expected = &fixture["expected"];
+    assert!(expected["rule"]
+        .str()
+        .contains("its first columns − 16 characters followed by '…'"));
+    for (columns, rows_high) in [(120, 40), (80, 24)] {
+        let size = format!("{columns}x{rows_high}");
+        for long in [true, false] {
+            let probe = Probe::new();
+            let parent = probe.dir("hdr");
+            let prefix = parent.to_string_lossy().chars().count() + 1;
+            let name = match long {
+                true => format!("ws-{}", "p".repeat(170 - prefix - 3)),
+                false => "ws".to_owned(),
+            };
+            let workspace = probe.dir(&format!(r"hdr\{name}"));
+            let shown = workspace.to_string_lossy().into_owned();
+            assert_eq!(shown.chars().count() == 170, long, "{shown}");
+            probe.seed_profile(&[&workspace]);
+            probe.write_settings(CLASSIC_SETTINGS);
+            let mut steps = vec![composer(), sleep("idle", 2500)];
+            steps.extend(exit_steps());
+            let extra = [("ANTHROPIC_MODEL", HEADER_MODEL.to_owned())];
+            let capture = probe.launch_with(&[], &workspace, (columns, rows_high), &steps, &extra);
+            let context = format!("{size}, a path of {} characters", shown.chars().count());
+
+            let recorded = recorded_rows(&expected[size.as_str()]["rows"], 0, columns, &shown);
+            let footer = recorded.last().unwrap().1.clone();
+            let mut rows: Vec<(usize, String)> = recorded.into_iter().take(3).collect();
+            if !long {
+                rows[2] = (2, format!("{} {shown}", LOGO[2]));
+            }
+            assert_eq!(
+                rows[2].1.chars().count(),
+                match long {
+                    true => 11 + columns - 15,
+                    false => 11 + shown.chars().count(),
+                },
+                "{context}: the path cell"
+            );
+            rows.extend([
+                (5, rule(columns)),
+                (6, PROMPT.to_owned()),
+                (7, rule(columns)),
+                (8, footer),
+            ]);
+            for label in ["composer", "idle"] {
+                let screen = capture.screen(label);
+                assert_eq!(screen["buffer"].str(), "main", "{context}");
+                assert_screen(screen, &rows, &format!("{context}: {label}"));
+            }
+            assert_eq!(capture.exit_code(), 0, "{context}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn rows_below_a_header_of_combining_marks_stay_in_place() {
+    // header-combining-footer-row-120x40.json, comb-long-nf: the path of 'ws-a' and 70 × U+00E9
+    // cut to 105 cells in a 116-cell row, rows 35-39 the effort notice, a rule, the prompt, a
+    // rule and the footer, at the first frame and 2.5 s later. Auto mode stays out (spec D21), so
+    // the auto-mode paragraph below the header has no rows and the footer is the manual-mode
+    // footer.
+    //
+    // With 70 × (e U+0301), comb-long-fs, Ryuzi writes the same rows at the same absolute rows and
+    // leaves out the displaced rows of expected.screen.comb-long-fs (the footer written over the
+    // lower rule, its second half alone on row 39): ADR 0051 decides this for conhost. Conhost
+    // gives each mark a cell of its own, so the header row wraps in its buffer. When conhost
+    // sends that buffer as it is (the fixture's conhostSends), the harness, which joins each mark
+    // with its letter again, shows the rows below the header one row higher: rows 34-38, row 39
+    // blank, as ADR 0051 records for the parity run. Otherwise the harness shows Ryuzi's rows
+    // where it wrote them. Which of the two a launch shows varies from run to run with conhost;
+    // the test takes the one the prompt row shows and requires every row of it, in both
+    // snapshots.
+    let fixture = common::fixture("terminal/header-combining-footer-row-120x40.json");
+    let screens = &fixture["expected"]["screen"];
+    assert!(screens["rowsAbove"].str().contains("in 116 cells"));
+    let recorded = &screens["comb-long-nf"];
+    for (case, letter) in [("comb-long-nf", "\u{e9}"), ("comb-long-fs", "e\u{301}")] {
+        let probe = Probe::new();
+        let parent = probe.dir("hdr");
+        let name = format!("ws-a{}", letter.repeat(70));
+        let workspace = probe.dir(&format!(r"hdr\{name}"));
+        let shown = workspace.to_string_lossy().into_owned();
+        let prefix = parent.to_string_lossy().chars().count() + 1 + 4;
+        assert!(prefix + 70 > 105, "{case}: the path must be cut");
+        let kept = 104 - prefix;
+        let cut = format!(
+            "{}{}…",
+            &shown[..shown.len() - name.len() + 4],
+            letter.repeat(kept)
+        );
+        probe.seed_profile(&[&workspace]);
+        let mut steps = vec![composer(), sleep("idle", 2500)];
+        steps.extend(exit_steps());
+        let extra = [("ANTHROPIC_MODEL", HEADER_MODEL.to_owned())];
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+        for (label, recorded_label) in [("composer", "first-frame-again"), ("idle", "idle-2.5s")] {
+            let context = format!("{case}: {label}");
+            let screen = capture.screen(label);
+            let higher = match case {
+                "comb-long-fs" if row(screen, 36) == PROMPT => 1,
+                _ => 0,
+            };
+            let mut rows = vec![
+                (1, format!("{} {PRODUCT} v{VERSION}", LOGO[0])),
+                (2, format!("{} {HEADER_MODEL} · API Usage Billing", LOGO[1])),
+                (3, format!("{} {cut}", LOGO[2])),
+            ];
+            let below = recorded_rows(&recorded[recorded_label], 0, SIZE.0, &shown);
+            assert_eq!(below.len(), 5, "{context}");
+            rows.extend(
+                below
+                    .into_iter()
+                    .map(|(index, text)| (index - higher, text)),
+            );
+            assert_screen(screen, &rows, &context);
+            assert_drawn_cursor(screen, 37 - higher, 2, &context);
+        }
+        assert_clean_exit(&capture, case);
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_70x24() {
+    assert_narrow_frame(70, 24, false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_60x20() {
+    assert_narrow_frame(60, 20, false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_40x20() {
+    assert_narrow_frame(40, 20, false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_30x20() {
+    assert_narrow_frame(30, 20, true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_20x12() {
+    assert_narrow_frame(20, 12, true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_30x50() {
+    assert_narrow_frame(30, 50, true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_20x60() {
+    assert_narrow_frame(20, 60, true);
+}
+
+fn assert_narrow_frame(columns: usize, rows: usize, long: bool) {
+    let probe = Probe::new();
+    let workspace = match long {
+        true => probe.dir_of_length(170),
+        false => probe.dir("ws"),
+    };
+    probe.seed_profile(&[&workspace]);
+    let shown = workspace.to_string_lossy().into_owned();
+    // Below 30 columns the name and version take a row each.
+    let mut steps = vec![
+        wait_for("composer", &format!("v{VERSION}")),
+        // widths-below-40 and composer-narrow-widths compare the same frame
+        // at 2.5 s and about 11 s, across the timed footer and notice changes.
+        sleep("idle", 2500),
+        sleep("late", 8500),
+    ];
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, (columns, rows), &steps);
+    let context = format!("{columns}x{rows}");
+
+    // Above the frame: a blank row, the header and a blank row, the start scrolled away
+    // when they do not fit above the indicator row.
+    let header = header(columns, &shown);
+    let room = rows - 5;
+    let skipped = (header.len() + 2).saturating_sub(room);
+    let mut expected: Vec<(usize, String)> = header
+        .into_iter()
+        .filter_map(|(index, text)| Some((index.checked_sub(skipped)?, text)))
+        .collect();
+    expected.extend(frame_rows(columns, rows, PROMPT));
+    for label in ["composer", "idle", "late"] {
+        let screen = capture.screen(label);
+        assert_eq!(screen["buffer"].str(), "alternate", "{context}");
+        assert_screen(screen, &expected, &format!("{context}: {label}"));
+        assert_drawn_cursor(screen, rows - 3, 2, &format!("{context}: {label}"));
+    }
+    assert_clean_exit(&capture, &context);
 }
 
 /// The rows of the one-row draft `text` at 120x40, with `indicator` ending at cell 118.
@@ -748,7 +1086,14 @@ fn esc_pairs_and_the_keys_after_esc() {
         let hint = Some(ESC_HINT);
         let (rows, cursor) = match (*key, joined) {
             ("b", true) => (draft_at_120("hello world", None), 8),
-            ("f" | "d" | "p", true) => (draft_at_120("hello world", None), 13),
+            ("f" | "d", true) => (draft_at_120("hello world", None), 13),
+            ("p", true) => {
+                let reset = capture.screen(&format!("clear-{name}"));
+                assert_rows(reset, &[(37, PROMPT.to_owned())], &context);
+                assert_drawn_cursor(reset, 37, 2, &context);
+                common::shell::assert_meta_p_picker(screen, &rule(SIZE.0), &context);
+                continue;
+            }
             ("Backspace", true) => (draft_at_120("hello", None), 8),
             ("Enter", true) => {
                 let rows = vec![
@@ -887,10 +1232,10 @@ fn keys_edit() {
         ("csi-2", raw("csi-2", "\x1b[3~"), Some("o world foo"), 2),
         ("ctrl-c", keys("ctrl-c", &["Ctrl+C"]), Some(""), 2),
     ];
-    let mut steps = vec![composer(), sleep("idle", 2500)];
+    let mut steps = vec![composer()];
     steps.extend(plan.iter().map(|(_, step, _, _)| step.clone()));
     steps.extend([
-        sleep("window", 1200),
+        wait_for("window", DEFAULT_FOOTER),
         keys("empty-backspace", &["Backspace"]),
         keys("empty-delete", &["Delete"]),
     ]);
@@ -922,7 +1267,6 @@ fn keys_on_the_first_row() {
     probe.seed_profile(&[&workspace]);
     let mut steps = vec![
         composer(),
-        sleep("idle", 2500),
         text("earlier", "earlier entry"),
         keys_apart("esc-esc", &["Esc", "Esc"], 300),
         text("line-1", "line one"),
@@ -948,7 +1292,7 @@ fn keys_on_the_first_row() {
         ("rest", "Right", (37, 2)),
     ];
     steps.extend(plan.iter().map(|(label, key, _)| keys(label, &[key])));
-    steps.push(sleep("window", 1200));
+    steps.push(wait_for("window", DEFAULT_FOOTER));
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
     let draft = vec![
@@ -1010,7 +1354,7 @@ fn placeholder_edges() {
         ("pl-bs-start", &["Home", "Right", "Right"][..], "Backspace"),
         ("pl-del-start", &["Home", "Right", "Right"][..], "Delete"),
     ];
-    let mut steps = vec![composer(), sleep("idle", 2500)];
+    let mut steps = vec![composer()];
     for (case, moves, key) in cases {
         steps.extend([
             text(&format!("{case}-ab"), "ab"),
@@ -1018,11 +1362,14 @@ fn placeholder_edges() {
             text(&format!("{case}-cd"), "cd"),
             keys(&format!("{case}-move"), moves),
             keys(&format!("{case}-key"), &[key]),
+            // edges: the first edit still holds at the one-second snapshot.
             sleep(&format!("{case}-later"), 1000),
             keys(&format!("{case}-again"), &[key]),
-            keys(&format!("{case}-clear"), &["Ctrl+C"]),
-            sleep(&format!("{case}-window"), 1200),
         ]);
+        steps.extend(clear_draft(
+            &format!("{case}-clear"),
+            &format!("{case}-window"),
+        ));
     }
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
@@ -1091,7 +1438,7 @@ fn paste_hint_endings() {
             ],
         ),
     ];
-    let mut steps = vec![composer(), sleep("idle", 2500)];
+    let mut steps = vec![composer()];
     for (case, keys_of) in &cases {
         steps.extend([
             text(&format!("{case}-ab"), "ab "),
@@ -1099,11 +1446,14 @@ fn paste_hint_endings() {
         ]);
         steps.extend(keys_of.iter().cloned());
         steps.extend([
+            // hintEndings: the hint must not return at 1 s or 3 s.
             sleep(&format!("{case}-1s"), 1000),
             sleep(&format!("{case}-3s"), 2000),
-            keys(&format!("{case}-clear"), &["Ctrl+C"]),
-            sleep(&format!("{case}-window"), 1200),
         ]);
+        steps.extend(clear_draft(
+            &format!("{case}-clear"),
+            &format!("{case}-window"),
+        ));
     }
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
@@ -1172,10 +1522,10 @@ fn esc_window_after_ctrl_c() {
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
             composer(),
-            sleep("idle", 2500),
-            text("one", "draft one"),
-            sleep("pause", 500),
+            quick(text("one", "draft one")),
+            wait_for("pause", "draft one"),
             quick(keys("esc-1", &["Esc"])),
+            // escwin-cc and escwin-new put Ctrl+C 200 ms into the Esc window.
             sleep("hint", 200),
             quick(keys("ctrl-c", &["Ctrl+C"])),
         ];
@@ -1185,6 +1535,7 @@ fn esc_window_after_ctrl_c() {
         }
         if new_draft {
             steps.extend([
+                // escwin-new gaps from Ctrl+C to typing and from typing to Esc.
                 sleep("gap", 120),
                 quick(text("two", "two")),
                 sleep("typed", 100),
@@ -1192,6 +1543,7 @@ fn esc_window_after_ctrl_c() {
             ]);
             labels.push("typed".into());
         }
+        // Sample the two overlapping 800 ms windows at the recorded cadence.
         for at in 0..12 {
             let label = format!("t{at}");
             steps.push(sleep(&label, 100));
@@ -1199,8 +1551,10 @@ fn esc_window_after_ctrl_c() {
         }
         if new_draft {
             steps.push(quick(keys("esc-3", &["Esc"])));
+            // The output check below covers 700 ms after the third Esc.
             steps.push(sleep("quiet", 700));
         }
+        // Both recordings leave 1.5 s without input before the exit pair.
         steps.push(sleep("rest", 1500));
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, SIZE, &steps);
@@ -1259,9 +1613,9 @@ fn editor_names() {
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
             composer(),
-            sleep("idle", 500),
             text("a", "a"),
-            keys("hint", &["Ctrl+J"]),
+            quick(keys("ctrl-j", &["Ctrl+J"])),
+            wait_for("hint", &format!("ctrl+g to edit in {name}")),
         ];
         steps.extend(exit_steps());
         let extra: Vec<(&'static str, String)> = variables
@@ -1291,22 +1645,36 @@ fn paste_threshold_on_short_screens() {
         "line one\nline two\nline three",
         "line one\nline two\nline three\nline four",
     ];
-    for rows in [12, 11, 10, 9, 8] {
+    for rows in [12_usize, 11, 10, 9, 8] {
         let probe = Probe::new();
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
         // Below 9 rows the header's first row is scrolled away.
-        let mut steps = vec![wait_for("composer", "❯"), sleep("idle", 2500)];
+        let inline = 2.min(rows.saturating_sub(10));
+        let mut steps = vec![wait_for("composer", "❯")];
         for (index, text) in pastes.iter().enumerate() {
-            steps.extend([
-                paste(&format!("paste-{index}"), text),
-                keys(&format!("clear-{index}"), &["Ctrl+C"]),
-                sleep(&format!("window-{index}"), 1200),
-            ]);
+            // The previous clear leaves neither the inline text nor a placeholder.
+            let shown = if index <= inline {
+                text.lines().next_back().unwrap()
+            } else {
+                "[Pasted text #"
+            };
+            steps.push(quick(paste(&format!("send-{index}"), text)));
+            steps.push(wait_for(&format!("paste-{index}"), shown));
+            let clear = format!("clear-{index}");
+            let window = format!("window-{index}");
+            steps.push(quick(keys(&format!("ctrl-c-{index}"), &["Ctrl+C"])));
+            if rows >= 10 {
+                steps.push(wait_for(&clear, CTRL_C_HINT));
+                steps.push(wait_gone(&window, CTRL_C_HINT));
+            } else {
+                steps.push(wait_gone(&clear, shown));
+                // No footer to signal the end of the 800 ms exit window.
+                steps.push(sleep(&window, 1200));
+            }
         }
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, (120, rows), &steps);
-        let inline = 2.min(rows.saturating_sub(10));
         let mut placeholders = 0;
         for (index, text) in pastes.iter().enumerate() {
             let context = format!("{rows} rows, {index} breaks");
@@ -1389,10 +1757,10 @@ fn tui_naming_the_running_renderer() {
         probe.write_settings(seeded);
         let mut steps = vec![
             composer(),
-            sleep("idle", 2500),
-            text("typed", "/tui fullscreen"),
-            sleep("pause", 800),
+            quick(text("typed", "/tui fullscreen")),
+            wait_for("pause", "/tui fullscreen"),
             keys("enter", &["Enter"]),
+            // tui-noops compares the same result again two seconds after Enter's snapshot.
             sleep("later", 2000),
         ];
         steps.extend(exit_steps());
@@ -1460,12 +1828,11 @@ fn the_editor_name_from_the_ide_table() {
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
             composer(),
-            sleep("idle", 2500),
             text("a", "a"),
-            keys("ctrl-j", &["Ctrl+J"]),
-            sleep("hint", 400),
-            keys("clear", &["Ctrl+C"]),
-            sleep("cleared", 1200),
+            quick(keys("ctrl-j", &["Ctrl+J"])),
+            wait_for("hint", &hint),
+            quick(keys("clear", &["Ctrl+C"])),
+            wait_gone("cleared", "ctrl+g"),
         ];
         steps.extend(exit_steps());
         let extra = [(variable, value.to_owned())];
@@ -1505,12 +1872,11 @@ fn editor_names_are_trimmed_and_every_ide_key_is_named() {
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
             composer(),
-            sleep("idle", 2500),
             text("a", "a"),
-            keys("ctrl-j", &["Ctrl+J"]),
-            sleep("hint", 400),
-            keys("clear", &["Ctrl+C"]),
-            sleep("cleared", 1200),
+            quick(keys("ctrl-j", &["Ctrl+J"])),
+            wait_for("hint", case["hint"].str()),
+            quick(keys("clear", &["Ctrl+C"])),
+            wait_gone("cleared", "ctrl+g"),
         ];
         steps.extend(exit_steps());
         let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
@@ -1535,6 +1901,119 @@ fn editor_names_are_trimmed_and_every_ide_key_is_named() {
     }
 }
 
+/// A fixture row with its '{N × ─}' runs written out.
+fn rule_runs(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('{') {
+        let Some(end) = rest[start..].find(" × ─}") else {
+            break;
+        };
+        let count: usize = rest[start + 1..start + end].parse().unwrap();
+        out.push_str(&rest[..start]);
+        out.push_str(&rule(count));
+        rest = &rest[start + end + " × ─}".len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The wide cells of `screen` on `row`, as [column, text].
+fn row_wide_cells(screen: &Json, row: usize) -> Vec<(usize, String)> {
+    screen["wideCells"]
+        .array()
+        .iter()
+        .filter(|cell| cell[0].integer() as usize == row)
+        .map(|cell| (cell[1].integer() as usize, cell[2].str().to_owned()))
+        .collect()
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_editor_hint_names_an_editor_of_grapheme_clusters() {
+    // editor-hint-graphemes-120x40.json: VISUAL holding a ZWJ emoji, a skin-tone modifier, a
+    // flag and a Han name. Each case's hint row, the rows under it and the drawn cursor after
+    // Ctrl+J, and the frame after Ctrl+C clears the draft.
+    let fixture = common::fixture("terminal/editor-hint-graphemes-120x40.json");
+    let expected = &fixture["expected"];
+    let cases = fixture["cases"].array();
+    assert_eq!(cases.len(), 4, "the fixture");
+    for case in cases {
+        let name = case["name"].str();
+        let visual = case["env"]["VISUAL"].str().to_owned();
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let mut steps = vec![
+            composer(),
+            sleep("start", 1500),
+            text("draft", "EDITOR_DRAFT"),
+            sleep("typed", 300),
+            keys("ctrl-j", &["Ctrl+J"]),
+            wait_for("editor-hint", "ctrl+g to edit in"),
+            keys("ctrl-c", &["Ctrl+C"]),
+            // The exit hint holds the footer's row for EXIT_WINDOW, 800 ms
+            // (apps/cli/src/adapters/input/tui/composer/types.rs). The frame compared is the one
+            // after it: the footer of an empty draft, which ends in the shortcuts hint.
+            wait_for("editor-clear", "? for shortcuts"),
+        ];
+        steps.extend(exit_steps());
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &[("VISUAL", visual)]);
+        let screen = capture.screen("editor-hint");
+        let first = case["cells"][0].integer() as usize;
+        let mut rows = vec![(34, format!("{}{}", " ".repeat(first), case["hint"].str()))];
+        let Json::Object(below) = case.get("rows").unwrap_or(&expected["rows"]) else {
+            panic!("{name}: rows")
+        };
+        rows.extend(
+            below
+                .iter()
+                .map(|(row, text)| (row.parse().unwrap(), rule_runs(text.str()))),
+        );
+        if case.get("rows").is_none() {
+            rows.push((35, rule(120)));
+        }
+        assert_rows(screen, &rows, name);
+        let wide: Vec<(usize, String)> = case["wideCells"]
+            .array()
+            .iter()
+            .map(|cell| (cell[1].integer() as usize, cell[2].str().to_owned()))
+            .collect();
+        assert_eq!(row_wide_cells(screen, 34), wide, "{name}: wide cells");
+        let styles = |member: &str| -> Vec<(usize, usize)> {
+            case[member]
+                .array()
+                .iter()
+                .map(|run| (run[0].integer() as usize, run[1].integer() as usize))
+                .collect()
+        };
+        assert_eq!(
+            inverse_cells(screen),
+            styles("styles"),
+            "{name}: drawn cursor"
+        );
+        let clear = capture.screen("editor-clear");
+        let cleared = rule_runs(expected["editorClear"]["rows"]["37"].str());
+        assert_rows(
+            clear,
+            &[
+                (34, String::new()),
+                (36, rule(120)),
+                (37, cleared),
+                (38, rule(120)),
+                (39, DEFAULT_FOOTER.into()),
+            ],
+            &format!("{name}: editor-clear"),
+        );
+        assert_eq!(
+            inverse_cells(clear),
+            styles("clearStyles"),
+            "{name}: editor-clear drawn cursor"
+        );
+        assert_eq!(capture.exit_code(), 0, "{name}");
+    }
+}
+
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_ctrl_c_hint_wraps_at_narrow_widths() {
@@ -1554,9 +2033,9 @@ fn the_ctrl_c_hint_wraps_at_narrow_widths() {
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
-            wait_for("composer", "❯"),
-            sleep("idle", 1500),
+            wait_for("idle", &clipped(DEFAULT_FOOTER, columns)),
             quick(keys("ctrl-c", &["Ctrl+C"])),
+            // ctrl-c-hint-narrow-widths samples inside and beyond the 800 ms window.
             sleep("hint", 200),
             sleep("after", 1100),
         ];
@@ -1682,28 +2161,38 @@ fn a_tall_draft_keeps_the_footer_row() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_tall_draft_scrolls_around_its_middle_row() {
     // tall-draft-middle-row.json at both sizes: Up from the last line, then Down as often, each
-    // key followed by 0.2 s and a snapshot. The row above the upper rule changes on a timer and
+    // key followed by a snapshot. The row above the upper rule changes on a timer and
     // is not compared.
     let fixture = common::fixture("terminal/tall-draft-middle-row.json");
     for (columns, rows, lines, key) in [(80, 24, 12, "steps80x24"), (120, 40, 20, "steps120x40")] {
         let probe = Probe::new();
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
-        let mut steps = vec![composer(), sleep("idle", 2500)];
+        let mut steps = vec![composer()];
         for n in 1..=lines {
             steps.push(quick(text(&format!("line{n:02}"), &format!("line {n:02}"))));
             if n < lines {
                 steps.push(quick(keys(&format!("nl{n:02}"), &["Ctrl+J"])));
             }
         }
-        steps.push(sleep("typed", 400));
-        for (name, key) in [("up", "Up"), ("down", "Down")] {
-            for n in 1..lines {
-                steps.push(quick(keys(&format!("{name}{n:02}-key"), &[key])));
-                steps.push(sleep(&format!("{name}{n:02}"), 200));
+        steps.push(wait_for("typed", &format!("line {lines:02}")));
+        let measured = fixture["expected"][key].array();
+        for pair in measured.windows(2) {
+            let label = pair[1]["at"].str();
+            let up = label.starts_with("up");
+            let key = if up { "Up" } else { "Down" };
+            steps.push(quick(keys(&format!("{label}-key"), &[key])));
+            let shown = pair[1]["shown"].str();
+            if shown == pair[0]["shown"].str() {
+                // Only the inverse cursor moves. Keep the recorded key spacing.
+                steps.push(sleep(label, 200));
+            } else {
+                let (first, last) = shown.split_once('–').unwrap();
+                let entering = if up { first } else { last };
+                steps.push(wait_for(label, &format!("line {entering}")));
             }
         }
-        steps.extend([keys("clear", &["Ctrl+C"]), sleep("cleared", 1200)]);
+        steps.extend(clear_draft("clear", "cleared"));
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, (columns, rows), &steps);
         let lower = rows - 2;
@@ -1712,7 +2201,6 @@ fn the_tall_draft_scrolls_around_its_middle_row() {
             "plain" => rule(columns),
             head => format!("{head}{}", rule(columns - head.chars().count())),
         };
-        let measured = fixture["expected"][key].array();
         assert_eq!(measured.len(), 2 * lines - 1, "{key}");
         for step in measured {
             let label = step["at"].str();
@@ -1783,21 +2271,28 @@ fn a_second_paste_expands_the_last_placeholder() {
         lines_of("other", 5),
         lines_of("third", 4),
     );
-    let pasted = |label: &str, text: &str| [paste(label, text), sleep(&format!("{label}-w"), 300)];
+    let pasted = |label: &str, text: &str, shown: &str| {
+        [
+            quick(paste(label, text)),
+            wait_for(&format!("{label}-w"), shown),
+        ]
+    };
     let cases: [(&str, Vec<Step>, Vec<&str>); 3] = [
         (
+            // ph2-same spaces the repeat pastes by 700, 1000, 500 and 500 ms.
+            // Both 9 s snapshots check expiry of the 8 s placeholder hint.
             "ph2-same",
             [
                 vec![text("ab", "ab ")],
-                pasted("p", &p).to_vec(),
+                pasted("p", &p, "[Pasted text #1").to_vec(),
                 vec![sleep("p-gap", 700)],
-                pasted("p-again", &p).to_vec(),
+                pasted("p-again", &p, "pasted five").to_vec(),
                 vec![sleep("p-again-1s", 1000)],
-                pasted("q", &q).to_vec(),
+                pasted("q", &q, "[Pasted text #2").to_vec(),
                 vec![sleep("q-gap", 500)],
-                pasted("q-again", &q).to_vec(),
+                pasted("q-again", &q, "other five").to_vec(),
                 vec![sleep("q-again-gap", 500)],
-                pasted("r", &r).to_vec(),
+                pasted("r", &r, "[Pasted text #3").to_vec(),
                 vec![sleep("r-9s", 9000)],
             ]
             .concat(),
@@ -1807,11 +2302,11 @@ fn a_second_paste_expands_the_last_placeholder() {
             "ph2-diff",
             [
                 vec![text("ab", "ab ")],
-                pasted("p", &p).to_vec(),
-                pasted("q", &q).to_vec(),
-                pasted("p-again", &p).to_vec(),
-                pasted("p-again-2", &p).to_vec(),
-                pasted("q-again", &q).to_vec(),
+                pasted("p", &p, "[Pasted text #1").to_vec(),
+                pasted("q", &q, "[Pasted text #2").to_vec(),
+                pasted("p-again", &p, "[Pasted text #3").to_vec(),
+                pasted("p-again-2", &p, "pasted five").to_vec(),
+                pasted("q-again", &q, "[Pasted text #4").to_vec(),
             ]
             .concat(),
             vec!["p-w", "q-w", "p-again-w", "p-again-2-w", "q-again-w"],
@@ -1820,13 +2315,13 @@ fn a_second_paste_expands_the_last_placeholder() {
             "ph2-late",
             [
                 vec![text("ab", "ab ")],
-                pasted("p", &p).to_vec(),
+                pasted("p", &p, "[Pasted text #1").to_vec(),
                 vec![sleep("p-9s", 9000)],
-                pasted("p-again", &p).to_vec(),
+                pasted("p-again", &p, "pasted five").to_vec(),
                 vec![text("x", " x")],
-                pasted("q", &q).to_vec(),
-                vec![text("y", " y"), sleep("typed", 300)],
-                pasted("q-again", &q).to_vec(),
+                pasted("q", &q, "[Pasted text #2").to_vec(),
+                vec![quick(text("y", " y")), wait_for("typed", "] y")],
+                pasted("q-again", &q, "other five").to_vec(),
             ]
             .concat(),
             vec!["p-9s", "p-again-w", "typed", "q-again-w"],
@@ -1836,9 +2331,9 @@ fn a_second_paste_expands_the_last_placeholder() {
         let probe = Probe::new();
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
-        let mut steps = vec![composer(), sleep("idle", 2500)];
+        let mut steps = vec![composer()];
         steps.extend(case_steps);
-        steps.extend([keys("clear", &["Ctrl+C"]), sleep("cleared", 1200)]);
+        steps.extend(clear_draft("clear", "cleared"));
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, SIZE, &steps);
         let measured: Vec<&Json> = fixture["expected"][case]
@@ -1878,8 +2373,8 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
             probe.seed_profile(&[&workspace]);
             let mut steps = vec![
                 composer(),
-                sleep("idle", 2500),
                 quick(keys("arm", &[arm])),
+                // escarm gaps put typing and Esc inside the 800 ms exit window.
                 sleep("armed", 100),
                 quick(text("typed", "abc")),
                 sleep("typed-w", 120),
@@ -1888,6 +2383,7 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
             if second != "noesc" {
                 steps.push(quick(keys("esc", &["Esc"])));
             }
+            // Sample both windows every 50 ms before and after the second key.
             for n in 1..=4 {
                 steps.push(sleep(&format!("esc+{n}"), 50));
                 labels.push(format!("esc+{n}"));
@@ -1905,9 +2401,10 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
                     steps.push(sleep(&format!("second+{n}"), 50));
                     labels.push(format!("second+{n}"));
                 }
+                // The settled snapshot is one full exit window after the samples.
                 steps.push(sleep("settled", 800));
                 labels.push("settled".into());
-                steps.extend([keys("clear", &["Ctrl+C"]), sleep("window", 1200)]);
+                steps.extend(clear_draft("clear", "window"));
                 steps.extend(exit_steps());
             }
             let capture = probe.launch(&workspace, SIZE, &steps);
@@ -1973,7 +2470,34 @@ fn a_launch_survives_a_harness_stall_between_its_last_two_keys() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn more_keys_after_esc() {
+fn more_keys_after_esc_lower() {
+    let keys: Vec<String> = "aceghijklmnqrsuxyz".chars().map(String::from).collect();
+    assert_esc_pairs(&keys, &["a"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn more_keys_after_esc_upper() {
+    let keys: Vec<String> = "ABDFPTYZ".chars().map(String::from).collect();
+    assert_esc_pairs(&keys, &["B"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn more_keys_after_esc_digit_tab() {
+    let mut digits: Vec<String> = ('0'..='9').map(String::from).collect();
+    digits.push("Tab".into());
+    assert_esc_pairs(&digits, &["5", "Tab"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn more_keys_after_esc_otw() {
+    let keys: Vec<String> = "otw".chars().map(String::from).collect();
+    assert_esc_pairs(&keys, &[]);
+}
+
+fn assert_esc_pairs(keys_tried: &[String], after_hold: &[&str]) {
     // esc-key-pairs-more-keys-120x40.json: within the hold nothing changes and no hint shows;
     // after it the Esc is Escape and the key acts alone. meta-t's notice in the comparator names
     // the Active Model and waits for M2 (ADR 0018).
@@ -1981,74 +2505,70 @@ fn more_keys_after_esc() {
     assert!(fixture["expected"]["withinHold"]
         .str()
         .contains("Capitals do not act as their lowercase meta keys"));
-    let lower: Vec<String> = "aceghijklmnqrsuxyz".chars().map(String::from).collect();
-    let upper: Vec<String> = "ABDFPTYZ".chars().map(String::from).collect();
-    let mut digits: Vec<String> = ('0'..='9').map(String::from).collect();
-    digits.push("Tab".into());
-    let otw: Vec<String> = "otw".chars().map(String::from).collect();
-    let groups = [
-        (lower, vec!["a"]),
-        (upper, vec!["B"]),
-        (digits, vec!["5", "Tab"]),
-        (otw, vec![]),
-    ];
-    for (keys_tried, after_hold) in &groups {
-        let probe = Probe::new();
-        let workspace = probe.dir("ws");
-        probe.seed_profile(&[&workspace]);
-        let mut trials: Vec<(String, &str, u64)> = Vec::new();
-        for key in keys_tried {
-            for gap in [0, 20] {
-                trials.push((format!("{key}-{gap}"), key.as_str(), gap));
-            }
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mut trials: Vec<(String, &str, u64)> = Vec::new();
+    for key in keys_tried {
+        for gap in [0, 20] {
+            trials.push((format!("{key}-{gap}"), key.as_str(), gap));
         }
-        for key in after_hold {
-            trials.push((format!("{key}-100"), *key, 100));
-        }
-        let mut steps = vec![composer(), sleep("idle", 2500)];
-        for (name, key, gap) in &trials {
-            steps.extend([
-                text(&format!("hello-{name}"), "hello world"),
-                sleep(&format!("pre-{name}"), 400),
-                keys_apart(&format!("pair-{name}"), &["Esc", key], *gap),
-                sleep(&format!("post-{name}"), 400),
-                keys(&format!("esc-{name}"), &["Esc"]),
-                sleep(&format!("esc-w-{name}"), 300),
-                keys(&format!("clear-{name}"), &["Ctrl+C"]),
-                sleep(&format!("window-{name}"), 1200),
-            ]);
-        }
-        steps.extend(exit_steps());
-        let capture = probe.launch(&workspace, SIZE, &steps);
-        for (name, key, _) in &trials {
-            let gap = gap_of(&capture, &format!("pair-{name}"));
-            let joined = match gap {
-                g if g <= 44 => true,
-                g if g >= 57 => false,
-                _ => continue,
-            };
-            let context = format!("Esc and {key} {gap} ms apart");
-            let (rows, cursor) = match (joined, *key) {
-                (true, _) => (draft_at_120("hello world", None), 13),
-                (false, "Tab") => (draft_at_120("hello world", Some(ESC_HINT)), 13),
-                (false, key) => (
-                    draft_at_120(&format!("hello world{key}"), Some(ESC_HINT)),
-                    14,
-                ),
-            };
-            // The pair's own snapshot, once the output has settled after it: inside the Esc
-            // window when the Esc was Escape.
-            let screen = capture.screen(&format!("pair-{name}"));
-            assert_rows(screen, &rows, &context);
-            assert_drawn_cursor(screen, 37, cursor, &context);
-            if joined {
-                let later = capture.screen(&format!("post-{name}"));
-                assert_rows(later, &rows, &format!("{context}, later"));
-            }
-        }
-        assert_eq!(capture.exit_code(), 0);
     }
+    for key in after_hold {
+        trials.push((format!("{key}-100"), *key, 100));
+    }
+    let mut steps = vec![composer()];
+    for (name, key, gap) in &trials {
+        steps.extend([
+            quick(text(&format!("hello-{name}"), "hello world")),
+            wait_for(&format!("pre-{name}"), "hello world"),
+            keys_apart(&format!("pair-{name}"), &["Esc", key], *gap),
+            // withinHold: check the unchanged draft again at the recorded post gap.
+            sleep(&format!("post-{name}"), 400),
+            keys(&format!("esc-{name}"), &["Esc"]),
+            // Reset Esc can arm or clear depending on the measured pair gap.
+            sleep(&format!("esc-w-{name}"), 300),
+        ]);
+        steps.extend(clear_draft(
+            &format!("clear-{name}"),
+            &format!("window-{name}"),
+        ));
+    }
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, SIZE, &steps);
+    for (name, key, _) in &trials {
+        let gap = gap_of(&capture, &format!("pair-{name}"));
+        let joined = match gap {
+            g if g <= 44 => true,
+            g if g >= 57 => false,
+            _ => continue,
+        };
+        let context = format!("Esc and {key} {gap} ms apart");
+        let (rows, cursor) = match (joined, *key) {
+            (true, _) => (draft_at_120("hello world", None), 13),
+            (false, "Tab") => (draft_at_120("hello world", Some(ESC_HINT)), 13),
+            (false, key) => (
+                draft_at_120(&format!("hello world{key}"), Some(ESC_HINT)),
+                14,
+            ),
+        };
+        // The pair's own snapshot, once the output has settled after it: inside the Esc
+        // window when the Esc was Escape.
+        let screen = capture.screen(&format!("pair-{name}"));
+        assert_rows(screen, &rows, &context);
+        assert_drawn_cursor(screen, 37, cursor, &context);
+        if joined {
+            let later = capture.screen(&format!("post-{name}"));
+            assert_rows(later, &rows, &format!("{context}, later"));
+        }
+    }
+    assert_eq!(capture.exit_code(), 0);
+}
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn more_keys_after_esc_mid() {
+    let fixture = common::fixture("terminal/esc-key-pairs-more-keys-120x40.json");
     // kp-mid: meta-d and meta-Backspace inside the draft, as Esc and the key in one write or as
     // one Alt+key.
     let probe = Probe::new();
@@ -2076,20 +2596,24 @@ fn more_keys_after_esc() {
             ));
         }
     }
-    let mut steps = vec![composer(), sleep("idle", 2500)];
+    let mut steps = vec![composer()];
     for (name, rights, _, pair) in &trials {
         steps.extend([
             text(&format!("draft-{name}"), "hello brave new world"),
             keys(&format!("home-{name}"), &["Home"]),
             keys_apart(&format!("rights-{name}"), &vec!["Right"; *rights], 30),
+            // kp-mid pre: Right moves only the drawn cursor.
             sleep(&format!("pre-{name}"), 300),
-            keys_apart(&format!("pair-{name}"), pair, 0),
-            sleep(&format!("post-{name}"), 400),
+            quick(keys_apart(&format!("pair-{name}"), pair, 0)),
+            wait_gone(&format!("post-{name}"), "hello brave new world"),
             keys(&format!("esc-{name}"), &["Esc"]),
+            // As above, a delayed pair can have armed Esc already.
             sleep(&format!("esc-w-{name}"), 300),
-            keys(&format!("clear-{name}"), &["Ctrl+C"]),
-            sleep(&format!("window-{name}"), 1200),
         ]);
+        steps.extend(clear_draft(
+            &format!("clear-{name}"),
+            &format!("window-{name}"),
+        ));
     }
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
@@ -2450,5 +2974,310 @@ fn the_reply_frame_after_a_plain_draft_writes_its_blank_row_whole() {
         "row 34 after the reply"
     );
     mock.finish();
+    assert_eq!(capture.exit_code(), 0);
+}
+
+/// One launch at 120x40 with `settings`, when given, as the user settings file, whose Model
+/// answers each turn's prompt with its reply: the prompt typed and submitted, a wait for the
+/// completion row or the follow-up reply, and a snapshot at that step. Returns the capture
+/// and the requests the mock logged.
+fn replied(settings: Option<&str>, turns: &[(&str, &str, &str)]) -> (Capture, Vec<Json>) {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    if let Some(settings) = settings {
+        probe.write_settings(settings);
+    }
+    let dir = probe.dir("mock");
+    let queue: Vec<String> = turns
+        .iter()
+        .enumerate()
+        .map(|(index, (_, _, reply))| {
+            let path = dir.join(format!("queue-{index}.sse"));
+            fs::write(&path, text_script(&format!("msg_{index}"), reply)).unwrap();
+            path.to_string_lossy().into_owned()
+        })
+        .collect();
+    let mut args = vec!["--target-model", MODEL];
+    for path in &queue {
+        args.extend(["--queue-events", path.as_str()]);
+    }
+    let mock = MockProvider::start_with(&dir, &args);
+    let mut steps = vec![composer(), sleep("idle", 2500)];
+    for (index, (label, prompt, reply)) in turns.iter().enumerate() {
+        steps.extend([
+            text(&format!("{label}-type"), prompt),
+            keys(&format!("{label}-submit"), &["Enter"]),
+            // The second reply shares the screen with the first completion row.
+            wait_for(label, if index == 0 { "✻ Worked for " } else { reply }),
+        ]);
+    }
+    steps.extend(exit_steps());
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.to_owned()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    (capture, mock.finish())
+}
+
+/// Compares a recorded rows map with the screen, a no-break space shown as a space. A recorded
+/// completion row ('✻ <word> for 0s · done {clock}') holds a word and a time of its own run:
+/// the screen's row is only required to be one.
+fn assert_recorded_rows(screen: &Json, recorded: &[(usize, String)], context: &str) {
+    for (index, text) in recorded {
+        let shown = row(screen, *index).replace('\u{a0}', " ");
+        let shown = shown.trim_end_matches(' ');
+        if text.starts_with("✻ ") {
+            assert!(
+                shown.starts_with("✻ ") && shown.contains(" for "),
+                "{context}: row {index} is the completion row: {shown:?}"
+            );
+            continue;
+        }
+        let text = text.replace('\u{a0}', " ");
+        assert_eq!(shown, text.trim_end_matches(' '), "{context}: row {index}");
+    }
+}
+
+/// A fixture's wideCells list as row, first column and text.
+fn recorded_wide_cells(cells: &Json) -> Vec<(usize, usize, String)> {
+    cells
+        .array()
+        .iter()
+        .map(|cell| {
+            (
+                cell[0].integer() as usize,
+                cell[1].integer() as usize,
+                cell[2].str().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn replies_wrap_their_prose_at_max_prose_width() {
+    // reply-max-prose-width-120x40.json: with maxProseWidth 60 the paragraphs, headings, lists
+    // and quotes of a reply wrap in a 60-cell column while its table and code keep the full
+    // width; 39 (below the minimum of 40) and 60.5 (not an integer) are ignored. Only the screen
+    // wraps: the reply goes back to the Model unchanged.
+    let fixture = common::fixture("terminal/reply-max-prose-width-120x40.json");
+    assert_eq!(
+        fixture["comparator"].str(),
+        "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5"
+    );
+    for variant in fixture["variants"].array() {
+        let name = variant["variant"].str();
+        let setting = variant["userSettings"]["maxProseWidth"].to_text();
+        let settings = format!("{{\"maxProseWidth\": {setting}}}");
+        let reply = variant["replyUtf8"].str();
+        let mut turns = vec![(
+            variant["snapshot"].str(),
+            variant["promptUtf8"].str(),
+            reply,
+        )];
+        let second = variant.get("secondPrompt");
+        if let Some(second) = second {
+            turns.push((
+                second["snapshot"].str(),
+                second["promptUtf8"].str(),
+                second["replyUtf8"].str(),
+            ));
+        }
+        let (capture, requests) = replied(Some(&settings), &turns);
+        let context = format!("{name} (maxProseWidth {setting})");
+        let screen = capture.screen(variant["snapshot"].str());
+        let rows = fixture_rows(&variant["rows"], SIZE.0, "");
+        assert_recorded_rows(screen, &rows, &context);
+        if let Some(second) = second {
+            let rows = fixture_rows(&second["rows"], SIZE.0, "");
+            let context = format!("{context}, second prompt");
+            assert_recorded_rows(capture.screen(second["snapshot"].str()), &rows, &context);
+            assert!(
+                second["assistantTextInNextRequest"]["equalsReplyUtf8"].bool(),
+                "{context}"
+            );
+            let main: Vec<Json> = requests
+                .iter()
+                .map(|request| Json::parse(request["bodyUtf8"].str()))
+                .filter(|body| body["model"].str() == MODEL)
+                .collect();
+            let body = main.last().expect("the second request");
+            let assistant = body["messages"]
+                .array()
+                .iter()
+                .find(|message| message["role"].str() == "assistant")
+                .expect("the reply in the second request");
+            let content = &assistant["content"];
+            let text = match content {
+                Json::String(text) => text.as_str(),
+                _ => content.array()[0]["text"].str(),
+            };
+            assert_eq!(text, reply, "{context}: the reply sent back");
+        }
+        assert_eq!(capture.exit_code(), 0, "{context}");
+    }
+}
+
+/// The rows a variant of reply-wrap-and-markdown-more-120x40.json leaves to its note, as the
+/// rows of reply-wrap-and-markdown.json it names.
+fn rows_named_in_the_note(variant: &str) -> Vec<(usize, String)> {
+    let named = common::fixture("terminal/reply-wrap-and-markdown.json");
+    let rows = |index: usize, row: &str| {
+        named["variants"].array()[index]["rows"][row]
+            .str()
+            .to_owned()
+    };
+    match variant {
+        // "Row 9 matches ... $.variants[10].rows["13"]".
+        "full-row-chain-3" => vec![(9, rows(10, "13"))],
+        // "Row 18 uses the indent in ... $.variants[18].rows["17"] with “b. LIST_NEST”".
+        "ordered-list-numbers" => vec![(18, rows(18, "17").replace("a. sub", "b. LIST_NEST"))],
+        // "Row 8 starts with “● ” and uses the quote prefix in ... $.variants[22].rows["11"]".
+        "extra-markdown-blocks" => {
+            let quote = rows(22, "11");
+            let prefix = quote.trim_start().trim_end_matches("a block quote");
+            vec![(8, format!("● {prefix}QUOTE_MARK"))]
+        }
+        _ => Vec::new(),
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn replies_draw_the_recorded_markdown_rows_and_cells() {
+    // reply-wrap-and-markdown-more-120x40.json: rows after a full row, list numbering, line
+    // ends, tabs, a space before a modifier, and more Markdown blocks; the transcript rows of
+    // each variant (its menu steps are the composer's, not the reply's).
+    let more = common::fixture("terminal/reply-wrap-and-markdown-more-120x40.json");
+    for variant in more["variants"].array() {
+        let name = variant["variant"].str();
+        let reply = variant["replyUtf8"].str();
+        let label = variant["snapshot"].str();
+        let turn = (label, variant["promptUtf8"].str(), reply);
+        let (capture, _) = replied(None, &[turn]);
+        let screen = capture.screen(label);
+        let mut rows = fixture_rows(&variant["rows"], SIZE.0, "");
+        rows.extend(rows_named_in_the_note(name));
+        assert_recorded_rows(screen, &rows, name);
+        if let Some(cells) = variant.get("wideCells") {
+            let shown: Vec<_> = wide_cells(screen)
+                .into_iter()
+                .filter(|(index, ..)| rows.iter().any(|(row, _)| row == index))
+                .collect();
+            assert_eq!(shown, recorded_wide_cells(cells), "{name}: wide cells");
+        }
+        assert_drawn_cursor(screen, 37, 2, name);
+        assert_eq!(capture.exit_code(), 0, "{name}");
+    }
+    // reply-quote-depth-and-cells-120x40.json: 1000, 3000 and 10000 leading '>' in the reply's
+    // settled rows; the rows the fixture's note calls identical repeat the row before them.
+    let depth = common::fixture("terminal/reply-quote-depth-and-cells-120x40.json");
+    for variant in depth["variants"].array() {
+        let name = variant["variant"].str();
+        let step = &variant["steps"].array()[0];
+        let label = step["labels"].array()[0].str();
+        let turn = (
+            label,
+            variant["promptUtf8"].str(),
+            variant["replyUtf8"].str(),
+        );
+        let (capture, _) = replied(None, &[turn]);
+        let mut rows = fixture_rows(&step["rows"], SIZE.0, "");
+        let (repeated, text) = rows[rows.len() - 2].clone();
+        let last = rows[rows.len() - 1].0;
+        rows.extend((repeated + 1..last).map(|index| (index, text.clone())));
+        let screen = capture.screen(label);
+        assert_recorded_rows(screen, &rows, name);
+        let marker = &step["markerPos"];
+        let shown = row(screen, marker["row"].integer() as usize);
+        assert_eq!(
+            shown.chars().position(|c| c == 'Q'),
+            Some(marker["column"].integer() as usize),
+            "{name}: the marker's column"
+        );
+        assert_eq!(capture.exit_code(), 0, "{name}");
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_editor_hint_takes_the_recorded_cells_of_its_graphemes() {
+    // editor-hint-graphemes-120x40.json: an editor named by a ZWJ sequence, a skin tone, a flag
+    // and Han characters, in the hint after Ctrl+J beside a two-row draft; Ctrl+C clears both.
+    let fixture = common::fixture("terminal/editor-hint-graphemes-120x40.json");
+    let expected = &fixture["expected"];
+    let inverse = |styles: &Json| -> Vec<(usize, usize)> {
+        styles
+            .array()
+            .iter()
+            .map(|run| (run[0].integer() as usize, run[1].integer() as usize))
+            .collect()
+    };
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let mut steps = vec![
+            composer(),
+            text("draft", "EDITOR_DRAFT"),
+            wait_for("draft-w", "EDITOR_DRAFT"),
+            keys("ctrl-j", &["Ctrl+J"]),
+            wait_for("editor-hint", "ctrl+g to edit in"),
+            keys("clear", &["Ctrl+C"]),
+            wait_for("editor-clear", "Press Ctrl-C again to exit"),
+        ];
+        steps.extend(exit_steps());
+        let extra = [("VISUAL", case["env"]["VISUAL"].str().to_owned())];
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+        let screen = capture.screen("editor-hint");
+        let first = case["cells"].array()[0].integer() as usize;
+        let mut rows = vec![(34, format!("{}{}", " ".repeat(first), case["hint"].str()))];
+        let drawn = case.get("rows").unwrap_or(&expected["rows"]);
+        for (index, text) in fixture_rows(drawn, SIZE.0, "") {
+            rows.push((index, text.replace("{118 × ─}", &"─".repeat(118))));
+        }
+        assert_recorded_rows(screen, &rows, name);
+        let row_34: Vec<_> = wide_cells(screen)
+            .into_iter()
+            .filter(|(index, ..)| *index == 34)
+            .collect();
+        assert_eq!(row_34, recorded_wide_cells(&case["wideCells"]), "{name}");
+        assert_eq!(inverse_cells(screen), inverse(&case["styles"]), "{name}");
+        let cleared = capture.screen("editor-clear");
+        assert_recorded_rows(
+            cleared,
+            &[(37, "❯ ".to_owned())],
+            &format!("{name}: cleared"),
+        );
+        assert!(!shows(cleared, "ctrl+g"), "{name}: the hint after Ctrl+C");
+        assert_eq!(
+            inverse_cells(cleared),
+            inverse(&case["clearStyles"]),
+            "{name}: cleared"
+        );
+        assert_eq!(capture.exit_code(), 0, "{name}");
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn draft_cursor_after_a_spacing_mark_and_a_toned_emoji() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mut steps = vec![
+        composer(),
+        paste("spacing", "MARK \u{903}"),
+        wait_for("after-spacing", "MARK"),
+        paste("tone", " TONE \u{1f44d}\u{1f3fd}"),
+        wait_for("after-tone", "TONE"),
+    ];
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, SIZE, &steps);
+    assert_drawn_cursor(capture.screen("after-spacing"), 37, 8, "spacing mark");
+    assert_drawn_cursor(capture.screen("after-tone"), 37, 16, "toned emoji");
     assert_eq!(capture.exit_code(), 0);
 }

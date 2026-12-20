@@ -6,17 +6,17 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use super::Folders;
-use crate::application::session::{is_uuid, Opener, Reopen};
+use crate::application::session::{is_uuid, Reopen};
 use crate::application::tools::{web_search, Actions, Effects};
 use crate::domain::journal::SavedMode;
 use crate::domain::permission::{Launch, Mode, Places, Policy, Source, SourceSettings};
 use crate::domain::session::Entrypoint;
 
-/// How a Session opens: at launch, by `Opener`, with the kind of reopen the command line asks
+/// How a Session opens: at launch, by `Entrypoint`, with the kind of reopen the command line asks
 /// for, or from the shell's `/resume` picker.
 #[derive(Clone, Copy)]
 pub enum Opening<'a> {
-    Launch(Opener, &'a Reopen),
+    Launch(Entrypoint, &'a Reopen),
     Picker,
 }
 
@@ -152,13 +152,13 @@ pub fn resumed_mode(
     if saved == Some(SavedMode::QuestionSwitch) {
         return match opening {
             _ if launch.mode.is_some() => start,
-            Launch(Opener::Shell, Resume(id))
+            Launch(Entrypoint::Shell, Resume(id))
                 if is_uuid(id) && matches!(start, Default | DontAsk) =>
             {
                 AcceptEdits
             }
-            Launch(Opener::Shell, Continue) if start == Default => AcceptEdits,
-            Launch(Opener::Shell, Fork { source, id: None }) if start == Default => {
+            Launch(Entrypoint::Shell, Continue) if start == Default => AcceptEdits,
+            Launch(Entrypoint::Shell, Fork { source, id: None }) if start == Default => {
                 match source.as_ref() {
                     Resume(id) if is_uuid(id) => AcceptEdits,
                     Continue => AcceptEdits,
@@ -175,15 +175,15 @@ pub fn resumed_mode(
     match opening {
         Picker if mode == Plan => Plan,
         _ if launch.mode.is_some() => start,
-        Launch(Opener::Shell, Resume(id)) if is_uuid(id) => {
+        Launch(Entrypoint::Shell, Resume(id)) if is_uuid(id) => {
             if start == DontAsk && mode == Plan {
                 start
             } else {
                 mode
             }
         }
-        Launch(Opener::Shell, Continue) if start != DontAsk => mode,
-        Launch(Opener::Shell, Fork { source, id: None }) if mode == AcceptEdits => {
+        Launch(Entrypoint::Shell, Continue) if start != DontAsk => mode,
+        Launch(Entrypoint::Shell, Fork { source, id: None }) if mode == AcceptEdits => {
             match source.as_ref() {
                 Resume(id) if is_uuid(id) && matches!(start, Default | Plan) => AcceptEdits,
                 Continue if start == Default => AcceptEdits,
