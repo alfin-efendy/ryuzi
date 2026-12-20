@@ -467,10 +467,21 @@ impl<'a> Text<'a> {
         (line != start).then(|| self.at_column(line, self.line_end(line), column))
     }
 
+    /// Screen motions count from the first nonblank on a continuation row, but
+    /// include indentation at the start of a logical line (chunk-vd2jpngb.js `Qt`).
+    fn display_start(&self, row: Row) -> usize {
+        if row.start == 0 || self.chars[row.start - 1] == '\n' {
+            return row.start;
+        }
+        (row.start..row.end)
+            .find(|at| !self.over_blank(*at))
+            .unwrap_or(row.end)
+    }
+
     /// The row of `rows` that `at` is drawn on and its cell column there.
     fn position(&self, rows: &[Row], at: usize) -> (usize, usize) {
         let row = rows.iter().rposition(|row| row.start <= at).unwrap_or(0);
-        (row, self.cells(rows[row].start, at))
+        (row, self.cells(self.display_start(rows[row]), at))
     }
 
     /// The row next to `at`'s at the same cell column, or that row's end when it is shorter
@@ -484,7 +495,7 @@ impl<'a> Text<'a> {
         };
         let Row { start, end } = rows[target];
         let mut used = 0;
-        let mut offset = start;
+        let mut offset = self.display_start(rows[target]);
         while offset < end {
             let cells = width(self.grapheme(offset), used);
             if used + cells > column {

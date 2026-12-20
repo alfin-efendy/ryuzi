@@ -911,6 +911,28 @@ mod tests {
     }
 
     #[test]
+    fn screen_motions_skip_leading_spaces_only_on_continuation_rows() {
+        // chunk-vd2jpngb.js Qt, getPositionFromOffset and getOffsetFromPosition.
+        let mut composer = composer_for(&serde_json::json!({"editorMode": "vim"}));
+        let at = Instant::now();
+        composer.prefill(&format!("{}  abc\n  def", "x".repeat(WIDTH)), at);
+        press(&mut composer, Key::Esc, at);
+        for key in "gglgj".chars() {
+            press(&mut composer, Key::Char(key), at);
+        }
+        // Column one on the continuation is b. The next line keeps its indentation.
+        assert_eq!(composer.draft().cursor(), WIDTH + 3);
+        for key in "gj".chars() {
+            press(&mut composer, Key::Char(key), at);
+        }
+        assert_eq!(composer.draft().cursor(), WIDTH + 7);
+        for key in "2gk".chars() {
+            press(&mut composer, Key::Char(key), at);
+        }
+        assert_eq!(composer.draft().cursor(), 1);
+    }
+
+    #[test]
     fn finds_and_their_repeats_replay_the_recording() {
         replay_case(&motions_fixture(), "find");
     }
@@ -918,6 +940,69 @@ mod tests {
     #[test]
     fn visual_motions_extend_from_the_anchor_as_recorded() {
         replay_case(&motions_fixture(), "visual");
+    }
+
+    #[test]
+    fn visual_offsets_and_ranges_include_the_undrawn_line_ends() {
+        // The inverse runs alone cannot distinguish $ from the last character, or
+        // horizontal motion in VISUAL LINE. Offsets follow qt and En in chunk-d3cxpte3.js.
+        let fixture = motions_fixture();
+        let case = &fixture["expected"]["cases"]["visual"];
+        let mut composer = composer_for(&case["settings"]);
+        let mut at = Instant::now();
+        composer.prefill(case["prefill"].as_str().unwrap(), at);
+        let offsets = [
+            45, 44, 0, 0, 1, 3, 6, 9, 24, 28, 45, 28, 27, 25, 19, 29, 0, 11, 17, 17, 17, 18, 17,
+            18, 17, 28, 17, 28, 28, 28, 28, 28, 28, 45, 28, 29, 25, 27, 25, 28, 27, 27, 28, 27, 0,
+            0, 25, 29, 45, 29, 25, 0, 3, 3, 3,
+        ];
+        let steps = case["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), offsets.len());
+        for (step, offset) in steps.iter().zip(offsets) {
+            let label = step["after"].as_str().unwrap();
+            at = play(&mut composer, step, at) + Duration::from_millis(1500);
+            assert_eq!(composer.draft().cursor(), offset, "{label}");
+            let range = match step["mode"].as_str().unwrap() {
+                "VISUAL LINE" => Some((
+                    0,
+                    match offset {
+                        0..=24 => 24,
+                        25..=28 => 28,
+                        _ => 45,
+                    },
+                )),
+                "VISUAL" => {
+                    let anchor = if label.starts_with("v2") { 27 } else { 0 };
+                    Some((anchor, (offset + 1).min(45)))
+                }
+                _ => None,
+            };
+            assert_eq!(composer.vim_selection(), range, "{label}");
+        }
+    }
+
+    #[test]
+    fn a_miss_replaces_the_last_find_but_cancelling_and_reversing_do_not() {
+        let fixture = motions_fixture();
+        let case = &fixture["expected"]["cases"]["find"];
+        let mut composer = composer_for(&case["settings"]);
+        let mut at = Instant::now();
+        composer.prefill(case["prefill"].as_str().unwrap(), at);
+        let mut last = None;
+        for step in case["steps"].as_array().unwrap() {
+            let label = step["after"].as_str().unwrap();
+            at = play(&mut composer, step, at) + Duration::from_millis(1500);
+            match label {
+                "f(" | "2f(" | "9f(" | "j-f(" => last = Some(('f', vec!['('])),
+                "F(" | "j-F(" => last = Some(('F', vec!['('])),
+                "t)" => last = Some(('t', vec![')'])),
+                "T(" => last = Some(('T', vec!['('])),
+                "fZ" => last = Some(('f', vec!['Z'])),
+                "f-space" => last = Some(('f', vec![' '])),
+                _ => {}
+            }
+            assert_eq!(composer.vim.as_ref().unwrap().last_find, last, "{label}");
+        }
     }
 
     #[test]
