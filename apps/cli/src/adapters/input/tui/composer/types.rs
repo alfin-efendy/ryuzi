@@ -121,6 +121,8 @@ pub enum Effect {
         color: String,
     },
     Redraw,
+    /// Ctrl+L and Cmd+K: the whole screen is written again; the draft and the Session stay.
+    ForceRedraw,
     Context {
         line: String,
         all: bool,
