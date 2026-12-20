@@ -1876,6 +1876,11 @@ pub(super) mod tests {
                 } else {
                     serde_json::from_slice(&bytes).unwrap()
                 };
+                if status == "reset" {
+                    // Close with a TCP reset before sending any response bytes.
+                    socket2::SockRef::from(reader.get_ref()).set_linger(Some(Duration::ZERO)).unwrap();
+                    return WireRequest { line, head, body };
+                }
                 write!(
                     reader.get_mut(),
                     "HTTP/1.1 {status}\r\nContent-Type: {media_type}\r\nContent-Length: {}\r\n\r\n{reply}",

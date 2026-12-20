@@ -428,7 +428,7 @@ impl Answer {
     pub fn is_service_restriction(&self) -> bool {
         matches!(
             self.kind.as_deref(),
-            Some("FreeUsageLimitError" | "FreeTierError" | "GoUsageLimitError")
+            Some("FreeUsageLimitError" | "FreeTierError")
         )
     }
 }

@@ -8,7 +8,7 @@ use super::super::{
 use super::{identity, OpenCodeGo};
 use crate::application::{
     chat::{Credential, Delta, Request},
-    retry::Interrupt,
+    retry::{self, Interrupt},
 };
 use crate::domain::{
     action::Content,
@@ -16,7 +16,7 @@ use crate::domain::{
 };
 use flate2::{write::GzEncoder, Compression};
 use serde_json::Value;
-use std::{io::Read, net::Shutdown, time::Instant};
+use std::{cell::RefCell, io::Read, net::Shutdown, time::Instant};
 
 impl OpenCodeGo {
     pub(super) fn send(
@@ -62,7 +62,7 @@ impl OpenCodeGo {
             model: &model,
             effort,
         };
-        let reply = self.exchange(&call, None, delta, event, interrupt)?;
+        let reply = self.attempts(&call, None, delta, event, interrupt)?;
         // ADR 0039: a reply with no visible output is followed up once, as on every other route.
         if reply
             .content
@@ -75,8 +75,36 @@ impl OpenCodeGo {
             return Ok(reply);
         };
         event(Event::FollowUp(follow_up));
-        let next = self.exchange(&call, Some(follow_up), delta, event, interrupt)?;
+        let next = self.attempts(&call, Some(follow_up), delta, event, interrupt)?;
         Ok(reply.followed_by(next))
+    }
+
+    fn attempts(
+        &self,
+        call: &Call<'_>,
+        follow_up: Option<&str>,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let sinks = RefCell::new((delta, event));
+        let mut first = true;
+        retry::send(
+            interrupt,
+            &mut |_| {
+                let mut sinks = sinks.borrow_mut();
+                let (delta, event) = &mut *sinks;
+                if !std::mem::take(&mut first) {
+                    delta(Delta::Resent);
+                }
+                self.exchange(call, follow_up, *delta, *event, interrupt)
+            },
+            &mut |retrying| {
+                let mut sinks = sinks.borrow_mut();
+                (sinks.0)(Delta::Retry(retrying.clone()));
+                (sinks.1)(Event::Retry(retrying.clone()));
+            },
+        )
     }
 
     fn exchange(
@@ -141,7 +169,7 @@ impl OpenCodeGo {
         .map_err(http::unreached)
         .and_then(|response| {
             if response.status != 200 {
-                return Err(refusal(response));
+                return Err(refusal(response, key.combo));
             }
             let stream = GoStream {
                 sent,
@@ -206,8 +234,12 @@ impl GoStream<'_> {
 }
 
 // Never copy the response body, arbitrary headers or provider prose into a Turn error.
-fn refusal(response: http::Response) -> TurnError {
+fn refusal(response: http::Response, combo: bool) -> TurnError {
     let status = response.status;
+    let hint = response
+        .header("x-should-retry")
+        .filter(|value| matches!(*value, "true" | "false"))
+        .map(str::to_owned);
     let retry_after = plan::go_wait(&response).map(|ms| {
         std::time::Duration::from_millis(ms)
             .as_secs_f64()
@@ -237,12 +269,23 @@ fn refusal(response: http::Response) -> TurnError {
     } else {
         None
     };
+    // Go usage windows reset in hours. A generic 429 without a wait or retry
+    // hint can also pass straight to the Combo's next target.
+    let should_retry = if status == 403
+        || (status == 429
+            && (kind == Some("GoUsageLimitError")
+                || (combo && retry_after.is_none() && hint.is_none())))
+    {
+        Some("false".into())
+    } else {
+        hint
+    };
     TurnError::Answered(Box::new(Answer {
         status,
         kind: kind.map(str::to_owned),
         limit,
         gateway: Some("OpenCode Go".into()),
-        should_retry: Some("false".into()),
+        should_retry,
         retry_after,
         ..Answer::default()
     }))

@@ -431,7 +431,7 @@ fn untrusted_error_fields_are_not_copied_into_a_refusal() {
         json!([{"id":"m"}]),
         vec![(
             "429 Limited",
-            "application/json\r\nretry-after-ms: test-go-key-0001",
+            "application/json\r\nretry-after-ms: test-go-key-0001\r\nx-should-retry: false",
             body.to_string(),
         )],
     );
@@ -504,8 +504,25 @@ fn free_history_reaches_go_only_with_a_new_prompt_after_consent() {
     assert_eq!(free.requests().len(), 1);
 }
 
+fn run_combo(mut chat: Chat) -> (Reply, Vec<String>) {
+    let mut notices = Vec::new();
+    let reply = chat
+        .submit("prompt")
+        .unwrap()
+        .run(
+            &mut |part| match part {
+                Delta::AccountRefused(line) => notices.push(line),
+                Delta::Retry(_) | Delta::Resent => panic!("retried the first Go account"),
+                _ => {}
+            },
+            &Interrupt::default(),
+        )
+        .unwrap();
+    (reply, notices)
+}
+
 #[test]
-fn explicit_go_usage_limit_does_not_move_a_combo_to_free() {
+fn explicit_go_usage_limit_moves_a_combo_to_free_with_notice() {
     use crate::application::combo::parse_combos;
     let refusal = json!({"error":{"type":"GoUsageLimitError","limitName":"rolling"}});
     let (go, worker) = provider(
@@ -524,14 +541,186 @@ fn explicit_go_usage_limit_does_not_move_a_combo_to_free() {
     let combo = parse_combos(&settings).unwrap().remove("pair").unwrap();
     chat.select_combo(combo, vec![key(), Credential::api_key("test-free")])
         .unwrap();
-    let result = chat
-        .submit("prompt")
-        .unwrap()
-        .run(&mut |_| {}, &Interrupt::default());
-    assert_eq!(free.requests().len(), 0);
-    assert!(
-        matches!(result, Err(TurnError::Answered(a)) if a.status == 429 && a.is_service_restriction())
+    let (reply, notices) = run_combo(chat);
+    assert_eq!(reply.text, "Free reply 1.");
+    assert_eq!(free.requests().len(), 1);
+    assert_eq!(notices, ["Continuing on Free account public: HTTP 429"]);
+    assert_eq!(worker.join().unwrap().len(), 2);
+}
+
+fn check_go_combo_move(kind: &str) {
+    use crate::application::combo::parse_combos;
+    let refusal = json!({"error":{"type":kind,"limitName":"rolling"}});
+    let (go, worker) = provider(
+        json!([{"id":"paid"}]),
+        vec![
+            ("429 Limited", "application/json", refusal.to_string()),
+            sse(CHAT),
+        ],
     );
+    let mut chat = Chat::new(vec![Arc::new(go)], Box::new(Memory::default()));
+    let settings = json!({"combos":{"pair":{"strategy":"priority","targets":[
+        {"provider":OpenCodeGo::ID,"model":"paid","account":"work"},
+        {"provider":OpenCodeGo::ID,"model":"paid","account":"home"}
+    ]}}});
+    let combo = parse_combos(&settings).unwrap().remove("pair").unwrap();
+    let mut home = Credential::api_key("test-go-key-0002");
+    home.account_id = Some("home".into());
+    chat.select_combo(combo, vec![key(), home]).unwrap();
+    let (reply, notices) = run_combo(chat);
+    assert_eq!(reply.text, "Go!");
+    let requests = worker.join().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[1]
+        .head
+        .contains(&format!("Authorization: Bearer {KEY}\r\n")));
+    assert!(requests[2]
+        .head
+        .contains("Authorization: Bearer test-go-key-0002\r\n"));
+    assert_eq!(
+        notices,
+        ["Continuing on OpenCode Go account home: HTTP 429"]
+    );
+}
+
+#[test]
+fn rate_limit_moves_a_combo_to_the_next_go_account_with_notice() {
+    check_go_combo_move("RateLimitError");
+}
+
+#[test]
+fn usage_limit_moves_a_combo_to_the_next_go_account_with_notice() {
+    check_go_combo_move("GoUsageLimitError");
+}
+
+fn check_go_retry(first: Fixture) -> crate::application::retry::Retrying {
+    let (go, worker) = provider(json!([{"id":"m"}]), vec![first, sse(CHAT)]);
+    let mut deltas = Vec::new();
+    let mut retries = Vec::new();
+    let reply = go
+        .stream(
+            &request("m"),
+            &key(),
+            &mut |delta| deltas.push(delta),
+            &mut |event| {
+                if let Event::Retry(retry) = event {
+                    retries.push(retry);
+                }
+            },
+            &Interrupt::default(),
+        )
+        .unwrap();
+    assert_eq!(reply.text, "Go!");
+    assert_eq!(retries.len(), 1);
+    assert_eq!(retries[0].attempt, 1);
+    assert_eq!(
+        deltas[..2],
+        [Delta::Retry(retries[0].clone()), Delta::Resent]
+    );
+    let requests = worker.join().unwrap();
+    assert_eq!(requests.len(), 3);
+    for wire in &requests[1..] {
+        check_post(
+            wire,
+            "openai/v1/chat/completions",
+            "m",
+            "Authorization: Bearer ",
+        );
+    }
+    assert_eq!(requests[1].body, requests[2].body);
+    retries.pop().unwrap()
+}
+
+#[test]
+fn go_retries_a_503_before_content() {
+    let retry = check_go_retry((
+        "503 Unavailable\r\nx-should-retry: test-go-key-0001",
+        "application/json",
+        "{}".into(),
+    ));
+    assert!(!format!("{retry:?}").contains(KEY));
+}
+
+#[test]
+fn go_retries_a_key_401_without_a_retry_hint() {
+    check_go_retry((
+        "401 Unauthorized",
+        "application/json",
+        json!({"error":{"type":"AuthenticationError"}}).to_string(),
+    ));
+}
+
+#[test]
+fn go_never_retries_after_streaming_text() {
+    let (go, worker) = provider(
+        json!([{"id":"m"}]),
+        vec![sse(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Go\"}}]}\n\n",
+        )],
+    );
+    let mut text = String::new();
+    let result = go.stream(
+        &request("m"),
+        &key(),
+        &mut |delta| match delta {
+            Delta::Text(piece) => text += &piece,
+            Delta::Retry(_) | Delta::Resent => panic!("retried after content"),
+            _ => {}
+        },
+        &mut |_| {},
+        &Interrupt::default(),
+    );
+    assert!(matches!(result, Err(TurnError::Dropped { .. })));
+    assert_eq!(text, "Go");
+    assert_eq!(worker.join().unwrap().len(), 2);
+}
+
+#[test]
+fn go_retries_a_connection_reset_before_the_response() {
+    let retry = check_go_retry(("reset", "", String::new()));
+    assert_eq!(
+        retry.error,
+        TurnError::Unreachable(crate::domain::turn::Connection::Dropped)
+    );
+}
+
+#[test]
+fn go_retries_a_rate_limit_after_the_requested_wait() {
+    let retry = check_go_retry((
+        "429 Limited\r\nRetry-After: 1",
+        "application/json",
+        json!({"error":{"type":"RateLimitError"}}).to_string(),
+    ));
+    assert!((1000..=1250).contains(&retry.delay.as_millis()));
+}
+
+#[test]
+fn go_honours_a_positive_retry_hint_on_an_otherwise_final_status() {
+    check_go_retry((
+        "400 Bad Request\r\nx-should-retry: true",
+        "application/json",
+        "{}".into(),
+    ));
+}
+
+#[test]
+fn go_does_not_retry_a_503_with_a_negative_retry_hint() {
+    let (go, worker) = provider(
+        json!([{"id":"m"}]),
+        vec![(
+            "503 Unavailable\r\nx-should-retry: false",
+            "application/json",
+            "{}".into(),
+        )],
+    );
+    let result = go.stream(
+        &request("m"),
+        &key(),
+        &mut |_| panic!("unexpected delta"),
+        &mut |_| {},
+        &Interrupt::default(),
+    );
+    assert!(matches!(result, Err(TurnError::Answered(a)) if a.status == 503));
     assert_eq!(worker.join().unwrap().len(), 2);
 }
 
@@ -555,7 +744,7 @@ fn refusal_is_final_and_retains_only_safe_status_reason_and_wait() {
             Some("31"),
         ),
         (
-            "401 Unauthorized\r\nRetry-After: test-go-key-0001",
+            "401 Unauthorized\r\nRetry-After: test-go-key-0001\r\nx-should-retry: false",
             "AuthenticationError",
             None,
         ),
@@ -565,7 +754,11 @@ fn refusal_is_final_and_retains_only_safe_status_reason_and_wait() {
             json!([{"id":"Qwen","recommended_api":"responses"}]),
             vec![(
                 status,
-                "application/json\r\nx-request-id: test-go-key-0001\r\nx-should-retry: true",
+                if kind == "AuthenticationError" {
+                    "application/json\r\nx-request-id: test-go-key-0001"
+                } else {
+                    "application/json\r\nx-request-id: test-go-key-0001\r\nx-should-retry: true"
+                },
                 body.to_string(),
             )],
         );
@@ -573,7 +766,7 @@ fn refusal_is_final_and_retains_only_safe_status_reason_and_wait() {
             .stream(
                 &request("Qwen"),
                 &key(),
-                &mut |_| {},
+                &mut |_| panic!("unexpected delta for {kind}"),
                 &mut |_| {},
                 &Interrupt::default(),
             )
