@@ -17,6 +17,7 @@ use crate::domain::{
 use flate2::{write::GzEncoder, Compression};
 use serde_json::Value;
 use std::{cell::RefCell, io::Read, net::Shutdown, time::Instant};
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 impl OpenCodeGo {
     pub(super) fn send(
@@ -258,13 +259,18 @@ fn refusal(response: http::Response, combo: bool) -> TurnError {
         )
     });
     let limit = if kind == Some("GoUsageLimitError") {
-        error["limitName"]
-            .as_str()
-            .or_else(|| error["metadata"]["limitName"].as_str())
-            .filter(|name| matches!(*name, "rolling" | "weekly" | "monthly"))
+        // OpenCode Console names the limit (5 hour, weekly or monthly) and its reset in the
+        // envelope's top-level metadata (OpenCode 2.5.1 `packages/schema/src/go-refusal.ts`).
+        let places = [&json["metadata"], error, &error["metadata"]];
+        let field = |name: &str| places.iter().find_map(|place| place[name].as_str());
+        field("limitName")
+            .filter(|name| matches!(*name, "5 hour" | "rolling" | "weekly" | "monthly"))
             .map(|name| Limit {
                 claim: name.to_owned(),
-                reset: error["reset"].as_u64(),
+                reset: field("resetsAt")
+                    .and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok())
+                    .and_then(|at| u64::try_from(at.unix_timestamp()).ok())
+                    .or_else(|| error["reset"].as_u64()),
             })
     } else {
         None

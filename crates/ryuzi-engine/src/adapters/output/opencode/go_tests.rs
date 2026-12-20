@@ -792,6 +792,50 @@ fn refusal_is_final_and_retains_only_safe_status_reason_and_wait() {
     }
 }
 
+/// OpenCode Console names the refusing Go limit and its reset in the envelope's top-level metadata
+/// (OpenCode 2.5.1 `packages/schema/src/go-refusal.ts`, `packages/tui/src/util/usage-limits.ts`).
+#[test]
+fn usage_limit_keeps_the_window_and_reset_of_the_console_envelope() {
+    use crate::domain::turn::Limit;
+    // 2026-11-01T00:00:00Z.
+    let reset = 1_793_491_200;
+    for (name, resets_at, expected) in [
+        ("5 hour", "2026-11-01T00:00:00.000Z", Some(reset)),
+        ("weekly", "2026-11-01T00:00:00Z", Some(reset)),
+        ("monthly", "soon", None),
+    ] {
+        let body = json!({"type":"error",
+            "error":{"type":"GoUsageLimitError","message":"Go usage limit exceeded"},
+            "metadata":{"workspace":"wrk_go_limit","limitName":name,"resetsAt":resets_at}});
+        let (go, worker) = provider(
+            json!([{"id":"m"}]),
+            vec![("429 Limited", "application/json", body.to_string())],
+        );
+        let error = go
+            .stream(
+                &request("m"),
+                &key(),
+                &mut |_| panic!("unexpected delta for {name}"),
+                &mut |_| {},
+                &Interrupt::default(),
+            )
+            .unwrap_err();
+        let TurnError::Answered(answer) = error else {
+            panic!("{error:?}")
+        };
+        assert_eq!(answer.kind.as_deref(), Some("GoUsageLimitError"));
+        assert_eq!(
+            answer.limit,
+            Some(Limit {
+                claim: name.into(),
+                reset: expected,
+            }),
+            "{name}"
+        );
+        assert_eq!(worker.join().unwrap().len(), 2);
+    }
+}
+
 #[test]
 fn a_reply_without_visible_output_is_followed_up_once_on_each_route() {
     const EMPTY_CHAT: &str =
