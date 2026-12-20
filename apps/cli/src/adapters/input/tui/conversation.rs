@@ -967,6 +967,7 @@ fn account_selection_asks_before_sharing_history() {
     let mut transcript = Vec::new();
     conversation.key(
         Key::Enter,
+        Instant::now(),
         (120, 40),
         &mut transcript,
         &mut Default::default(),
@@ -1155,6 +1156,7 @@ struct Switch {
     drawn: PromptFrame,
     reason: SwitchReason,
     cancel: Option<(Key, Instant)>,
+    last_ctrl_d: Option<Instant>,
     target: ModelRef,
     line: String,
     selector: String,
@@ -2236,6 +2238,7 @@ impl Conversation {
 
     pub(super) fn switch_interrupt(&mut self, at: Instant) -> bool {
         if let Some(Panel::Switch(switch)) = &mut self.panel {
+            switch.last_ctrl_d = None;
             switch.cancel = Some((Key::CtrlC, at + super::EXIT_WINDOW));
             return true;
         }
@@ -2793,6 +2796,7 @@ mod tests {
     fn usage_key(view: &mut Conversation, key: Key) {
         view.key(
             key,
+            Instant::now(),
             (120, 40),
             &mut Vec::new(),
             &mut Default::default(),
@@ -3196,6 +3200,7 @@ mod tests {
         let mut queue = Default::default();
         view.key(
             Key::Esc,
+            Instant::now(),
             (120, 40),
             &mut transcript,
             &mut queue,

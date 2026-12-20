@@ -17,6 +17,8 @@ use ratatui::{
 };
 use std::time::Instant;
 
+mod pair_reads;
+
 fn deliver(console: &Console, text: &str) {
     let units: Vec<_> = text.encode_utf16().collect();
     let mut remaining = units.as_slice();
