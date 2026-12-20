@@ -615,6 +615,10 @@ pub(super) fn session<P: Profile>(
     composer.set_mcp_configured(has_mcp);
     composer.set_renderer(renderer);
     composer.set_terminal_setup(terminal_setup::description_here());
+    let editor = settings::editor_settings(&workspace);
+    if editor.vim {
+        composer.set_vim(&editor.insert_remaps);
+    }
     if let Some(text) = &launch.prefill {
         composer.prefill(text, Instant::now());
     }

@@ -1280,6 +1280,22 @@ pub fn inverse_cells(screen: &Json) -> Vec<(usize, usize)> {
         .collect()
 }
 
+/// The runs of cells drawn in inverse video, as (row, first column, column after the last).
+pub fn inverse_runs(screen: &Json) -> Vec<(usize, usize, usize)> {
+    screen["styles"]
+        .array()
+        .iter()
+        .filter(|run| run[3].str().split(',').any(|attr| attr == "inverse"))
+        .map(|run| {
+            (
+                run[0].integer() as usize,
+                run[1].integer() as usize,
+                run[2].integer() as usize,
+            )
+        })
+        .collect()
+}
+
 /// The screen's two-cell entries as their row, first column and text, in screen order.
 pub fn wide_cells(screen: &Json) -> Vec<(usize, usize, String)> {
     screen["wideCells"]

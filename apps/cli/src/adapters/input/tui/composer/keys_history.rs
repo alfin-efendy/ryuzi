@@ -34,12 +34,19 @@ impl Composer {
                 {
                     self.replaced_prompt = old;
                 }
-                match self.list_key(key, now) {
-                    Some(taken) => taken,
-                    None => (self.key(key, now, width), true),
+                if let Some(effects) = self.vim_key(key, now) {
+                    (effects, true)
+                } else {
+                    let taken = match self.list_key(key, now) {
+                        Some(taken) => taken,
+                        None => (self.key(key, now, width), true),
+                    };
+                    self.vim_typed(key, now);
+                    taken
                 }
             }
             (Input::Paste(text), old) => {
+                self.vim_pasted();
                 self.replaced_prompt = old;
                 self.paste(&text, now, rows);
                 (Vec::new(), true)

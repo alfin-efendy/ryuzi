@@ -11,7 +11,7 @@ use ratatui::Terminal;
 
 use super::boot::{count_offer, Boot};
 use super::building::Housekeeping;
-use super::composer::{Composer, Effect, Resume};
+use super::composer::{self, Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
 use super::joined::Joined;
@@ -1898,6 +1898,7 @@ impl Shell<'_> {
             size: (width, height),
             transcript: self.transcript.len(),
             draft: DraftView::new(self.composer.draft(), width)
+                .with_selection(self.composer.draft(), width, self.composer.vim_selection())
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
                 .with_name(self.conversation.session_name.clone())
@@ -1998,12 +1999,19 @@ impl Shell<'_> {
     /// (fixtures/authorization/mode-cycle-no-auto-120x40.json,
     /// settings/permission-default-mode-and-bypass-120x40.json,
     /// terminal/classic-stream-and-esc-120x40.json).
+    /// With Vim on, the indicator of every mode but NORMAL comes first
+    /// (fixtures/terminal/vim-modes-120x40.json); the other permission modes' rows with it were
+    /// not recorded.
     fn mode_footer(&self, width: usize, switching: bool) -> Option<String> {
+        let indicator = self.composer.vim_indicator();
         let empty = self.composer.draft().is_empty();
         let busy = (switching || self.conversation.busy()) && empty;
         let footer = match (self.conversation.mode(), busy) {
             (Mode::Default, true) if switching => "  ⏸ manual mode on · esc to interrupt",
-            (Mode::Default, _) => return Some(self.conversation.shell_footer(empty, width)),
+            (Mode::Default, _) => {
+                let footer = self.conversation.shell_footer(empty, width);
+                return Some(composer::indicated(&footer, indicator));
+            }
             (Mode::BypassPermissions, false) => "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
             (Mode::BypassPermissions, true) => {
                 "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt"
@@ -2017,7 +2025,7 @@ impl Shell<'_> {
             (Mode::DontAsk, false) => "  ⏵⏵ don't ask on (shift+tab to cycle)",
             (Mode::DontAsk, true) => "  ⏵⏵ don't ask on (shift+tab to cycle) · esc to interrupt",
         };
-        Some(footer.to_owned())
+        Some(composer::indicated(footer, indicator))
     }
 
     /// Draws the composer when anything it shows changed. The screen then shows any open panel,
