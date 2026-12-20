@@ -36,6 +36,12 @@ pub(super) struct Running {
     pub(super) started: Instant,
     #[cfg(test)]
     pub(super) fixed_now: Option<Instant>,
+    /// The spinner's verb and whether it may show the tip row.
+    pub(super) look: super::spinner::Look,
+    /// When the Turn's rows were last drawn again: its start, a block's end or a resize. The tip
+    /// row is decided then, as the comparator decides it when it draws them
+    /// (fixtures/terminal/turn-spinner-row-120x40.json, spinner-settings-120x40.json).
+    pub(super) redrawn: Instant,
     /// Characters of reply text received.
     pub(super) received: usize,
     /// The text of the block being received, and of the reply's visible blocks.

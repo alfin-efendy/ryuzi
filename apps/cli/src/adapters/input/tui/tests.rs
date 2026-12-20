@@ -1276,6 +1276,34 @@ fn the_spinner_shows_the_elapsed_seconds_after_16_seconds_without_reply_text() {
     shell.wait(|shell| !shell.conversation.busy());
 }
 
+/// The comparator draws the /btw tip under the spinner row once a redraw of the Turn's rows
+/// finds the Turn older than 30 s, and not before (fixtures/terminal/turn-spinner-row-120x40.json,
+/// tipRule).
+#[test]
+fn the_tip_row_shows_once_the_turn_is_redrawn_after_30_seconds() {
+    let (anthropic, release) = anthropic().gated(&["Hi."]);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
+    shell.login_recording("anthropic");
+    shell.key(Key::Char('H'));
+    let start = Instant::now();
+    shell.input(Input::Key(Key::Enter), start, WIDTH, HEIGHT);
+    let at = |ms| start + Duration::from_millis(ms);
+    assert_eq!(shell.conversation.tip(), None);
+    shell.conversation.turn_redrawn(at(30_000));
+    assert_eq!(shell.conversation.tip(), None);
+    shell.conversation.turn_redrawn(at(30_600));
+    assert_eq!(
+        shell.conversation.tip().as_deref(),
+        Some("  ⎿ \u{a0}Tip: Use /btw to ask a side question without interrupting Ryuzi")
+    );
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(shell.conversation.tip(), None);
+}
+
 /// The comparator writes a minute or more as minutes and rounded seconds on its spinner and
 /// completion rows (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, claude-b-stream-one-line run 1:
 /// '(1m 1s · ↓ 3 tokens)' at 61,143 ms after Enter and '✻ Cogitated for 1m 1s'; its bundle's

@@ -1021,6 +1021,38 @@ const RESULT_INDENT: usize = 5;
 /// How much narrower than the screen a submitted line's text column is.
 const ECHO_MARGIN: usize = 3;
 
+/// The commands whose submitted line ends its background one cell after its text in the
+/// fullscreen renderer (fixtures/terminal/command-echo-120x40.json). Every other line, /effort's
+/// and a prompt's among them, fills the row.
+const ENDED_ECHOES: [&str; 3] = ["/rename", "/tui", "/color"];
+
+/// The fullscreen rows and roles of a submitted command of [`ENDED_ECHOES`]: '❯ ' and the line
+/// wrapped one cell short of the right edge, its later rows at the left edge, each ending its
+/// background one cell after the widest, at the right edge at most, then the result's rows
+/// (fixtures/terminal/command-echo-120x40.json, wrap). None for any other entry.
+fn ended_echo(entry: &Entry, width: usize) -> Option<(Vec<String>, Vec<Role>)> {
+    let Entry::Submitted { line, result } = entry else {
+        return None;
+    };
+    let command = line.split_whitespace().next()?;
+    if !ENDED_ECHOES.contains(&command) || line.contains('\n') {
+        return None;
+    }
+    let mut rows = wrap::hard(
+        &format!("{} {line}", super::glyphs::glyphs().pointer),
+        width.saturating_sub(1),
+    );
+    let widest = rows
+        .iter()
+        .map(|row| wrap::cells(row.trim_end()))
+        .max()
+        .unwrap_or(0);
+    let mut roles = vec![Role::Command((widest + 1).min(width)); rows.len()];
+    rows.extend(result_rows(result, width));
+    roles.resize(rows.len(), Role::Result);
+    Some((rows, roles))
+}
+
 thread_local! {
     // Each shell renders on its own thread and refreshes this when it opens a Session.
     static MAX_PROSE_WIDTH: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
@@ -1060,6 +1092,8 @@ pub struct Frame<'a> {
     pub info: Option<String>,
     pub startup: Option<String>,
     pub spinner: Option<String>,
+    /// The tip row under the spinner row.
+    pub tip: Option<String>,
     pub panel: Option<Vec<String>>,
     pub(super) plan: Option<super::plan::Layout<'a>>,
     /// The cursor cell the panel draws, as its row from the panel's first and its column.
@@ -1247,14 +1281,19 @@ impl Frame<'_> {
             }
             _ => None,
         };
-        // A running Turn's spinner takes the row above the notice row. Scrolled up, the view
-        // keeps the last prompt above it on its first row and says how to go back down on its
-        // last.
+        // A running Turn's spinner takes the row above the notice row, or the row above its tip
+        // row there. Scrolled up, the view keeps the last prompt above it on its first row and
+        // says how to go back down on its last.
         let bottom = above.len().saturating_sub(room);
         let scroll = self.scroll.min(bottom);
         let skipped = bottom - scroll;
-        if let (Some(spinner), Some(row)) = (&self.spinner, top.checked_sub(3)) {
+        let tip = self.tip.as_deref().filter(|_| self.spinner.is_some());
+        let above_tip = top.checked_sub(3 + usize::from(tip.is_some()));
+        if let (Some(spinner), Some(row)) = (&self.spinner, above_tip) {
             put(row, spinner, Role::Plain);
+        }
+        if let (Some(tip), Some(row)) = (tip, top.checked_sub(3)) {
+            put(row, tip, Role::Plain);
         }
         let end = list
             .as_ref()
@@ -1473,9 +1512,13 @@ impl Frame<'_> {
                     }
                 }
                 _ => {
-                    let rows = entry.rows(width);
+                    let (rows, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
+                        let rows = entry.rows(width);
+                        let entry_roles = entry_roles(entry, rows.len(), width);
+                        (rows, entry_roles)
+                    });
                     roles.resize(above.len(), Role::Plain);
-                    roles.extend(entry_roles(entry, rows.len(), width));
+                    roles.extend(entry_roles);
                     above.extend(rows);
                 }
             }
@@ -1545,7 +1588,10 @@ impl Frame<'_> {
         let top = lower.checked_sub(shown)?;
         Some((
             top,
-            top.saturating_sub(2 + usize::from(self.spinner.is_some())),
+            top.saturating_sub(
+                2 + usize::from(self.spinner.is_some())
+                    + usize::from(self.spinner.is_some() && self.tip.is_some()),
+            ),
         ))
     }
 
@@ -1684,6 +1730,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     }
     if let Some(spinner) = &frame.spinner {
         rows.push(spinner.clone());
+        rows.extend(frame.tip.clone());
         rows.push(String::new());
     }
     rows.push(frame.draft.upper_rule(width, None));
@@ -3041,6 +3088,123 @@ pub(super) mod tests {
         let rows = classic_frame(40, 24, &frame);
         assert_eq!(rows[1], "❯\u{a0}\x1b[7m漢\x1b[27m字 one");
         assert_eq!(rows[3], "  Press Ctrl-C again to exit");
+    }
+
+    /// The fullscreen echo rows of a submitted `line` at `width` and their roles, as the frame
+    /// draws them.
+    fn echo_roles(line: &str, width: usize) -> Vec<(String, Role)> {
+        let entry = Entry::Submitted {
+            line: line.into(),
+            result: vec!["done".into()],
+        };
+        let (rows, roles) = ended_echo(&entry, width).unwrap_or_else(|| {
+            let rows = entry.rows(width);
+            let roles = entry_roles(&entry, rows.len(), width);
+            (rows, roles)
+        });
+        rows.into_iter()
+            .map(|row| row.trim_end().to_owned())
+            .zip(roles)
+            .filter(|(_, role)| *role != Role::Result)
+            .collect()
+    }
+
+    /// The '/rename' line whose echo, '❯ /rename ' and a name of 'N's, is `cells` wide.
+    fn rename_of(cells: usize) -> String {
+        format!(
+            "/rename {}",
+            "N".repeat(cells - "❯ /rename ".chars().count())
+        )
+    }
+
+    /// fixtures/terminal/command-echo-120x40.json, commands and prompts: /rename, /tui and /color
+    /// end their background one cell after the text, wide characters taking two cells.
+    #[test]
+    fn rename_tui_and_color_lines_end_one_cell_after_their_text() {
+        for (line, end) in [
+            ("/rename Alpha", 16),
+            ("/tui", 7),
+            ("/color red", 13),
+            ("/rename 日本語の名前", 23),
+        ] {
+            assert_eq!(
+                echo_roles(line, 120),
+                [(format!("❯ {line}"), Role::Command(end))],
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_typed_newline_keeps_full_width_submitted_rows() {
+        assert_eq!(
+            echo_roles("/rename Alpha\nBeta", 120),
+            [
+                ("❯ /rename Alpha".to_owned(), Role::Submitted),
+                ("  Beta".to_owned(), Role::Submitted),
+            ]
+        );
+    }
+
+    /// fixtures/terminal/command-echo-120x40.json, commands, prompts and wrap: /effort low and
+    /// prompts fill the row, wrapped rows two cells in.
+    #[test]
+    fn effort_and_prompt_lines_fill_the_row() {
+        for line in ["/effort low", "Say it.", "Say 日本語の名前 now."] {
+            assert_eq!(
+                echo_roles(line, 120),
+                [(format!("❯ {line}"), Role::Submitted)],
+                "{line}"
+            );
+        }
+        let words: Vec<String> = (1..=24).map(|n| format!("word{n:02}")).collect();
+        let roles = echo_roles(&format!("Say it. {}", words.join(" ")), 120);
+        assert_eq!(roles.len(), 2);
+        assert!(roles[1].0.starts_with("  word16"), "{:?}", roles[1].0);
+        assert!(roles.iter().all(|(_, role)| *role == Role::Submitted));
+    }
+
+    /// fixtures/terminal/command-echo-120x40.json, wrap: the end is the width at most; a line
+    /// wraps one cell short of the right edge, its later rows at the left edge, and every row
+    /// takes the end of the widest.
+    #[test]
+    fn command_lines_at_the_right_edge_and_wrapped() {
+        let n = |count: usize| "N".repeat(count);
+        assert_eq!(
+            echo_roles(&rename_of(118), 120),
+            [(format!("❯ {}", rename_of(118)), Role::Command(119))]
+        );
+        assert_eq!(
+            echo_roles(&rename_of(119), 120),
+            [(format!("❯ {}", rename_of(119)), Role::Command(120))]
+        );
+        assert_eq!(
+            echo_roles(&rename_of(120), 120),
+            [
+                ("❯ /rename".to_owned(), Role::Command(111)),
+                (n(110), Role::Command(111)),
+            ]
+        );
+        assert_eq!(
+            echo_roles(&rename_of(150), 120),
+            [
+                (format!("❯ /rename {}", n(109)), Role::Command(120)),
+                (n(31), Role::Command(120)),
+            ]
+        );
+    }
+
+    /// Outside the fullscreen frame (the classic renderer's printed rows) nothing records a
+    /// wrapped command: its later rows stay two cells in, under the result as before.
+    #[test]
+    fn a_wrapped_command_keeps_its_indent_outside_the_fullscreen_frame() {
+        let entry = Entry::Submitted {
+            line: rename_of(150),
+            result: vec!["done".into()],
+        };
+        let rows = trimmed(&entry, 120);
+        assert_eq!(rows[1], format!("  {}", "N".repeat(31)));
+        assert_eq!(rows[2], "  ⎿ \u{a0}done");
     }
 
     #[test]
