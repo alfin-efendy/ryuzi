@@ -593,7 +593,7 @@ pub(super) fn shortcut_rows(width: usize, columns: [&[&str]; 3]) -> Vec<String> 
     rows
 }
 
-/// The draft as drawn: its rows, the first after '❯' and a no-break space and the others
+/// The draft as drawn: its rows, the first after the pointer ('❯', or '>' without Unicode) and a no-break space and the others
 /// indented by two spaces, and the drawn cursor's row and cell column.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DraftView {
@@ -603,6 +603,9 @@ pub struct DraftView {
     pub history: Option<String>,
     pub name: Option<String>,
     pub agent: Option<String>,
+    /// The cells a Vim visual mode selects, drawn in inverse video in place of the cursor's, as
+    /// their row, first column and cells.
+    pub selection: Option<Vec<(usize, usize, usize)>>,
 }
 
 impl DraftView {
@@ -612,9 +615,13 @@ impl DraftView {
         let rows = rows
             .iter()
             .enumerate()
-            .map(|(index, row)| {
-                let prompt = if index == 0 { "❯\u{a0}" } else { "  " };
-                format!("{prompt}{}", draft.row_text(*row))
+            .map(|(index, row)| match index {
+                0 => format!(
+                    "{}\u{a0}{}",
+                    super::glyphs::glyphs().pointer,
+                    draft.row_text(*row)
+                ),
+                _ => format!("  {}", draft.row_text(*row)),
             })
             .collect();
         DraftView {
@@ -623,7 +630,26 @@ impl DraftView {
             history: None,
             name: None,
             agent: None,
+            selection: None,
         }
+    }
+
+    /// The view with the characters `start..end` of `draft` selected: their cells drawn in inverse
+    /// video in place of the cursor's (fixtures/terminal/vim-modes-120x40.json, v and V).
+    pub fn with_selection(
+        mut self,
+        draft: &Draft,
+        width: usize,
+        selection: Option<(usize, usize)>,
+    ) -> DraftView {
+        self.selection = selection.map(|(start, end)| {
+            draft
+                .cells_of(start, end, text_width(width))
+                .into_iter()
+                .map(|(row, column, cells)| (row, column + 2, cells))
+                .collect()
+        });
+        self
     }
 
     pub fn with_name(mut self, name: Option<String>) -> Self {
@@ -661,7 +687,7 @@ impl DraftView {
     /// (fixtures/terminal/error-401-120x40.json, connection-error-120x40.json).
     pub fn with_placeholder(mut self, placeholder: Option<&str>) -> DraftView {
         if let (Some(placeholder), [row]) = (placeholder, self.rows.as_mut_slice()) {
-            if row == "❯\u{a0}" {
+            if *row == format!("{}\u{a0}", super::glyphs::glyphs().pointer) {
                 row.push_str(placeholder);
             }
         }
@@ -803,7 +829,7 @@ impl Entry {
                     .flat_map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)))
                     .enumerate()
                     .map(|(index, row)| match index {
-                        0 => format!("❯ {row}"),
+                        0 => format!("{} {row}", super::glyphs::glyphs().pointer),
                         _ => format!("  {row}"),
                     });
                 if line.split_whitespace().next() == Some("/compact") {
@@ -968,7 +994,7 @@ pub fn export_text(text: &str, mask: &CredentialMask) -> String {
 /// (fixtures/terminal/tui-noops-120x40.json).
 pub fn already_using(command: &str, renderer: &str) -> Entry {
     Entry::Rows(vec![
-        format!("❯ {command}"),
+        format!("{} {command}", super::glyphs::glyphs().pointer),
         format!("  ⎿ \u{a0}Already using the {renderer} renderer."),
     ])
 }
@@ -1293,6 +1319,21 @@ impl Frame<'_> {
             }
             return (roles, marks);
         }
+        if let Some(cells) = &self.draft.selection {
+            let shown_rows = skipped_rows..skipped_rows + shown;
+            for &(row, column, count) in cells.iter().filter(|cell| shown_rows.contains(&cell.0)) {
+                let row = top + row - skipped_rows;
+                for x in column..column + count {
+                    let at = (u16::try_from(x), u16::try_from(row));
+                    if let (Ok(x), Ok(y)) = at {
+                        if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
+                            cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
+                        }
+                    }
+                }
+            }
+            return (roles, marks);
+        }
         let row = top + cursor_row - skipped_rows;
         let at = (u16::try_from(cursor_column), u16::try_from(row));
         if let (Ok(x), Ok(y)) = at {
@@ -1573,7 +1614,10 @@ pub fn classic_header(
 
 /// The command and blank row above the busy classic frame at the switch.
 pub fn echo(command: &str) -> [String; 2] {
-    [format!("❯ {command}"), String::new()]
+    [
+        format!("{} {command}", super::glyphs::glyphs().pointer),
+        String::new(),
+    ]
 }
 
 /// The classic renderer's frame on a screen `width` columns wide and `height` rows high, drawn
@@ -1633,9 +1677,10 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     rows.push(frame.draft.upper_rule(width, None));
     let (cursor_row, cursor_column) = frame.draft.cursor;
     for (index, text) in frame.draft.rows.iter().enumerate() {
-        rows.push(match index == cursor_row {
-            true => inverse_at(text, cursor_column),
-            false => text.clone(),
+        rows.push(match &frame.draft.selection {
+            Some(cells) => inverse_runs(text, cells, index),
+            None if index == cursor_row => inverse_at(text, cursor_column),
+            None => text.clone(),
         });
     }
     rows.push(rule(width));
@@ -1666,6 +1711,42 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     };
     rows.push(footer);
     rows
+}
+
+/// `text`, the draft's row `row`, with the selected `cells` on it in inverse video, a cell past
+/// its end as an inverse space.
+fn inverse_runs(text: &str, cells: &[(usize, usize, usize)], row: usize) -> String {
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for &(_, column, count) in cells.iter().filter(|cell| cell.0 == row) {
+        match runs.last_mut() {
+            Some(run) if run.1 == column => run.1 += count,
+            _ => runs.push((column, column + count)),
+        }
+    }
+    let mut text = text.to_owned();
+    for &(start, end) in runs.iter().rev() {
+        let (mut from, mut to, mut used) = (None, None, 0);
+        for (at, c) in text.char_indices() {
+            if used == start && from.is_none() {
+                from = Some(at);
+            }
+            if used == end {
+                to = Some(at);
+                break;
+            }
+            used += draft::cells(c);
+        }
+        let from = from.unwrap_or(text.len());
+        let to = to.unwrap_or(text.len());
+        let pad = " ".repeat(end.saturating_sub(start.max(used)));
+        text = format!(
+            "{}[7m{}{pad}[27m{}",
+            &text[..from],
+            &text[from..to],
+            &text[to..]
+        );
+    }
+    text
 }
 
 /// `text` with the character at cell `column` in inverse video, or an inverse space after it.
@@ -2833,6 +2914,31 @@ pub(super) mod tests {
                 "     Windows account",
             ]
         );
+    }
+
+    /// fixtures/terminal/terminal-setup-120x40.json case none and key-decoding-120x40.json
+    /// launch altgr-no-wt: without a Unicode marker the draft's prompt and a submitted line's
+    /// echo take '>' where '❯' stands, in the same cell.
+    #[test]
+    fn the_prompt_and_echo_rows_take_the_fallback_pointer() {
+        let echo = Entry::Submitted {
+            line: "/terminal-setup".into(),
+            result: vec!["Terminal setup can't run from your current terminal.".into()],
+        };
+        super::super::glyphs::with_fallback(|| {
+            let view = DraftView::new(&draft("hello world"), 120);
+            assert_eq!(view.rows, [">\u{a0}hello world"]);
+            assert_eq!(view.cursor, (0, 13));
+            let empty = DraftView::new(&draft(""), 120).with_placeholder(Some("Try"));
+            assert_eq!(empty.rows, [">\u{a0}Try"]);
+            assert_eq!(trimmed(&echo, 120)[0], "> /terminal-setup");
+            assert_eq!(
+                already_using("/tui fullscreen", "fullscreen").rows(120)[0],
+                "> /tui fullscreen"
+            );
+            assert_eq!(super::echo("/tui classic")[0], "> /tui classic");
+        });
+        assert_eq!(trimmed(&echo, 120)[0], "❯ /terminal-setup");
     }
 
     #[test]

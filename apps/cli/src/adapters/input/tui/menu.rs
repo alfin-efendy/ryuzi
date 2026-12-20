@@ -234,10 +234,10 @@ fn no_match(draft: &str, width: usize) -> Vec<String> {
     .collect()
 }
 
-fn marker(selected: bool) -> &'static str {
+fn marker(selected: bool) -> String {
     match selected {
-        true => "  ❯ ",
-        false => "    ",
+        true => format!("  {} ", super::glyphs::glyphs().pointer),
+        false => "    ".into(),
     }
 }
 
@@ -501,6 +501,24 @@ mod tests {
         assert!(rows[0].starts_with("    /a3"), "{labels:?}");
         assert!(rows[3].starts_with("  ❯ /a6"), "{labels:?}");
         assert!(rows[4].starts_with("    /a7"), "{labels:?}");
+    }
+
+    /// fixtures/terminal/terminal-setup-120x40.json case none: "  > /terminal-setup ...".
+    #[test]
+    fn without_a_unicode_marker_the_selected_entry_takes_the_fallback_pointer() {
+        let menu = Menu::Commands {
+            items: items(&[("/terminal-setup", "Set up Shift+Enter for newlines")]),
+            selected: Some(0),
+            column: 23,
+        };
+        let rows = super::super::glyphs::with_fallback(|| menu.fullscreen(120));
+        assert_eq!(
+            rows,
+            [format!(
+                "  > /terminal-setup{}Set up Shift+Enter for newlines",
+                " ".repeat(4)
+            )]
+        );
     }
 
     #[test]

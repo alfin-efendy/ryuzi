@@ -1,5 +1,12 @@
-//! Syntax highlighting of reply code blocks and Edit results (R4, ADR 0084). [`edit`] gives an
-//! Edit result's rows their gutters, markers, line backgrounds and changed words, with
-//! highlighting on or off.
+//! Syntax highlighting of reply code blocks and Edit results (R4, ADR 0085): upstream
+//! highlight.js 11.11.2, minified as published, run in QuickJS through `rquickjs` on the shell's
+//! thread. [`runtime`] runs the scripts within per-call bounds; [`grammars`] holds them, vendored
+//! unchanged under `apps/cli/vendor/highlight.js/`. [`edit`] gives an Edit result's rows their
+//! gutters, markers, line backgrounds and changed words, with highlighting on or off.
 
 pub(super) mod edit;
+// Ticket 64 draws replies with the tokenizer; until then only its tests call it.
+#[cfg_attr(not(test), allow(dead_code))]
+mod grammars;
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) mod runtime;

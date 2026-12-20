@@ -393,7 +393,7 @@ fn main() -> ExitCode {
             if options.limits.betas.is_some() && requested != Some("anthropic") {
                 return cli::refuse("--betas requires an Anthropic model.", 1);
             }
-            if matches!(requested, Some("combo" | "opencode-free"))
+            if requested == Some(OpenCode::ID)
                 && (options.limits.fallback.is_some() || options.limits.effort.is_some())
             {
                 return cli::refuse(selection::FALLBACK_ROUTE, 1);
@@ -408,7 +408,10 @@ fn main() -> ExitCode {
                     if options.account.is_some() {
                         return cli::refuse("--account cannot override a Combo.", 1);
                     }
-                    let (combo, keys) = match adapters::input::combos::resolve(&selector[7..]) {
+                    let (combo, keys) = match adapters::input::combos::resolve_for_print(
+                        &selector[7..],
+                        &options.limits,
+                    ) {
                         Ok(route) => route,
                         Err(e) => return cli::refuse(&e, 1),
                     };

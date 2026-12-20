@@ -821,6 +821,40 @@ pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
     }
 }
 
+/// The draft's editor settings, with the precedence of Model selection.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EditorSettings {
+    /// `editorMode` is `vim` in the first file that sets it to a string: Vim modes are on. Any
+    /// other string, `normal` or not, leaves them off (fixtures/terminal/vim-modes-120x40.json,
+    /// literal-normal and literal-invalid).
+    pub vim: bool,
+    /// `vimInsertModeRemaps` of the first file that sets it to an object, as written.
+    pub insert_remaps: Map<String, Value>,
+}
+
+pub fn editor_settings(workspace: &Path) -> EditorSettings {
+    let values: Vec<Value> = [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|file| serde_json::from_slice(&fs::read(file).ok()?).ok())
+    .collect();
+    EditorSettings {
+        vim: values
+            .iter()
+            .find_map(|value| value["editorMode"].as_str())
+            .is_some_and(|mode| mode == "vim"),
+        insert_remaps: values
+            .iter()
+            .find_map(|value| value["vimInsertModeRemaps"].as_object())
+            .cloned()
+            .unwrap_or_default(),
+    }
+}
+
 fn user_settings_file_in(data_dir: &Path) -> PathBuf {
     data_dir.join("settings.json")
 }
@@ -1597,6 +1631,41 @@ mod tests {
         assert_eq!(width("-60"), None);
         assert_eq!(width(r#""60""#), None);
         assert_eq!(width("null"), None);
+    }
+
+    #[test]
+    fn editor_settings_take_each_key_from_the_first_file_that_sets_it() {
+        // fixtures/terminal/vim-modes-120x40.json: only the string vim turns Vim modes on.
+        let scratch = profile::tests::Scratch::new("editor-settings");
+        let workspace = scratch.0.join("ws");
+        fs::create_dir_all(workspace.join(".ryuzi")).unwrap();
+        assert_eq!(editor_settings(&workspace), EditorSettings::default());
+        fs::write(
+            workspace.join(PROJECT_FILE),
+            r#"{"editorMode": "vim", "vimInsertModeRemaps": {"jj": "<Esc>"}}"#,
+        )
+        .unwrap();
+        let project = editor_settings(&workspace);
+        assert!(project.vim);
+        assert_eq!(project.insert_remaps["jj"], "<Esc>");
+        fs::write(
+            workspace.join(LOCAL_FILE),
+            r#"{"editorMode": "normal", "vimInsertModeRemaps": "jj"}"#,
+        )
+        .unwrap();
+        let local = editor_settings(&workspace);
+        assert!(!local.vim);
+        assert_eq!(local.insert_remaps, project.insert_remaps);
+        for mode in [r#""emacs""#, r#""Vim""#] {
+            fs::write(
+                workspace.join(LOCAL_FILE),
+                format!(r#"{{"editorMode": {mode}}}"#),
+            )
+            .unwrap();
+            assert!(!editor_settings(&workspace).vim, "{mode}");
+        }
+        fs::write(workspace.join(LOCAL_FILE), r#"{"editorMode": 1}"#).unwrap();
+        assert!(editor_settings(&workspace).vim);
     }
 
     #[test]

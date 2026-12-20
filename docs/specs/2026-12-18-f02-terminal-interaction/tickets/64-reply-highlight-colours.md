@@ -55,7 +55,7 @@ Out of scope: Edit colours, general Markdown wrapping (R13), message exhaustion 
 
 ## Hints (may be stale)
 
-Read [highlighting-engine.md](../research/highlighting-engine.md) and [highlighting-measurements.md](../research/highlighting-measurements.md) with [ADR 0084](../../../adr/0084-run-highlight-js-in-quickjs.md). See `chunk-8ztk2q1k.js` and `chunk-gkny85dr.js` in the inventory, and measurements sections 4 and 8. Start at `apps/cli/src/adapters/input/tui/markdown.rs`.
+Read [highlighting-engine.md](../research/highlighting-engine.md) and [highlighting-measurements.md](../research/highlighting-measurements.md) with [ADR 0085](../../../adr/0085-run-highlight-js-in-quickjs.md). See `chunk-8ztk2q1k.js` and `chunk-gkny85dr.js` in the inventory, and measurements sections 4 and 8. Start at `apps/cli/src/adapters/input/tui/markdown.rs`.
 
 ## Open questions
 
