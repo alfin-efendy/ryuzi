@@ -32,7 +32,29 @@ fn suffix(draft: &Draft, closed: bool) -> Option<(usize, String)> {
     Some((start, name.iter().collect()))
 }
 
-pub(super) fn replace(draft: &mut Draft) {
+// xTo: the change from `before` inserted name characters and a closing colon at the cursor, as
+// one write or paste does.
+fn closed_by_insertion(draft: &Draft, before: &str) -> bool {
+    let (chars, cursor) = (draft.chars(), draft.cursor());
+    let before: Vec<char> = before.chars().collect();
+    let Some(start) = (chars.len().checked_sub(before.len()))
+        .filter(|&added| added > 0)
+        .and_then(|added| cursor.checked_sub(added))
+    else {
+        return false;
+    };
+    chars[..start] == before[..start]
+        && chars[cursor..] == before[start..]
+        && chars[start..cursor].ends_with(&[':'])
+        && chars[start..cursor - 1]
+            .iter()
+            .all(|c| matches!(c, 'a'..='z' | '0'..='9' | '_' | '+' | '-'))
+}
+
+pub(super) fn replace(draft: &mut Draft, before: &str) {
+    if !closed_by_insertion(draft, before) {
+        return;
+    }
     if let Some((start, name)) = suffix(draft, true) {
         if let Some((_, glyph)) = table().find(|(key, _)| *key == name) {
             draft.replace_before_cursor(start, glyph);

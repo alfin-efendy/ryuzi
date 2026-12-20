@@ -196,6 +196,25 @@ mod tests {
     }
 
     #[test]
+    fn emoji_replacement_needs_a_write_of_name_characters_and_a_colon() {
+        // chunk-7efwbsvy.js xTo: the text one write or paste inserts at the cursor is
+        // [a-z0-9_+-]*: before TTo looks at the draft.
+        let now = Instant::now();
+        let mut composer = fresh();
+        written(&mut composer, ":smile:", now);
+        assert_eq!(composer.draft().text(), ":smile:");
+        let mut composer = fresh();
+        written(&mut composer, ":", now);
+        written(&mut composer, "smile:", now);
+        assert_eq!(composer.draft().text(), "😄");
+        let mut composer = fresh();
+        typed(&mut composer, ":", now);
+        composer.handle(Input::Paste("smile:".into()), now, WIDTH, ROWS);
+        assert_eq!(composer.draft().text(), "😄");
+        assert_eq!(composer.draft().cursor(), 1);
+    }
+
+    #[test]
     fn emoji_prefixes_then_shortest_in_table_order_and_twenty_results() {
         let now = Instant::now();
         let mut composer = fresh();

@@ -73,6 +73,9 @@ impl Composer {
             self.owed.get_or_insert(before);
         } else if refresh {
             let before = self.owed.take().unwrap_or(before);
+            if !self.emoji_disabled {
+                emoji::replace(&mut self.draft, &before);
+            }
             let edited = self.draft.text() != before;
             if edited {
                 self.replaced_prompt = None;
@@ -205,12 +208,7 @@ impl Composer {
             Key::Enter => return self.enter(),
             Key::Newline => draft.insert("\n"),
             Key::CtrlG => return vec![Effect::EditDraft],
-            Key::Char(c) => {
-                draft.insert(c.encode_utf8(&mut [0; 4]));
-                if c == ':' && !self.emoji_disabled {
-                    emoji::replace(draft);
-                }
-            }
+            Key::Char(c) => draft.insert(c.encode_utf8(&mut [0; 4])),
             Key::CtrlA => draft.move_to_line_start(),
             Key::CtrlU => {
                 let start = draft.line_start();
