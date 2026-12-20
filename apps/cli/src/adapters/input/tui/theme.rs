@@ -14,6 +14,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
 
+use super::highlight::edit;
 use super::keys::Key;
 use super::markdown::{Mark, Marked};
 use crate::adapters::input::debug;
@@ -272,18 +273,13 @@ impl Theme {
 
     /// The frame follows the picker, including unsaved edits, or the saved theme.
     pub fn colours(&self, preview: Option<Previewed<'_>>) -> Colours {
-        let mut palette = match preview.unwrap_or(Previewed::Theme(self.setting())) {
+        let palette = match preview.unwrap_or(Previewed::Theme(self.setting())) {
             Previewed::Custom(theme) => custom_palette(theme),
             Previewed::Theme(value) => match self.custom(value) {
                 Some(theme) => custom_palette(theme),
                 None => *palette(value, self.colorfgbg.as_deref()),
             },
         };
-        // The recorded transcript styles are for highlighted diffs only. The picker
-        // has its own plain diff backgrounds when highlighting is disabled.
-        if self.syntax.off() {
-            palette.transcript = None;
-        }
         Colours {
             palette: Some(palette),
             level: self.level,
@@ -355,22 +351,23 @@ fn custom_palette(theme: &Custom) -> Palette {
             "subtle" => preview.rule = preview.rule.fg(colour),
             "diffRemoved" => {
                 palette.diff.removed = colour;
-                if let Some(diff) = &mut palette.transcript {
-                    diff.background(0, colour);
-                }
+                palette.edit.removed = edit::token(value);
                 for style in [&mut preview.removed_marker, &mut preview.removed] {
                     behind(style, colour);
                 }
             }
             "diffRemovedWord" => {
                 palette.diff.removed_word = colour;
+                palette.edit.removed_word = edit::token(value);
                 behind(&mut preview.removed_word, colour);
+            }
+            "diffRemovedDimmed" => {
+                palette.diff.removed_dimmed = colour;
+                palette.edit.removed_dimmed = edit::token(value);
             }
             "diffAdded" => {
                 palette.diff.added = colour;
-                if let Some(diff) = &mut palette.transcript {
-                    diff.background(2, colour);
-                }
+                palette.edit.added = edit::token(value);
                 for style in [
                     &mut preview.added_marker,
                     &mut preview.added,
@@ -383,7 +380,12 @@ fn custom_palette(theme: &Custom) -> Palette {
             }
             "diffAddedWord" => {
                 palette.diff.added_word = colour;
+                palette.edit.added_word = edit::token(value);
                 behind(&mut preview.added_word, colour);
+            }
+            "diffAddedDimmed" => {
+                palette.diff.added_dimmed = colour;
+                palette.edit.added_dimmed = edit::token(value);
             }
             token => {
                 if let Some(name) = token.strip_suffix("_FOR_SUBAGENTS_ONLY") {
@@ -459,67 +461,27 @@ pub struct Palette {
     content: Style,
     /// Inline code and a fenced code block without a language in a reply, where recorded.
     code: Option<Color>,
-    /// A file change's removed and added rows in the transcript, where recorded.
-    transcript: Option<TranscriptDiff>,
+    /// The built-in theme whose Edit result colours apply: a custom theme's base.
+    name: &'static str,
+    /// A custom theme's diff tokens over the Edit result colours.
+    edit: edit::Overrides,
     preview: Preview,
-    /// The theme's diff colours, which the preview draws with highlighting off.
+    /// The theme's diff colours, which the preview and Edit results draw with highlighting off.
     diff: Diff,
 }
 
 /// The backgrounds of a diff's changed lines and changed words: the theme's diffRemoved,
-/// diffRemovedWord, diffAdded and diffAddedWord tokens.
+/// diffRemovedWord, diffAdded and diffAddedWord tokens, and diffRemovedDimmed and
+/// diffAddedDimmed for a dimmed diff.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Diff {
     removed: Color,
     removed_word: Color,
     added: Color,
     added_word: Color,
+    removed_dimmed: Color,
+    added_dimmed: Color,
 }
-
-/// The styles of a file change's rows in the transcript: the gutter and sign of a removed and an
-/// added row and their lines, whose background fills the row to [`DIFF_MARGIN`] cells before its
-/// end, at true colours and, below them, in the 256-colour palette, which the comparator's diff
-/// keeps without colours too (colour-levels-120x40.json: rows 28 and 29 of every launch).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct TranscriptDiff {
-    true_colour: [Style; 4],
-    palette_256: [Style; 4],
-}
-
-impl TranscriptDiff {
-    /// Override both the sign and the line, retaining their recorded foregrounds.
-    fn background(&mut self, sign: usize, colour: Color) {
-        // The transcript also uses the indexed styles at level zero.
-        for (styles, colour) in [
-            (&mut self.true_colour, colour),
-            (&mut self.palette_256, palette_256(colour)),
-        ] {
-            for style in &mut styles[sign..sign + 2] {
-                *style = style.bg(colour);
-            }
-        }
-    }
-}
-
-/// The cells at the end of a row that a diff line's background leaves out
-/// (colour-levels-120x40.json: it ends at column 113 of 120).
-const DIFF_MARGIN: usize = 7;
-
-/// The dark theme's diff rows: the colours of its preview's removed and added lines.
-const DARK_DIFF: TranscriptDiff = TranscriptDiff {
-    true_colour: [
-        MONOKAI.removed_marker,
-        MONOKAI.removed,
-        MONOKAI.added_marker,
-        MONOKAI.added,
-    ],
-    palette_256: [
-        on(Color::Indexed(167), Color::Indexed(52)),
-        on(Color::Indexed(231), Color::Indexed(52)),
-        on(Color::Indexed(77), Color::Indexed(22)),
-        on(Color::Indexed(231), Color::Indexed(22)),
-    ],
-};
 
 /// The picker's diff preview: its syntax theme's name and the styles of its rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -676,13 +638,16 @@ const DARK: Palette = Palette {
     gutter: DIM,
     content: NONE,
     code: Some(rgb(0xb1b9f9)),
-    transcript: Some(DARK_DIFF),
+    name: "dark",
+    edit: edit::Overrides::NONE,
     preview: MONOKAI,
     diff: Diff {
         removed: rgb(0x7a2936),
         removed_word: rgb(0xb3596b),
         added: rgb(0x225c2b),
         added_word: rgb(0x38a660),
+        removed_dimmed: rgb(0x69484d),
+        added_dimmed: rgb(0x47584a),
     },
 };
 
@@ -699,13 +664,16 @@ const LIGHT: Palette = Palette {
     gutter: DIM,
     content: NONE,
     code: None,
-    transcript: None,
+    name: "light",
+    edit: edit::Overrides::NONE,
     preview: GITHUB,
     diff: Diff {
         removed: rgb(0xffa8b4),
         removed_word: rgb(0xd1454b),
         added: rgb(0x69db7c),
         added_word: rgb(0x2f9d44),
+        removed_dimmed: rgb(0xfdd2d8),
+        added_dimmed: rgb(0xc7e1cb),
     },
 };
 
@@ -736,9 +704,11 @@ const DARK_DALTONIZED: Palette = Palette {
         removed_word: rgb(0xb30000),
         added: rgb(0x004466),
         added_word: rgb(0x0077b3),
+        removed_dimmed: rgb(0x3e2c2c),
+        added_dimmed: rgb(0x3e515b),
     },
     code: None,
-    transcript: None,
+    name: "dark-daltonized",
     ..DARK
 };
 
@@ -770,7 +740,10 @@ const LIGHT_DALTONIZED: Palette = Palette {
         removed_word: rgb(0x993333),
         added: rgb(0x99ccff),
         added_word: rgb(0x3366cc),
+        removed_dimmed: rgb(0xffe9e9),
+        added_dimmed: rgb(0xd1e7fd),
     },
+    name: "light-daltonized",
     ..LIGHT
 };
 
@@ -787,7 +760,8 @@ const DARK_ANSI: Palette = Palette {
     gutter: dim(Color::Indexed(7)),
     content: fg(Color::Indexed(7)),
     code: None,
-    transcript: None,
+    name: "dark-ansi",
+    edit: edit::Overrides::NONE,
     preview: ansi(7, fg(Color::Indexed(7))),
     diff: ANSI_DIFF,
 };
@@ -805,7 +779,8 @@ const LIGHT_ANSI: Palette = Palette {
     gutter: dim(Color::Indexed(0)),
     content: fg(Color::Indexed(0)),
     code: None,
-    transcript: None,
+    name: "light-ansi",
+    edit: edit::Overrides::NONE,
     preview: ansi(0, fg(Color::Indexed(8))),
     diff: ANSI_DIFF,
 };
@@ -817,6 +792,8 @@ const ANSI_DIFF: Diff = Diff {
     removed_word: Color::Indexed(9),
     added: Color::Indexed(2),
     added_word: Color::Indexed(10),
+    removed_dimmed: Color::Indexed(1),
+    added_dimmed: Color::Indexed(2),
 };
 
 /// Cells of a panel's row drawn in a style: its row from the panel's first, its first column,
@@ -1327,6 +1304,8 @@ pub(super) enum Role {
     Header(usize),
     /// A submitted line's rows.
     Submitted,
+    /// The rows of a submitted command whose background ends at the cell given, exclusive.
+    Command(usize),
     /// The rows of a submitted line's result.
     Result,
     /// A reply's first row, with the index of its cells' marks.
@@ -1337,6 +1316,10 @@ pub(super) enum Role {
     SuccessfulCall,
     /// Other tool call rows and their results, and the completion row.
     Calls,
+    /// A possible diff row, by transcript entry and offset, before clipping the frame.
+    CallResult(usize, usize),
+    /// A row of an Edit result's diff, with the index of its cells' marks.
+    Edit(usize),
     /// One of the composer's rules.
     Rule,
     /// The notice on the right above the composer.
@@ -1358,8 +1341,9 @@ impl Palette {
 }
 
 /// Paints the rows of `area` by their `roles` and the reply cells' `marks` in `colours`: the
-/// palette's colours with colours, in the 256-colour palette at that level, and the transcript's
-/// diff rows at every level. The composer's rules take the Session colour `bar`.
+/// palette's colours with colours, in the 256-colour palette at that level, and the rows of Edit
+/// results in the styles their marks give ([`edit_marks`]). The composer's rules take the Session
+/// colour `bar`.
 pub(super) fn paint(
     buf: &mut Buffer,
     area: Rect,
@@ -1374,13 +1358,7 @@ pub(super) fn paint(
     if colours.level != Level::None {
         paint_roles(buf, area, roles, marks, &palette, bar);
     }
-    if let Some(diff) = palette.transcript {
-        let styles = match colours.level {
-            Level::TrueColour => &diff.true_colour,
-            _ => &diff.palette_256,
-        };
-        paint_diff(buf, area, roles, styles);
-    }
+    paint_edits(buf, area, roles, marks);
     // Include panel swatches in the final conversion.
     if colours.level == Level::Palette256 {
         for cell in &mut buf.content {
@@ -1393,7 +1371,7 @@ pub(super) fn paint(
 /// `color` in the 256-colour palette, as the comparator's colour library converts a true colour
 /// (chunk-gsedmfsp.js, `y`): a grey to black, white or one of the 24 greys, any other colour to
 /// the 6x6x6 cube. Other colours stay.
-fn palette_256(color: Color) -> Color {
+pub(super) fn palette_256(color: Color) -> Color {
     let Color::Rgb(r, g, b) = color else {
         return color;
     };
@@ -1410,67 +1388,62 @@ fn palette_256(color: Color) -> Color {
     Color::Indexed(index)
 }
 
-/// The cells a diff row's gutter starts at in the transcript.
-const DIFF_INDENT: usize = 5;
+/// The marks of the Edit results among a transcript entry's `rows` on a screen `width` cells
+/// wide, row by row: each cell of a diff row in the style its line, marker, gutter or changed word
+/// takes in `colours`, with syntax highlighting on unless `plain` ([`edit::runs`]). Rows of no
+/// Edit result have none.
+pub(super) fn edit_marks(
+    rows: &[String],
+    colours: Colours,
+    plain: bool,
+    width: usize,
+) -> Vec<Vec<Marked>> {
+    let Some(palette) = colours.palette else {
+        return vec![Vec::new(); rows.len()];
+    };
+    let diff = &palette.diff;
+    let theme = edit::Theme {
+        name: palette.name,
+        overrides: palette.edit,
+        plain: edit::Plain {
+            text: palette.text,
+            inactive: palette.subtle,
+            added: diff.added,
+            removed: diff.removed,
+            added_word: diff.added_word,
+            removed_word: diff.removed_word,
+            added_dimmed: diff.added_dimmed,
+            removed_dimmed: diff.removed_dimmed,
+        },
+    };
+    edit::runs(rows, &theme, colours.level, !plain, width)
+        .into_iter()
+        .map(|runs| {
+            runs.into_iter()
+                .map(|(from, to, style)| (from, to, Mark::Edit(style)))
+                .collect()
+        })
+        .collect()
+}
 
-/// Paints the removed and added rows of the file changes among the transcript's tool call rows:
-/// the rows after an 'Added …' or 'Removed …' result whose gutter holds a number and a sign.
-/// `styles` are a removed row's gutter and sign, its line, and an added row's.
-fn paint_diff(buf: &mut Buffer, area: Rect, roles: &[Role], styles: &[Style; 4]) {
-    let width = usize::from(area.width);
-    let mut diffing = false;
+/// Paints the rows of Edit results by their marks.
+fn paint_edits(buf: &mut Buffer, area: Rect, roles: &[Role], marks: &[Vec<Marked>]) {
     for (y, role) in roles.iter().enumerate() {
-        let Ok(row) = u16::try_from(y) else { break };
+        let (Role::Edit(index), Ok(row)) = (role, u16::try_from(y)) else {
+            continue;
+        };
         if row >= area.height {
             break;
         }
-        if !matches!(role, Role::SuccessfulCall | Role::Calls) {
-            diffing = false;
-            continue;
-        }
-        let cells: Vec<String> = (0..area.width)
-            .map(|x| buf[(area.x + x, area.y + row)].symbol().to_owned())
-            .collect();
-        let text: String = cells.concat();
-        if let Some(rest) = text.strip_prefix("  ⎿ \u{a0}") {
-            diffing = rest.starts_with("Added ") || rest.starts_with("Removed ");
-            continue;
-        }
-        let Some(sign) = diffing.then(|| diff_sign(&text)).flatten() else {
-            diffing = false;
-            continue;
-        };
-        let (marker, line) = match cells.get(sign).map(String::as_str) {
-            Some("-") => (styles[0], styles[1]),
-            Some("+") => (styles[2], styles[3]),
-            _ => continue,
-        };
-        let end = cells
-            .iter()
-            .rposition(|cell| cell != " ")
-            .map_or(0, |at| at + 1)
-            .max(width.saturating_sub(DIFF_MARGIN))
-            .min(width);
-        for x in DIFF_INDENT..end {
-            let style = if x <= sign { marker } else { line };
-            if let Ok(x) = u16::try_from(x) {
-                buf[(area.x + x, area.y + row)].set_style(style);
+        for &(from, to, mark) in marks.get(*index).into_iter().flatten() {
+            let Mark::Edit(style) = mark else { continue };
+            for x in from..to.min(usize::from(area.width)) {
+                if let Ok(x) = u16::try_from(x) {
+                    buf[(area.x + x, area.y + row)].set_style(style);
+                }
             }
         }
     }
-}
-
-/// The cell of a diff row's sign: after [`DIFF_INDENT`] spaces, more spaces, the line number
-/// and a space.
-fn diff_sign(text: &str) -> Option<usize> {
-    let rest = text.strip_prefix(&" ".repeat(DIFF_INDENT))?;
-    let digits = rest.trim_start_matches(' ');
-    let number = digits.len()
-        - digits
-            .trim_start_matches(|c: char| c.is_ascii_digit())
-            .len();
-    (number > 0 && digits[number..].starts_with(' '))
-        .then(|| DIFF_INDENT + rest.len() - digits.len() + number + 1)
 }
 
 /// Paints the rows of `area` by their `roles` and the reply cells' `marks` in `palette`'s
@@ -1530,8 +1503,11 @@ fn paint_roles(
                     _ => set(MARK, end, palette.secondary),
                 }
             }
-            Role::Submitted => {
-                let width = cells.len();
+            Role::Submitted | Role::Command(_) => {
+                let width = match role {
+                    Role::Command(end) => (*end).min(cells.len()),
+                    _ => cells.len(),
+                };
                 if text.starts_with(&format!("{} ", super::glyphs::glyphs().pointer)) {
                     set(0, 2, palette.subtle.bg(palette.submitted));
                     set(2, width, fg(palette.text).bg(palette.submitted));
@@ -1556,10 +1532,11 @@ fn paint_roles(
                         (Mark::Struck, _) => {
                             set(from, to, Style::new().add_modifier(Modifier::CROSSED_OUT));
                         }
+                        (Mark::Edit(_), _) => {}
                     }
                 }
             }
-            Role::SuccessfulCall | Role::Calls => {
+            Role::SuccessfulCall | Role::Calls | Role::CallResult(..) => {
                 if let Some(name) = call_name(&text) {
                     set(2, 2 + name, Style::new().add_modifier(Modifier::BOLD));
                     if *role == Role::SuccessfulCall {
@@ -1586,6 +1563,7 @@ fn paint_roles(
                     set(0, end, palette.secondary);
                 }
             }
+            Role::Edit(_) => {}
             Role::Rule => {
                 for (x, cell) in cells.iter().enumerate() {
                     if cell == "─" {
@@ -1642,6 +1620,7 @@ fn content_row(text: &str) -> Option<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::patch::Kind;
 
     #[test]
     fn auto_follows_the_last_field_of_colorfgbg() {
@@ -1762,33 +1741,29 @@ mod tests {
         let theme = custom_at(level);
         let area = Rect::new(0, 0, 40, 5);
         let mut buf = Buffer::empty(area);
-        for (y, line) in [
+        let rows = [
             "─",
             "● code",
             "  ⎿ \u{a0}Added 1 line",
             "      1 -old",
             "      1 +new",
         ]
-        .iter()
-        .enumerate()
-        {
+        .map(String::from);
+        for (y, line) in rows.iter().enumerate() {
             buf.set_string(0, y as u16, line, Style::new());
         }
+        // The call's rows marked as the frame marks an Edit result's.
+        let colours = theme.colours(None);
+        let mut marks = edit_marks(&rows, colours, false, 40);
+        marks[1] = vec![(2, 6, Mark::Code)];
         let roles = [
             Role::Rule,
-            Role::Reply(0),
+            Role::Reply(1),
             Role::Calls,
-            Role::Calls,
-            Role::Calls,
+            Role::Edit(3),
+            Role::Edit(4),
         ];
-        paint(
-            &mut buf,
-            area,
-            &roles,
-            &[vec![(2, 6, Mark::Code)]],
-            theme.colours(None),
-            None,
-        );
+        paint(&mut buf, area, &roles, &marks, colours, None);
         buf
     }
 
@@ -1844,6 +1819,36 @@ mod tests {
                 let cell = &buf[(x, y)];
                 assert_eq!((cell.fg, cell.bg), expected, "({x}, {y})");
             }
+        }
+    }
+
+    /// fixtures/terminal/prompt-bar-colour-120x40.json, colors, red, row 6: the line's 12 cells
+    /// and one more take the submitted background, the rest of the row none; a prompt's row
+    /// is filled to the right edge.
+    #[test]
+    fn a_command_row_ends_its_background_at_its_cell() {
+        let area = Rect::new(0, 0, 20, 2);
+        let mut buf = Buffer::empty(area);
+        buf.set_string(0, 0, "❯ /color red", Style::new());
+        buf.set_string(0, 1, "❯ Say it.", Style::new());
+        let colours = Theme {
+            level: Level::TrueColour,
+            ..theme("dark", Vec::new())
+        }
+        .colours(None);
+        paint(
+            &mut buf,
+            area,
+            &[Role::Command(13), Role::Submitted],
+            &[],
+            colours,
+            None,
+        );
+        let grey = rgb(0x373737);
+        for x in 0..20 {
+            let command = if x < 13 { grey } else { Color::Reset };
+            assert_eq!(buf[(x, 0)].bg, command, "command ({x})");
+            assert_eq!(buf[(x, 1)].bg, grey, "prompt ({x})");
         }
     }
 
@@ -2275,13 +2280,152 @@ mod tests {
         assert_eq!(palette_256(Color::Reset), Color::Reset);
     }
 
+    /// The attributes of a cell in `style`, as the recordings write them, sorted.
+    fn attributes(style: Style) -> Vec<String> {
+        let colour = |side: &str, colour: Option<Color>| match colour {
+            Some(Color::Rgb(r, g, b)) => Some(format!("{side}=#{r:02x}{g:02x}{b:02x}")),
+            Some(Color::Indexed(index)) => Some(format!("{side}={index}")),
+            _ => None,
+        };
+        let mut out: Vec<String> = [colour("fg", style.fg), colour("bg", style.bg)]
+            .into_iter()
+            .flatten()
+            .collect();
+        if style.add_modifier.contains(Modifier::DIM) {
+            out.push("dim".into());
+        }
+        if style.add_modifier.contains(Modifier::BOLD) {
+            out.push("bold".into());
+        }
+        out.sort();
+        out
+    }
+
+    /// Case (f) of custom-themes-and-highlighting-120x40.json: the rows of each Update under
+    /// `dark`, `light`, `dark-ansi`, `custom` and `off`, cell by cell, a blank cell by its
+    /// background. With highlighting on, the foregrounds of context and added code wait for their
+    /// syntax colours (ticket 66); every other cell is compared, removed lines whole.
     #[test]
-    fn a_diff_row_has_its_sign_after_the_number() {
-        assert_eq!(diff_sign("      1 -alpha"), Some(8));
-        assert_eq!(diff_sign("      1 +gamma"), Some(8));
-        assert_eq!(diff_sign("      2  beta"), Some(8));
-        assert_eq!(diff_sign("     12 -x"), Some(8));
-        assert_eq!(diff_sign("     ..."), None);
-        assert_eq!(diff_sign("  ⎿  Added 1 line"), None);
+    fn edit_results_take_the_styles_case_f_records() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/terminal/custom-themes-and-highlighting-120x40.json"
+        ))
+        .unwrap();
+        let code = &fixture["codeHighlighting"];
+        let file = &code["customThemeFile"];
+        let custom = Custom::read(crate::adapters::output::themes::ThemeFile {
+            slug: "my-theme".into(),
+            name: file["name"].as_str().map(String::from),
+            base: file["base"].as_str().map(String::from),
+            overrides: file["overrides"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(token, value)| (token.clone(), value.as_str().unwrap().to_owned()))
+                .collect(),
+        });
+        for variant in code["variants"].as_array().unwrap() {
+            let name = variant["variant"].as_str().unwrap();
+            let settings = &variant["userSettings"];
+            let plain = settings["syntaxHighlightingDisabled"] == true;
+            let theme = Theme {
+                level: Level::TrueColour,
+                ..theme(settings["theme"].as_str().unwrap(), vec![custom.clone()])
+            };
+            let colours = theme.colours(None);
+            let steps = variant["steps"].as_array().unwrap();
+            for (edit, step) in code["edits"].as_array().unwrap().iter().zip(&steps[12..]) {
+                let context = format!("{name} {}", step["step"].as_str().unwrap());
+                let before = edit["before"].as_str().unwrap();
+                let after = before.replacen(
+                    edit["old_string"].as_str().unwrap(),
+                    edit["new_string"].as_str().unwrap(),
+                    1,
+                );
+                let hunk = crate::domain::patch::hunks(before, &after).remove(0);
+                let mut rows = vec!["  ⎿ \u{a0}Added 1 line, removed 1 line".to_owned()];
+                let lines = edit::edit_base(
+                    &hunk,
+                    &edit::Theme {
+                        name: "dark",
+                        overrides: edit::Overrides::NONE,
+                        plain: edit::Plain {
+                            text: Color::Reset,
+                            inactive: Style::new(),
+                            added: Color::Reset,
+                            removed: Color::Reset,
+                            added_word: Color::Reset,
+                            removed_word: Color::Reset,
+                            added_dimmed: Color::Reset,
+                            removed_dimmed: Color::Reset,
+                        },
+                    },
+                    Level::TrueColour,
+                    false,
+                    true,
+                );
+                rows.extend(
+                    lines
+                        .iter()
+                        .map(|line| format!("     {}{}{}", line.gutter, line.marker, line.code)),
+                );
+                let recorded = &step["rows"];
+                let first = (0..40)
+                    .rev()
+                    .find(|at| recorded[at.to_string()].as_str() == Some(rows[0].as_str()))
+                    .unwrap_or_else(|| panic!("{context}: the result row"));
+                let marks = edit_marks(&rows, colours, plain, 120);
+                for (offset, (row, line)) in rows[1..].iter().zip(&lines).enumerate() {
+                    let index = first + 1 + offset;
+                    assert_eq!(
+                        recorded[index.to_string()].as_str(),
+                        Some(row.trim_end()),
+                        "{context}: row {index}"
+                    );
+                    let mut actual = vec![Vec::new(); 120];
+                    for &(from, to, mark) in &marks[offset + 1] {
+                        let Mark::Edit(style) = mark else { panic!() };
+                        for cell in &mut actual[from..to] {
+                            *cell = attributes(style);
+                        }
+                    }
+                    let mut expected = vec![Vec::new(); 120];
+                    for run in step["styles"].as_array().unwrap() {
+                        if run[0].as_u64() != Some(index as u64) {
+                            continue;
+                        }
+                        let (from, to) = (run[1].as_u64().unwrap(), run[2].as_u64().unwrap());
+                        for cell in &mut expected[from as usize..to as usize] {
+                            let mut attributes: Vec<String> = run[3]
+                                .as_str()
+                                .unwrap()
+                                .split(',')
+                                .map(String::from)
+                                .collect();
+                            attributes.sort();
+                            *cell = attributes;
+                        }
+                    }
+                    let text: Vec<char> = row.chars().collect();
+                    let code = 5 + line.gutter.len() + 1;
+                    for (column, (actual, expected)) in
+                        actual.iter_mut().zip(&mut expected).enumerate()
+                    {
+                        let blank = matches!(text.get(column), None | Some(' '));
+                        let syntax = !plain && line.kind != Kind::Removed && column >= code;
+                        for cell in [&mut *actual, &mut *expected] {
+                            cell.retain(|attribute| {
+                                !(blank && !attribute.starts_with("bg="))
+                                    && !(syntax && attribute.starts_with("fg="))
+                            });
+                        }
+                    }
+                    assert_eq!(
+                        actual, expected,
+                        "{context}: styles of row {index}: {row:?}"
+                    );
+                }
+            }
+        }
     }
 }

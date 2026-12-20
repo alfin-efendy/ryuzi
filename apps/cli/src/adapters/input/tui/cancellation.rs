@@ -37,7 +37,7 @@ pub(super) struct Cancellation {
 }
 
 /// Expiry hides the hint, but a key already read before the deadline can
-/// still be queued for dispatch. Only a pending timer includes the endpoint.
+/// still be queued for dispatch. The window is judged by read instants only.
 #[derive(Default)]
 struct Window {
     until: Option<Instant>,
@@ -70,11 +70,8 @@ impl Cancellation {
             Action::Interrupt => &mut self.interrupt,
             Action::Exit => &mut self.exit,
         };
-        // Yle accepts the endpoint only if the expiry has not already run.
-        if window
-            .until
-            .is_some_and(|until| read < until || (read == until && window.pending))
-        {
+        // A read at the deadline is late, whenever the expiry runs.
+        if window.until.is_some_and(|until| read < until) {
             *self = Self::default();
             return Some(if dialog == Dismiss::Close {
                 Key::CtrlC

@@ -398,6 +398,11 @@ impl Permissions {
     fn list_key(&mut self, key: Key, host: &dyn View) -> Option<Vec<String>> {
         let items = self.items(host);
         let searches = matches!(self.tab(), Tab::Rules(_));
+        let key = if self.focus == (Focus::Field { searching: true }) {
+            key.search_key()
+        } else {
+            key
+        };
         match (self.focus, key) {
             (_, Key::Tab | Key::Right) if self.switches() => self.switch(1),
             (_, Key::Left) if self.switches() => self.switch(TABS.len() - 1),
@@ -416,6 +421,7 @@ impl Permissions {
                     return Some(std::mem::take(&mut self.changes));
                 }
             }
+            (Focus::Field { searching: true }, Key::Enter) => self.focus = Focus::List,
             (Focus::Field { .. }, Key::Down) if !items.is_empty() => {
                 self.focus = Focus::List;
                 self.selected = self.selected.min(items.len() - 1);
@@ -430,6 +436,11 @@ impl Permissions {
             }
             (Focus::Field { .. }, Key::Backspace) if searches => {
                 self.query.pop();
+                self.selected = 0;
+            }
+            (Focus::Field { .. }, Key::MetaBackspace) if searches => {
+                self.query
+                    .truncate(super::draft::previous_word_start(&self.query));
                 self.selected = 0;
             }
             (Focus::List, Key::Up) => self.selected = self.selected.saturating_sub(1),

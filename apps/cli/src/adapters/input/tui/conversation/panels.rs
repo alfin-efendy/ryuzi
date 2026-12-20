@@ -118,9 +118,11 @@ impl Conversation {
                     agent.as_deref(),
                 ))
             }
-            Panel::Collect(dialog) => {
-                Some(dialog.rows(width, tools::judged(&self.judgement).plan_path()))
-            }
+            Panel::Collect(dialog) => Some(dialog.rows_in(
+                width,
+                tools::judged(&self.judgement).plan_path(),
+                (!classic).then_some(height / 2),
+            )),
             Panel::Plan(dialog) => {
                 let (rows, layout) = dialog.layout(width, height);
                 *plan = Some(layout);
@@ -417,7 +419,7 @@ impl Conversation {
             Panel::Help(panel) => return panel.cursor(),
             Panel::Rewind(picker) => return picker.cursor(),
             Panel::Collect(dialog) => {
-                return dialog.cursor(tools::judged(&self.judgement).plan_path().is_some())
+                return dialog.cursor(width, tools::judged(&self.judgement).plan_path().is_some())
             }
             Panel::Plan(dialog) => return dialog.cursor(width, height),
             Panel::Permission(prompt) => prompt,

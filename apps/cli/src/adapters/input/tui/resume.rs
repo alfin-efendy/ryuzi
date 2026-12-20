@@ -151,8 +151,15 @@ pub(super) fn choose_masked(
             .collect();
         let (width, height) = super::shell::size()?;
         let mut rows = if let Some((saved, model)) = &preview {
-            let header =
-                view::classic_header(width, &shown, None, Option::as_deref(model), None, None);
+            let header = view::classic_header(
+                width,
+                &shown,
+                None,
+                Option::as_deref(model),
+                None,
+                None,
+                None,
+            );
             preview_rows(header, saved, items[focus], width, height, &mut scroll)
         } else {
             list_rows(
@@ -220,12 +227,10 @@ pub(super) fn choose_masked(
                     .and_then(|key| keybindings::lookup(keybindings::table(), &focused, key));
                 match action.and_then(Action::from_binding) {
                     Some(action @ (Action::Interrupt | Action::Exit)) => {
-                        let read = if key == Key::CtrlC {
-                            console.last_read
-                        } else {
-                            now
-                        };
-                        if cancellation.resolve(dialog, action, read).is_some() {
+                        if cancellation
+                            .resolve(dialog, action, console.last_read)
+                            .is_some()
+                        {
                             return Ok(None);
                         }
                         continue;
@@ -235,7 +240,8 @@ pub(super) fn choose_masked(
                         Key::Esc
                     }
                     _ if matches!(key, Key::Other(_) | Key::Esc) => continue,
-                    _ => key.handler(),
+                    _ if search.editing => key.search_key(),
+                    _ => key.unbound(),
                 }
             }
             Input::Paste(text) => {
@@ -522,7 +528,7 @@ fn list_rows(
     rows
 }
 
-fn model_id(name: &str) -> &str {
+pub(super) fn model_id(name: &str) -> &str {
     name.split_once("::").map_or(name, |(_, id)| id)
 }
 
@@ -586,10 +592,6 @@ fn preview_rows(
         .records
         .split_inclusive(|r| matches!(r, Record::TurnEnded { .. }))
     {
-        let model = turn.iter().find_map(|r| match r {
-            Record::Prompt { model, .. } => Some(model_id(model)),
-            _ => None,
-        });
         for entry in conversation::preview(turn) {
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) {
                 continue;
@@ -597,11 +599,11 @@ fn preview_rows(
             if rows.last().is_some_and(|line| !line.is_empty()) {
                 rows.push(String::new());
             }
-            if let (Entry::Reply(_), Some(Record::TurnEnded { clock, .. }), Some(id)) =
-                (&entry, turn.last(), model)
+            if let Entry::Reply {
+                label: Some(label), ..
+            } = &entry
             {
-                let label = format!("{clock:0>8} {id}");
-                let padding = width.saturating_sub(1 + wrap::cells(&label));
+                let padding = width.saturating_sub(1 + wrap::cells(label));
                 rows.push(format!("{}{label}", " ".repeat(padding)));
             }
             rows.extend(entry.rows(width));
@@ -787,6 +789,15 @@ mod tests {
         }
         let frames = picker_keys("\x03\x03", false);
         assert_eq!(frames[1].last().unwrap(), "  Press Ctrl-C again to exit");
+    }
+
+    #[test]
+    fn windows_terminal_return_leaves_search_without_selecting() {
+        for key in ["\x1b[13;2u", "\x1b[13;3u", "\x1b[13;5u", "\x1b[13;6u"] {
+            let frames = picker_keys(&format!("B{key}{key}"), false);
+            assert_ne!(frames[1], frames[2], "{key:?}");
+            assert_eq!(frames[2], frames[3], "{key:?}");
+        }
     }
 
     #[test]

@@ -41,14 +41,15 @@ pub(super) struct Picker {
     focus: usize,
     adjusted: Option<String>,
     expanded: bool,
-    filter: Option<String>,
+    filter: String,
+    editing_filter: bool,
     pub loading: bool,
     pub message: Option<String>,
 }
 
 impl Picker {
     pub(super) fn on_list(&self) -> bool {
-        self.builder.is_none() && !self.loading && self.filter.is_none()
+        self.builder.is_none() && !self.loading && !self.editing_filter
     }
 
     pub fn new(models: Vec<Model>, combos: Choices, active: Option<usize>) -> Self {
@@ -60,7 +61,8 @@ impl Picker {
             focus: active.unwrap_or(0),
             adjusted: None,
             expanded: false,
-            filter: None,
+            filter: String::new(),
+            editing_filter: false,
             loading: false,
             message: None,
         };
@@ -69,15 +71,16 @@ impl Picker {
     }
 
     fn matches(&self, model: &Model) -> bool {
-        self.filter.as_ref().is_none_or(|filter| {
-            let query = filter.to_lowercase();
-            model.label.to_lowercase().contains(&query)
-                || model.heading.to_lowercase().contains(&query)
-                || model
-                    .selector
-                    .as_ref()
-                    .is_some_and(|s| s.to_lowercase().contains(&query))
-        })
+        if self.filter.is_empty() {
+            return true;
+        }
+        let query = self.filter.to_lowercase();
+        model.label.to_lowercase().contains(&query)
+            || model.heading.to_lowercase().contains(&query)
+            || model
+                .selector
+                .as_ref()
+                .is_some_and(|s| s.to_lowercase().contains(&query))
     }
 
     fn choices(&self) -> impl Iterator<Item = usize> + '_ {
@@ -149,8 +152,8 @@ impl Picker {
         if let Some(builder) = &mut self.builder {
             return builder.paste(text);
         }
-        if let Some(filter) = &mut self.filter {
-            filter.extend(text.chars().filter(|c| !c.is_control()));
+        if self.editing_filter {
+            self.filter.extend(text.chars().filter(|c| !c.is_control()));
             self.refocus();
         }
     }
@@ -182,16 +185,25 @@ impl Picker {
             return (key == Key::Esc).then_some(Decision::Stop);
         }
         self.message = None;
-        if let Some(filter) = &mut self.filter {
-            match key {
-                Key::Esc => self.filter = None,
+        if self.editing_filter {
+            let filter = &mut self.filter;
+            match key.search_key() {
+                Key::Esc => {
+                    filter.clear();
+                    self.editing_filter = false;
+                }
                 Key::Backspace => {
                     filter.pop();
                 }
+                Key::MetaBackspace => filter.truncate(super::draft::previous_word_start(filter)),
                 Key::Char(c) if !c.is_control() => filter.push(c),
-                Key::Up | Key::Down | Key::Enter | Key::Left | Key::Right => {
-                    return self.navigate(key)
+                // Keep the picker's Enter-to-save action. Modified Return goes
+                // to search first (chunk-7efwbsvy.js Qs and pCr).
+                Key::Enter if key == Key::Enter || filter.is_empty() => {
+                    return self.navigate(Key::Enter)
                 }
+                Key::Enter if self.focus < self.models.len() => self.editing_filter = false,
+                Key::Up | Key::Down | Key::Left | Key::Right => return self.navigate(key),
                 _ => return None,
             }
             self.refocus();
@@ -199,7 +211,7 @@ impl Picker {
         }
         match key {
             Key::Esc | Key::CtrlC => return Some(Decision::Cancel),
-            Key::Char('/') => self.filter = Some(String::new()),
+            Key::Char('/') => self.editing_filter = true,
             Key::Char('r') => return Some(Decision::Reload),
             Key::Char(c @ '1'..='9') => {
                 let index = self.choices().nth(c as usize - '1' as usize)?;
@@ -313,10 +325,13 @@ impl Picker {
         }
         if self.loading {
             footer.push("  Reloading catalogs… · Esc to stop".into());
-        } else if let Some(query) = &self.filter {
-            rows[3] = format!("  Filter  {query}▏");
+        } else if self.editing_filter {
+            rows[3] = format!("  Filter  {}▏", self.filter);
             footer.push("  ↑/↓ to navigate · Enter to save · Esc to clear filter".into());
         } else {
+            if !self.filter.is_empty() {
+                rows[3] = format!("  Filter  {}", self.filter);
+            }
             if let Some(message) = &self.message {
                 footer.push(format!("  {message}"));
             }

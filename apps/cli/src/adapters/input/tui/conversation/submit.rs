@@ -136,6 +136,7 @@ impl Conversation {
                     index: self.prompts,
                 });
                 self.prompts += 1;
+                self.usage.prompt_id = hooks.as_ref().map(|turn| turn.prompt_id().to_owned());
                 let attached = mentioned.attached.clone();
                 self.snapshot_shells();
                 let mode = self.mode();
@@ -150,6 +151,7 @@ impl Conversation {
                     now,
                 );
                 running.invocation = invocation;
+                running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
                 self.running = Some(running);
                 mentioned.rows
             }
@@ -273,7 +275,7 @@ impl Conversation {
         });
         self.prompts += 1;
         let mode = self.mode();
-        self.running = Some(start(
+        let mut running = start(
             &mut self.turns,
             outgoing,
             self.fallback.as_ref(),
@@ -282,7 +284,9 @@ impl Conversation {
             Vec::new(),
             hooks,
             now,
-        ));
+        );
+        running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
+        self.running = Some(running);
         true
     }
 
@@ -475,7 +479,7 @@ impl Conversation {
             );
         }
         running.collapse_call(transcript);
-        running.end_block(transcript);
+        running.end_block(transcript, self.chat.model_id(), &self.preferences);
         // A streamed prefix can follow earlier, already recorded replies.
         let mut partial = running.reply.as_str();
         for message in &saved {
@@ -612,6 +616,41 @@ impl Conversation {
         if !self.finish_interruption(running, saved, false, transcript) {
             return;
         }
+        self.submit_batch(queue, interrupted, now, transcript);
+    }
+
+    /// Consecutive queued prompts form one request, also when the previous Turn
+    /// ended on its own. A block prompt separates a retained failed prompt with LF.
+    pub fn submit_waiting(
+        &mut self,
+        queue: &mut super::super::shell::Queue,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
+        use super::super::Effect;
+
+        // The first prompt of a Session stands alone, including while a switch to
+        // a previous Session awaits consent. Keep single typed prompts' mentions.
+        let batch = match self.chat.history().last() {
+            None => false,
+            Some(Message::User(_)) => true,
+            Some(_) => matches!(queue.get(1), Some(Effect::Submit(_))),
+        };
+        if batch {
+            self.submit_batch(queue, false, now, transcript);
+        } else if let Some(Effect::Submit(prompt)) = queue.front() {
+            self.submit(prompt.clone(), now, transcript);
+            self.accept_waiting(queue, 1, false, transcript);
+        }
+    }
+
+    fn submit_batch(
+        &mut self,
+        queue: &mut super::super::shell::Queue,
+        interrupted: bool,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
         let prompts = super::super::shell::waiting_prompts(queue);
         self.submit_message(
             Submission {
@@ -842,6 +881,8 @@ fn start(
         started: now,
         #[cfg(test)]
         fixed_now: None,
+        look: super::spinner::Look::default(),
+        redrawn: now,
         received: 0,
         block: String::new(),
         reply: String::new(),

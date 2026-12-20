@@ -13,6 +13,7 @@ mod permission_rows;
 mod picker;
 mod poll;
 mod running;
+mod spinner;
 mod submit;
 mod summarize;
 mod usage;
@@ -20,6 +21,7 @@ mod usage;
 #[cfg(test)]
 mod sign_in;
 
+use std::hash::{BuildHasher, RandomState};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::thread;
@@ -47,7 +49,7 @@ use crate::adapters::output::assembly::Disk;
 use crate::adapters::output::catalog::{codex_account, Effort, Levels};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
-use crate::adapters::output::settings::ModelEdit;
+use crate::adapters::output::settings::{transcript::Preferences, ModelEdit};
 use crate::adapters::output::{enrollment, mcp, plan, process, themes};
 use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
@@ -204,6 +206,8 @@ pub struct Conversation {
     /// The notice under the header naming the file the Session's Model came from, while that
     /// Model is the Session's: its ID and the notice.
     origin: Option<(String, String)>,
+    /// The company announcement shown under the header for the launch.
+    pub(super) announcement: Option<String>,
     /// Why the launch's configured Model named no Model, which a prompt is refused with until a
     /// Model is selected (ADR 0036).
     launch_error: Option<String>,
@@ -212,6 +216,8 @@ pub struct Conversation {
     pin: Option<Pin>,
     save: Save,
     detailed: bool,
+    pub(super) show_all: bool,
+    pub(super) preferences: Preferences,
     /// `prefersReducedMotion`: the spinner's glyph and a running group's first cells stay still.
     reduced_motion: bool,
     /// The composer's placeholder after the last Turn failed, until the next prompt.
@@ -245,6 +251,8 @@ pub struct Conversation {
     /// The Session's policy and working directories as the /permissions panel and /add-dir show
     /// and change them, with the settings files they save changes in; none without Actions.
     policy: Option<Editor>,
+    /// The spinner tip picked when the last Turn ended, which the next Turns draw.
+    picked_tip: Option<spinner::Tip>,
     /// The theme the frame is drawn in, and the setting /theme saves.
     theme: Theme,
 }
@@ -319,7 +327,11 @@ fn transcript(
         .copied()
         .enumerate()
         .peekable();
+    let mut turn = None;
     for (at, record) in records.iter().enumerate() {
+        if let Record::Prompt { model, .. } = record {
+            turn = Some((entries.len(), super::resume::model_id(model)));
+        }
         if let Some((index, _)) = checkpoints.next_if(|&(_, position)| position == at) {
             // /compact checkpoints its summary immediately before the command.
             let source = if matches!(record, Record::Message(Message::Summary(_))) {
@@ -410,13 +422,13 @@ fn transcript(
                 }
             }
             Record::Message(Message::Assistant(text)) if !is_blank(text) => {
-                entries.push(Entry::Reply(text.clone()));
+                entries.push(Entry::reply(text.clone()));
             }
             Record::Message(Message::AssistantBlocks(blocks)) => {
                 for block in blocks {
                     match block {
                         Content::Text(text) if !is_blank(text) => {
-                            entries.push(Entry::Reply(text.clone()));
+                            entries.push(Entry::reply(text.clone()));
                         }
                         Content::ToolUse(call) => {
                             let mut shown = Call::streaming(call.name.clone(), Instant::now(), mcp);
@@ -515,6 +527,7 @@ fn transcript(
                     match result.outcome {
                         Outcome::Ran(failed) => {
                             call.failed = failed == Some(true);
+                            call.keep_result(&result.content);
                             call.record_run(&mut entries);
                         }
                         Outcome::NotRun if result.content != REJECTED => {
@@ -543,6 +556,19 @@ fn transcript(
             }),
             Record::TurnEnded { elapsed_ms, clock } => {
                 unrecorded(&mut calls, &mut entries);
+                if let Some((start, id)) = turn.take() {
+                    // The journal keeps the completion clock for the whole Turn.
+                    let clock = if clock.len() == 7 && clock.ends_with("M") {
+                        format!("0{clock}")
+                    } else {
+                        clock.clone()
+                    };
+                    for entry in &mut entries[start..] {
+                        if let Entry::Reply { label, .. } = entry {
+                            *label = Some(format!("{clock} {id}"));
+                        }
+                    }
+                }
                 let elapsed = Duration::from_millis(*elapsed_ms);
                 entries.push(Entry::Row(worked_row(elapsed, clock)));
             }
@@ -706,11 +732,17 @@ impl Event {
                 content,
                 failed,
                 hook,
-                ..
+                called,
             } => Event::Answered {
                 id,
+                content: if matches!(report, Report::Ran { .. })
+                    && matches!(called.call.name.as_str(), "Read" | "Bash")
+                {
+                    called.result.content
+                } else {
+                    content
+                },
                 report,
-                content,
                 failed,
                 hook,
             },
@@ -967,6 +999,7 @@ fn account_selection_asks_before_sharing_history() {
     let mut transcript = Vec::new();
     conversation.key(
         Key::Enter,
+        Instant::now(),
         (120, 40),
         &mut transcript,
         &mut Default::default(),
@@ -1689,11 +1722,14 @@ impl Conversation {
             approved_command: None,
             debug_log: None,
             origin: None,
+            announcement: None,
             launch_error: None,
             fallback: None,
             pin,
             save,
             detailed: false,
+            show_all: false,
+            preferences: Preferences::default(),
             reduced_motion: false,
             placeholder: None,
             actions: None,
@@ -1714,6 +1750,7 @@ impl Conversation {
             attach: None,
             judgement: Default::default(),
             policy: None,
+            picked_tip: None,
             theme: Theme::default(),
         }
     }
@@ -2115,6 +2152,16 @@ impl Conversation {
             working,
             home: self.places.as_ref()?.home.clone(),
         })
+    }
+
+    /// Shows one of `announcements` under the header, drawn at random
+    /// (fixtures/terminal/company-announcements-120x40.json).
+    pub fn with_announcement(mut self, announcements: &[String]) -> Conversation {
+        if !announcements.is_empty() {
+            let drawn = RandomState::new().hash_one(Instant::now()) as usize;
+            self.announcement = Some(announcements[drawn % announcements.len()].clone());
+        }
+        self
     }
 
     /// Adds the notice under the header that the Session's Model came from `file`.
@@ -2566,6 +2613,7 @@ impl Conversation {
     /// Closes the detailed transcript.
     pub(super) fn leave_detailed(&mut self) {
         self.detailed = false;
+        self.show_all = false;
     }
 
     /// The spinner row of a running Turn at `now`: the frame and verb, and from the first reply
@@ -2588,7 +2636,7 @@ impl Conversation {
             true => STILL,
             false => SPINNER[frame],
         };
-        let mut row = format!("{glyph} Working…");
+        let mut row = format!("{glyph} {}…", running.look.verb);
         // From a thinking block's start until the next block starts, the spinner says it is
         // thinking; then, for a moment, how long the thinking took, in whole seconds rounded.
         let note = match (&running.thinking, running.thought) {
@@ -2609,6 +2657,28 @@ impl Conversation {
             row.push_str(&format!(" ({}{note})", duration(elapsed)));
         }
         Some(row)
+    }
+
+    /// The tip row under the spinner row: the tip picked when the last Turn ended, or the /btw
+    /// tip when the Turn's look allows it and the Turn was older than [`spinner::TIP_AFTER`]
+    /// when its rows were last drawn again; none while a retry row takes the spinner's place.
+    pub fn tip(&self) -> Option<String> {
+        if self.operation.is_some() {
+            return None;
+        }
+        let running = self
+            .running
+            .as_ref()
+            .filter(|running| running.wait.is_none())?;
+        let age = running.redrawn.saturating_duration_since(running.started);
+        spinner::tip_row(&running.look, self.picked_tip.as_ref(), age)
+    }
+
+    /// The screen was resized at `now`, which draws the running Turn's rows again.
+    pub fn turn_redrawn(&mut self, now: Instant) {
+        if let Some(running) = &mut self.running {
+            running.redrawn = now;
+        }
     }
 
     /// The running Turn's thinking group on a screen `width` columns wide at `now`, once its
@@ -2814,6 +2884,7 @@ mod tests {
     fn usage_key(view: &mut Conversation, key: Key) {
         view.key(
             key,
+            Instant::now(),
             (120, 40),
             &mut Vec::new(),
             &mut Default::default(),
@@ -3217,6 +3288,7 @@ mod tests {
         let mut queue = Default::default();
         view.key(
             Key::Esc,
+            Instant::now(),
             (120, 40),
             &mut transcript,
             &mut queue,
@@ -3265,6 +3337,54 @@ mod tests {
                 measured.replace("($0.0000)", "(cost unavailable)")
             );
         }
+    }
+
+    /// eti: the totals are the last reply's context, its input counted with both cache counts.
+    #[test]
+    fn status_context_window_is_the_last_reply() {
+        let mut view = usage_panel();
+        for (input, output, created, read) in [(10, 4, 30, 0), (7, 9, 20, 100)] {
+            view.usage.add(ReplyUsage {
+                model: "claude-opus-5-5".into(),
+                tokens: turn::Usage {
+                    input_tokens: input,
+                    output_tokens: output,
+                    cache_creation_input_tokens: created,
+                    cache_read_input_tokens: read,
+                    ..Default::default()
+                },
+                elapsed: Duration::ZERO,
+            });
+        }
+        let window = &view.status_input()["context_window"];
+        assert_eq!(window["total_input_tokens"], 127);
+        assert_eq!(window["total_output_tokens"], 9);
+        assert_eq!(
+            window["current_usage"],
+            serde_json::json!({"input_tokens":7,"output_tokens":9,
+                "cache_creation_input_tokens":20,"cache_read_input_tokens":100})
+        );
+    }
+
+    /// Mws: the share counts the input with both cache counts and leaves the output out.
+    #[test]
+    fn status_context_share_leaves_out_the_output() {
+        let last = |input, output, created, read| turn::ContextUsage {
+            input_tokens: input,
+            output_tokens: output,
+            cache_creation_input_tokens: created,
+            cache_read_input_tokens: read,
+        };
+        let share = |usage, size| {
+            let window = super::usage::context_window(Some(usage), Some(size));
+            (
+                window["used_percentage"].clone(),
+                window["remaining_percentage"].clone(),
+            )
+        };
+        assert_eq!(share(last(7, 9, 20, 100), 1000), (13.into(), 87.into()));
+        assert_eq!(share(last(0, 0, 0, 0), 1000), (0.into(), 100.into()));
+        assert_eq!(share(last(900, 500, 0, 0), 1000), (90.into(), 10.into()));
     }
 
     /// A Bash prompt for `command` offering `offer`, with `focus` on a choice from 0.
@@ -3482,7 +3602,10 @@ mod tests {
         ] {
             assert!(text.contains(part), "{text}");
         }
-        assert!(start.elapsed() < Duration::from_secs(1));
+        // A guard against work that grows faster than the input, not a speed test: a quadratic pass
+        // over a 1 MiB description or value takes minutes. One second failed a debug build under the
+        // parallel suite's load (1.09 s on 2026-12-20), so the bound leaves room for a busy machine.
+        assert!(start.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

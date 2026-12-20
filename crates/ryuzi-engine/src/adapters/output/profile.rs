@@ -340,6 +340,15 @@ pub fn change_offer_seen(change: impl FnOnce(u64) -> u64) -> io::Result<()> {
     Ok(())
 }
 
+/// `messageIdleNotifThresholdMs` of the global state file: the milliseconds the shell waits for
+/// input after a Turn before it notifies, when it is a whole number.
+pub fn idle_notification_threshold() -> Option<u64> {
+    GlobalState::load()?
+        .state
+        .get("messageIdleNotifThresholdMs")
+        .and_then(Value::as_u64)
+}
+
 /// Records that a trailing backslash and Enter inserted a newline, as `hasUsedBackslashReturn`.
 pub fn record_backslash_return() -> io::Result<()> {
     if let Some(path) = state_file() {

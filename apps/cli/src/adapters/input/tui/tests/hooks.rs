@@ -41,7 +41,7 @@ fn press(shell: &mut Shell<'_>, key: &Value) {
     // Each Esc was a separate input, outside the double-Esc window.
     shell
         .composer
-        .expire(Instant::now() + Duration::from_secs(2));
+        .idle_until(Instant::now() + Duration::from_secs(2));
     shell.key(match key.as_str().unwrap() {
         "Enter" => Key::Enter,
         "Down" => Key::Down,
