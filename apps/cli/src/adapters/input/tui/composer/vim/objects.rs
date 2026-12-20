@@ -48,8 +48,7 @@ fn quote_pair(line: &[char], column: usize, quote: char, escapes: bool) -> Optio
         }
         at += 1;
     }
-    for (index, pair) in quotes.chunks_exact(2).enumerate() {
-        let (open, close) = (pair[0], pair[1]);
+    for (index, &[open, close]) in quotes.as_chunks::<2>().0.iter().enumerate() {
         if open <= column && column <= close {
             let slashes = line[..open]
                 .iter()
@@ -263,7 +262,8 @@ mod tests {
     fn objects_select_their_ranges() {
         // (draft, cursor, object key, inner, range) worked out from chunk-d3cxpte3.js `He`,
         // `dn`, `cn` and `pt`.
-        let cases: &[(&str, usize, char, bool, Option<Range<usize>>)] = &[
+        type Case = (&'static str, usize, char, bool, Option<Range<usize>>);
+        let cases: &[Case] = &[
             // A word, its trailing blanks, or its leading ones at a line's end.
             ("one two  three", 4, 'w', true, Some(4..7)),
             ("one two  three", 4, 'w', false, Some(4..9)),
