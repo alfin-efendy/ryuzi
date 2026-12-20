@@ -985,8 +985,7 @@ fn the_syntax_highlight_variable_turns_highlighting_off() {
 
 /// AC3: with `syntaxHighlightingDisabled` true and no key pressed, a reply's code block shows its
 /// language name, dim, on its first row and draws its code with no style
-/// (codeHighlighting.variants[off], rust), and the changed rows of an Edit's diff carry no
-/// foreground colour on their code.
+/// (codeHighlighting.variants[off], rust). The Edit uses the theme's text and diff colours.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn without_highlighting_a_code_block_names_its_language() {
@@ -1085,11 +1084,22 @@ fn last_row_of(screen: &Json, text: &str) -> Option<usize> {
     (0..SIZE.1).rev().find(|&index| row(screen, index) == text)
 }
 
+/// Keep the attributes of spaces too, including the padding after the code.
+fn edit_cells(screen: &Json, index: usize) -> Vec<String> {
+    let mut cells = vec![String::new(); SIZE.0];
+    for run in screen["styles"].array() {
+        if run[0].integer() as usize == index {
+            cells[run[1].integer() as usize..run[2].integer() as usize]
+                .fill(run[3].str().to_owned());
+        }
+    }
+    cells
+}
+
 /// The rows of the Update of `file` on `screen` against the recording's `shot`: from the row
-/// after its result row to its last diff row, the text and every cell's style, a blank cell by
-/// its background. With `highlighting` on, the foregrounds of context and added code are left
-/// to their syntax colours (ticket 66); removed lines and every gutter, marker, padding and
-/// background are compared.
+/// after its result row to its last diff row. Compare backgrounds and attributes even on
+/// spaces. Report raw foreground differences too, including the blank cells that vary with
+/// preceding frames on conhost (R4) and syntax foregrounds left for ticket 66.
 fn assert_edit_rows(screen: &Json, shot: &Json, file: &str, highlighting: bool, context: &str) {
     let header = format!("● Update({file})");
     let recorded_rows = |index: usize| {
@@ -1118,26 +1128,35 @@ fn assert_edit_rows(screen: &Json, shot: &Json, file: &str, highlighting: bool, 
         let number = expected.trim_start();
         let marker = indent + number.find(' ').unwrap_or(number.len()) + 1;
         let syntax = highlighting && expected.chars().nth(marker) != Some('-');
-        let kept = |cells: Vec<String>| -> Vec<String> {
-            cells
-                .into_iter()
-                .enumerate()
-                .map(|(column, cell)| {
-                    cell.split(',')
-                        .filter(|attr| {
-                            !attr.is_empty()
-                                && !(syntax && column > marker && attr.starts_with("fg="))
-                        })
-                        .collect::<Vec<_>>()
-                        .join(",")
-                })
-                .collect()
-        };
-        assert_eq!(
-            kept(cell_styles(screen, index)),
-            kept(fixture_cells(shot, recorded)),
-            "{context}: styles of row {index}: {actual:?}"
-        );
+        let captured = edit_cells(screen, index);
+        let wanted = edit_cells(shot, recorded);
+        let mut start = 0;
+        while start < SIZE.0 {
+            let mut end = start + 1;
+            while end < SIZE.0 && wanted[end] == wanted[start] && captured[end] == captured[start] {
+                end += 1;
+            }
+            if wanted[start] != captured[start] {
+                eprintln!(
+                    "{context} row {recorded} {start}..{end} expected {:?} actual {:?}",
+                    wanted[start], captured[start]
+                );
+            }
+            start = end;
+        }
+        let text: Vec<char> = expected.chars().collect();
+        for (column, (actual, expected)) in captured.iter().zip(&wanted).enumerate() {
+            let blank = matches!(text.get(column), None | Some(' '));
+            let syntax_fg = syntax && column > marker && column < text.len();
+            let keep = |attr: &&str| {
+                !attr.is_empty() && !((syntax_fg || blank) && attr.starts_with("fg="))
+            };
+            assert_eq!(
+                actual.split(',').filter(keep).collect::<Vec<_>>(),
+                expected.split(',').filter(keep).collect::<Vec<_>>(),
+                "{context} row {recorded} column {column}: expected {expected:?}, got {actual:?}"
+            );
+        }
         compared += 1;
     }
     assert!(compared >= 6, "{context}: {compared} diff rows");
@@ -1170,6 +1189,20 @@ fn edit_results_take_their_recorded_backgrounds() {
         let root = probe.dir("mock");
         let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
         let mut steps = start();
+        for (block, shot) in code["blocks"].array().iter().zip(variant["steps"].array()) {
+            let language = block["language"].str();
+            let input = &shot["input"];
+            let done = input["waitFor"].str();
+            let reply = format!("```{language}\n{}\n```\n\n{done}", block["code"].str());
+            let path = root.join(format!("script-{language}.sse"));
+            fs::write(&path, text_script(&format!("msg_{language}"), &reply)).unwrap();
+            args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+            steps.extend([
+                text(&format!("type-{language}"), input["text"].str()),
+                keys(&format!("send-{language}"), &["Enter"]),
+                wait_for(language, done),
+            ]);
+        }
         for (n, edit) in edits.iter().enumerate() {
             let file = ws.join(edit["file"].str());
             fs::write(&file, edit["before"].str()).unwrap();

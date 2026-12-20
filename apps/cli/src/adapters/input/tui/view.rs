@@ -1024,6 +1024,16 @@ const ECHO_MARGIN: usize = 3;
 thread_local! {
     // Each shell renders on its own thread and refreshes this when it opens a Session.
     static MAX_PROSE_WIDTH: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    // Keep only Edit results visible in the last frame drawn by this shell.
+    static EDITS: std::cell::RefCell<Vec<DrawnEdit>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+struct DrawnEdit {
+    rows: Vec<String>,
+    colours: Colours,
+    plain: bool,
+    width: usize,
+    marks: Vec<Vec<Marked>>,
 }
 
 pub(super) fn set_max_prose_width(width: Option<usize>) {
@@ -1117,12 +1127,63 @@ pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 /// not move it, and hides the rows it covers and the row above it.
 impl Widget for &Frame<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let (roles, marks) = self.draw(area, buf);
+        let (mut roles, mut marks) = self.draw(area, buf);
+        self.mark_edits(usize::from(area.width), &mut roles, &mut marks);
         theme::paint(buf, area, &roles, &marks, self.colours, self.bar.as_deref());
     }
 }
 
 impl Frame<'_> {
+    /// Compare whole Edit results, even when the first line is above the screen. Reuse the
+    /// marks while the result, theme, highlighting setting and available width stay the same.
+    fn mark_edits(&self, width: usize, roles: &mut [Role], marks: &mut Vec<Vec<Marked>>) {
+        EDITS.with_borrow_mut(|cache| {
+            let mut used = 0;
+            let mut last = None;
+            for role in roles {
+                let Role::CallResult(entry, offset) = *role else {
+                    continue;
+                };
+                *role = Role::Calls;
+                if last != Some(entry) {
+                    let rows = self.transcript[entry].rows(width);
+                    if let Some(at) = cache[used..].iter().position(|edit| {
+                        edit.rows == rows
+                            && edit.colours == self.colours
+                            && edit.plain == self.plain_code
+                            && edit.width == width
+                    }) {
+                        cache.swap(used, used + at);
+                    } else {
+                        cache.insert(
+                            used,
+                            DrawnEdit {
+                                marks: theme::edit_marks(
+                                    &rows,
+                                    self.colours,
+                                    self.plain_code,
+                                    width,
+                                ),
+                                rows,
+                                colours: self.colours,
+                                plain: self.plain_code,
+                                width,
+                            },
+                        );
+                    }
+                    used += 1;
+                    last = Some(entry);
+                }
+                let runs = &cache[used - 1].marks[offset];
+                if !runs.is_empty() {
+                    *role = Role::Edit(marks.len());
+                    marks.push(runs.clone());
+                }
+            }
+            cache.truncate(used);
+        });
+    }
+
     /// Draws the frame's text and inverse cells, and the panel's styled cells, and returns what
     /// each of its rows shows, for the theme's colours.
     fn draw(&self, area: Rect, buf: &mut Buffer) -> (Vec<Role>, Vec<Vec<Marked>>) {
@@ -1404,7 +1465,7 @@ impl Frame<'_> {
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
         let mut agent_label = None;
-        for entry in self.transcript {
+        for (index, entry) in self.transcript.iter().enumerate() {
             roles.resize(above.len(), Role::Plain);
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
                 continue;
@@ -1464,16 +1525,15 @@ impl Frame<'_> {
                     let rows = entry.rows(width);
                     roles.resize(above.len(), Role::Plain);
                     roles.extend(entry_roles(entry, rows.len(), width));
-                    // An Edit result's rows, in the styles of its lines and changed words.
-                    let edits = theme::edit_marks(&rows, self.colours, self.plain_code, width);
-                    for (offset, runs) in edits.into_iter().enumerate() {
-                        let at = above.len() + offset;
-                        if runs.is_empty() || roles[at] != Role::Calls {
-                            continue;
+                    if matches!(entry, Entry::SuccessfulCall(_) | Entry::Rows(_)) {
+                        if let Some(header) = rows
+                            .iter()
+                            .position(|row| super::highlight::edit::result_header(row))
+                        {
+                            for offset in header + 1..rows.len() {
+                                roles[above.len() + offset] = Role::CallResult(index, offset);
+                            }
                         }
-                        marks.resize(at + 1, Vec::new());
-                        marks[at] = runs;
-                        roles[at] = Role::Edit(at);
                     }
                     above.extend(rows);
                 }
@@ -2054,6 +2114,64 @@ pub(super) mod tests {
         let mut draft = Draft::default();
         draft.insert(text);
         draft
+    }
+
+    #[test]
+    fn redrawing_edit_results_tracks_the_visible_text_and_colours() {
+        use ratatui::style::Color;
+
+        let result = |new: &str| {
+            Entry::SuccessfulCall(vec![
+                "● Update(note.txt)".into(),
+                "  ⎿ \u{a0}Added 1 line, removed 1 line".into(),
+                "      1 -ab cd".into(),
+                format!("      1 +{new}"),
+            ])
+        };
+        let entries = [result("ab xy")];
+        let draw = |entries: &[Entry], width: u16, name: &str, level, plain_code| {
+            let mut colours = theme::Theme::from_environment(Some(name.into())).colours(None);
+            colours.level = level;
+            let frame = Frame {
+                transcript: entries,
+                colours,
+                plain_code,
+                draft: DraftView::new(&draft(""), usize::from(width)),
+                ..Default::default()
+            };
+            let area = Rect::new(0, 0, width, 24);
+            let mut buf = Buffer::empty(area);
+            (&frame).render(area, &mut buf);
+            let row = (0..24)
+                .rev()
+                .find(|y| buf[(8, *y)].symbol() == "+")
+                .unwrap();
+            [12, width - 8, width - 7].map(|x| buf[(x, row)].bg)
+        };
+        let rgb = theme::Level::TrueColour;
+        let line = Color::Rgb(2, 40, 0);
+        let word = Color::Rgb(4, 71, 0);
+        for width in [80, 80, 120, 80] {
+            assert_eq!(
+                draw(&entries, width, "dark", rgb, false),
+                [word, line, Color::Reset]
+            );
+        }
+        assert_eq!(
+            draw(&entries, 80, "light", rgb, false)[0],
+            Color::Rgb(178, 255, 178)
+        );
+        assert_eq!(draw(&entries, 80, "dark", rgb, false)[0], word);
+        assert_eq!(
+            draw(&entries, 80, "dark", rgb, true)[0],
+            Color::Rgb(56, 166, 96)
+        );
+        assert_eq!(
+            draw(&entries, 80, "dark", theme::Level::Palette256, false)[0],
+            Color::Indexed(28)
+        );
+        assert_eq!(draw(&entries, 80, "dark", rgb, false)[0], word);
+        assert_eq!(draw(&[result("xx cd")], 80, "dark", rgb, false)[0], line);
     }
 
     #[test]

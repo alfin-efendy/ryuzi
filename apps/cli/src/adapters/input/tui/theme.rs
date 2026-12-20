@@ -1290,6 +1290,8 @@ pub(super) enum Role {
     SuccessfulCall,
     /// Other tool call rows and their results, and the completion row.
     Calls,
+    /// A possible diff row, by transcript entry and offset, before clipping the frame.
+    CallResult(usize, usize),
     /// A row of an Edit result's diff, with the index of its cells' marks.
     Edit(usize),
     /// One of the composer's rules.
@@ -1505,7 +1507,7 @@ fn paint_roles(
                     }
                 }
             }
-            Role::SuccessfulCall | Role::Calls => {
+            Role::SuccessfulCall | Role::Calls | Role::CallResult(..) => {
                 if let Some(name) = call_name(&text) {
                     set(2, 2 + name, Style::new().add_modifier(Modifier::BOLD));
                     if *role == Role::SuccessfulCall {

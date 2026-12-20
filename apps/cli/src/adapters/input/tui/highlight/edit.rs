@@ -153,6 +153,12 @@ pub(in crate::adapters::input::tui) fn edit_base(
         .collect()
 }
 
+/// The result line immediately before the numbered rows of a file change.
+pub(in crate::adapters::input::tui) fn result_header(row: &str) -> bool {
+    row.strip_prefix("  ⎿ \u{a0}")
+        .is_some_and(|rest| rest.starts_with("Added ") || rest.starts_with("Removed "))
+}
+
 /// The style runs of the Edit results among a transcript entry's `rows`, row by row, on a screen
 /// `width` cells wide: the rows after an 'Added …' or 'Removed …' result whose gutter holds a
 /// number and a marker, hunk by hunk, as `conversation::diff_rows` drew them five cells in. A
@@ -168,9 +174,7 @@ pub(in crate::adapters::input::tui) fn runs(
     let mut out = vec![Vec::new(); rows.len()];
     let mut at = 0;
     while at < rows.len() {
-        let changed = rows[at]
-            .strip_prefix("  ⎿ \u{a0}")
-            .is_some_and(|rest| rest.starts_with("Added ") || rest.starts_with("Removed "));
+        let changed = result_header(&rows[at]);
         at += 1;
         if !changed {
             continue;
