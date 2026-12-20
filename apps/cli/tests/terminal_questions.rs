@@ -110,6 +110,195 @@ fn question_paging_up_top() {
     paging("paging-up-top");
 }
 
+/// Replays one case of question-preview-format-120x40.json: the rows and the drawn cursor after
+/// every recorded step, the number of requests, the AskUserQuestion schema of the second request
+/// and the tool result it carries.
+fn preview(name: &str) {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/terminal/question-preview-format-120x40.json"
+    ))
+    .unwrap();
+    let case = data["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap();
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    let mut args = Vec::new();
+    for (i, reply) in case["scriptedReplies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        let path = root.join(format!("{i}.sse"));
+        let message = format!("msg_{i}");
+        let script = match reply.get("toolUse") {
+            Some(call) => tool_use_script(
+                &message,
+                call["id"].as_str().unwrap(),
+                call["name"].as_str().unwrap(),
+                &call["input"].to_string(),
+            ),
+            None => text_script(&message, reply["text"].as_str().unwrap()),
+        };
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut env = vec![
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    // ADR 0004: the comparator's variable is read under its RYUZI_ name.
+    if let Some(format) = case["environment"]["CLAUDE_CODE_QUESTION_PREVIEW_FORMAT"].as_str() {
+        env.push(("RYUZI_QUESTION_PREVIEW_FORMAT", format.to_owned()));
+    }
+    let launch = &case["observed"]["launches"][0];
+    let recorded = launch["steps"].as_array().unwrap();
+    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    for (before, step) in recorded.iter().zip(&recorded[1..]) {
+        let label = step["label"].as_str().unwrap();
+        for (i, input) in step["input"].as_array().unwrap().iter().enumerate() {
+            let id = format!("{label}-{i}");
+            steps.push(match input["text"].as_str() {
+                Some(words) => text(&id, words),
+                None => keys(&id, &[input["keys"][0].as_str().unwrap()]),
+            });
+        }
+        // Wait for what the step draws anew: a reply's text, else the dialog's hint (up to the
+        // editor's name), else its last new row. A step that draws nothing new waits a moment.
+        let old: Vec<&str> = before["rows"].array_strs();
+        let new: Vec<&str> = step["rows"]
+            .array_strs()
+            .into_iter()
+            .filter(|r| !r.trim().is_empty() && !old.contains(r) && !is_timing_row(r))
+            .collect();
+        let target = new
+            .iter()
+            .find(|r| r.ends_with("-DONE"))
+            .or_else(|| new.iter().find(|r| r.starts_with("Enter to select")))
+            .or(new.last())
+            .map(|r| match r.find("ctrl+g to edit in") {
+                Some(at) => r[at..].trim_end_matches(" · Esc to cancel").to_owned(),
+                None => r.trim().to_owned(),
+            });
+        steps.push(match target {
+            Some(target) => wait_for(label, &target.replace("Claude", PRODUCT)),
+            None => sleep(label, 300),
+        });
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let argv: Vec<&str> = launch["argv"].array_strs();
+    let cap = probe.launch_with(&argv, &ws, (120, 40), &steps, &env);
+    assert_eq!(cap.exit_code(), 0);
+    let ctx = ScreenCtx {
+        case_name: name,
+        model: "claude-opus-5-5",
+        probe: &probe,
+        ws: &ws,
+    };
+    for step in &recorded[1..] {
+        let label = step["label"].as_str().unwrap();
+        let screen = cap.screen(label);
+        let rows = step["rows"].as_array().unwrap();
+        assert_step_rows(&ctx, label, screen, rows, &mut None);
+        let drawn: Vec<(usize, usize)> = step["styles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|run| run[3] == "inverse")
+            .map(|run| {
+                (
+                    run[0].as_u64().unwrap() as usize,
+                    run[1].as_u64().unwrap() as usize,
+                )
+            })
+            .collect();
+        assert_eq!(inverse_cells(screen), drawn, "{name} {label} drawn cursor");
+    }
+    let requests = mock.finish();
+    assert_eq!(
+        requests.len() as u64,
+        launch["requestCount"].as_u64().unwrap(),
+        "{name} requests"
+    );
+    let body: Value = serde_json::from_str(requests[1]["bodyUtf8"].str()).unwrap();
+    let tool = body["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "AskUserQuestion")
+        .unwrap();
+    let schema = &case["observed"]["definitions"]["AskUserQuestion"]["input_schema"];
+    assert_eq!(
+        definition(tool["input_schema"].clone()),
+        definition(schema.clone()),
+        "{name} AskUserQuestion schema"
+    );
+    let result = &body["messages"].as_array().unwrap().last().unwrap()["content"][0];
+    assert_eq!(
+        strip_cache_control(result.clone()),
+        strip_cache_control(launch["result"].clone()),
+        "{name} tool_result"
+    );
+}
+
+trait Strs {
+    fn array_strs(&self) -> Vec<&str>;
+}
+
+impl Strs for Value {
+    fn array_strs(&self) -> Vec<&str> {
+        self.as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect()
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_preview_unset() {
+    preview("unset");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_preview_markdown() {
+    preview("markdown");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_preview_invalid() {
+    preview("invalid");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_preview_html_markdown() {
+    preview("html-markdown");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_preview_html_tags() {
+    preview("html-tags");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_preview_revisit() {
+    preview("revisit");
+}
+
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn question_edit_ctrlg() {

@@ -79,6 +79,8 @@ pub struct Judgement {
     /// How many additional working directories still precede the primary directory's grant.
     root_granted: Option<usize>,
     pub(super) web_search: web_search::Service,
+    /// What AskUserQuestion's option previews hold.
+    pub(super) question_format: question::Format,
     pub(super) plan: plan::Plan,
     pub(crate) discovery: tool_search::Discovery,
     /// Whether the shell the Bash tool runs is missing: a tool that needs it is then offered
@@ -344,6 +346,12 @@ impl Judgement {
                 *agent = agent::SHELL;
             }
         }
+        if let Some(question) = tools
+            .iter_mut()
+            .find(|tool| tool.name == question::SPEC.name)
+        {
+            *question = self.question_format.spec();
+        }
         tools.sort_by_key(|tool| tool.name);
         if searching {
             tools.extend(
@@ -568,6 +576,7 @@ impl<E: Effects> Actions<E> {
                 root_granted: None,
                 mode_revision: 0,
                 web_search: web_search::Service::default(),
+                question_format: Default::default(),
                 plan: Default::default(),
                 discovery: Default::default(),
                 shell_missing,
@@ -604,6 +613,12 @@ impl<E: Effects> Actions<E> {
 
     pub fn with_tool_search(self, var: impl Fn(&str) -> Option<String>) -> Self {
         self.judged().discovery.disabled = var("ENABLE_TOOL_SEARCH").as_deref() == Some("false");
+        self
+    }
+
+    /// Takes the format of AskUserQuestion's option previews from the environment.
+    pub fn with_question_previews(self, var: impl Fn(&str) -> Option<String>) -> Self {
+        self.judged().question_format = question::Format::from_env(var);
         self
     }
 

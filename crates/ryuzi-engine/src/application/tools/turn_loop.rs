@@ -674,6 +674,7 @@ pub fn run_with_hooks<E: Effects>(
                         Answer::No
                         | Answer::PlanEntered
                         | Answer::Selected(_)
+                        | Answer::Annotated(..)
                         | Answer::Chat(_)
                         | Answer::PlanApproved { .. } => {
                             break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
