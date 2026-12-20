@@ -169,6 +169,11 @@ pub(super) enum List {
         found: Vec<Found>,
         selected: Option<usize>,
     },
+    Emoji {
+        start: usize,
+        matches: Vec<(&'static str, &'static str)>,
+        selected: usize,
+    },
     /// The draft names no command.
     NoMatch,
     Mentions {

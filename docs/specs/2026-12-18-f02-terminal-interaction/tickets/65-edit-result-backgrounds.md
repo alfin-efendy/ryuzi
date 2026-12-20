@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/65
 type: story
 title: "Draw Edit result lines and changed words even with highlighting off"
-status: ready-for-agent
+status: done
 blocked_by: [18]
 covers: [R4]
 areas: [highlight/edit]

@@ -804,3 +804,46 @@ fn tools_cycle_and_journal() {
         }
     }
 }
+
+/// A resumed Session's badges come back from its whole history (`Zve` and `snt` in
+/// chunk-7efwbsvy.js), newest first.
+#[test]
+fn a_resumed_session_shows_its_badges() {
+    use crate::adapters::output::journal::Projects;
+    use crate::application::session::Store;
+    let scratch = Scratch::new("footer-resumed");
+    let store = Projects {
+        workspace: PathBuf::from(r"D:\p\ws"),
+        data: scratch.0.clone(),
+        entrypoint: Entrypoint::Shell,
+        recipient: None,
+    };
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.conversation.footer = super::super::footer::Footer::from(
+        "",
+        &[
+            json!({"type":"regex","pattern":r"https://example\.test/issue/(?<n>\d+)",
+            "url":"https://example.test/issue/{n}","label":"Issue {n}"}),
+        ],
+    );
+    let reopened = Reopened {
+        history: vec![
+            user("Go 1"),
+            Message::Assistant("https://example.test/issue/1".into()),
+            user("Go 2"),
+            Message::Assistant("https://example.test/issue/2".into()),
+            user("Go 3"),
+            Message::Assistant("Nothing to link.".into()),
+        ],
+        ..Reopened::default()
+    };
+    let id = "55555555-5555-4555-8555-555555555555";
+    shell
+        .conversation
+        .open_journal(Recorder::new(store.create(id)), &reopened);
+    assert_eq!(
+        shell.screen()[39].trim_end(),
+        "  ⏸ manual mode on · Issue 2 · Issue 1"
+    );
+}
