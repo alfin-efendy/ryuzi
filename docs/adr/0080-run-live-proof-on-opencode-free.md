@@ -7,7 +7,7 @@
 - Deviates from reference: no
 - Spec: f04/R47; f04/R50; product-parity/D39
 - Amends: 0017 (live proof at S6 only)
-- Amended by: none
+- Amended by: 0084 (terminal live tests only)
 - Superseded by: none
 
 ## Context

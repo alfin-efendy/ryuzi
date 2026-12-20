@@ -28,10 +28,40 @@ pub(super) fn read() -> Result<BTreeMap<String, Combo>, String> {
     parse_combos(&settings).map_err(|e| e.to_string())
 }
 
-pub fn resolve(name: &str) -> Result<(Combo, Vec<Credential>), String> {
-    let combo = read()?
+fn named(name: &str) -> Result<Combo, String> {
+    read()?
         .remove(name)
-        .ok_or_else(|| format!("Unknown Combo: {name}"))?;
+        .ok_or_else(|| format!("Unknown Combo: {name}"))
+}
+
+pub fn resolve(name: &str) -> Result<(Combo, Vec<Credential>), String> {
+    with_credentials(named(name)?)
+}
+
+pub fn resolve_for_print(
+    name: &str,
+    limits: &super::cli::TurnOptions,
+) -> Result<(Combo, Vec<Credential>), String> {
+    let combo = named(name)?;
+    if limits.fallback.is_some() || limits.effort.is_some() {
+        // The run's effort override follows one Provider and Model across accounts.
+        let first = &combo.targets[0];
+        if first.provider == "opencode-free"
+            || combo
+                .targets
+                .iter()
+                .any(|target| target.provider != first.provider || target.model != first.model)
+        {
+            return Err(super::selection::FALLBACK_ROUTE.into());
+        }
+        if limits.fallback.is_some() {
+            return Err("Cannot apply --fallback-model to this route.".into());
+        }
+    }
+    with_credentials(combo)
+}
+
+fn with_credentials(combo: Combo) -> Result<(Combo, Vec<Credential>), String> {
     let keys = credentials(&combo)?;
     Ok((combo, keys))
 }

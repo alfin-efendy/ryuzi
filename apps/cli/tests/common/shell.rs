@@ -74,6 +74,15 @@ pub fn wait_for_within(label: &str, text: &str, timeout_ms: u64) -> Step {
     ))
 }
 
+/// Waits until `text` is no longer visible, then lets the output settle.
+pub fn wait_gone(label: &str, text: &str) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "waitForGone": {}, "timeoutMs": 20000, "required": true}}"#,
+        quote(label),
+        quote(text)
+    ))
+}
+
 /// Observes whether text appears before the timeout, including when absence is expected.
 pub fn observe_text(label: &str, text: &str, timeout_ms: u64) -> Step {
     Step(format!(
@@ -1277,6 +1286,22 @@ pub fn inverse_cells(screen: &Json) -> Vec<(usize, usize)> {
         .iter()
         .filter(|run| run[3].str().split(',').any(|attr| attr == "inverse"))
         .map(|run| (run[0].integer() as usize, run[1].integer() as usize))
+        .collect()
+}
+
+/// The runs of cells drawn in inverse video, as (row, first column, column after the last).
+pub fn inverse_runs(screen: &Json) -> Vec<(usize, usize, usize)> {
+    screen["styles"]
+        .array()
+        .iter()
+        .filter(|run| run[3].str().split(',').any(|attr| attr == "inverse"))
+        .map(|run| {
+            (
+                run[0].integer() as usize,
+                run[1].integer() as usize,
+                run[2].integer() as usize,
+            )
+        })
         .collect()
 }
 

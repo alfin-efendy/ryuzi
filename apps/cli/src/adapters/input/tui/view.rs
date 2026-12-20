@@ -603,6 +603,9 @@ pub struct DraftView {
     pub history: Option<String>,
     pub name: Option<String>,
     pub agent: Option<String>,
+    /// The cells a Vim visual mode selects, drawn in inverse video in place of the cursor's, as
+    /// their row, first column and cells.
+    pub selection: Option<Vec<(usize, usize, usize)>>,
 }
 
 impl DraftView {
@@ -627,7 +630,26 @@ impl DraftView {
             history: None,
             name: None,
             agent: None,
+            selection: None,
         }
+    }
+
+    /// The view with the characters `start..end` of `draft` selected: their cells drawn in inverse
+    /// video in place of the cursor's (fixtures/terminal/vim-modes-120x40.json, v and V).
+    pub fn with_selection(
+        mut self,
+        draft: &Draft,
+        width: usize,
+        selection: Option<(usize, usize)>,
+    ) -> DraftView {
+        self.selection = selection.map(|(start, end)| {
+            draft
+                .cells_of(start, end, text_width(width))
+                .into_iter()
+                .map(|(row, column, cells)| (row, column + 2, cells))
+                .collect()
+        });
+        self
     }
 
     pub fn with_name(mut self, name: Option<String>) -> Self {
@@ -1297,6 +1319,21 @@ impl Frame<'_> {
             }
             return (roles, marks);
         }
+        if let Some(cells) = &self.draft.selection {
+            let shown_rows = skipped_rows..skipped_rows + shown;
+            for &(row, column, count) in cells.iter().filter(|cell| shown_rows.contains(&cell.0)) {
+                let row = top + row - skipped_rows;
+                for x in column..column + count {
+                    let at = (u16::try_from(x), u16::try_from(row));
+                    if let (Ok(x), Ok(y)) = at {
+                        if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
+                            cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
+                        }
+                    }
+                }
+            }
+            return (roles, marks);
+        }
         let row = top + cursor_row - skipped_rows;
         let at = (u16::try_from(cursor_column), u16::try_from(row));
         if let (Ok(x), Ok(y)) = at {
@@ -1629,9 +1666,10 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     rows.push(frame.draft.upper_rule(width, None));
     let (cursor_row, cursor_column) = frame.draft.cursor;
     for (index, text) in frame.draft.rows.iter().enumerate() {
-        rows.push(match index == cursor_row {
-            true => inverse_at(text, cursor_column),
-            false => text.clone(),
+        rows.push(match &frame.draft.selection {
+            Some(cells) => inverse_runs(text, cells, index),
+            None if index == cursor_row => inverse_at(text, cursor_column),
+            None => text.clone(),
         });
     }
     rows.push(rule(width));
@@ -1662,6 +1700,42 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     };
     rows.push(footer);
     rows
+}
+
+/// `text`, the draft's row `row`, with the selected `cells` on it in inverse video, a cell past
+/// its end as an inverse space.
+fn inverse_runs(text: &str, cells: &[(usize, usize, usize)], row: usize) -> String {
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for &(_, column, count) in cells.iter().filter(|cell| cell.0 == row) {
+        match runs.last_mut() {
+            Some(run) if run.1 == column => run.1 += count,
+            _ => runs.push((column, column + count)),
+        }
+    }
+    let mut text = text.to_owned();
+    for &(start, end) in runs.iter().rev() {
+        let (mut from, mut to, mut used) = (None, None, 0);
+        for (at, c) in text.char_indices() {
+            if used == start && from.is_none() {
+                from = Some(at);
+            }
+            if used == end {
+                to = Some(at);
+                break;
+            }
+            used += draft::cells(c);
+        }
+        let from = from.unwrap_or(text.len());
+        let to = to.unwrap_or(text.len());
+        let pad = " ".repeat(end.saturating_sub(start.max(used)));
+        text = format!(
+            "{}[7m{}{pad}[27m{}",
+            &text[..from],
+            &text[from..to],
+            &text[to..]
+        );
+    }
+    text
 }
 
 /// `text` with the character at cell `column` in inverse video, or an inverse space after it.

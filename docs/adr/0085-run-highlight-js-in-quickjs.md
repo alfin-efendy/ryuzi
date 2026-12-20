@@ -1,4 +1,4 @@
-# 0084. Run highlight.js in QuickJS
+# 0085. Run highlight.js in QuickJS
 
 - Status: accepted
 - Date: 2026-12-20
@@ -31,6 +31,10 @@ The releases tested from 11.9.0 through 11.11.2 have 192 languages. The referenc
 - **Run the reference bundle.** Its headers reserve the vendor’s rights. Ship none of its code or exported assets. Upstream highlight.js permits redistribution with its BSD-3-Clause notice.
 - **V8.** Building V8 from the Node.js sources is disproportionate for a terminal highlighter.
 - **A different Rust highlighter.** A Sublime grammar in syntect can use similar colours but gives different token boundaries. R4 needs the recorded cells.
+
+**Amended 2026-12-20 (owner ruling: the fallback is syntect with two-face).** The owner had the two Rust terminal programs he keeps as references checked. Both highlight natively: codex with `syntect` 5 and `two-face` 0.5 (`D:/Documents/repo/reference/codex/codex-rs/tui/src/render/highlight.rs`), grok-build with `syntect` 5.3 and `two-face` 0.4 (`D:/Documents/repo/reference/grok-build/crates/codegen/xai-grok-markdown/src/syntax.rs`), each with Sublime grammars and the Oniguruma regex library. Neither runs a script engine for highlighting; codex's V8 serves another feature. The owner then ruled: the build goes on with QuickJS, and the result decides. If the orchestrator judges the built highlighter unfit or its performance poor, `syntect` with `two-face` is the fallback. This supersedes the sentence above that keeps the Rust port as the fallback.
+
+The orchestrator judges on what tickets 61, 64 and 66 report: the engine's bounds hold in their tests, the recorded cells of case (f) are reached but for the residuals R4 names, a first block and a block drawn again cost about what the measurements show, a streamed reply does not stall the shell, and the executable grows by about the measured size. Taking the fallback gives up the recorded token boundaries, so it needs a record of its own then, with `Deviates from reference: yes` for the highlighted cells of R4.
 
 ## Consequences
 

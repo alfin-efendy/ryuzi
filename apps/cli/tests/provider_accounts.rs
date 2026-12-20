@@ -808,6 +808,310 @@ fn carrying_team(dirs: &FreshDirs, targets: &[&str]) {
     configure_combo(dirs, &args, "");
 }
 
+fn anthropic_team(dirs: &FreshDirs, model: &str) {
+    carrying_team(
+        dirs,
+        &[
+            &format!("anthropic:first:{model}"),
+            &format!("anthropic:second:{model}"),
+        ],
+    );
+}
+
+fn team_command(dirs: &FreshDirs, mock: &MockProvider) -> std::process::Command {
+    let mut command = dirs.command(&["-p", "--model", "combo::team"]);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("OPENAI_BASE_URL", mock.openai_base_url());
+    command
+}
+
+fn check_effort(request: &common::json::Json, account: &str, level: &str) {
+    assert!(request["headers"].array().iter().any(|h| {
+        h[0].str().eq_ignore_ascii_case("x-api-key")
+            && h[1].str() == format!("dummy-provider-{account}")
+    }));
+    let body: serde_json::Value = serde_json::from_str(request["bodyUtf8"].str()).unwrap();
+    assert_eq!(body["output_config"]["effort"], level, "{account}");
+}
+
+#[test]
+fn combo_print_effort_reaches_the_first_account() {
+    let dirs = FreshDirs::new();
+    // Medium is also Opus 5.5's built-in default. Make a dropped override visible.
+    std::fs::write(
+        dirs.dir("config").join("settings.json"),
+        r#"{"modelSettings":{"anthropic::claude-opus-5-5":{"defaultEffort":"low"}}}"#,
+    )
+    .unwrap();
+    anthropic_team(&dirs, "claude-opus-5-5");
+    let mock = MockProvider::start(dirs.harness(), "accepted");
+    let output = team_command(&dirs, &mock)
+        .args([
+            "hello",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--effort",
+            "medium",
+        ])
+        .output()
+        .unwrap();
+    let requests = mock.finish();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{output:?}, {} requests",
+        requests.len()
+    );
+    assert_eq!(requests.len(), 1);
+    check_effort(&requests[0], "first", "medium");
+}
+
+const LIMIT: &str = "status:429;retry-after=300;x-should-retry=false";
+
+#[test]
+fn combo_print_effort_survives_a_limit_and_a_later_turn() {
+    let dirs = FreshDirs::new();
+    anthropic_team(&dirs, "claude-opus-5-5");
+    let mock = MockProvider::start_with(dirs.harness(), &["--respond", LIMIT]);
+    let mut child = team_command(&dirs, &mock)
+        .args([
+            "--effort",
+            "xhigh",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    for prompt in ["hello", "again"] {
+        writeln!(
+            input,
+            "{}",
+            serde_json::json!({"type":"user","message":{"role":"user","content":prompt}})
+        )
+        .unwrap();
+    }
+    drop(input);
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 3);
+    check_effort(&requests[0], "first", "xhigh");
+    check_effort(&requests[1], "second", "xhigh");
+    check_effort(&requests[2], "second", "xhigh");
+}
+
+#[test]
+fn combo_print_effort_moves_with_the_tool_follow_up() {
+    let dirs = FreshDirs::new();
+    anthropic_team(&dirs, "claude-opus-5-5");
+    let script = dirs.harness().join("read.jsonl");
+    std::fs::write(
+        &script,
+        common::mock::tool_use_script(
+            "msg_read",
+            "toolu_read",
+            "Read",
+            r#"{"file_path":"absent.txt"}"#,
+        ),
+    )
+    .unwrap();
+    let mock = MockProvider::start_with(
+        dirs.harness(),
+        &[
+            "--queue-events",
+            script.to_str().unwrap(),
+            "--respond",
+            "reply",
+            "--respond",
+            LIMIT,
+        ],
+    );
+    let output = team_command(&dirs, &mock)
+        .args(["hello", "--effort", "high"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 3);
+    check_effort(&requests[0], "first", "high");
+    check_effort(&requests[1], "first", "high");
+    check_effort(&requests[2], "second", "high");
+    assert!(requests[2]["bodyUtf8"].str().contains("tool_result"));
+}
+
+fn print_anthropic_effort(model: &str, level: &str) -> (String, common::json::Json) {
+    let dirs = FreshDirs::new();
+    anthropic_team(&dirs, model);
+    let mock = MockProvider::start(dirs.harness(), "accepted");
+    let output = team_command(&dirs, &mock)
+        .args(["hello", "--effort", level])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let mut requests = mock.finish();
+    assert_eq!(requests.len(), 1);
+    (
+        String::from_utf8(output.stderr).unwrap(),
+        requests.pop().unwrap(),
+    )
+}
+
+#[test]
+fn combo_print_effort_warns_and_uses_the_default_for_an_unknown_level() {
+    let (stderr, request) = print_anthropic_effort("claude-opus-5-5", "nope");
+    let fixture = common::fixture("print/effort-levels.json");
+    let unknown = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["argvSuffix"].strings().iter().any(|arg| arg == "nope"))
+        .unwrap();
+    assert!(stderr.contains(unknown["stderrUtf8"].str()), "{stderr}");
+    check_effort(&request, "first", "medium");
+}
+
+#[test]
+fn combo_print_effort_applies_the_models_cap() {
+    let (stderr, request) = print_anthropic_effort("claude-sonnet-4-6", "xhigh");
+    assert!(!stderr.contains("effort"), "{stderr}");
+    check_effort(&request, "first", "high");
+}
+
+#[test]
+fn combo_print_effort_preserves_consent_on_resume_and_continue() {
+    let dirs = FreshDirs::new();
+    anthropic_team(&dirs, "claude-opus-5-5");
+    let mock = MockProvider::start(dirs.harness(), "accepted");
+    let first = team_command(&dirs, &mock)
+        .args(["hello", "--output-format", "json"])
+        .output()
+        .unwrap();
+    assert!(first.status.success(), "{first:?}");
+    let result: serde_json::Value = serde_json::from_slice(&first.stdout).unwrap();
+    let id = result["session_id"].as_str().unwrap();
+    for reopen in [vec!["--resume", id], vec!["--continue"]] {
+        let output = team_command(&dirs, &mock)
+            .args(["again", "--effort", "high"])
+            .args(reopen)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            stderr.contains("requires confirmation. Start a new Session. Nothing was sent."),
+            "{stderr}"
+        );
+    }
+    assert_eq!(mock.finish().len(), 1);
+}
+
+#[test]
+fn combo_print_effort_keeps_the_free_lane_refused() {
+    let dirs = FreshDirs::new();
+    configure_combo(
+        &dirs,
+        &[
+            "combo",
+            "set",
+            "team",
+            "priority",
+            "opencode-free:public:example",
+        ],
+        "",
+    );
+    for model in ["opencode-free::example", "combo::team"] {
+        let output = dirs
+            .command(&["-p", "hello", "--model", model, "--effort", "medium"])
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(
+            output.stderr,
+            b"Cannot apply --fallback-model or --effort to this route.\n"
+        );
+    }
+}
+
+#[test]
+fn combo_print_effort_omits_the_level_for_haiku() {
+    let (stderr, request) = print_anthropic_effort("claude-haiku-4-5", "xhigh");
+    assert!(!stderr.contains("effort"), "{stderr}");
+    let body: serde_json::Value = serde_json::from_str(request["bodyUtf8"].str()).unwrap();
+    assert!(body.get("output_config").is_none());
+}
+
+#[test]
+fn combo_print_effort_refuses_an_unavailable_level() {
+    let dirs = FreshDirs::new();
+    std::fs::write(
+        dirs.dir("config").join("settings.json"),
+        r#"{"modelSettings":{"openai::alpha":{"effortLevels":["low","medium"]}}}"#,
+    )
+    .unwrap();
+    carrying_team(&dirs, &["openai:first:alpha", "openai:second:alpha"]);
+    let mock = MockProvider::start(dirs.harness(), "unexpected");
+    let output = team_command(&dirs, &mock)
+        .args(["hello", "--effort", "high"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("Unsupported effort for alpha. Choose low, medium."),
+        "{stderr}"
+    );
+    assert!(mock.finish().is_empty());
+}
+
+#[test]
+fn combo_print_effort_keeps_fallback_refused() {
+    let dirs = FreshDirs::new();
+    anthropic_team(&dirs, "claude-opus-5-5");
+    let mock = MockProvider::start(dirs.harness(), "unexpected");
+    let output = team_command(&dirs, &mock)
+        .args(["hello", "--fallback-model", "backup"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        output.stderr,
+        b"Cannot apply --fallback-model to this route.\n"
+    );
+    assert!(mock.finish().is_empty());
+}
+
+#[test]
+fn combo_print_effort_requires_one_provider_and_model() {
+    for second in ["openai:second:beta", "anthropic:second:alpha"] {
+        let dirs = FreshDirs::new();
+        carrying_team(&dirs, &["openai:first:alpha", second]);
+        let mock = MockProvider::start(dirs.harness(), "unexpected");
+        for option in [["--effort", "high"], ["--fallback-model", "backup"]] {
+            let output = team_command(&dirs, &mock)
+                .arg("hello")
+                .args(option)
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(1));
+            assert_eq!(
+                output.stderr,
+                b"Cannot apply --fallback-model or --effort to this route.\n"
+            );
+        }
+        assert!(mock.finish().is_empty());
+    }
+}
+
 #[test]
 fn combo_print_notices_mask_the_keys_of_api_key_targets() {
     // The Anthropic adapter leaves an API key in an error's message; the body also echoes the
