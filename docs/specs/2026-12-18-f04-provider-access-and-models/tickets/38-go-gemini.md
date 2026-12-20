@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/38
 type: story
 title: "Stream Go GenerateContent for a Google Model"
-status: ready-for-agent
+status: done
 blocked_by: [37]
 covers: [R60]
 areas: [access/go-gemini]
