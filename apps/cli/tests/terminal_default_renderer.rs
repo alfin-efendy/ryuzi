@@ -1196,10 +1196,10 @@ fn keys_edit() {
         ("csi-2", raw("csi-2", "\x1b[3~"), Some("o world foo"), 2),
         ("ctrl-c", keys("ctrl-c", &["Ctrl+C"]), Some(""), 2),
     ];
-    let mut steps = vec![composer(), sleep("idle", 2500)];
+    let mut steps = vec![composer()];
     steps.extend(plan.iter().map(|(_, step, _, _)| step.clone()));
     steps.extend([
-        sleep("window", 1200),
+        wait_for("window", DEFAULT_FOOTER),
         keys("empty-backspace", &["Backspace"]),
         keys("empty-delete", &["Delete"]),
     ]);
@@ -1231,7 +1231,6 @@ fn keys_on_the_first_row() {
     probe.seed_profile(&[&workspace]);
     let mut steps = vec![
         composer(),
-        sleep("idle", 2500),
         text("earlier", "earlier entry"),
         keys_apart("esc-esc", &["Esc", "Esc"], 300),
         text("line-1", "line one"),
@@ -1257,7 +1256,7 @@ fn keys_on_the_first_row() {
         ("rest", "Right", (37, 2)),
     ];
     steps.extend(plan.iter().map(|(label, key, _)| keys(label, &[key])));
-    steps.push(sleep("window", 1200));
+    steps.push(wait_for("window", DEFAULT_FOOTER));
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
     let draft = vec![
@@ -1319,7 +1318,7 @@ fn placeholder_edges() {
         ("pl-bs-start", &["Home", "Right", "Right"][..], "Backspace"),
         ("pl-del-start", &["Home", "Right", "Right"][..], "Delete"),
     ];
-    let mut steps = vec![composer(), sleep("idle", 2500)];
+    let mut steps = vec![composer()];
     for (case, moves, key) in cases {
         steps.extend([
             text(&format!("{case}-ab"), "ab"),
@@ -1327,11 +1326,11 @@ fn placeholder_edges() {
             text(&format!("{case}-cd"), "cd"),
             keys(&format!("{case}-move"), moves),
             keys(&format!("{case}-key"), &[key]),
+            // edges: the first edit still holds at the one-second snapshot.
             sleep(&format!("{case}-later"), 1000),
             keys(&format!("{case}-again"), &[key]),
-            keys(&format!("{case}-clear"), &["Ctrl+C"]),
-            sleep(&format!("{case}-window"), 1200),
         ]);
+        steps.extend(clear_draft(&format!("{case}-clear"), &format!("{case}-window")));
     }
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
@@ -1400,7 +1399,7 @@ fn paste_hint_endings() {
             ],
         ),
     ];
-    let mut steps = vec![composer(), sleep("idle", 2500)];
+    let mut steps = vec![composer()];
     for (case, keys_of) in &cases {
         steps.extend([
             text(&format!("{case}-ab"), "ab "),
@@ -1408,11 +1407,11 @@ fn paste_hint_endings() {
         ]);
         steps.extend(keys_of.iter().cloned());
         steps.extend([
+            // hintEndings: the hint must not return at 1 s or 3 s.
             sleep(&format!("{case}-1s"), 1000),
             sleep(&format!("{case}-3s"), 2000),
-            keys(&format!("{case}-clear"), &["Ctrl+C"]),
-            sleep(&format!("{case}-window"), 1200),
         ]);
+        steps.extend(clear_draft(&format!("{case}-clear"), &format!("{case}-window")));
     }
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
@@ -1481,10 +1480,10 @@ fn esc_window_after_ctrl_c() {
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
             composer(),
-            sleep("idle", 2500),
-            text("one", "draft one"),
-            sleep("pause", 500),
+            quick(text("one", "draft one")),
+            wait_for("pause", "draft one"),
             quick(keys("esc-1", &["Esc"])),
+            // escwin-cc and escwin-new put Ctrl+C 200 ms into the Esc window.
             sleep("hint", 200),
             quick(keys("ctrl-c", &["Ctrl+C"])),
         ];
@@ -1494,6 +1493,7 @@ fn esc_window_after_ctrl_c() {
         }
         if new_draft {
             steps.extend([
+                // escwin-new gaps from Ctrl+C to typing and from typing to Esc.
                 sleep("gap", 120),
                 quick(text("two", "two")),
                 sleep("typed", 100),
@@ -1501,6 +1501,7 @@ fn esc_window_after_ctrl_c() {
             ]);
             labels.push("typed".into());
         }
+        // Sample the two overlapping 800 ms windows at the recorded cadence.
         for at in 0..12 {
             let label = format!("t{at}");
             steps.push(sleep(&label, 100));
@@ -1508,8 +1509,10 @@ fn esc_window_after_ctrl_c() {
         }
         if new_draft {
             steps.push(quick(keys("esc-3", &["Esc"])));
+            // The output check below covers 700 ms after the third Esc.
             steps.push(sleep("quiet", 700));
         }
+        // Both recordings leave 1.5 s without input before the exit pair.
         steps.push(sleep("rest", 1500));
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, SIZE, &steps);
@@ -2306,8 +2309,8 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
             probe.seed_profile(&[&workspace]);
             let mut steps = vec![
                 composer(),
-                sleep("idle", 2500),
                 quick(keys("arm", &[arm])),
+                // escarm gaps put typing and Esc inside the 800 ms exit window.
                 sleep("armed", 100),
                 quick(text("typed", "abc")),
                 sleep("typed-w", 120),
@@ -2316,6 +2319,7 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
             if second != "noesc" {
                 steps.push(quick(keys("esc", &["Esc"])));
             }
+            // Sample both windows every 50 ms before and after the second key.
             for n in 1..=4 {
                 steps.push(sleep(&format!("esc+{n}"), 50));
                 labels.push(format!("esc+{n}"));
@@ -2333,9 +2337,10 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
                     steps.push(sleep(&format!("second+{n}"), 50));
                     labels.push(format!("second+{n}"));
                 }
+                // The settled snapshot is one full exit window after the samples.
                 steps.push(sleep("settled", 800));
                 labels.push("settled".into());
-                steps.extend([keys("clear", &["Ctrl+C"]), sleep("window", 1200)]);
+                steps.extend(clear_draft("clear", "window"));
                 steps.extend(exit_steps());
             }
             let capture = probe.launch(&workspace, SIZE, &steps);
