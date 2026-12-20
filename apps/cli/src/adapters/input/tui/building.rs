@@ -659,6 +659,7 @@ pub(super) fn session<P: Profile>(
         transcript,
         info: (!left_out.is_empty()).then(|| view::started_without(&left_out)),
         scroll: 0,
+        anchor: None,
         panel_scroll: 0,
         list_start: None,
         boot,

@@ -2,7 +2,8 @@
 use super::composer::{editor_name, normalize_paste};
 use super::conversation::web_permission_text;
 use super::glyphs::glyphs;
-use super::keys::Key;
+use super::keybindings::{self, Context};
+use super::keys::{Decoded, Key};
 use super::markdown;
 use super::view::Entry;
 use super::wrap;
@@ -10,6 +11,7 @@ use crate::application::tools::{
     question::{self, Item},
     Answer, Report,
 };
+use crate::domain::action::Image;
 use std::cell::Cell;
 use std::sync::mpsc::Sender;
 
@@ -23,6 +25,8 @@ struct State {
     /// For multi-select: whether the Other row checkbox is checked.
     other_selected: bool,
     other: String,
+    /// Byte offset of the Other input's cursor on this visit to the page.
+    other_cursor: usize,
     /// The notes of a question in the preview layout (chunk-7efwbsvy.js, `Pde`).
     notes: String,
     /// Whether the notes field has the focus.
@@ -32,7 +36,27 @@ struct State {
     moved: bool,
     /// Whether the question was answered from the notes field with no option chosen.
     notes_only: bool,
+    /// The images pasted into the Other input, in the order pasted, each with the number its
+    /// chip shows (chunk-mj5w9p1s.js `svt`, `pastedContents`).
+    images: Vec<(usize, Image)>,
+    /// The number of the first image ever pasted into this question: the dialog sends the
+    /// questions' images in that order (chunk-7efwbsvy.js, `Object.values(vo)`).
+    first_paste: Option<usize>,
 }
+
+/// What the image row ends with while an image is selected, as the Attachments hints draw it
+/// (chunk-mj5w9p1s.js `svt`; fixtures/terminal/question-attachments-120x40.json): next and prev
+/// only for two images or more, with no separator between them.
+const BROWSE_HINT: &str = "→ to next← to prev · ";
+const REMOVE_HINT: &str = "Delete to remove · Esc to cancel";
+/// The chip of image `number`, as the draft shows it.
+fn chip(number: usize) -> String {
+    format!("[Image #{number}]")
+}
+/// The cell where the image row's first chip starts (`svt`, paddingLeft).
+const IMAGE_ROW_INDENT: usize = 5;
+/// What the answer says of a question's images (chunk-7efwbsvy.js, `Hs`).
+const IMAGE_ATTACHED: &str = "(Image attached)";
 
 /// The columns of the option list beside a preview, with the gap after it (`Pde`: width 30 and
 /// gap 4).
@@ -77,6 +101,12 @@ pub(super) struct Dialog {
     /// dropped instead of deferred to the composer. Ryuzi's own rule until the comparator is
     /// measured for cross-page keys.
     pub page_changed: bool,
+    /// The image selected in the focused Other input, while its images are selected
+    /// (chunk-mj5w9p1s.js `svt`, `imagesSelected` and `selectedImageIndex`).
+    selected_image: Option<usize>,
+    /// The last paste number the dialog gave an image or a transcript chip; the composer's next
+    /// paste comes after it (question-attachments-120x40.json, after-composer and after-dialog).
+    numbered: usize,
     reply: Sender<Answer>,
 }
 
@@ -102,8 +132,155 @@ impl Dialog {
             min_height: Cell::new((0, 0)),
             drawn: false,
             page_changed: false,
+            selected_image: None,
+            numbered: 0,
             reply,
         }
+    }
+
+    /// Whether the focus is on the Other input of a single-choice question that is not in the
+    /// preview layout, the input that takes images (chunk-7efwbsvy.js `Hde` gives `svt` the
+    /// paste; `Pde`'s notes field takes none).
+    fn on_image_input(&self) -> bool {
+        self.drawn
+            && !self.on_review()
+            && !self.previewed(self.page)
+            && !self.items[self.page].multi_select
+            && self.states[self.page].focus == self.items[self.page].options.len()
+    }
+
+    /// The action the key table gives `key` in the Other input that takes images
+    /// (chunk-mj5w9p1s.js `svt`; chunk-z0vtgbmd.js, the Attachments and Chat bindings): the image
+    /// paste key of the Chat context; while an image is selected the Attachments context's keys
+    /// but Esc, which the Select context's `select:cancel` takes first on an input option; and,
+    /// with empty text and an image outside the selection, `attachments:remove`.
+    pub fn input_action(&self, key: Decoded) -> Option<&'static str> {
+        if !self.on_image_input() {
+            return None;
+        }
+        let table = keybindings::table();
+        if keybindings::lookup(table, &[Context::Select], key) == Some("select:cancel") {
+            return None;
+        }
+        let state = &self.states[self.page];
+        let action = keybindings::lookup(table, &[Context::Attachments], key);
+        if self.selected_image.is_some() && action.is_some() {
+            return action;
+        }
+        if action == Some("attachments:remove")
+            && state.other.is_empty()
+            && !state.images.is_empty()
+        {
+            return action;
+        }
+        keybindings::lookup(table, &[Context::Chat], key).filter(|a| *a == "chat:imagePaste")
+    }
+
+    /// Adds a pasted image, numbered `number`, to the focused Other input; a selection stays as
+    /// it is (question-attachments-120x40.json, two, paste-selected).
+    pub fn paste_image(&mut self, number: usize, image: Image) {
+        if !self.on_image_input() {
+            return;
+        }
+        let state = &mut self.states[self.page];
+        state.first_paste.get_or_insert(number);
+        state.images.push((number, image));
+        self.numbered = self.numbered.max(number);
+    }
+
+    /// Runs an Attachments action in the focused Other input (chunk-mj5w9p1s.js `svt`): next and
+    /// previous wrap through two images or more; remove takes the selected image and selects the
+    /// one at its place, or the one before when it was the last, and leaves the selection after
+    /// the only one; outside the selection it takes the last image; exit leaves the selection. A
+    /// dialog that cannot take an answer yet refuses the removal, and the selection stays.
+    pub fn attachments(&mut self, action: &str) {
+        if !self.on_image_input() {
+            return;
+        }
+        let images = &mut self.states[self.page].images;
+        let count = images.len();
+        match (action, self.selected_image) {
+            ("attachments:next", Some(at)) if count > 1 => {
+                self.selected_image = Some((at + 1) % count)
+            }
+            ("attachments:previous", Some(at)) if count > 1 => {
+                self.selected_image = Some((at + count - 1) % count);
+            }
+            ("attachments:remove", Some(at)) if at < count => {
+                images.remove(at);
+                self.selected_image = (count > 1).then(|| at.min(count - 2));
+            }
+            ("attachments:remove", None) => {
+                images.pop();
+            }
+            ("attachments:exit", _) => self.selected_image = None,
+            _ => {}
+        }
+    }
+
+    /// The last paste number the dialog used.
+    pub fn numbered(&self) -> usize {
+        self.numbered
+    }
+
+    /// The cells of the selected image's chip, drawn in inverse video, as its row from the
+    /// dialog's first, its first column and their number (question-attachments-120x40.json).
+    pub fn chip_inverse(&self, planning: bool) -> Option<(usize, usize, usize)> {
+        let at = self.selected_image?;
+        if !self.on_image_input() {
+            return None;
+        }
+        let images = &self.states[self.page].images;
+        let column = IMAGE_ROW_INDENT
+            + (images[..at].iter())
+                .map(|(number, _)| chip(*number).len() + 1)
+                .sum::<usize>();
+        let row = 6 + self.items[self.page].options.len() * 2 + 2 * usize::from(planning);
+        Some((row, column, chip(images[at].0).len()))
+    }
+
+    /// The row under the Other input of the page's images: their chips, then the hint of the
+    /// selection or, with the focus on the input, of the key that selects
+    /// (chunk-mj5w9p1s.js `svt`; question-attachments-120x40.json).
+    fn image_row(&self) -> Option<String> {
+        let state = &self.states[self.page];
+        if state.images.is_empty() {
+            return None;
+        }
+        let chips: Vec<String> = state
+            .images
+            .iter()
+            .map(|(number, _)| chip(*number))
+            .collect();
+        let mut row = format!("{}{}", " ".repeat(IMAGE_ROW_INDENT), chips.join(" "));
+        match self.selected_image {
+            Some(_) => {
+                row.push(' ');
+                if state.images.len() > 1 {
+                    row.push_str(BROWSE_HINT);
+                }
+                row.push_str(REMOVE_HINT);
+            }
+            None if state.focus == self.items[self.page].options.len() => {
+                row.push_str(" (↓ to select)");
+            }
+            None => {}
+        }
+        Some(row)
+    }
+
+    /// The images the answer sends: each question's in the order pasted, the questions in the
+    /// order their first image was pasted (chunk-7efwbsvy.js, `Object.values(vo)`).
+    fn sent_images(&self) -> Vec<Image> {
+        let mut questions: Vec<&State> = self
+            .states
+            .iter()
+            .filter(|s| s.first_paste.is_some())
+            .collect();
+        questions.sort_by_key(|state| state.first_paste);
+        (questions.into_iter())
+            .flat_map(|state| state.images.iter().map(|(_, image)| image.clone()))
+            .collect()
     }
 
     fn has_submit_tab(&self) -> bool {
@@ -170,6 +347,13 @@ impl Dialog {
         } else {
             match state.single {
                 Some(i) if i < item.options.len() => vec![item.options[i].0.clone()],
+                // chunk-7efwbsvy.js, `Hs`: the text, and what it says of the question's images.
+                Some(_) if !state.images.is_empty() && state.other.is_empty() => {
+                    vec![IMAGE_ATTACHED.into()]
+                }
+                Some(_) if !state.images.is_empty() => {
+                    vec![format!("{} {IMAGE_ATTACHED}", state.other)]
+                }
                 Some(_) if !state.other.trim().is_empty() => vec![state.other.clone()],
                 _ if state.notes_only => vec![question::NOTES_ONLY.into()],
                 _ => Vec::new(),
@@ -198,9 +382,11 @@ impl Dialog {
         // written and published are dropped. Ryuzi's own rule until the comparator is measured.
         self.drawn = false;
         self.page_changed = true;
+        self.selected_image = None;
         if let Some(state) = self.states.get_mut(page) {
             state.noting = false;
             state.moved = false;
+            state.other_cursor = state.other.len();
         }
         if self.on_review() {
             self.review_focus = 0;
@@ -236,7 +422,8 @@ impl Dialog {
         let item = &self.items[self.page];
         let state = &mut self.states[self.page];
         state.focus = item.options.len();
-        state.other.push_str(&pasted);
+        state.other.insert_str(state.other_cursor, &pasted);
+        state.other_cursor += pasted.len();
         if item.multi_select {
             state.other_selected = true;
         }
@@ -282,6 +469,7 @@ impl Dialog {
             let edited = normalize_paste(&text, false);
             if edited != state.other {
                 state.other = edited;
+                state.other_cursor = state.other.len();
                 state.other_selected = !state.other.is_empty();
             }
         }
@@ -328,6 +516,22 @@ impl Dialog {
             }
             return false;
         }
+        // chunk-mj5w9p1s.js, the option list's key handler on the Other input: while an image is
+        // selected Up leaves the selection and the input, which has no focus, takes no other key;
+        // Down with images selects the last one (question-attachments-120x40.json).
+        if self.on_image_input() {
+            let images = self.states[self.page].images.len();
+            if self.selected_image.is_some() {
+                if key == Key::Up {
+                    self.selected_image = None;
+                }
+                return false;
+            }
+            if key == Key::Down && images > 0 {
+                self.selected_image = Some(images - 1);
+                return false;
+            }
+        }
         let count = self.items[self.page].options.len();
         let multi = self.items[self.page].multi_select;
         let max_focus = if multi { count + 2 } else { count + 1 };
@@ -348,6 +552,17 @@ impl Dialog {
         };
         let focus = self.states[self.page].focus;
         let in_other = focus == count;
+        // Leaving Other with Up or Down moves its cursor to that end of the text.
+        // Returning from another option keeps it there (question-attachments-120x40.json,
+        // revisit down-other and none up-text). Leaving image selection above does neither.
+        if in_other && !multi {
+            let state = &mut self.states[self.page];
+            match key {
+                Key::Up => state.other_cursor = 0,
+                Key::Down => state.other_cursor = state.other.len(),
+                _ => {}
+            }
+        }
         match key {
             Key::Down if focus < max_focus => self.states[self.page].focus += 1,
             // question-paging-120x40.json, paging-up-top: Up on option 1 focuses the free-text row.
@@ -365,14 +580,18 @@ impl Dialog {
             }
             Key::Char(c) if in_other => {
                 let state = &mut self.states[self.page];
-                state.other.push(c);
+                state.other.insert(state.other_cursor, c);
+                state.other_cursor += c.len_utf8();
                 if multi {
                     state.other_selected = !state.other.is_empty();
                 }
             }
             Key::Backspace if in_other => {
                 let state = &mut self.states[self.page];
-                state.other.pop();
+                if let Some(c) = state.other[..state.other_cursor].chars().next_back() {
+                    state.other_cursor -= c.len_utf8();
+                    state.other.remove(state.other_cursor);
+                }
                 if multi {
                     state.other_selected = !state.other.is_empty();
                 } else if state.single == Some(count) && state.other.trim().is_empty() {
@@ -399,7 +618,10 @@ impl Dialog {
                     self.move_to(self.page + 1);
                 }
             }
-            Key::Enter if in_other && self.states[self.page].other.trim().is_empty() => {}
+            Key::Enter
+                if in_other
+                    && self.states[self.page].other.trim().is_empty()
+                    && self.states[self.page].images.is_empty() => {}
             Key::Enter => {
                 self.states[self.page].single = Some(focus);
                 if !self.has_submit_tab() {
@@ -498,10 +720,14 @@ impl Dialog {
         false
     }
 
-    fn finish(&self, answer: Answer, transcript: &mut Vec<Entry>) -> bool {
+    fn finish(&mut self, answer: Answer, transcript: &mut Vec<Entry>) -> bool {
+        let images = match &answer {
+            Answer::Selected(_) | Answer::Annotated(..) => self.sent_images(),
+            _ => Vec::new(),
+        };
         let entry = match &answer {
             Answer::Selected(answers) | Answer::Annotated(answers, _) => {
-                let result: Vec<String> = self
+                let mut result: Vec<String> = self
                     .items
                     .iter()
                     .filter_map(|item| {
@@ -512,6 +738,12 @@ impl Dialog {
                         Some(format!("· {} → {}", shown(&item.question), shown(&value)))
                     })
                     .collect();
+                // Each sent image's chip, numbered on from the Session's pastes
+                // (question-attachments-120x40.json, keep2 and after-dialog).
+                for _ in &images {
+                    self.numbered += 1;
+                    result.push(chip(self.numbered));
+                }
                 (!result.is_empty()).then(|| Entry::Answered {
                     row: "● Answered Ryuzi's questions:".into(),
                     result,
@@ -539,6 +771,10 @@ impl Dialog {
         if let Some(entry) = entry {
             transcript.push(entry);
         }
+        let answer = match images.is_empty() {
+            true => answer,
+            false => Answer::Pasted(Box::new(answer), images),
+        };
         let _ = self.reply.send(answer);
         true
     }
@@ -557,11 +793,14 @@ impl Dialog {
             });
         }
         let count = item.options.len();
+        if self.selected_image.is_some() && state.other.is_empty() {
+            return None;
+        }
         (state.focus == count).then(|| {
             let prefix = if item.multi_select { 9 } else { 5 };
             (
                 5 + count * 2 + 2 * usize::from(planning),
-                prefix + wrap::cells(&shown(&state.other)),
+                prefix + wrap::cells(&shown(&state.other[..state.other_cursor])),
             )
         })
     }
@@ -802,6 +1041,9 @@ impl Dialog {
                 }
                 let pointer = focused_mark(count == state.focus, glyphs().pointer);
                 let tick = match state.single == Some(count) && !state.other.trim().is_empty() {
+                    // question-attachments-120x40.json, revisit2 back-other: the focused input
+                    // draws its cursor cell after the text.
+                    true if count == state.focus => format!("  {}", glyphs().tick),
                     true => format!(" {}", glyphs().tick),
                     false => String::new(),
                 };
@@ -811,6 +1053,7 @@ impl Dialog {
                     &state.other
                 };
                 rows.push(format!("{pointer} {}. {}{tick}", count + 1, shown(other)));
+                rows.extend(self.image_row());
                 rows.push(rule);
                 let pointer = focused_mark(count + 1 == state.focus, glyphs().pointer);
                 rows.push(format!("{pointer} {}. Chat about this", count + 2));
@@ -1504,5 +1747,219 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    /// The items of a question of question-attachments-120x40.json.
+    fn attachment_items(questions: &serde_json::Value) -> Vec<Item> {
+        let text = |v: &serde_json::Value| v.as_str().unwrap().to_owned();
+        (questions["questions"].as_array().unwrap().iter())
+            .map(|q| Item {
+                header: text(&q["header"]),
+                question: text(&q["question"]),
+                options: (q["options"].as_array().unwrap().iter())
+                    .map(|o| (text(&o["label"]), text(&o["description"])))
+                    .collect(),
+                previews: Vec::new(),
+                multi_select: q["multiSelect"].as_bool().unwrap(),
+            })
+            .collect()
+    }
+
+    /// The pairs `"question"="answer"` of a recorded tool result's text.
+    fn answered_pairs(content: &str) -> Vec<(String, Vec<String>)> {
+        let mut pairs = Vec::new();
+        let mut rest = content;
+        while let Some(at) = rest.find("\"=\"") {
+            let question = rest[..at].rsplit('"').next().unwrap().to_owned();
+            let after = &rest[at + 3..];
+            let end = after.find('"').unwrap();
+            pairs.push((question, vec![after[..end].to_owned()]));
+            rest = &after[end..];
+        }
+        pairs
+    }
+
+    /// Replays the recorded keys of question-attachments-120x40.json on the dialog, routed as the
+    /// shell routes them: a key the key table gives an action in the Other input runs it (the
+    /// image paste key pastes the stand-in's next image, numbered as the next paste), any other
+    /// goes to the dialog. After each key the dialog's rows and inverse cells are the recorded
+    /// ones; at the end the transcript entry and the answer with its images are.
+    #[test]
+    fn the_other_input_takes_browses_and_removes_images_as_recorded() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/terminal/question-attachments-120x40.json"
+        ))
+        .unwrap();
+        let png = |name: &str| Image {
+            media_type: "image/png".into(),
+            data: fixture["images"][name]["pngBase64"]
+                .as_str()
+                .unwrap()
+                .into(),
+        };
+        for name in [
+            "none", "one", "two", "revisit", "revisit2", "keep2", "esc", "tab",
+        ] {
+            let case = &fixture["expected"]["cases"][name];
+            let questions = &fixture["questions"][case["questions"].as_str().unwrap()];
+            let (tx, rx) = mpsc::channel();
+            let mut dialog = Dialog::new(&attachment_items(questions), tx);
+            dialog.drawn = true;
+            let mut transcript = Vec::new();
+            let (mut reads, mut pastes, mut finished) = (0, 0, false);
+            for step in case["steps"].as_array().unwrap() {
+                let label = step["label"].as_str().unwrap();
+                if label == "q-dialog" || finished {
+                    continue;
+                }
+                for input in step["input"].as_array().unwrap() {
+                    let keys: Vec<Key> = match input["text"].as_str() {
+                        Some(words) => words.chars().map(Key::Char).collect(),
+                        None => vec![match input["keys"][0].as_str().unwrap() {
+                            "Down" => Key::Down,
+                            "Up" => Key::Up,
+                            "Left" => Key::Left,
+                            "Right" => Key::Right,
+                            "Enter" => Key::Enter,
+                            "Escape" => Key::Esc,
+                            "Tab" => Key::Tab,
+                            "Backspace" => Key::Backspace,
+                            "Delete" => Key::Delete,
+                            "Alt+v" => Key::Meta('v'),
+                            other => panic!("{other}"),
+                        }],
+                    };
+                    for key in keys {
+                        match dialog.input_action(key.decoded().unwrap()) {
+                            Some("chat:imagePaste") => {
+                                let image = png(if reads == 0 { "first" } else { "second" });
+                                reads += 1;
+                                pastes += 1;
+                                dialog.paste_image(pastes, image);
+                            }
+                            Some(action) => dialog.attachments(action),
+                            None => finished |= dialog.key(key, (120, 40), &mut transcript),
+                        }
+                        dialog.drawn = true;
+                    }
+                }
+                if finished {
+                    let want: Vec<String> = (step["transcript"].as_array().unwrap().iter())
+                        .map(|row| row.as_str().unwrap().replace("Claude's", "Ryuzi's"))
+                        .map(|row| row.replace('\u{a0}', " "))
+                        .take_while(|row| !row.is_empty())
+                        .collect();
+                    let drawn: Vec<String> = (transcript.last().unwrap().rows(120).iter())
+                        .map(|row| row.replace('\u{a0}', " "))
+                        .collect();
+                    assert_eq!(drawn, want, "{name} {label} transcript");
+                    continue;
+                }
+                let recorded = step["dialog"].as_object().unwrap();
+                let top: usize = recorded.keys().map(|k| k.parse().unwrap()).min().unwrap();
+                let mut want: Vec<String> = (top..top + recorded.len())
+                    .map(|row| recorded[&row.to_string()].as_str().unwrap())
+                    .map(|row| row.replace("Notepad", &editor_name()))
+                    .collect();
+                let mut drawn = dialog.rows(120, None);
+                let lead = drawn.iter().take_while(|row| row.is_empty()).count();
+                drawn.drain(..lead);
+                for rows in [&mut want, &mut drawn] {
+                    while rows.last().is_some_and(String::is_empty) {
+                        rows.pop();
+                    }
+                }
+                assert_eq!(drawn, want, "{name} {label}");
+                let mut cells: Vec<[usize; 3]> = (step["inverse"].as_array().unwrap().iter())
+                    .map(|span| serde_json::from_value(span.clone()).unwrap())
+                    .collect();
+                cells.sort();
+                let mut seen: Vec<[usize; 3]> = Vec::new();
+                if let Some((row, col)) = dialog.cursor(120, false) {
+                    seen.push([top + row - lead, col, col + 1]);
+                }
+                if let Some((row, col, len)) = dialog.chip_inverse(false) {
+                    seen.push([top + row - lead, col, col + len]);
+                }
+                seen.sort();
+                assert_eq!(seen, cells, "{name} {label} inverse");
+            }
+            let sent = &case["request"]["afterDialog"];
+            if sent.is_null() {
+                if finished {
+                    assert_eq!(rx.recv().unwrap(), Answer::No, "{name}");
+                }
+                continue;
+            }
+            let blocks = sent["blocks"].as_array().unwrap();
+            let answers = answered_pairs(blocks[0]["content"].as_str().unwrap());
+            let images: Vec<Image> = (blocks[1..].iter())
+                .map(|block| block["source"]["data"].as_str().unwrap())
+                .map(|data| png(data.trim_matches(['{', '}'])))
+                .collect();
+            let answer = match images.is_empty() {
+                true => Answer::Selected(answers),
+                false => Answer::Pasted(Box::new(Answer::Selected(answers)), images),
+            };
+            assert_eq!(rx.recv().unwrap(), answer, "{name}");
+        }
+    }
+
+    /// After revisit down-other, edits use the displayed cursor (svt's cursorOffset).
+    #[test]
+    fn edits_at_the_returned_other_cursor_keep_the_text_after_it() {
+        let (tx, _rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&sample_items(), tx);
+        dialog.drawn = true;
+        let mut transcript = Vec::new();
+        dialog.paste("Green");
+        for key in [Key::Up, Key::Down, Key::Backspace, Key::Char('é')] {
+            dialog.key(key, (120, 40), &mut transcript);
+        }
+        assert!(dialog.rows(120, None).iter().any(|r| r.ends_with("éGreen")));
+        dialog.key(Key::Backspace, (120, 40), &mut transcript);
+        dialog.paste("Dark ");
+        assert!(dialog
+            .rows(120, None)
+            .iter()
+            .any(|r| r.ends_with("Dark Green")));
+        assert_eq!(dialog.cursor(120, false), Some((9, 10)));
+    }
+
+    /// A dialog that cannot take an answer yet refuses a removal: the image and the selection
+    /// stay (chunk-7efwbsvy.js, the removal returns false when `wouldTakeAnswer` refuses;
+    /// chunk-mj5w9p1s.js `svt` then returns before it changes the selection).
+    #[test]
+    fn a_refused_removal_keeps_the_image_and_the_selection() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/terminal/question-attachments-120x40.json"
+        ))
+        .unwrap();
+        let image = Image {
+            media_type: "image/png".into(),
+            data: fixture["images"]["first"]["pngBase64"]
+                .as_str()
+                .unwrap()
+                .into(),
+        };
+        let (tx, _rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&attachment_items(&fixture["questions"]["color"]), tx);
+        dialog.drawn = true;
+        let mut transcript = Vec::new();
+        for key in [Key::Down, Key::Down] {
+            dialog.key(key, (120, 40), &mut transcript);
+        }
+        dialog.paste_image(1, image.clone());
+        dialog.paste_image(2, image);
+        dialog.key(Key::Down, (120, 40), &mut transcript);
+        let selected = dialog.rows(120, None);
+        assert_eq!(dialog.chip_inverse(false), Some((10, 16, 10)));
+        dialog.drawn = false;
+        for action in ["attachments:remove", "attachments:next", "attachments:exit"] {
+            dialog.attachments(action);
+        }
+        dialog.drawn = true;
+        assert_eq!(dialog.rows(120, None), selected);
+        assert_eq!(dialog.chip_inverse(false), Some((10, 16, 10)));
     }
 }

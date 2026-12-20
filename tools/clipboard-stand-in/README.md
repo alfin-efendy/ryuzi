@@ -8,12 +8,12 @@ cargo build --release --locked --manifest-path tools/clipboard-stand-in/Cargo.to
 
 | Variable | Effect |
 | --- | --- |
-| `CLIPBOARD_STAND_IN` | Use `image=<PNG file>`, `text=<words>`, `empty` or `slow-empty` (an empty clipboard whose text read takes 700 ms). |
+| `CLIPBOARD_STAND_IN` | Use `image=<PNG file>`, `images=<PNG file>;<PNG file>...` (each image read answers the next file, then the last one again; it counts the reads that `CLIPBOARD_STAND_IN_LOG` holds), `text=<words>`, `empty` or `slow-empty` (an empty clipboard whose text read takes 700 ms). |
 | `CLIPBOARD_STAND_IN_LOG` | Append one JSON line for each call here: `{"args": [...], "exit": <code>, "answer": <what was done>}`. |
 
 The commands:
 
-- A `-Command` text with `[System.Windows.Forms.Clipboard]::GetImage()`: with `image=<file>`, the file is copied to the path in `$img.Save('<path>', ...)` (a PowerShell single-quoted literal) and the exit code is 0; otherwise the exit code is 2, as the command's own when the clipboard holds no image.
+- A `-Command` text with `[System.Windows.Forms.Clipboard]::GetImage()`: with `image=<file>` (or the file `images=` gives this read), the file is copied to the path in `$img.Save('<path>', ...)` (a PowerShell single-quoted literal) and the exit code is 0; otherwise the exit code is 2, as the command's own when the clipboard holds no image.
 - A `-Command` text with `Get-Clipboard`: with `text=<words>`, the words and CRLF on stdout; otherwise nothing. The exit code is 0.
 - Anything else: exit code 1.
 

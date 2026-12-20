@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/73
 type: story
 title: "Show reply and completion times in the configured IANA zone"
-status: ready-for-agent
+status: done
 blocked_by: [24]
 covers: [R23]
 areas: [settings/transcript-clock]

@@ -1931,6 +1931,246 @@ fn ctrl_s_stashes_the_draft_and_the_next_submit_restores_it() {
     assert_eq!(capture.exit_code(), 0);
 }
 
+const KILL_HINT: &str = "ctrl+y to paste deleted text";
+
+/// Steps of `case` of fixtures/terminal/composer-kill-yank-120x40.json whose notice row is not
+/// compared: at u-3 the reference showed `Tip: ctrl+s to stash`, a tip no requirement builds.
+const KILL_NOTICE_GAPS: [(&str, &str); 1] = [("ctrl-u", "u-3")];
+
+/// The index of the notice row above the first rule of `step`, its recorded text (empty when it
+/// was blank), and the recorded rows from that rule down, as the screen shows them.
+fn kill_rows(step: &Json) -> (usize, String, Vec<(usize, String)>) {
+    let Json::Object(rows) = &step["rows"] else {
+        panic!("rows")
+    };
+    let mut rows: Vec<(usize, String)> = rows
+        .iter()
+        .map(|(index, text)| (index.parse().unwrap(), text.str().to_owned()))
+        .collect();
+    rows.sort();
+    let rule = rows
+        .iter()
+        .find(|(_, text)| text == "{ruleFullWidth}")
+        .expect("a rule")
+        .0;
+    let notice = rule - 1;
+    let text = rows
+        .iter()
+        .find(|(index, _)| *index == notice)
+        .map_or(String::new(), |(_, text)| expand_row(text));
+    let draft = rows
+        .into_iter()
+        .filter(|(index, _)| *index >= rule)
+        .map(|(index, text)| (index, expand_row(&text)))
+        .collect();
+    (notice, text, draft)
+}
+
+/// The step that waits for draft text `now` shows and `before` did not, or for text `before`
+/// showed and `now` does not; with neither, for the prompt. Rows are compared without the prompt
+/// and the space after it, which the screen draws as U+00A0.
+fn kill_wait(label: &str, before: &[String], now: &[String]) -> Step {
+    let texts = |rows: &[String]| -> Vec<String> {
+        rows.iter()
+            .map(|row| row.trim_start_matches('❯').trim_start().to_owned())
+            .filter(|row| !row.is_empty())
+            .collect()
+    };
+    let (before, now) = (texts(before), texts(now));
+    let shown = |rows: &[String], text: &str| rows.iter().any(|row| row.contains(text));
+    if let Some(new) = now.iter().find(|row| !shown(&before, row)) {
+        return wait_for(label, new);
+    }
+    if let Some(gone) = before.iter().find(|row| !shown(&now, row)) {
+        return wait_gone(label, gone);
+    }
+    wait_for(label, "❯")
+}
+
+/// Replays `name` of fixtures/terminal/composer-kill-yank-120x40.json against a mock Provider:
+/// every step's input, a wait for the draft rows it changed (or for the reply after Enter, or the
+/// recorded 5000 ms where it sent nothing), then the rows from the notice row's rule down and the
+/// drawn cursor as recorded. The notice row is compared where it shows the Ctrl+U hint or the
+/// stop chord's notice; after a Ctrl+U the recording shows without the hint, and after the
+/// recorded wait, the hint must be gone. Then the submitted prompts as recorded.
+fn replay_kill_yank(name: &str) {
+    let fixture = common::fixture("terminal/composer-kill-yank-120x40.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .expect("the case");
+    let replies = case["replies"].strings();
+    let replies: Vec<&str> = replies.iter().map(String::as_str).collect();
+    let probe = Probe::new();
+    let mock = mock_replying(&probe, &replies);
+    let mut steps = vec![composer(), sleep("start", 1500)];
+    let mut before = vec!["❯".to_owned()];
+    let mut reply = replies.iter();
+    let recorded = case["steps"].array();
+    for (index, step) in recorded.iter().enumerate() {
+        let label = format!("step-{index}");
+        let mut submits = false;
+        for (at, input) in step["input"].array().iter().enumerate() {
+            let at = format!("{label}-input-{at}");
+            if let Some(typed) = input.get("text") {
+                steps.push(text(&at, typed.str()));
+            } else if let Some(pasted) = input.get("paste") {
+                steps.push(paste(&at, pasted.str()));
+            } else {
+                let names = input["keys"].strings();
+                submits |= names.iter().any(|name| name == "Enter");
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                steps.push(keys(&at, &names));
+            }
+        }
+        let (_, _, rows) = kill_rows(step);
+        let now: Vec<String> = rows
+            .iter()
+            .filter(|(_, text)| !text.starts_with('─'))
+            .map(|(_, text)| text.clone())
+            .collect();
+        steps.push(if submits {
+            wait_for(&label, &format!("● {}", reply.next().expect("a reply")))
+        } else if step["input"].array().is_empty() {
+            // The recording's own wait: the hint lasts 5000 ms from the key.
+            sleep(&label, 5000)
+        } else {
+            kill_wait(&label, &before, &now)
+        });
+        before = now;
+    }
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let capture = launch_against(&probe, &mock, &steps);
+    for (index, step) in recorded.iter().enumerate() {
+        let after = step["after"].str();
+        let context = format!("{name}: {after}");
+        let screen = capture.screen(&format!("step-{index}"));
+        let (notice, recorded_notice, rows) = kill_rows(step);
+        let notice_row = screen_row(screen, notice);
+        let input = step["input"].array();
+        let ctrl_u = input.iter().any(|input| {
+            input
+                .get("keys")
+                .is_some_and(|keys| keys.strings().iter().any(|key| key == "Ctrl+U"))
+        });
+        if recorded_notice.contains(KILL_HINT) || recorded_notice.contains("No background agents") {
+            assert_eq!(
+                notice_row, recorded_notice,
+                "{context}: notice row {notice}"
+            );
+        } else if (ctrl_u || input.is_empty()) && !KILL_NOTICE_GAPS.contains(&(name, after)) {
+            assert!(!notice_row.contains(KILL_HINT), "{context}: {notice_row}");
+        }
+        for (at, text) in &rows {
+            assert_eq!(&screen_row(screen, *at), text, "{context}: row {at}");
+        }
+        let cursor = &step["drawnCursor"];
+        assert_drawn_cursor(
+            screen,
+            cursor["row"].integer() as usize,
+            cursor["column"].integer() as usize,
+            &context,
+        );
+    }
+    let ids = |text: &str| {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(at) = rest.find("pasted_content id=\"") {
+            let start = at + "pasted_content id=\"".len();
+            out.push_str(&rest[..start]);
+            out.push_str("{pasteId}");
+            rest = &rest[start + 4..];
+        }
+        out + rest
+    };
+    let sent: Vec<String> = sent_prompts(&mock).iter().map(|text| ids(text)).collect();
+    assert_eq!(sent, case["expected"]["requestTexts"].strings(), "{name}");
+    assert_eq!(capture.exit_code(), 0, "{name}");
+}
+
+/// composer-kill-yank-120x40.json, yank-first: Ctrl+Y before any deletion changes nothing; the
+/// hint needs three UTF-16 units and ends after 5000 ms; the kept text outlasts a submit.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn kill_yank_first_and_the_hint() {
+    replay_kill_yank("yank-first");
+}
+
+/// composer-kill-yank-120x40.json, ctrl-k: mid-line, then the line break, appended; Ctrl+Y twice.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn kill_ctrl_k_appends() {
+    replay_kill_yank("ctrl-k");
+}
+
+/// composer-kill-yank-120x40.json, ctrl-w: three words across the line break, prepended; a
+/// motion between deletions.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn kill_ctrl_w_prepends() {
+    replay_kill_yank("ctrl-w");
+}
+
+/// composer-kill-yank-120x40.json, ctrl-u: mid-line, the line break, then the row above.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn kill_ctrl_u_prepends() {
+    replay_kill_yank("ctrl-u");
+}
+
+/// composer-kill-yank-120x40.json, mixed: Ctrl+K then Ctrl+U join; a deletion after Ctrl+Y
+/// starts a new text.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn kill_mixed_pair() {
+    replay_kill_yank("mixed");
+}
+
+/// composer-kill-yank-120x40.json, between: typing ends the run of deletions; the stop chord
+/// Ctrl+X Ctrl+K deletes nothing.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn kill_typing_between_and_the_stop_chord() {
+    replay_kill_yank("between");
+}
+
+/// composer-kill-yank-120x40.json, empty: an empty deletion ends the run; keys queued in one
+/// write.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn kill_empty_and_queued() {
+    replay_kill_yank("empty");
+}
+
+/// composer-kill-yank-120x40.json, paste: a placeholder goes whole and comes back with its paste.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn kill_paste_placeholder() {
+    replay_kill_yank("paste");
+}
+
+/// composer-kill-yank-120x40.json, combining: graphemes with U+0301 go whole.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn kill_combining_marks() {
+    replay_kill_yank("combining");
+}
+
+/// composer-kill-yank-120x40.json, wrap: Ctrl+U and Ctrl+K by drawn row.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn kill_wrapped_rows() {
+    replay_kill_yank("wrap");
+}
+
+/// composer-kill-yank-120x40.json, meta: Alt+D appends and Alt+Backspace prepends.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn kill_meta_keys() {
+    replay_kill_yank("meta");
+}
+
 /// fixtures/terminal/composer-undo-steps-120x40.json: three writes with pauses longer than a
 /// typing burst, then Ctrl+_ three times takes them back one at a time, the last first; Ctrl+Y
 /// and Ctrl+Shift+_ then bring nothing back, and nothing is sent.

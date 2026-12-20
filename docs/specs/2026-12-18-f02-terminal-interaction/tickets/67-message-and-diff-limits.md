@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/67
 type: story
 title: "Stop highlighting at the message and diff limits"
-status: ready-for-agent
+status: done
 blocked_by: [64, 66]
 covers: [R4]
 areas: [highlight/replies, highlight/edit]
