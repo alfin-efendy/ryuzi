@@ -1238,17 +1238,12 @@ fn background_controls() -> Value {
 const HOLD: &str = "Hold the turn.";
 const DRAFT: &str = "keep this draft";
 
+type Release = Sender<Vec<Content>>;
+
 /// A foreground Turn held at the Provider until the returned sender releases it, with the draft
 /// typed under it: after the held agent of kill-agents-120x40.json when `agent`, else alone.
-fn held_turn(
-    boot: &mut Boot,
-    agent: bool,
-) -> (
-    Shell<'_>,
-    ToolRecord,
-    Sender<Vec<Content>>,
-    Option<Sender<Vec<Content>>>,
-) {
+/// It returns the Turn's release and the held agent's, which stays unanswered.
+fn held_turn(boot: &mut Boot, agent: bool) -> (Shell<'_>, ToolRecord, Release, Option<Release>) {
     let fixture = kill_agents();
     let case = &fixture["cases"]["agent"];
     let queue = &case["queue"];
