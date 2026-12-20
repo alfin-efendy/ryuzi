@@ -246,11 +246,12 @@ pub(super) fn free_answer(
     )
 }
 
-/// A personal Go key establishes local access only. Never offer arbitrary
+/// A Go credential establishes local access only. Never offer arbitrary
 /// Model IDs or delegate paid requests to the public Free adapter.
 pub struct OpenCodeGo {
     effort: catalog::Effort,
     identity: identity::GoIdentity,
+    store: super::credentials::Protected,
 }
 
 impl OpenCodeGo {
@@ -260,6 +261,7 @@ impl OpenCodeGo {
         Self {
             effort,
             identity: identity::GoIdentity::new(),
+            store: super::credentials::Protected::open(),
         }
     }
 
@@ -315,27 +317,24 @@ impl Provider for OpenCodeGo {
                 device::RenewalError::Reconnect.message().into(),
             ));
         }
-        if !self.effort.go_ids(key).contains(&request.model) {
-            return Err(TurnError::Invalid(
-                "OpenCode Go model unavailable. Reload /model.".into(),
-            ));
-        }
-        if key.is_plan() {
-            device::current(
-                &super::credentials::Protected::open(),
-                &self.effort,
-                key,
-                stop,
-            )
-            .map_err(|error| match error {
-                device::RenewalError::Interrupted => TurnError::Interrupted,
-                other => TurnError::Invalid(other.message().into()),
-            })?;
-            return Err(TurnError::Invalid(
-                "OpenCode Go inference is unavailable for signed-in accounts until ticket 44."
-                    .into(),
-            ));
-        }
+        let fresh;
+        let key = if key.is_plan() {
+            fresh =
+                device::current(&self.store, &self.effort, key, stop).map_err(
+                    |error| match error {
+                        device::RenewalError::Interrupted => TurnError::Interrupted,
+                        // A failed renewal of a saved grant belongs to this Turn.
+                        // The shell drops prompts only for invalid local settings.
+                        other if key.account_label.is_some() => {
+                            TurnError::Failed(other.message().into())
+                        }
+                        other => TurnError::Invalid(other.message().into()),
+                    },
+                )?;
+            &fresh
+        } else {
+            key
+        };
         self.send(request, key, delta, event, stop)
     }
 }

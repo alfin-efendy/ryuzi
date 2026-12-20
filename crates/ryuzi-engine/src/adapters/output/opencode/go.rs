@@ -6,7 +6,7 @@ use super::super::{
     catalog::go::{Api, Model},
     http, openai, plan, sse,
 };
-use super::{identity, OpenCodeGo};
+use super::{device, identity, OpenCodeGo};
 use crate::application::{
     chat::{Credential, Delta, Request},
     retry::{self, Interrupt},
@@ -32,7 +32,7 @@ impl OpenCodeGo {
         if interrupt.is_set() {
             return Err(TurnError::Interrupted);
         }
-        if key.method() != "api_key"
+        if !matches!(key.method(), "api_key" | "plan")
             || key.secret().is_empty()
             || !key.secret().bytes().all(|byte| byte.is_ascii_graphic())
         {
@@ -40,7 +40,18 @@ impl OpenCodeGo {
                 "OpenCode Go requires a personal key. Use /connect.".into(),
             ));
         }
-        let model = self.effort.go_model(&request.model).ok_or_else(|| {
+        let mut model = self.effort.go_model_for(key, &request.model);
+        if let Some(grant) = key.authorization.as_deref() {
+            let tag = device::grant_tag(grant);
+            if model.as_ref().and_then(|m| m.grant_tag.as_ref()) != Some(&tag) {
+                // Rotation, failed renewal and disk-cached listings all require fresh access.
+                let rows =
+                    device::reload(&self.effort, key, interrupt).map_err(TurnError::Invalid)?;
+                self.effort.refresh_go_for(key, rows);
+                model = self.effort.go_model_for(key, &request.model);
+            }
+        }
+        let model = model.ok_or_else(|| {
             TurnError::Invalid("OpenCode Go model unavailable. Reload /model.".into())
         })?;
         let effort = self
@@ -137,8 +148,11 @@ impl OpenCodeGo {
             Api::Messages => anthropic::go_body(request, max, effort, follow_up),
             Api::GenerateContent => google.body(request, max, effort, follow_up)?,
         };
-        let route = identity::go_route(model, key.secret(), &body);
-        let headers = self.identity.headers(interrupt.turn(), &route);
+        let route = identity::go_route(model, key, &body);
+        let headers = self
+            .identity
+            .headers(interrupt.turn(), &route, model, key)
+            .map_err(|why| TurnError::Invalid(why.into()))?;
         if headers
             .iter()
             .any(|(_, value)| value.is_empty() || value.chars().any(char::is_control))
@@ -171,7 +185,13 @@ impl OpenCodeGo {
         .map_err(http::unreached)
         .and_then(|response| {
             if response.status != 200 {
-                return Err(TurnError::Answered(Box::new(refusal(response, key.combo))));
+                let mut answer = refusal(response, key.combo);
+                if key.is_plan() && answer.status == 401 {
+                    answer.message =
+                        "OpenCode Go HTTP 401. Authentication refused. Use /connect.".into();
+                    answer.should_retry = Some("false".into());
+                }
+                return Err(TurnError::Answered(Box::new(answer)));
             }
             let stream = GoStream {
                 sent,

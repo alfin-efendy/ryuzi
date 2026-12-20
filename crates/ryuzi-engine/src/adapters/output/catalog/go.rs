@@ -33,6 +33,9 @@ pub struct Model {
     pub max_tokens_field: Option<String>,
     pub reasoning_field: Option<String>,
     pub api_capabilities: Value,
+    /// Which grant Console checked. Neither field is serialized to the picker cache.
+    pub(in crate::adapters::output) grant_tag: Option<String>,
+    pub(in crate::adapters::output) org_headers: Result<Vec<&'static str>, &'static str>,
 }
 
 /// A Console listing belongs to a local account revision and an organization.
@@ -144,16 +147,27 @@ impl Effort {
             .cloned()
     }
 
+    pub(in crate::adapters::output) fn go_model_for(
+        &self,
+        key: &Credential,
+        id: &str,
+    ) -> Option<Model> {
+        self.scoped_go(key, |rows| rows.iter().find(|row| row.id == id).cloned())
+    }
+
     pub(in crate::adapters::output) fn go_ids(&self, key: &Credential) -> Vec<String> {
+        self.scoped_go(key, |rows| rows.iter().map(|row| row.id.clone()).collect())
+    }
+
+    fn scoped_go<T>(&self, key: &Credential, read: impl FnOnce(&[Model]) -> T) -> T {
         let mut state = self.0.lock().unwrap();
         if key.authorization.is_some() != state.go_scope.is_some()
             || Scope::of(key) != state.go_scope
         {
             state.go.clear();
             state.go_scope = None;
-            return vec![];
         }
-        state.go.iter().map(|row| row.id.clone()).collect()
+        read(&state.go)
     }
 }
 
@@ -249,6 +263,8 @@ pub(super) fn model(row: &Value) -> Option<Model> {
             .filter(|s| !s.is_empty())
             .map(str::to_owned),
         api_capabilities: entry["capabilities"].clone(),
+        grant_tag: None,
+        org_headers: Ok(Vec::new()),
     })
 }
 

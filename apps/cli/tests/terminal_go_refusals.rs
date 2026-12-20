@@ -1,4 +1,4 @@
-//! Personal-key refusals through the packaged clients, with one loopback Go destination.
+//! Go refusals through the packaged clients, with one loopback Go destination.
 #![cfg(windows)]
 mod common;
 
@@ -15,6 +15,8 @@ use std::time::Duration;
 
 const GO: &str = "opencode-go";
 const KEY: &str = "test-go-key-0001";
+const ACCESS: &str = "test-go-access";
+const REFRESH: &str = "test-go-refresh";
 const REQUIRED: &str = "OpenCode Go subscription required.";
 const PRINT: &[&str] = &["-p", "--model", "opencode-go::Qwen", "Say hello"];
 const USAGE: &[&str] = &["usage", GO, "--account", "home"];
@@ -22,6 +24,8 @@ const USAGE: &[&str] = &["usage", GO, "--account", "home"];
 fn safe(text: &str) {
     for private in [
         "go-key-0001",
+        ACCESS,
+        REFRESH,
         "test-token",
         "test-header",
         "Authorization:",
@@ -35,12 +39,30 @@ fn safe(text: &str) {
 
 // An empty argument list selects the interactive shell.
 fn replay(args: &[&str], status: u16, headers: &str, body: Value) -> String {
+    replay_as(args, status, headers, body, Credential::api_key(KEY))
+}
+
+fn replay_as(
+    args: &[&str],
+    status: u16,
+    headers: &str,
+    body: Value,
+    credential: Credential,
+) -> String {
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
+    let account = credential.is_plan();
+    if account {
+        fs::write(
+            probe.profile.join("settings.json"),
+            r#"{"skipOpenCodeGoUsageWarning":true}"#,
+        )
+        .unwrap();
+    }
     let mut store = Protected::at(Some(probe.profile.join("credentials.json")), Dpapi);
     store
-        .change(GO, Change::Add("home", &Credential::api_key(KEY), false))
+        .change(GO, Change::Add("home", &credential, false))
         .unwrap();
     let saved = store.named(GO, "home").unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -116,17 +138,28 @@ fn replay(args: &[&str], status: u16, headers: &str, body: Value) -> String {
             reader.read_exact(&mut vec![0; length]).unwrap();
             let path = head.lines().next().unwrap().trim_end_matches(" HTTP/1.1");
             paths.push(path.to_string());
-            let (code, reply) = if path == "GET /inference/go/v1/models" {
+            let (code, reply) = if account
+                && matches!(path, "GET /zen/go/v1/usage" | "GET /console/api/v2/config")
+            {
+                assert!(head.contains(&format!("Authorization: Bearer {ACCESS}\r\n")));
+                (200, json!({}))
+            } else if path == "GET /inference/go/v1/models" {
                 (
                     200,
                     json!({"object":"list","data":[{"id":"Qwen","name":"Go test model","recommended_api":"responses"}]}),
                 )
             } else {
-                assert!(head.contains(&format!("Authorization: Bearer {KEY}\r\n")));
+                let bearer = if account { ACCESS } else { KEY };
+                assert!(head.contains(&format!("Authorization: Bearer {bearer}\r\n")));
                 (status, body.clone())
             };
             let reply = reply.to_string();
-            write!(socket, "HTTP/1.1 {code} reply\r\nContent-Type: application/json\r\nx-should-retry: false\r\nx-request-id: test-header\r\n{headers}Content-Length: {}\r\n\r\n{reply}", reply.len()).unwrap();
+            let retry = if account && code == 401 && paths.len() == 4 {
+                ""
+            } else {
+                "x-should-retry: false\r\n"
+            };
+            write!(socket, "HTTP/1.1 {code} reply\r\nContent-Type: application/json\r\n{retry}x-request-id: test-header\r\n{headers}Content-Length: {}\r\n\r\n{reply}", reply.len()).unwrap();
         }
         task.join().unwrap()
     });
@@ -134,13 +167,15 @@ fn replay(args: &[&str], status: u16, headers: &str, body: Value) -> String {
     if args == USAGE {
         assert_eq!(paths, ["GET /inference/go/v1/usage"]);
     } else {
-        assert_eq!(
-            paths,
-            [
-                "GET /inference/go/v1/models",
-                "POST /inference/go/openai/v1/responses"
-            ]
-        );
+        let mut expected = vec![];
+        if account {
+            expected.extend(["GET /zen/go/v1/usage", "GET /console/api/v2/config"]);
+        }
+        expected.extend([
+            "GET /inference/go/v1/models",
+            "POST /inference/go/openai/v1/responses",
+        ]);
+        assert_eq!(paths, expected, "{output}");
         let journal = tree(&probe.profile)
             .into_iter()
             .find(|p| p.starts_with("projects/") && p.ends_with(".jsonl"))
@@ -157,8 +192,7 @@ fn replay(args: &[&str], status: u16, headers: &str, body: Value) -> String {
     }
     probe.assert_no_provider_request();
     let after = store.named(GO, "home").unwrap();
-    assert_eq!(after.secret(), KEY);
-    assert_eq!(after.revision, saved.revision);
+    assert_eq!(after, saved);
     output
 }
 
@@ -204,6 +238,32 @@ fn usage_go_authentication_and_entitlement() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn shell_go_authentication_and_entitlement() {
     authentication(&[]);
+}
+
+fn account_authentication(args: &[&str]) {
+    let account = Credential::oauth(json!({
+        "plan_provider": GO, "client_id": "opencode-cli", "server": "https://opencode.ai/console",
+        "access_token": ACCESS, "refresh_token": REFRESH, "expires_at": u64::MAX,
+        "user_id": "test-member", "org_id": "test-org", "org_name": "Work"
+    }), None).unwrap();
+    let body = json!({"error":{"type":"AuthenticationError","message":ACCESS},"debug":REFRESH});
+    let output = replay_as(args, 401, "", body, account);
+    assert!(
+        output.contains("OpenCode Go HTTP 401. Authentication refused. Use /connect."),
+        "{output}"
+    );
+    assert!(!output.contains("Invalid key"));
+}
+
+#[test]
+fn print_go_account_authentication_refused_once() {
+    account_authentication(PRINT);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn shell_go_account_authentication_refused_once() {
+    account_authentication(&[]);
 }
 
 fn limited() -> Value {

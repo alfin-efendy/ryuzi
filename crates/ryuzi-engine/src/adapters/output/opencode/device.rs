@@ -263,26 +263,35 @@ fn binding(grant: &Value) -> Result<&str, &'static str> {
     opaque(grant, "org_id")
 }
 
-/// Import only effective Model IDs. Endpoints, credentials and Workspace policy stay local.
+/// Import only effective Model IDs and the names of matching organization headers.
 pub(in crate::adapters::output) fn permitted<P: Protect>(
     store: &Protected<P>,
     effort: &catalog::Effort,
     key: &Credential,
     stop: &Interrupt,
 ) -> Result<Vec<catalog::go::Model>, String> {
-    let console = Console::new(effort, stop);
-    let reload = |fresh: &Credential| {
-        console
-            .models(effort, fresh.authorization.as_deref().ok_or(INVALID)?, None)
-            .inspect_err(|_| effort.forget_go(key))
-    };
     // Process-only test accounts have no saved label or protected store.
     #[cfg(any(test, feature = "testing"))]
     if key.account_label.is_none() && effort.go_port().is_some() {
-        return reload(key);
+        return reload(effort, key, stop);
     }
     let fresh = current(store, effort, key, stop).map_err(|e| e.message())?;
-    reload(&fresh)
+    reload(effort, &fresh, stop)
+}
+
+pub(super) fn reload(
+    effort: &catalog::Effort,
+    key: &Credential,
+    stop: &Interrupt,
+) -> Result<Vec<catalog::go::Model>, String> {
+    Console::new(effort, stop)
+        .models(effort, key.authorization.as_deref().ok_or(INVALID)?, None)
+        .inspect_err(|_| effort.forget_go(key))
+}
+
+pub(super) fn grant_tag(grant: &Value) -> String {
+    let fields = json!([grant["access_token"], grant["expires_at"], grant["org_id"]]);
+    super::super::digest::sha256_hex(fields.to_string().as_bytes())
 }
 
 impl Console<'_> {
@@ -321,7 +330,8 @@ impl Console<'_> {
         let rows = effort.discover_go(self.stop);
         self.check()?;
         let mut rows = rows?;
-        if let Some(models) = config["providers"][OpenCodeGo::ID]["models"].as_object() {
+        let provider = &config["providers"][OpenCodeGo::ID];
+        if let Some(models) = provider["models"].as_object() {
             rows.retain(|row| {
                 models
                     .get(&row.id)
@@ -330,6 +340,11 @@ impl Console<'_> {
         }
         if rows.is_empty() {
             return Err(NO_GO.into());
+        }
+        let tag = grant_tag(grant);
+        for row in &mut rows {
+            row.grant_tag = Some(tag.clone());
+            row.org_headers = identity::org_headers(provider, &row.id, org);
         }
         Ok(rows)
     }

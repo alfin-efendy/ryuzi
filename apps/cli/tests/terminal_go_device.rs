@@ -52,6 +52,14 @@ fn workspace(probe: &Probe, suppressed: bool) -> PathBuf {
 
 /// Answers the synthetic Console and catalog until `task` ends, and returns the paths asked for.
 fn console<T>(listener: &TcpListener, task: &thread::ScopedJoinHandle<'_, T>) -> Vec<String> {
+    console_with(listener, task, |_, _| None)
+}
+
+fn console_with<T>(
+    listener: &TcpListener,
+    task: &thread::ScopedJoinHandle<'_, T>,
+    mut respond: impl FnMut(&str, &[u8]) -> Option<(u16, serde_json::Value)>,
+) -> Vec<String> {
     let mut paths = vec![];
     while !task.is_finished() {
         let (mut socket, _) = match listener.accept() {
@@ -72,9 +80,22 @@ fn console<T>(listener: &TcpListener, task: &thread::ScopedJoinHandle<'_, T>) ->
             .lines()
             .find_map(|s| s.strip_prefix("Content-Length: "))
             .map_or(0, |n| n.parse().unwrap());
-        reader.read_exact(&mut vec![0; length]).unwrap();
+        let mut bytes = vec![0; length];
+        reader.read_exact(&mut bytes).unwrap();
         let path = head.split_whitespace().nth(1).unwrap();
         paths.push(path.to_string());
+        if let Some((status, reply)) = respond(path, &bytes) {
+            let reply = reply.to_string();
+            write!(socket,"HTTP/1.1 {status} reply\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}",reply.len()).unwrap();
+            continue;
+        }
+        if path == "/inference/go/openai/v1/chat/completions" {
+            assert!(head.contains(&format!("Authorization: Bearer {}\r\n", PRIVATE[1])));
+            assert!(!head.contains(PRIVATE[2]));
+            let reply = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello from Go\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+            write!(socket,"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{reply}",reply.len()).unwrap();
+            continue;
+        }
         let reply = match path {
             "/console/auth/device/code" => json!({"device_code":PRIVATE[0],"user_code":"TEST-CODE","verification_uri_complete":"activate","expires_in":120,"interval":2}),
             "/console/auth/device/token" => json!({"access_token":PRIVATE[1],"refresh_token":PRIVATE[2],"expires_in":3600,"org_id":PRIVATE[4]}),
@@ -207,24 +228,28 @@ fn go_device_warning_can_be_disabled_in_user_settings() {
         .all(|frame| !frame["rows"].strings().join("\n").contains("Extra Usage")));
 }
 
+fn save_account(probe: &Probe, expires: u64) {
+    let grant = json!({
+        "plan_provider":GO, "client_id":"opencode-cli", "access_token":PRIVATE[1],
+        "refresh_token":PRIVATE[2], "expires_at":expires,
+        "server":"https://opencode.ai/console", "user_id":PRIVATE[5],
+        "org_id":PRIVATE[4], "org_name":"Workspace"
+    });
+    Protected::at(Some(probe.profile.join("credentials.json")), Dpapi)
+        .change(
+            GO,
+            Change::Add("work", &Credential::oauth(grant, None).unwrap(), false),
+        )
+        .unwrap();
+}
+
 // A print run is a Session of its own, so a saved OpenCode account warns there as well.
 #[test]
 fn go_device_print_session_warns_once_unless_disabled() {
     for suppressed in [false, true] {
         let probe = Probe::new();
         let workspace = workspace(&probe, suppressed);
-        let grant = json!({
-            "plan_provider":GO, "client_id":"opencode-cli", "access_token":PRIVATE[1],
-            "refresh_token":PRIVATE[2], "expires_at":now() + 3600,
-            "server":"https://opencode.ai/console", "user_id":PRIVATE[5],
-            "org_id":PRIVATE[4], "org_name":"Workspace"
-        });
-        Protected::at(Some(probe.profile.join("credentials.json")), Dpapi)
-            .change(
-                GO,
-                Change::Add("work", &Credential::oauth(grant, None).unwrap(), false),
-            )
-            .unwrap();
+        save_account(&probe, now() + 3600);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let extra = [(
@@ -245,7 +270,8 @@ fn go_device_print_session_warns_once_unless_disabled() {
                 [
                     "/zen/go/v1/usage",
                     "/console/api/v2/config",
-                    "/inference/go/v1/models"
+                    "/inference/go/v1/models",
+                    "/inference/go/openai/v1/chat/completions"
                 ]
             );
             task.join().unwrap()
@@ -258,15 +284,109 @@ fn go_device_print_session_warns_once_unless_disabled() {
             usize::from(!suppressed),
             "{stderr}"
         );
-        assert!(
-            stdout.contains("OpenCode Go inference is unavailable"),
-            "{stdout}"
-        );
-        assert!(stdout.contains("ticket 44"), "{stdout}");
+        assert!(output.status.success(), "{stdout} {stderr}");
+        assert_eq!(stdout.trim(), "Hello from Go");
         for shown in [&stdout, &stderr] {
             assert!(PRIVATE.iter().all(|value| !shown.contains(value)));
         }
     }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn go_renewal_failure_keeps_history_until_a_new_prompt() {
+    let probe = Probe::new();
+    let workspace = workspace(&probe, true);
+    save_account(&probe, now() + 120);
+    let mock = MockProvider::start(&probe.dir("mock"), "unused");
+    let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("HTTPS_PROXY", proxy.base_url()),
+        (
+            "RYUZI_TEST_GO_PORT",
+            listener.local_addr().unwrap().port().to_string(),
+        ),
+        ("ANTHROPIC_MODEL", CURRENT.into()),
+    ];
+    let mut steps = vec![
+        wait_for("composer", CURRENT),
+        text("list", "/model"),
+        keys("open", &["Enter"]),
+        wait_for("catalog", "Allowed model"),
+        wait_gone("loaded", "Reloading catalogs"),
+        keys("close", &["Esc"]),
+        text("model", "/model opencode-go::m1"),
+        keys("select", &["Enter"]),
+        wait_for("active", "Set model to m1"),
+        text("first", "First synthetic prompt"),
+        keys("send", &["Enter"]),
+        wait_for("failed", "Could not renew OpenCode Go access"),
+        text("second", "Next synthetic prompt"),
+        keys("retry", &["Enter"]),
+        wait_for("reply", "Hello from Go"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let mut refreshes = 0;
+    let mut prompts = Vec::new();
+    let (paths, capture) = thread::scope(|scope| {
+        let task = scope.spawn(|| probe.launch_with(&[], &workspace, (120, 40), &steps, &extra));
+        let paths = console_with(&listener, &task, |path, bytes| {
+            match path {
+                "/console/auth/device/token" => {
+                    refreshes += 1;
+                    // Discovery gets a short-lived grant. Renewal at the first prompt fails.
+                    match refreshes {
+                        1 => {
+                            return Some((
+                                200,
+                                json!({"access_token":"test-go-short","refresh_token":PRIVATE[2],"expires_in":120}),
+                            ))
+                        }
+                        2 => return Some((503, json!({"error":PRIVATE[2]}))),
+                        _ => {}
+                    }
+                }
+                "/inference/go/openai/v1/chat/completions" => {
+                    let body: serde_json::Value =
+                        serde_json::from_reader(flate2::read::GzDecoder::new(bytes)).unwrap();
+                    prompts.push(body["messages"].to_string());
+                }
+                _ => {}
+            }
+            None
+        });
+        (paths, task.join())
+    });
+    assert_eq!(
+        paths,
+        [
+            "/console/auth/device/token",
+            "/zen/go/v1/usage",
+            "/console/api/v2/config",
+            "/inference/go/v1/models",
+            "/console/auth/device/token",
+            "/console/auth/device/token",
+            "/zen/go/v1/usage",
+            "/console/api/v2/config",
+            "/inference/go/v1/models",
+            "/inference/go/openai/v1/chat/completions",
+        ]
+    );
+    let capture = capture.unwrap();
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(prompts.len(), 1);
+    for prompt in ["First synthetic prompt", "Next synthetic prompt"] {
+        assert_eq!(prompts[0].matches(prompt).count(), 1, "{prompts:?}");
+    }
+    assert!(!screen(&capture, "failed").contains(PRIVATE[2]));
+    proxy.assert_opencode_tunnels(1);
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["path"].str(), "/v1/models");
+    probe.assert_no_provider_request();
 }
 
 fn two_accounts(probe: &Probe) -> Protected {

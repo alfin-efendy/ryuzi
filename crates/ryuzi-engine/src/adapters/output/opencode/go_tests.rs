@@ -1,4 +1,6 @@
-//! Personal-key inference captured after keyless discovery on the same loopback server.
+//! Go inference captured after discovery on the same loopback server.
+#[cfg(windows)]
+mod account;
 mod gemini;
 
 use super::*;
@@ -146,10 +148,8 @@ fn stream(go: &OpenCodeGo, id: &str) -> (Reply, Vec<Delta>) {
     (reply, deltas)
 }
 
-fn check_post(wire: &WireRequest, path: &str, id: &str, auth: &str) {
-    assert_eq!(wire.line, format!("POST /inference/go/{path} HTTP/1.1\r\n"));
-    let headers = wire
-        .head
+fn access_headers(wire: &WireRequest) -> Vec<&str> {
+    wire.head
         .lines()
         .filter(|line| {
             let name = line.split_once(':').unwrap().0.to_ascii_lowercase();
@@ -158,8 +158,12 @@ fn check_post(wire: &WireRequest, path: &str, id: &str, auth: &str) {
                 "authorization" | "x-api-key" | "x-goog-api-key" | "x-org-id" | "x-opencode-org-id"
             )
         })
-        .collect::<Vec<_>>();
-    assert_eq!(headers, [format!("{auth}{KEY}")]);
+        .collect()
+}
+
+fn check_post(wire: &WireRequest, path: &str, id: &str, auth: &str) {
+    assert_eq!(wire.line, format!("POST /inference/go/{path} HTTP/1.1\r\n"));
+    assert_eq!(access_headers(wire), [format!("{auth}{KEY}")]);
     assert!(wire.head.contains("Content-Encoding: gzip\r\n"));
     assert!(wire.head.contains("Content-Type: application/json\r\n"));
     assert_eq!(wire.body["model"], id);
@@ -425,9 +429,14 @@ fn legacy_go_reasoning_stays_out_of_resumed_requests() {
 #[test]
 fn parent_and_child_share_affinity_but_only_the_child_names_a_parent() {
     let (go, worker) = provider(json!([{"id":"m"}]), vec![sse(CHAT); 2]);
+    parent_and_child(go, key());
+    check_affinity(&worker.join().unwrap()[1..], KEY, "");
+}
+
+fn parent_and_child(go: OpenCodeGo, credential: Credential) {
     let mut chat = Chat::new(
         vec![Arc::new(go)],
-        Box::new(Memory::default().with(OpenCodeGo::ID, key())),
+        Box::new(Memory::default().with(OpenCodeGo::ID, credential)),
     );
     chat.set_session_id("s-01");
     chat.login(OpenCodeGo::ID).unwrap();
@@ -443,8 +452,10 @@ fn parent_and_child_share_affinity_but_only_the_child_names_a_parent() {
             &stop,
         )
         .unwrap();
+}
 
-    let requests = worker.join().unwrap();
+fn check_affinity(requests: &[WireRequest], token: &str, org_headers: &str) {
+    assert_eq!(requests.len(), 2);
     let project = crate::adapters::output::profile::project_key(&std::env::current_dir().unwrap());
     let project = crate::adapters::output::digest::sha256_hex(project.as_bytes());
     let agent = crate::identity::USER_AGENT;
@@ -454,9 +465,9 @@ fn parent_and_child_share_affinity_but_only_the_child_names_a_parent() {
         .find(|l| l.starts_with("Host: "))
         .unwrap();
     for (wire, session, parent) in [
-        (&requests[1], "s-01", ""),
+        (&requests[0], "s-01", ""),
         (
-            &requests[2],
+            &requests[1],
             "s-01:agent:c-02",
             "x-opencode-parent-session-id: s-01\r\nx-parent-session-id: s-01\r\n",
         ),
@@ -465,7 +476,7 @@ fn parent_and_child_share_affinity_but_only_the_child_names_a_parent() {
         assert!(length.trim().parse::<usize>().unwrap() > 0);
         assert_eq!(headers,format!(
             "Accept: text/event-stream\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\n\
-             Authorization: Bearer {KEY}\r\nUser-Agent: {agent}\r\nx-opencode-client: ryuzi\r\n\
+             Authorization: Bearer {token}\r\n{org_headers}User-Agent: {agent}\r\nx-opencode-client: ryuzi\r\n\
              x-opencode-project: {project}\r\nx-opencode-session-id: {session}\r\n{parent}\
              x-session-affinity: s-01\r\nX-Session-Id: s-01\r\nx-opencode-session: s-01\r\n{host}\r\n"
         ));
@@ -552,8 +563,6 @@ fn signed_in() -> Credential {
     account
 }
 
-// `send` reads the listing unscoped, so only the Provider's scope check keeps a personal key off
-// a listing that belongs to a signed-in account.
 #[test]
 fn a_personal_key_never_streams_on_a_signed_in_accounts_listing() {
     let (go, worker) = provider(json!([{"id":"m"}]), vec![sse(CHAT)]);
@@ -584,10 +593,8 @@ fn a_personal_key_never_streams_on_a_signed_in_accounts_listing() {
     );
 }
 
-// A signed-in account renews its grant before its inference is deferred to ticket 44. The profile
-// holds no such account, so renewal refuses it and forgets its listing.
 #[test]
-fn a_signed_in_account_renews_before_its_inference_is_deferred() {
+fn an_unsaved_account_cannot_stream_and_loses_its_listing() {
     let (go, worker) = provider(json!([{"id":"m"}]), vec![]);
     worker.join().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

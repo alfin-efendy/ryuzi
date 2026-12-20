@@ -7,7 +7,7 @@ use super::super::{
     },
     digest, history, profile,
 };
-use crate::application::retry::RequestTurn;
+use crate::application::{chat::Credential, retry::RequestTurn};
 use crate::identity::{COMMAND, USER_AGENT};
 use serde_json::Value;
 
@@ -35,7 +35,9 @@ impl GoIdentity {
         &'a self,
         turn: Option<&'a RequestTurn>,
         route: &'a GoRoute,
-    ) -> Vec<(&'static str, &'a str)> {
+        model: &Model,
+        key: &'a Credential,
+    ) -> Result<Vec<(&'static str, &'a str)>, &'static str> {
         let session = self.session(turn);
         let parent = turn.and_then(|t| t.parent_session_id.as_deref());
         let affinity = parent.unwrap_or(session);
@@ -45,6 +47,12 @@ impl GoIdentity {
             ("Content-Encoding", "gzip"),
             (route.auth.0, route.auth.1.as_str()),
         ];
+        if let Some(grant) = &key.authorization {
+            let org = grant["org_id"].as_str().ok_or(ORG_MISMATCH)?;
+            for &name in model.org_headers.as_ref().map_err(|&why| why)? {
+                headers.push((name, org));
+            }
+        }
         if let Some(betas) = route.betas.as_deref() {
             headers.extend([
                 ("anthropic-version", "2023-06-01"),
@@ -68,8 +76,40 @@ impl GoIdentity {
             ("X-Session-Id", affinity),
             ("x-opencode-session", affinity),
         ]);
-        headers
+        Ok(headers)
     }
+}
+
+const ORG_MISMATCH: &str = "OpenCode Go organization mismatch. Check access with /connect.";
+
+/// Validate both overlays, including differently cased duplicates. Only retain
+/// canonical names. The grant itself supplies the value at dispatch.
+pub(super) fn org_headers(
+    provider: &Value,
+    id: &str,
+    org: &str,
+) -> Result<Vec<&'static str>, &'static str> {
+    let mut names = Vec::new();
+    let overlays = [provider, &provider["models"][id]];
+    for allowed in ["x-opencode-org-id", "x-org-id"] {
+        let mut advertised = false;
+        for (name, value) in overlays
+            .iter()
+            .filter_map(|s| s["headers"].as_object())
+            .flatten()
+        {
+            if name.eq_ignore_ascii_case(allowed) {
+                if value != org {
+                    return Err(ORG_MISMATCH);
+                }
+                advertised = true;
+            }
+        }
+        if advertised {
+            names.push(allowed);
+        }
+    }
+    Ok(names)
 }
 
 pub(super) struct GoRoute {
@@ -78,7 +118,8 @@ pub(super) struct GoRoute {
     betas: Option<String>,
 }
 
-pub(super) fn go_route(model: &Model, key: &str, body: &Value) -> GoRoute {
+pub(super) fn go_route(model: &Model, credential: &Credential, body: &Value) -> GoRoute {
+    let key = credential.secret();
     match model.api {
         Api::ChatCompletions | Api::Responses => GoRoute {
             path: if model.api == Api::Responses {
@@ -91,7 +132,11 @@ pub(super) fn go_route(model: &Model, key: &str, body: &Value) -> GoRoute {
         },
         Api::Messages => GoRoute {
             path: "/anthropic/v1/messages".into(),
-            auth: ("x-api-key", key.into()),
+            auth: if credential.is_plan() {
+                ("Authorization", format!("Bearer {key}"))
+            } else {
+                ("x-api-key", key.into())
+            },
             betas: Some(go_betas(body)),
         },
         Api::GenerateContent => GoRoute {
