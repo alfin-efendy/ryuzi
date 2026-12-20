@@ -218,6 +218,19 @@ impl Vim {
                 let Some(target) = text.motion_target(op, key, count, at) else {
                     return;
                 };
+                // gn: an e, E or $ that takes nothing deletes nothing and records no change;
+                // c and y empty the register.
+                if target.range.is_empty() && !target.linewise && "eE$".contains(key) {
+                    if op == 'd' {
+                        self.enter_normal();
+                        return;
+                    }
+                    self.register = Some(Register {
+                        range: target.range.clone(),
+                        text: String::new(),
+                        linewise: false,
+                    });
+                }
                 target
             }
         };
@@ -240,7 +253,8 @@ impl Vim {
         let (start, end) = (range.start, range.end);
         let chars = draft.chars();
         let mut text: String = chars[range.clone()].iter().collect();
-        if linewise && (!text.ends_with('\n') || target.trailing_empty) {
+        // A selection (St) adds no second line break for the draft's empty last line.
+        if linewise && (!text.ends_with('\n') || (target.trailing_empty && !target.selection)) {
             text.push('\n');
         }
         if !text.is_empty() || op == 'y' {
@@ -261,9 +275,14 @@ impl Vim {
                 self.mode = Mode::Insert;
             }
             'd' => {
+                // St takes the line break before selected lines that end the draft.
                 let last = linewise
                     && end == chars.len()
-                    && (end == start || chars[end - 1] != '\n' || target.trailing_empty);
+                    && if target.selection {
+                        start > 0
+                    } else {
+                        end == start || chars[end - 1] != '\n' || target.trailing_empty
+                    };
                 let from = if last { start.saturating_sub(1) } else { start };
                 draft.replace(from, end, "");
                 let text = Text::new(draft.chars());
@@ -342,7 +361,10 @@ impl Vim {
         let text = Text::new(draft.chars());
         let linewise = self.mode == Mode::VisualLine || "XDCSRY".contains(key);
         let target = if linewise {
-            text.lines_between(at, anchor, text.line_start(at.min(anchor)))
+            Target {
+                selection: true,
+                ..text.lines_between(at, anchor, text.line_start(at.min(anchor)))
+            }
         } else {
             let (start, end) = self.selection(draft).unwrap();
             Target::chars(start..end)
@@ -529,6 +551,8 @@ struct Target {
     linewise: bool,
     yank_at: usize,
     trailing_empty: bool,
+    /// Selected lines (St) rather than the lines a motion covers (Oe).
+    selection: bool,
 }
 
 impl Target {
@@ -538,6 +562,7 @@ impl Target {
             range,
             linewise: false,
             trailing_empty: false,
+            selection: false,
         }
     }
 }
@@ -551,6 +576,7 @@ impl Text<'_> {
             linewise: true,
             yank_at,
             trailing_empty: end == self.chars.len() && self.chars.last() == Some(&'\n'),
+            selection: false,
         }
     }
 

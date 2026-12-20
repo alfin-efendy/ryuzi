@@ -1252,6 +1252,49 @@ mod tests {
         }
     }
 
+    #[test]
+    fn visual_lines_up_to_a_closing_line_break_follow_st() {
+        // chunk-d3cxpte3.js `St` and `Fe`: a selection reaching the draft's end takes the line
+        // break before it, and the register keeps the selected text with one line break.
+        for (before, keys, after, cursor, mode, register) in [
+            ("a\n", "Vky", "a\n", 0, Mode::Normal, "a\n"),
+            ("a\n", "Vkd", "", 0, Mode::Normal, "a\n"),
+            ("a\n", "Vkc", "", 0, Mode::Insert, "a\n"),
+            ("a\n", "Vd", "a", 0, Mode::Normal, "\n"),
+            ("a\nb\n", "kVd", "a", 0, Mode::Normal, "b\n"),
+            ("a\nb\n", "kVc", "a\n\n", 2, Mode::Insert, "b\n"),
+            ("a\nb\nc", "kVd", "a\nc", 2, Mode::Normal, "b\n"),
+        ] {
+            let composer = operated(before, keys);
+            assert_eq!(composer.draft().text(), after, "{before:?} {keys}");
+            assert_eq!(composer.draft().cursor(), cursor, "{before:?} {keys}");
+            let vim = composer.vim.unwrap();
+            assert_eq!(vim.mode, mode, "{before:?} {keys}");
+            let kept = vim.register.unwrap();
+            assert_eq!((kept.text.as_str(), kept.linewise), (register, true), "{before:?} {keys}");
+        }
+    }
+
+    #[test]
+    fn a_delete_of_nothing_records_no_change() {
+        // chunk-d3cxpte3.js `oe` and `gn`: an e, E or $ that takes nothing records a change only
+        // for c, and c empties the register; h, l, 0, ^ and w that stay put record d and c both
+        // and leave the register to y.
+        for (keys, change, register) in [
+            ("ylkd$", None, "b"),
+            ("ylkD", None, "b"),
+            ("ylkc$", Some(Action::Operator('c', Motion::Key('$'))), ""),
+            ("ylkd0", Some(Action::Operator('d', Motion::Key('0'))), "b"),
+            ("ylkch", Some(Action::Operator('c', Motion::Key('h'))), "b"),
+        ] {
+            let composer = operated("a\n\nb", keys);
+            let vim = composer.vim.as_ref().unwrap();
+            assert_eq!(vim.change.as_ref().map(|c| &c.action), change.as_ref(), "{keys}");
+            assert_eq!(vim.register.as_ref().unwrap().text, register, "{keys}");
+            assert_eq!(composer.draft().text(), "a\n\nb", "{keys}");
+        }
+    }
+
     // Each launch in vim-operators-120x40.json has its own assertion trail.
     fn replay_operator(name: &str) {
         let fixture = serde_json::from_str(include_str!(
