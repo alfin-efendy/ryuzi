@@ -1638,29 +1638,36 @@ fn paste_threshold_on_short_screens() {
         "line one\nline two\nline three",
         "line one\nline two\nline three\nline four",
     ];
-    for rows in [12, 11, 10, 9, 8] {
+    for rows in [12_usize, 11, 10, 9, 8] {
         let probe = Probe::new();
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
         // Below 9 rows the header's first row is scrolled away.
+        let inline = 2.min(rows.saturating_sub(10));
         let mut steps = vec![wait_for("composer", "❯")];
         for (index, text) in pastes.iter().enumerate() {
-            steps.push(paste(&format!("paste-{index}"), text));
+            // The previous clear leaves neither the inline text nor a placeholder.
+            let shown = if index <= inline {
+                text.lines().next_back().unwrap()
+            } else {
+                "[Pasted text #"
+            };
+            steps.push(quick(paste(&format!("send-{index}"), text)));
+            steps.push(wait_for(&format!("paste-{index}"), shown));
             let clear = format!("clear-{index}");
             let window = format!("window-{index}");
-            // Keep the clear snapshot settled for the rule comparisons below.
-            steps.push(keys(&clear, &["Ctrl+C"]));
+            steps.push(quick(keys(&format!("ctrl-c-{index}"), &["Ctrl+C"])));
             if rows >= 10 {
-                steps.push(quick(wait_for(&format!("{clear}-hint"), CTRL_C_HINT)));
+                steps.push(wait_for(&clear, CTRL_C_HINT));
                 steps.push(wait_gone(&window, CTRL_C_HINT));
             } else {
+                steps.push(wait_gone(&clear, shown));
                 // No footer to signal the end of the 800 ms exit window.
                 steps.push(sleep(&window, 1200));
             }
         }
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, (120, rows), &steps);
-        let inline = 2.min(rows.saturating_sub(10));
         let mut placeholders = 0;
         for (index, text) in pastes.iter().enumerate() {
             let context = format!("{rows} rows, {index} breaks");
