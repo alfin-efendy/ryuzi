@@ -1928,7 +1928,8 @@ fn the_mention_list_in_git_workspaces() {
     let (probe, sub) = subfolder(false);
     let steps = [
         composer(),
-        text("read", "@READ"),
+        text("query-read", "@READ"),
+        wait_for("read", r"..\README.md"),
         keys("read cleared", &["Backspace"; 5]),
         text("leaf", "@leaf"),
         keys("leaf cleared", &["Backspace"; 5]),
