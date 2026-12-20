@@ -36,6 +36,37 @@ fn rule() -> String {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn model_picker_offers_opencode_free_before_connect() {
+    use common::shell::{exit_by_ctrl_c_twice, raw};
+
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        raw("open", "/model\r"),
+        wait_for("picker", "Select model"),
+        keys("cancel", &["Esc"]),
+        raw("status", "/status\r"),
+        wait_for("empty", "No model selected"),
+        keys("close", &["Esc"]),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_unsetting(
+        &[],
+        &ws,
+        (COLUMNS, ROWS),
+        &steps,
+        (&[], &["ANTHROPIC_API_KEY"]),
+    );
+    assert_eq!(capture.exit_code(), 0);
+    probe.assert_no_provider_request();
+    let picker = capture.screen("picker")["rows"].strings().join("\n");
+    assert!(picker.contains("OpenCode Free · Public"), "{picker}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn model_picker_routes_only_the_two_submitted_prompts() {
     use common::shell::{exit_by_ctrl_c_twice, raw};
 

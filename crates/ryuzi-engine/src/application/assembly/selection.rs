@@ -27,7 +27,7 @@ pub type Combos<'a> = &'a dyn Fn(&str) -> Result<(Combo, Vec<Credential>), Strin
 /// A client's Provider access when the assembly selects the launch's Model, as the shell's: the
 /// Chat from [`chat`] after the client applied the keys it approved and signed in, the Model
 /// options, the route the reopened journal recorded last, how a Combo is read, and the public
-/// Provider that a Model or a Combo target of it registers.
+/// Provider available without sign-in.
 pub struct Selecting<'a> {
     pub chat: Chat,
     pub sources: ModelSources,
@@ -72,7 +72,7 @@ pub enum Refusal {
 /// Selects in the empty Session of `chat` the Model or Combo `sources` name, with `route` the
 /// route the reopened journal recorded last, by the one resolver (ADR 0036). A recorded route
 /// that is no longer available gives way to the other options. A Combo is read with `combos`.
-/// `public` is registered for a Model or a Combo target of it. Options that name no Model leave
+/// Register `public` for the picker even when no Model is configured. Options that name no Model leave
 /// the Session without one, and a refused Model or Combo comes back as the refusal.
 pub fn select(
     chat: &mut Chat,
@@ -81,26 +81,18 @@ pub fn select(
     combos: Combos<'_>,
     public: &Arc<dyn Provider>,
 ) -> Selection {
-    let public_model = format!("{}::", public.id());
+    chat.register_public(public.clone());
     let mut picked = sources.pick_for(route);
-    while let Some((id, origin)) = &picked {
-        if id.starts_with(&public_model) {
-            chat.register_public(public.clone());
+    if let Some((id, Origin::Session)) = &picked {
+        if !chat.recorded_available(id) {
+            picked = sources.pick();
         }
-        if *origin != Origin::Session || chat.recorded_available(id) {
-            break;
-        }
-        picked = sources.pick();
     }
     let (origin, refusal) = match picked {
         None => (None, None),
         Some((selected, origin)) if selected.starts_with("combo::") => {
-            let route = combos(&selected[7..]).and_then(|(combo, keys)| {
-                if (combo.targets.iter()).any(|target| target.provider == public.id()) {
-                    chat.register_public(public.clone());
-                }
-                chat.select_combo(combo, keys)
-            });
+            let route =
+                combos(&selected[7..]).and_then(|(combo, keys)| chat.select_combo(combo, keys));
             match route {
                 Ok(_) => (Some(origin), None),
                 Err(message) => (None, Some(Refusal::Combo(message))),
