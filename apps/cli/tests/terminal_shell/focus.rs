@@ -1,6 +1,7 @@
 use super::*;
 use common::shell::{exit_by_ctrl_c_twice, wait_gone, Capture};
 use serde_json::json;
+use std::path::Path;
 
 fn setup(name: &str) -> (Probe, Json) {
     let case = common::fixture("terminal/focus-view-120x40.json")["cases"][name].clone();
@@ -38,16 +39,35 @@ fn classic(name: &str) {
     let Json::Object(recorded) = &case["launches"][0][2]["rows"] else {
         unreachable!()
     };
-    for (_, value) in recorded.iter().skip_while(|(_, v)| v.str() != "❯ /focus") {
-        let expected = value
-            .str()
-            .replace("Claude Code", PRODUCT)
-            .replace("CLAUDE_CODE_", "RYUZI_");
-        assert!(
-            rows.lines().any(|r| r == expected),
-            "{name}: {expected:?} in {rows}"
-        );
+    // The comparator draws one message wrapped at the width (chunk-apeq4vjx.js, `focus`), so
+    // the identity substitutions are made in the message before it is wrapped again.
+    let message = recorded
+        .iter()
+        .map(|(_, value)| value.str())
+        .skip_while(|row| *row != "❯ /focus")
+        .skip(1)
+        .map(|row| row[row.find(|c: char| c.is_alphabetic()).unwrap()..].to_owned())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace("Claude Code", PRODUCT)
+        .replace("CLAUDE_CODE_", "RYUZI_");
+    let mut expected = vec!["❯ /focus".to_owned()];
+    for word in message.split(' ') {
+        let first = expected.len() == 1;
+        match expected.last_mut() {
+            Some(last) if !first && last.chars().count() + 1 + word.chars().count() <= SIZE.0 => {
+                last.push(' ');
+                last.push_str(word);
+            }
+            _ => expected.push(format!(
+                "{}{word}",
+                if first { "  ⎿ \u{a0}" } else { "     " }
+            )),
+        }
     }
+    let rows: Vec<&str> = rows.lines().collect();
+    let at = rows.iter().position(|row| *row == "❯ /focus").unwrap();
+    assert_eq!(rows[at..at + expected.len()], expected, "{name}: {rows:#?}");
     assert_eq!(
         probe
             .global_state()
@@ -76,21 +96,28 @@ fn classic_settings_advice() {
     classic("both");
 }
 
-fn writes(probe: &Probe, mixed: bool, mut steps: Vec<Step>) -> Capture {
+fn writes(probe: &Probe, mixed: bool, steps: Vec<Step>) -> Capture {
     let ws = probe.dir("ws");
-    let root = probe.dir("mock");
-    let model = "claude-opus-5-5";
-    let mut args = vec!["--target-model".to_owned(), model.to_owned()];
     let write = |n: usize, content: &str| {
         tool_use_script(
             &format!("msg_write{n}"),
             &format!("toolu_write{n}"),
             "Write",
-            &json!({"file_path":ws.join(format!("out{n}.txt")),"content":content}).to_string(),
+            &json!({"file_path": ws.join(format!("out{n}.txt")), "content": content}).to_string(),
         )
     };
     let mut scripts = if mixed {
-        vec![write(1,"first"),write(2,"second"),text_script("msg_one","DONE-1"),tool_use_script("msg_edit","toolu_edit","Edit",&json!({"file_path":ws.join("out1.txt"),"old_string":"first","new_string":"updated"}).to_string())]
+        let edit = json!({
+            "file_path": ws.join("out1.txt"),
+            "old_string": "first",
+            "new_string": "updated",
+        });
+        vec![
+            write(1, "first"),
+            write(2, "second"),
+            text_script("msg_one", "DONE-1"),
+            tool_use_script("msg_edit", "toolu_edit", "Edit", &edit.to_string()),
+        ]
     } else {
         vec![
             write(1, "secret row\n"),
@@ -99,6 +126,14 @@ fn writes(probe: &Probe, mixed: bool, mut steps: Vec<Step>) -> Capture {
         ]
     };
     scripts.push(text_script("msg_two", "DONE-2"));
+    scripted(probe, &scripts, steps)
+}
+
+/// Launches in the workspace with the mock Provider answering each request with the next script.
+fn scripted(probe: &Probe, scripts: &[String], mut steps: Vec<Step>) -> Capture {
+    let root = probe.dir("mock");
+    let model = "claude-opus-5-5";
+    let mut args = vec!["--target-model".to_owned(), model.to_owned()];
     for (i, script) in scripts.iter().enumerate() {
         let path = root.join(format!("queue-{i}.sse"));
         fs::write(&path, script).unwrap();
@@ -109,7 +144,7 @@ fn writes(probe: &Probe, mixed: bool, mut steps: Vec<Step>) -> Capture {
     steps.extend(exit_by_ctrl_c_twice());
     probe.launch_with(
         &[],
-        &ws,
+        &probe.dir("ws"),
         SIZE,
         &steps,
         &[
@@ -223,4 +258,56 @@ fn saved_focus() {
         Some(&Json::Bool(true))
     );
     disable(&probe);
+}
+
+/// Read and Bash keep their summary rows in focus view and hide no message: `case` starts in
+/// focus view and /focus turns it off (configured), or starts without it and /focus turns it on
+/// (bash). `input` makes the call's input in the workspace.
+fn keeps_summary(case: &str, tool: &str, input: impl Fn(&Path) -> Json, summary: &str) {
+    let (probe, recorded) = setup(case);
+    let scripts = [
+        tool_use_script(
+            "msg_tool",
+            "toolu_tool",
+            tool,
+            &input(&probe.dir("ws")).to_text(),
+        ),
+        text_script("msg_one", "DONE-1"),
+    ];
+    let result = recorded["launches"][0][2]["rows"]["19"].str().to_owned();
+    let mut steps = first();
+    steps.extend(toggle("toggle", result.trim_start_matches("  ⎿ \u{a0}")));
+    let cap = scripted(&probe, &scripts, steps);
+    for label in ["turn1", "toggle"] {
+        let rows = screen(&cap, label);
+        assert!(rows.contains(&format!("\n  {summary}\n")), "{rows}");
+        assert!(rows.contains("● DONE-1"), "{rows}");
+        assert!(!rows.contains("hidden"), "{rows}");
+    }
+    assert!(screen(&cap, "toggle").contains(&result), "{result}");
+    assert_eq!(
+        probe
+            .global_state()
+            .get("briefTranscript")
+            .unwrap_or(&Json::Null),
+        &recorded["briefTranscript"]
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn reads_keep_their_summary() {
+    let read = |ws: &Path| {
+        let file = ws.join("sample.txt");
+        fs::write(&file, "hidden result\n").unwrap();
+        Json::parse(&json!({"file_path": file}).to_string())
+    };
+    keeps_summary("configured", "Read", read, "Read 1 file");
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn shell_commands_keep_their_summary() {
+    let bash = |_: &Path| Json::parse(r#"{"command":"seq 1 12","description":"Print numbers"}"#);
+    keeps_summary("bash", "Bash", bash, "Ran 1 shell command");
 }

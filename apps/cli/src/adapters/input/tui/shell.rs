@@ -192,7 +192,9 @@ impl Shell<'_> {
         let configured = prefs.mode == settings::transcript::ViewMode::Focus;
         let advice = "Focus view needs the fullscreen renderer. Run /tui fullscreen to switch (this restarts and resumes your session), or set RYUZI_NO_FLICKER=1 and restart.";
         let result = if classic && configured {
-            vec![r#"Focus view is set by "viewMode": "focus" in settings.json — remove it there and restart Ryuzi to turn it off."#.into(), advice.into()]
+            vec![format!(
+                r#"Focus view is set by "viewMode": "focus" in settings.json — remove it there and restart Ryuzi to turn it off. {advice}"#
+            )]
         } else if classic && !prefs.focus {
             vec![advice.into()]
         } else {

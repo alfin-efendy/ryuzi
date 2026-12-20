@@ -13300,6 +13300,42 @@ fn an_edit_that_changes_nothing_and_multi_edit_fail_without_a_prompt() {
     assert_eq!(record.file(path).as_deref(), Some("same line\n"));
 }
 
+/// The error of a tool this build lacks joins the rows of a successful Write before it, as it
+/// joins a failed Edit's above, with no blank row between them.
+#[test]
+#[cfg(windows)]
+fn multi_edit_after_a_write_joins_its_rows() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\new.txt";
+    let multi = tool_call(
+        "multi",
+        "MultiEdit",
+        serde_json::json!({"file_path": path, "edits": [{"old_string": "new line", "new_string": "multi line"}]}),
+    );
+    let turns = vec![
+        vec![write_call("write", path, "new line\n")],
+        vec![multi],
+        text("Edits done."),
+    ];
+    let mut policy = Policy::default();
+    policy.mode = permission::Mode::AcceptEdits;
+    let (mut shell, _) = tool_shell_in(&mut boot, turns, policy, None, read_places(), Vec::new());
+    shell.prompt("Write a new file.");
+    let screen = shell.screen();
+    assert_eq!(
+        screen[8..=13],
+        [
+            "● Write(new.txt)",
+            "  ⎿ \u{a0}Wrote 1 line to new.txt",
+            "      1 new line",
+            "  ⎿ \u{a0}Error: No such tool available: MultiEdit",
+            "",
+            "● Edits done.",
+        ],
+        "{screen:#?}"
+    );
+}
+
 /// An Edit of a file that does not exist fails before any prompt and draws 'File not found'
 /// under its row (static reading of the comparator's bundle, chunk-2b7sfn90.js; no fixture
 /// measures the row).

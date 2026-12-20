@@ -584,7 +584,11 @@ impl Running {
                     .unwrap_or(content);
                 let row = format!("  ⎿ \u{a0}{}", web_permission_text(error, false));
                 match transcript.last_mut() {
-                    Some(Entry::Rows(rows) | Entry::SuccessfulCall(rows)) => rows.push(row),
+                    Some(
+                        Entry::Rows(rows)
+                        | Entry::SuccessfulCall(rows)
+                        | Entry::FileChange { rows, .. },
+                    ) => rows.push(row),
                     _ => transcript.push(Entry::Rows(vec![row])),
                 }
                 self.call = None;
