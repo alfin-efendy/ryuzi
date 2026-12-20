@@ -214,6 +214,8 @@ pub struct Conversation {
     origin: Option<(String, String)>,
     /// The company announcement shown under the header for the launch.
     pub(super) announcement: Option<String>,
+    /// The notice under the header that only the detailed transcript shows.
+    pub(super) hidden_notice: Option<String>,
     /// Why the launch's configured Model named no Model, which a prompt is refused with until a
     /// Model is selected (ADR 0036).
     launch_error: Option<String>,
@@ -1734,6 +1736,7 @@ impl Conversation {
             debug_log: None,
             origin: None,
             announcement: None,
+            hidden_notice: None,
             launch_error: None,
             fallback: None,
             pin,
@@ -2174,6 +2177,15 @@ impl Conversation {
         if !announcements.is_empty() {
             let drawn = RandomState::new().hash_one(Instant::now()) as usize;
             self.announcement = Some(announcements[drawn % announcements.len()].clone());
+        }
+        self
+    }
+
+    /// Offers the lessons in a notice that only the detailed transcript shows
+    /// (fixtures/terminal/powerup-120x40.json, b-banner).
+    pub fn with_powerup_banner(mut self, offered: bool) -> Conversation {
+        if offered {
+            self.hidden_notice = Some(super::powerup::BANNER.to_owned());
         }
         self
     }

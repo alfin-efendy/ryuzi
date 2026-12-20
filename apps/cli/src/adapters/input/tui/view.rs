@@ -1244,6 +1244,8 @@ pub struct Frame<'a> {
     pub startup: Option<String>,
     /// The company announcement under the header, after [`STARTUP`].
     pub announcement: Option<String>,
+    /// The notice under the header that only the detailed transcript shows.
+    pub hidden_notice: Option<String>,
     pub spinner: Option<String>,
     /// The tip row under the spinner row.
     pub tip: Option<String>,
@@ -1688,6 +1690,11 @@ impl Frame<'_> {
         above.extend(info_rows(self.info.as_deref(), width));
         above.extend(startup_rows(self.startup.as_deref(), width));
         above.extend(announcement_rows(self.announcement.as_deref(), width));
+        above.extend(hidden_notice_rows(
+            self.hidden_notice.as_deref(),
+            self.detailed,
+            width,
+        ));
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
@@ -1907,6 +1914,24 @@ pub(super) fn announcement_rows(announcement: Option<&str>, width: usize) -> Vec
         .into_iter()
         .map(|row| format!("{STARTUP}{row}"))
         .collect()
+}
+
+/// A notice that only the detailed transcript shows: there after a blank row, two cells in, and
+/// elsewhere folded into one row that says so (fixtures/terminal/powerup-120x40.json, b-banner).
+fn hidden_notice_rows(notice: Option<&str>, detailed: bool, width: usize) -> Vec<String> {
+    let Some(text) = notice else {
+        return Vec::new();
+    };
+    if !detailed {
+        return vec!["  1 more notice hidden (ctrl+o to expand)".into()];
+    }
+    let mut rows = vec![String::new()];
+    rows.extend(
+        wrap::words(text, width.saturating_sub(2).max(1))
+            .into_iter()
+            .map(|row| format!("  {row}")),
+    );
+    rows
 }
 
 /// The information notice under the header, its text wrapped at spaces two cells in, the first

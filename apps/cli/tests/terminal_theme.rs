@@ -787,7 +787,11 @@ fn recorded_steps(shots: &[Json]) -> Vec<Step> {
         let names: Vec<&str> = (0..count)
             .flat_map(|_| names.iter().map(String::as_str))
             .collect();
-        match input.get("waitFor") {
+        // Closing the custom theme editor redraws the transcript after the picker clears.
+        let wait = input
+            .get("waitFor")
+            .or_else(|| (label == "closed").then(|| &shot["rows"]["7"]));
+        match wait {
             Some(shown) => {
                 steps.push(keys(&format!("send-{label}"), &names));
                 steps.push(wait_for(label, shown.str()));
@@ -1084,13 +1088,7 @@ fn without_highlighting_a_code_block_names_its_language() {
     // (`edit-rs`, rows 24 to 30).
     let edit_shot = &variant["steps"][12];
     assert_eq!(edit_shot["step"].str(), "edit-rs");
-    assert_edit_rows(
-        capture.screen("edit"),
-        edit_shot,
-        "lib.rs",
-        false,
-        "off edit-rs",
-    );
+    assert_edit_rows(capture.screen("edit"), edit_shot, "lib.rs", "off edit-rs");
 }
 
 /// The last row of `screen` that is `text`.
@@ -1110,31 +1108,27 @@ fn edit_cells(screen: &Json, index: usize) -> Vec<String> {
     cells
 }
 
-fn compare_edit_foreground(style: &str, blank: bool, syntax_fg: bool) -> bool {
-    if blank {
-        return style
+fn compare_edit_foreground(style: &str, blank: bool) -> bool {
+    !blank
+        || style
             .split(',')
-            .any(|attr| matches!(attr, "inverse" | "underline" | "strike"));
-    }
-    !syntax_fg
+            .any(|attr| matches!(attr, "inverse" | "underline" | "strike"))
 }
 
 #[test]
 fn edit_foregrounds_include_visibly_styled_spaces() {
-    assert!(compare_edit_foreground("fg=7", false, false));
-    assert!(!compare_edit_foreground("fg=7", false, true));
-    assert!(!compare_edit_foreground("dim,fg=7", true, false));
+    assert!(compare_edit_foreground("fg=7", false));
+    assert!(!compare_edit_foreground("dim,fg=7", true));
     for style in ["inverse,fg=7", "underline,fg=7", "strike,fg=7"] {
-        assert!(compare_edit_foreground(style, true, false), "{style}");
-        assert!(compare_edit_foreground(style, true, true), "{style}");
+        assert!(compare_edit_foreground(style, true), "{style}");
     }
 }
 
 /// The rows of the Update of `file` on `screen` against the recording's `shot`: from the row
 /// after its result row to its last diff row. Compare backgrounds and attributes even on
-/// spaces. Report raw foreground differences too, including the blank cells that vary with
-/// preceding frames on conhost (R4) and syntax foregrounds left for ticket 66.
-fn assert_edit_rows(screen: &Json, shot: &Json, file: &str, highlighting: bool, context: &str) {
+/// spaces, and foregrounds on every glyph, syntax colours included. Report raw foreground
+/// differences too, including the blank cells that vary with preceding frames on conhost (R4).
+fn assert_edit_rows(screen: &Json, shot: &Json, file: &str, context: &str) {
     let header = format!("● Update({file})");
     let recorded_rows = |index: usize| {
         shot["rows"]
@@ -1157,11 +1151,6 @@ fn assert_edit_rows(screen: &Json, shot: &Json, file: &str, highlighting: bool, 
         let index = header_at + offset;
         let actual = row(screen, index);
         assert_eq!(actual, expected, "{context}: row {index}");
-        // The cell after the line number and its space is the marker.
-        let indent = expected.len() - expected.trim_start().len();
-        let number = expected.trim_start();
-        let marker = indent + number.find(' ').unwrap_or(number.len()) + 1;
-        let syntax = highlighting && expected.chars().nth(marker) != Some('-');
         let captured = edit_cells(screen, index);
         let wanted = edit_cells(shot, recorded);
         let mut start = 0;
@@ -1181,8 +1170,7 @@ fn assert_edit_rows(screen: &Json, shot: &Json, file: &str, highlighting: bool, 
         let text: Vec<char> = expected.chars().collect();
         for (column, (actual, expected)) in captured.iter().zip(&wanted).enumerate() {
             let blank = matches!(text.get(column), None | Some(' '));
-            let syntax_fg = syntax && column > marker && column < text.len();
-            let compare_fg = compare_edit_foreground(expected, blank, syntax_fg);
+            let compare_fg = compare_edit_foreground(expected, blank);
             let keep = |attr: &&str| !attr.is_empty() && (compare_fg || !attr.starts_with("fg="));
             assert_eq!(
                 actual.split(',').filter(keep).collect::<Vec<_>>(),
@@ -1197,8 +1185,9 @@ fn assert_edit_rows(screen: &Json, shot: &Json, file: &str, highlighting: bool, 
 
 /// Case (f): an Update of a .rs, a .ts and a .py file under each recorded variant, `dark`,
 /// `light`, `dark-ansi`, `custom:my-theme` and `dark` with `syntaxHighlightingDisabled`: each
-/// Update's rows in its recorded gutters, markers, line and word backgrounds and removed lines,
-/// and with highlighting off in its recorded colours throughout (AS2).
+/// Update's rows in its recorded gutters, markers, line and word backgrounds, removed lines and
+/// syntax colours of context and added code, and with highlighting off in its recorded colours
+/// throughout (AS2).
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn edit_results_take_their_recorded_backgrounds() {
@@ -1288,13 +1277,12 @@ fn edit_results_take_their_recorded_backgrounds() {
         let capture =
             probe.launch_coloured(&["--allowedTools", "Read,Edit"], &ws, SIZE, &steps, &extra);
         assert_eq!(capture.exit_code(), 0, "{name}");
-        let highlighting = settings.get("syntaxHighlightingDisabled").is_none();
         for (edit, shot) in edits.iter().zip(&variant["steps"].array()[12..]) {
             let file = edit["file"].str();
             let extension = file.rsplit('.').next().unwrap();
             let context = format!("{name} {}", shot["step"].str());
             let label = format!("edit-{extension}");
-            assert_edit_rows(capture.screen(&label), shot, file, highlighting, &context);
+            assert_edit_rows(capture.screen(&label), shot, file, &context);
         }
     }
 }

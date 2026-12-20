@@ -2355,6 +2355,7 @@ impl Shell<'_> {
             info: self.info.clone(),
             startup: shown.startup.clone(),
             announcement: self.conversation.announcement.clone(),
+            hidden_notice: self.conversation.hidden_notice.clone(),
             spinner: shown.spinner.clone(),
             tip: shown.tip.clone(),
             panel: shown.panel.clone(),
