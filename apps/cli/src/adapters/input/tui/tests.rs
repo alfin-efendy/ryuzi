@@ -74,6 +74,7 @@ mod menu_recordings;
 mod model_picker;
 mod panel;
 mod permission_recordings;
+mod powerup;
 mod project_mcp;
 mod question_recordings;
 mod session_recordings;

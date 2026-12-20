@@ -229,6 +229,9 @@ impl Shell<'_> {
         }
         let panel = self.export.is_some() || self.conversation.panel_open();
         if input == Input::Key(Key::CtrlC) {
+            if self.conversation.powerup_open() {
+                return Vec::new();
+            }
             if let Some(offer) = self.conversation.fullscreen_offer() {
                 if !offer.interrupt(now) {
                     return Vec::new();
@@ -503,6 +506,7 @@ impl Shell<'_> {
                 | Effect::Hooks
                 | Effect::Tasks
                 | Effect::Mcp
+                | Effect::Powerup
                 | Effect::SkillPanel(_)
                 | Effect::Rewind
                 | Effect::Login { .. }
@@ -782,6 +786,7 @@ impl Shell<'_> {
                     self.conversation.show_hooks(hooks_panel::Panel::new(hooks));
                 }
                 Effect::Mcp => self.conversation.show_mcp(&self.workspace),
+                Effect::Powerup => self.conversation.show_powerup(),
                 Effect::SkillPanel(entries) => self
                     .conversation
                     .show_skills(skill_panel::Panel::new(entries)),
@@ -1666,6 +1671,7 @@ impl Shell<'_> {
                         | Effect::Hooks
                         | Effect::Tasks
                         | Effect::Mcp
+                        | Effect::Powerup
                         | Effect::SkillPanel(_)
                         | Effect::Rewind
                         | Effect::Rename(..)

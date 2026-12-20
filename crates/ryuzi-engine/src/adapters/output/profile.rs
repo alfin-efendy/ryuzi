@@ -340,6 +340,38 @@ pub fn change_offer_seen(change: impl FnOnce(u64) -> u64) -> io::Result<()> {
     Ok(())
 }
 
+fn powerups(state: &Map<String, Value>) -> Vec<String> {
+    state
+        .get("powerupsUnlocked")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Lesson ids in completion order, including any no longer displayed.
+pub fn powerups_unlocked() -> Vec<String> {
+    GlobalState::load()
+        .map(|global| powerups(&global.state))
+        .unwrap_or_default()
+}
+
+pub fn unlock_powerup(id: &str) -> io::Result<Vec<String>> {
+    let path =
+        state_file().ok_or_else(|| io::Error::other("No profile directory for .ryuzi.json"))?;
+    let mut completed = Vec::new();
+    update_object(&path, |state| {
+        completed = powerups(state);
+        if !completed.iter().any(|item| item == id) {
+            completed.push(id.to_owned());
+            state.insert("powerupsUnlocked".into(), json!(completed));
+        }
+    })?;
+    Ok(completed)
+}
+
 /// Records that a trailing backslash and Enter inserted a newline, as `hasUsedBackslashReturn`.
 pub fn record_backslash_return() -> io::Result<()> {
     if let Some(path) = state_file() {

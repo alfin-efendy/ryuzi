@@ -37,6 +37,7 @@ mod onboarding;
 mod permissions;
 mod plan;
 mod plugin_panel;
+mod powerup;
 mod question;
 mod resume;
 mod rewind;

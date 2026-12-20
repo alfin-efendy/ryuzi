@@ -104,6 +104,7 @@ pub enum Effect {
     Hooks,
     Tasks,
     Mcp,
+    Powerup,
     SkillPanel(Vec<super::super::skill_panel::Skill>),
     Rewind,
     Resume(Resume),
