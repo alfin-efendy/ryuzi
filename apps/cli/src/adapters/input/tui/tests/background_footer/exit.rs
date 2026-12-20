@@ -210,7 +210,7 @@ fn running_turn_stops_at_the_first_ctrl_c() {
 }
 
 /// fixtures/terminal/background-controls-120x40.json, exit-*: in every repeated launch, in both
-/// renderers, the exit dialog's hint is drawn at the single Ctrl+C and the guide again 802 to 804
+/// renderers, the exit dialog's hint is drawn at the single Ctrl+C and the guide again 803 to 804
 /// ms after it with no other input. Expiry and drawing are apart: the hint's window ends 800 ms
 /// after the read (chunk-9s2a9ah9.js `Yle`, `gFo`), until then the hint is what is owed, and that
 /// end is the composer's deadline, where the loop wakes to draw. A Ctrl+C after it is a first

@@ -1379,6 +1379,32 @@ fn stop_chord_during_a_turn_with_an_agent() {
     }
 }
 
+/// The stopped row keeps the same duration through the rest of the foreground Turn.
+#[test]
+fn stop_chord_freezes_the_agent_duration() {
+    let fixture = background_controls();
+    let case = &fixture["cases"]["busy-agent-twice"];
+    let stopped = busy_step(case, "second-k");
+    let later = busy_step(case, "second-later");
+    for step in [later, busy_step(case, "released")] {
+        assert_eq!(kill_row(step, 39), kill_row(stopped, 39));
+    }
+
+    let mut boot = Boot::default();
+    let (mut shell, _record, release, _agent) = held_turn(&mut boot, true);
+    stop_chord(&mut shell, Instant::now());
+    stop_chord(&mut shell, Instant::now());
+    let row = shell.screen()[39].clone();
+    assert!(row.contains("stopped · "));
+    // The footer reads the clock directly. Replay the recorded interval across a second.
+    let gap = later["atMs"].as_u64().unwrap() - stopped["atMs"].as_u64().unwrap();
+    thread::sleep(Duration::from_millis(gap));
+    assert_eq!(shell.screen()[39], row);
+    release.send(text("TURN_DONE")).unwrap();
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(shell.screen()[39], row);
+}
+
 /// fixtures/terminal/background-controls-120x40.json, busy-none-*: with no background agent
 /// every chord during a Turn gives the notice, and the Turn and the draft are left alone.
 #[test]

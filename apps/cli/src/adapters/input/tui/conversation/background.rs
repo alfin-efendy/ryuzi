@@ -185,7 +185,8 @@ pub(super) struct Agents {
     pub(super) managed: bool,
     focus: Option<usize>,
     view: Option<String>,
-    stopped: Vec<tools::Background>,
+    /// Each stopped row keeps the duration it showed at the stop, even while a Turn continues.
+    stopped: Vec<(tools::Background, Duration)>,
     pub(super) finished: Vec<tools::Background>,
     // Failed agents remain selectable after their notification Turn. Freeze their
     // displayed duration when the notification arrives.
@@ -299,7 +300,7 @@ impl Agents {
                 self.view.as_ref() == Some(&task.task.id)
                     || self.failed_elapsed.contains_key(&task.task.id)
             }))
-            .chain(&self.stopped)
+            .chain(self.stopped.iter().map(|(task, _)| task))
             // Empty content hides a row from both drawing and selection (Mg).
             .filter(|task| {
                 !self
@@ -378,14 +379,22 @@ impl Agents {
                 ));
                 continue;
             }
-            let elapsed = duration(task.shell.started.elapsed());
             let status = match &agent.end {
-                Some(Ok(report)) => format!("{elapsed} · ↑ {} tokens", report.tokens),
+                Some(Ok(report)) => {
+                    let elapsed = duration(task.shell.started.elapsed());
+                    format!("{elapsed} · ↑ {} tokens", report.tokens)
+                }
                 Some(Err(_)) if self.failed_elapsed.contains_key(&task.task.id) => {
                     format!("failed · {}", duration(self.failed_elapsed[&task.task.id]))
                 }
-                _ if self.stopped.contains(task) => format!("stopped · {elapsed}"),
-                _ => elapsed,
+                _ => match self
+                    .stopped
+                    .iter()
+                    .find(|(row, _)| row.task.id == task.task.id)
+                {
+                    Some((_, elapsed)) => format!("stopped · {}", duration(*elapsed)),
+                    None => duration(task.shell.started.elapsed()),
+                },
             };
             let left = format!("{} {icon} {kind}  {title}", pointer(index + 1));
             let pad = width.saturating_sub(wrap::cells(&left) + wrap::cells(&status) + 2);
@@ -475,7 +484,8 @@ impl Conversation {
                 if let Some(known) = self.agents.known.iter_mut().find(|t| t.id == id) {
                     known.status = "killed";
                 }
-                self.agents.stopped.push(task);
+                let elapsed = task.shell.started.elapsed();
+                self.agents.stopped.push((task, elapsed));
             }
         }
         self.agents.focus = None;
