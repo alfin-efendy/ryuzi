@@ -177,6 +177,19 @@ fn edit_cost_counts_long_runs_and_the_final_newline() {
     );
 }
 
+// Registry K is the string "[`~<", which X searches with `includes`: an opening bracket is a
+// marker as well as a backtick, a tilde and `<`.
+#[test]
+fn markdown_counts_the_opening_bracket_as_a_marker() {
+    let line = "[".to_owned() + &"a".repeat(256) + "~";
+    assert_eq!(line_cost("markdown", &line), 258 * 2);
+    // 8,000 units with 4,000 brackets cost 32,000,000.
+    assert_eq!(
+        thrown("markdown", &"[a".repeat(4000), "HighlightLimitError"),
+        0
+    );
+}
+
 #[test]
 fn work_at_and_above_sixteen_million() {
     tree("rust", &"a".repeat(4000));
@@ -191,6 +204,11 @@ fn work_at_and_above_sixteen_million() {
 #[test]
 fn tree_allowance_caps_sublanguage_choices() {
     check("width");
+}
+
+#[test]
+fn tree_allowance_counts_the_startup_cedar_grammar() {
+    check("http");
 }
 
 #[test]

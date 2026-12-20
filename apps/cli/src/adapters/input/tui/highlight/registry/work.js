@@ -19,13 +19,14 @@
 
   // T, q, X. A whitespace run can span line ends. A non-whitespace start consumes all
   // the way to LF, including spaces. Only Markdown without a raw HTML opener gets a discount.
+  // Its markers are the characters of the string K, "[`~<", the bracket included.
   function cost(text, language) {
     if (text.length <= 256) return 0;
     const markup = language === "markdown" && !/<(?:script|style)(?=\s|>)/iu.test(text);
     let total = 0;
     for (const [run] of text.matchAll(/\s+|[^\n]+/g)) {
       if (run.length <= 256) continue;
-      const factor = markup ? (run.match(/[`~<]/g) ?? []).length : run.length;
+      const factor = markup ? (run.match(/[[`~<]/g) ?? []).length : run.length;
       total += run.length * factor;
     }
     return total;
@@ -91,8 +92,10 @@
   }
 
   // Q, V. A named sublanguage is not a choice. An empty array tries all loaded grammars.
+  // xe.core registers cedar before any other grammar, so the reference counts it as loaded.
   function allowance(core, name, length) {
-    const cap = Math.min(64, core.listLanguages().length);
+    const names = core.listLanguages();
+    const cap = Math.min(64, names.length + (names.includes("cedar") ? 0 : 1));
     let width = 0;
     for (const {subLanguage} of modes(core, name)) {
       if (!Array.isArray(subLanguage)) continue;
