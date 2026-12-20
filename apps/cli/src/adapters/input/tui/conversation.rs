@@ -180,6 +180,9 @@ pub struct Conversation {
     pub(super) sign_in_browser: Option<(Sender<String>, Option<u16>)>,
     redemption: Option<thread::JoinHandle<()>>,
     warned_billing: Vec<&'static str>,
+    /// The OpenCode Go sign-in this Session had no access with at launch or lost to a
+    /// revocation. Without access, no other saved default counts as in use.
+    go_lost: Option<Credential>,
     usage: SessionUsage,
     /// A refused batch stays editable until Up takes it back.
     pub(super) queue_paused: bool,
@@ -1703,6 +1706,7 @@ impl Conversation {
         save: Save,
         turns: Turns,
     ) -> Conversation {
+        let go_lost = Self::launch_go_account(&chat);
         Conversation {
             chat,
             memory: Default::default(),
@@ -1715,6 +1719,7 @@ impl Conversation {
             sign_in_browser: None,
             redemption: None,
             warned_billing: Vec::new(),
+            go_lost,
             usage: SessionUsage::new(),
             queue_paused: false,
             running: None,

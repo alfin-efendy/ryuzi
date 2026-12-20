@@ -647,6 +647,33 @@ mod account_actions {
     }
 
     #[test]
+    fn go_logout_with_nothing_in_use_spares_a_signed_out_default() {
+        let (_scratch, mut view) = go_accounts("go-signed-out-repeat-logout");
+        // The saved default needs a new sign-in, but this Session never used it.
+        let blocked = Credential::oauth(
+            serde_json::json!({"plan_provider":"opencode-go","access_token":"test-go-access","org_id":"test-org","reconnect_required":true}),
+            None,
+        )
+        .unwrap();
+        let mut store = view.sign_in_store();
+        store
+            .change("opencode-go", Change::Add("home", &blocked, true))
+            .unwrap();
+        let mut log = vec![];
+        for _ in 0..2 {
+            log.clear();
+            view.logout("opencode-go", "/logout opencode-go".into(), &mut log);
+        }
+        assert_eq!(
+            receipt(&log),
+            "No account in use for OpenCode Go in this Session."
+        );
+        assert!(!view.chat.has_access("opencode-go"));
+        let home = store.named("opencode-go", "home").unwrap();
+        assert_eq!(home.authorization, blocked.authorization);
+    }
+
+    #[test]
     fn go_key_logout_of_another_account_keeps_the_session_choice() {
         let (_scratch, mut view) = go_accounts("go-key-other-account");
         view.logout(

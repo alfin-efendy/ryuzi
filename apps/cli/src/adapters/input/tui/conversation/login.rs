@@ -2,6 +2,15 @@ use super::*;
 use crate::adapters::output::opencode::{device, OpenCodeGo};
 
 impl Conversation {
+    /// The OpenCode Go sign-in a launch without Go access would use.
+    pub(super) fn launch_go_account(chat: &Chat) -> Option<Credential> {
+        let provider = OpenCodeGo::ID;
+        if chat.name(provider).is_none() || chat.has_access(provider) {
+            return None;
+        }
+        chat.credential(provider).ok().flatten().map(|(key, _)| key)
+    }
+
     /// A Session pins its credential, but a worker may have since blocked that revision.
     pub(super) fn go_reconnect_required(&self) -> bool {
         let provider = OpenCodeGo::ID;
@@ -11,6 +20,14 @@ impl Conversation {
         let Ok(Some((key, _))) = self.chat.credential(provider) else {
             return false;
         };
+        // After a logout, a saved default never selected in its place is not in use.
+        if !self.chat.has_access(provider)
+            && !self.go_lost.as_ref().is_some_and(|lost| {
+                lost.account_id == key.account_id && lost.revision == key.revision
+            })
+        {
+            return false;
+        }
         device::reconnect(&key)
             || (key.is_plan()
                 && key.account_id.as_deref().is_some_and(|id| {
@@ -22,6 +39,12 @@ impl Conversation {
 
     pub(super) fn check_go_access(&mut self) {
         if self.chat.has_access(OpenCodeGo::ID) && self.go_reconnect_required() {
+            self.go_lost = self
+                .chat
+                .credential(OpenCodeGo::ID)
+                .ok()
+                .flatten()
+                .map(|(key, _)| key);
             self.chat.lose_access(OpenCodeGo::ID);
             self.switch_catalog(OpenCodeGo::ID, None);
             self.settle();
