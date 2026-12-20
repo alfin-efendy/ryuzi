@@ -110,8 +110,9 @@ fn counted(members: &[Folded], active: Option<&Folded>) -> String {
         Some(first) => format!("  {}{}", first.to_uppercase(), chars.as_str()),
         None => "  ".to_owned(),
     };
-    let failed = calls().filter(|m| m.failed).count();
-    if failed > 0 {
+    // An active group counts no failures (chunk-d6s07s7y.js, dR: `!M&&Wd>0`).
+    let failed = members.iter().filter(|m| m.failed).count();
+    if failed > 0 && active.is_none() {
         row.push_str(&format!(" · {failed} failed"));
     }
     row
@@ -191,7 +192,7 @@ pub fn rows(members: &[Folded], width: usize, verbose: bool, classic: bool) -> V
 
 #[cfg(test)]
 mod tests {
-    use super::{bash_kind, rows, summary, Folded, Kind};
+    use super::{bash_kind, classic_active, rows, summary, Folded, Kind};
 
     fn call(kind: Kind) -> Folded {
         Folded {
@@ -284,6 +285,20 @@ mod tests {
         assert_eq!(
             summary(&[call(Kind::List), call(Kind::List)]),
             "  Listed 2 directories"
+        );
+    }
+
+    /// An active group counts no failures: the reference adds them only once the group is done
+    /// (chunk-d6s07s7y.js, dR: `!M&&Wd>0`).
+    #[test]
+    fn the_classic_active_run_shows_no_failures() {
+        let failed = Folded {
+            failed: true,
+            ..bash("cat missing.txt", &[])
+        };
+        assert_eq!(
+            classic_active(&[failed], &bash("grep needle sample.txt", &[]), 120, "● "),
+            ["● Searching for 1 pattern, reading 1 file… (ctrl+o to expand)"]
         );
     }
 

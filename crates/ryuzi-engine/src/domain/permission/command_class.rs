@@ -68,14 +68,24 @@ pub fn command_class(command: &str) -> CommandClass {
     // as one segment and Sie reports no redirections. JS lengths count UTF-16 units.
     let long = command.encode_utf16().count() > 10_000;
     let segments = if long {
-        vec![command.to_owned()]
+        vec![command.trim().to_owned()]
     } else {
-        let text = without_comments(&without_here_document_bodies(&joined_lines(command)));
-        if command.contains('>') && !only_null_output(&text, !command.contains(['<', '$', '`'])) {
-            return none;
+        let (text, substitutions) = without_here_document_bodies(&joined_lines(command));
+        // Sie reads the command after s2t, and finds no redirection above the parser limit.
+        if command.contains('>') && spelled_length(command) <= 10_000 {
+            let mut checked = text.clone();
+            for substitution in &substitutions {
+                checked.push('\n');
+                checked.push_str(substitution);
+            }
+            if !only_null_output(
+                &without_comments(&checked),
+                !command.contains(['<', '$', '`']),
+            ) {
+                return none;
+            }
         }
-        // The pipe of a forced output redirection is not a command separator.
-        split_command(&text.replace(">|", ">"))
+        split_command(&without_forced_pipes(&without_comments(&text)))
     };
     let mut class = none;
     let mut counted = false;
@@ -138,30 +148,120 @@ fn first_word(command: &str) -> Option<&str> {
     Some(&rest[..end]).filter(|word| !word.is_empty())
 }
 
-/// The command without the lines of each here-document's body and its closing delimiter.
-fn without_here_document_bodies(command: &str) -> String {
+/// The command without the lines of each here-document's body and its closing delimiter, and the
+/// commands of the substitutions in each closed body whose delimiter is not quoted, which the
+/// parser reads (chunk-pec0gqd9.js, `jn`).
+fn without_here_document_bodies(command: &str) -> (String, Vec<String>) {
     let mut kept = Vec::new();
-    let mut ends: Vec<(String, bool)> = Vec::new();
+    let mut substitutions = Vec::new();
+    let mut body = String::new();
+    let mut ends: Vec<(String, bool, bool)> = Vec::new();
     for line in command.split('\n') {
-        if let Some((end, tabs)) = ends.first() {
+        if let Some((end, tabs, quoted)) = ends.first() {
             let closing = if *tabs {
                 line.trim_start_matches('\t')
             } else {
                 line
             };
             if closing == end {
+                if !quoted {
+                    substitutions.extend(body_substitutions(&body));
+                }
+                body.clear();
                 ends.remove(0);
+            } else {
+                body.push_str(line);
+                body.push('\n');
             }
             continue;
         }
         kept.push(line);
         ends.extend(here_document_ends(line));
     }
-    kept.join("\n")
+    (kept.join("\n"), substitutions)
 }
 
-/// The delimiters of the here-documents a line opens, and whether each strips leading tabs.
-fn here_document_ends(line: &str) -> Vec<(String, bool)> {
+/// The commands of the `$(…)` and backquoted substitutions in a here-document body. A backslash
+/// takes the character after it, and `$((` starts arithmetic, not a command.
+fn body_substitutions(body: &str) -> Vec<String> {
+    let chars: Vec<char> = body.chars().collect();
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < chars.len() {
+        match chars[at] {
+            '\\' => at += 2,
+            '$' if chars.get(at + 1) == Some(&'(') && chars.get(at + 2) != Some(&'(') => {
+                let inner: String = chars[at + 2..].iter().collect();
+                let read = lex(&inner).0;
+                let mut depth = 0;
+                let mut end = read.len();
+                for (i, &(c, kind)) in read.iter().enumerate() {
+                    match (c, kind) {
+                        ('(', Read::Bare) => depth += 1,
+                        (')', Read::Bare) if depth == 0 => {
+                            end = i;
+                            break;
+                        }
+                        (')', Read::Bare) => depth -= 1,
+                        _ => {}
+                    }
+                }
+                found.push(read[..end].iter().map(|(c, _)| c).collect());
+                at += end + 3;
+            }
+            '`' => {
+                let rest = &chars[at + 1..];
+                let end = (0..rest.len())
+                    .find(|&i| rest[i] == '`' && (i == 0 || rest[i - 1] != '\\'))
+                    .unwrap_or(rest.len());
+                found.push(rest[..end].iter().collect());
+                at += end + 2;
+            }
+            _ => at += 1,
+        }
+    }
+    found
+}
+
+/// The command without the pipe of each forced output redirection (`>|`), which separates no
+/// commands.
+fn without_forced_pipes(command: &str) -> String {
+    let read = lex(command).0;
+    read.iter()
+        .enumerate()
+        .filter(|&(at, entry)| {
+            !(*entry == ('|', Read::Bare) && at > 0 && read[at - 1] == ('>', Read::Bare))
+        })
+        .map(|(_, (c, _))| c)
+        .collect()
+}
+
+/// The length in UTF-16 units of the command `Sie` reads: `s2t` spells each `NUL` an output
+/// redirection names as `/dev/null` (chunk-19h2agpx.js, `aB`) unless the command holds `<`, `$`
+/// or a backquote.
+fn spelled_length(command: &str) -> usize {
+    let length = command.encode_utf16().count();
+    if command.contains(['<', '$', '`']) {
+        return length;
+    }
+    let spelled = command
+        .to_ascii_lowercase()
+        .match_indices("nul")
+        .filter(|&(at, _)| {
+            command[at + 3..]
+                .chars()
+                .next()
+                .is_none_or(|c| c.is_whitespace() || "|&;)".contains(c))
+                && command[..at].trim_end_matches([' ', '\t']).ends_with('>')
+        })
+        .count();
+    length + spelled * ("/dev/null".len() - "nul".len())
+}
+
+/// The delimiters of the here-documents a line opens, whether each strips leading tabs, and
+/// whether it is quoted: a delimiter that starts with a quote or a backslash takes its body as
+/// written.
+fn here_document_ends(line: &str) -> Vec<(String, bool, bool)> {
     let read = lex(line).0;
     let mut ends = Vec::new();
     let mut at = 0;
@@ -195,7 +295,8 @@ fn here_document_ends(line: &str) -> Vec<(String, bool)> {
             .map(|(c, _)| c)
             .collect();
         if !end.is_empty() {
-            ends.push((end, tabs));
+            let quoted = read.get(start).is_some_and(|(_, kind)| *kind == Read::Mark);
+            ends.push((end, tabs, quoted));
         }
     }
     ends
@@ -489,9 +590,24 @@ mod tests {
     }
 
     #[test]
+    fn output_in_a_here_document_substitution_is_redirected() {
+        // The parser reads `$(…)` and backquotes in a body whose delimiter is not quoted
+        // (chunk-pec0gqd9.js, jn), and Sie walks into them.
+        assert_eq!(class("grep x <<EOF\n$(echo > out.txt)\nEOF"), NONE);
+        assert_eq!(class("grep x <<EOF\na `echo > out.txt` b\nEOF"), NONE);
+        assert_eq!(class("grep x <<EOF\n$(echo\n> out.txt)\nEOF"), NONE);
+        assert_eq!(class("grep x <<EOF\n$(echo > /dev/null)\nEOF"), SEARCH);
+        assert_eq!(class("grep x <<EOF\n\\$(echo > out.txt)\nEOF"), SEARCH);
+        assert_eq!(class("grep x <<'EOF'\n$(echo > out.txt)\nEOF"), SEARCH);
+        assert_eq!(class("grep x <<\\EOF\n$(echo > out.txt)\nEOF"), SEARCH);
+    }
+
+    #[test]
     fn a_forced_null_redirection_does_not_start_a_pipeline() {
         assert_eq!(class("cat x >|/dev/null"), READ);
         assert_eq!(class("cat x >|NUL"), NONE);
+        // An escaped `>` is a word, and the pipe after it separates two commands.
+        assert_eq!(class("grep x \\>| cat y"), (true, true, false));
     }
 
     #[test]
@@ -500,6 +616,20 @@ mod tests {
         assert_eq!(line.len(), 10000);
         assert_eq!(class(&line), NONE);
         assert_eq!(class(&format!("{line} ")), READ);
+        // IE's one segment is trimmed before B9i reads it.
+        assert_eq!(
+            class(&format!("  cat <<EOF\n{}\nEOF", "a".repeat(10_000))),
+            NONE
+        );
+    }
+
+    #[test]
+    fn sie_reads_the_command_with_nul_spelled_out() {
+        // s2t spells `NUL` as `/dev/null`, six units longer, before Sie meets the parser limit.
+        let line = |pad: usize| format!("cat {} > out.txt > NUL", "a".repeat(pad));
+        assert_eq!(line(9974).len(), 9994);
+        assert_eq!(class(&line(9974)), NONE);
+        assert_eq!(class(&line(9975)), READ);
     }
 
     #[test]
