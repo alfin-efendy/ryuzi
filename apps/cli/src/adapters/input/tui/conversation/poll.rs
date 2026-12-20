@@ -424,10 +424,11 @@ impl Conversation {
         self.running = None;
         if matches!(ended, Ok(Some(_))) && !stopped {
             if let Some(places) = &self.places {
-                if let Err(error) = spinner::record_pick(places.root()) {
-                    transcript.push(Entry::Notice(format!(
+                match spinner::pick(places.root()) {
+                    Ok(tip) => self.picked_tip = tip,
+                    Err(error) => transcript.push(Entry::Notice(format!(
                         "Could not save tip history: {error}"
-                    )));
+                    ))),
                 }
             }
         }

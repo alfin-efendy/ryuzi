@@ -53,11 +53,12 @@ fn held_mock(probe: &Probe, reply: &str) -> MockProvider {
     )
 }
 
-/// A shell in fresh probe directories pointed at `mock`, run through `steps` with `extra` added
-/// to its environment.
+/// A shell in fresh probe directories pointed at `mock`, launched with `args` and run through
+/// `steps` with `extra` added to its environment.
 fn launch(
     probe: &Probe,
     mock: &MockProvider,
+    args: &[&str],
     steps: &[Step],
     extra: &[(&'static str, String)],
 ) -> Capture {
@@ -70,7 +71,7 @@ fn launch(
         ("ANTHROPIC_MODEL", MODEL.to_owned()),
     ];
     environment.extend(extra.iter().cloned());
-    let capture = probe.launch_with(&[], &workspace, SIZE, steps, &environment);
+    let capture = probe.launch_with(args, &workspace, SIZE, steps, &environment);
     assert_eq!(capture.exit_code(), 0);
     capture
 }
@@ -239,7 +240,7 @@ fn spinner_row_stream_order() {
     }
     steps.push(sleep("final", 1500));
     steps.extend(exit());
-    let capture = launch(&probe, &mock, &steps, &[]);
+    let capture = launch(&probe, &mock, &[], &steps, &[]);
     let context = "stream-order";
 
     let glyphs: Vec<(i64, usize)> = (0..40)
@@ -334,7 +335,7 @@ fn spinner_row_and_tip_after_a_held_delta() {
     }
     steps.push(sleep("final", 1500));
     steps.extend(exit());
-    let capture = launch(&probe, &mock, &steps, &[]);
+    let capture = launch(&probe, &mock, &[], &steps, &[]);
     let context = "held-after-first-delta";
 
     let q = after_enter(&capture, "q-37");
@@ -405,7 +406,7 @@ fn spinner_row_held_before_the_first_event() {
     }
     steps.push(sleep("final", 1500));
     steps.extend(exit());
-    let capture = launch(&probe, &mock, &steps, &[]);
+    let capture = launch(&probe, &mock, &[], &steps, &[]);
     let context = "held-before-first-event";
 
     for (label, window) in [
@@ -535,26 +536,25 @@ fn settings_tips_forced() {
     spinner_settings("tips-forced");
 }
 
-/// spinner-settings-120x40.json, one variant: its settings in the user settings file, its
-/// seeded files and state, and its variables under Ryuzi's names (ADR 0004). The spinner row
-/// before 16 s and after it, then, after a resize past 30 s draws the Turn's rows again, the
-/// tip row the variant records or none, and both gone after the reply.
-fn spinner_settings(name: &str) {
-    let fixture = common::fixture("terminal/spinner-settings-120x40.json");
-    let variant = variant(&fixture, name);
-    let states = variant["states"].array();
-    let settings = &variant["settings"];
-    let probe = Probe::new();
-    probe.write_settings(&settings.to_text());
+/// A variant's settings in the user settings file, its seeded files under the probe's home (and
+/// under the workspace for `<run>\ws\`), the profile seeded with its seeded state, and its
+/// variables under Ryuzi's names (ADR 0004), which are returned.
+fn prepare(probe: &Probe, variant: &Json) -> Vec<(&'static str, String)> {
+    probe.write_settings(&variant["settings"].to_text());
+    let workspace = probe.dir("ws");
     if let Some(Json::Object(files)) = variant.get("seededFiles") {
         for (path, content) in files {
-            let file = path
-                .strip_prefix(r"<run>\")
-                .expect("a file of the run's home");
-            std::fs::write(probe.home.join(file), content.to_text()).unwrap();
+            let file = match path.strip_prefix(r"<run>\ws\") {
+                Some(file) => workspace.join(file),
+                None => probe.home.join(
+                    path.strip_prefix(r"<run>\")
+                        .expect("a file of the run's home"),
+                ),
+            };
+            std::fs::write(file, content.to_text()).unwrap();
         }
     }
-    probe.seed_profile(&[&probe.dir("ws")]);
+    probe.seed_profile(&[&workspace]);
     if let Some(Json::Object(seeded)) = variant.get("seededState") {
         probe.edit_global_state(|members| members.extend(seeded.iter().cloned()));
     }
@@ -568,6 +568,32 @@ fn spinner_settings(name: &str) {
             extra.push((name, value.str().to_owned()));
         }
     }
+    extra
+}
+
+/// The tip members of the global state file after exit, as a variant's first run left them.
+fn assert_tip_history(probe: &Probe, variant: &Json, name: &str) {
+    let state = probe.global_state();
+    for key in ["tipsHistory", "tipLifetimeShownCounts"] {
+        assert_eq!(
+            state.get(key).unwrap_or(&Json::Null),
+            &variant["globalStateAfter"]["r1"][key],
+            "{name}: {key} after exit"
+        );
+    }
+}
+
+/// spinner-settings-120x40.json, one variant: its settings in the user settings file, its
+/// seeded files and state, and its variables under Ryuzi's names (ADR 0004). The spinner row
+/// before 16 s and after it, then, after a resize past 30 s draws the Turn's rows again, the
+/// tip row the variant records or none, and both gone after the reply.
+fn spinner_settings(name: &str) {
+    let fixture = common::fixture("terminal/spinner-settings-120x40.json");
+    let variant = variant(&fixture, name);
+    let states = variant["states"].array();
+    let settings = &variant["settings"];
+    let probe = Probe::new();
+    let extra = prepare(&probe, variant);
     let mock = held_mock(&probe, "Hello there.");
     let mut steps = send();
     steps.extend([
@@ -583,7 +609,7 @@ fn spinner_settings(name: &str) {
         sleep("final", 1_000),
     ]);
     steps.extend(exit());
-    let capture = launch(&probe, &mock, &steps, &extra);
+    let capture = launch(&probe, &mock, &[], &steps, &extra);
 
     let verbs = ryuzi_verbs(settings);
     let text = row(capture.screen("early"), 34);
@@ -623,12 +649,223 @@ fn spinner_settings(name: &str) {
         );
     }
     assert_ended(&capture, "final", usize::MAX, name);
-    let state = probe.global_state();
-    for key in ["tipsHistory", "tipLifetimeShownCounts"] {
-        assert_eq!(
-            state.get(key).unwrap_or(&Json::Null),
-            &variant["globalStateAfter"]["r1"][key],
-            "{name}: {key} after exit"
+    assert_tip_history(&probe, variant, name);
+}
+
+/// A mock that answers the main requests with `replies` in order, each held until the test
+/// releases its events.
+fn replies_mock(probe: &Probe, replies: &[&str]) -> MockProvider {
+    let plans: Vec<String> = replies
+        .iter()
+        .map(|reply| format!("reply:{reply}"))
+        .collect();
+    let mut args = vec!["--reply", "ok", "--manual-ticks", "--target-model", MODEL];
+    for plan in &plans {
+        args.extend(["--respond", plan.as_str()]);
+    }
+    MockProvider::start_with(&probe.dir("mock"), &args)
+}
+
+/// The events of a reply of two words: message_start, content_block_start, one delta a word,
+/// content_block_stop, message_delta and message_stop.
+const TWO_WORD_EVENTS: usize = 7;
+
+/// The first prompt, its reply `reply` released at once and awaited, then the recording's 3 s
+/// before the next prompt, whose screen is the step `between`.
+fn quick_turn(mock: &MockProvider, reply: &str, between: &str) -> Vec<Step> {
+    vec![
+        text("type-1", "Say hello."),
+        sleep("typed-1", 300),
+        quick(keys("enter-1", &["Enter"])),
+        tick(mock, "release-1", TWO_WORD_EVENTS),
+        wait_for("replied-1", reply),
+        quick(sleep(between, 3_000)),
+    ]
+}
+
+/// The next prompt, sent at the step `enter` and `suffix` (`enter` alone is the time origin of
+/// `after_enter`).
+fn next_prompt(prompt: &str, suffix: &str) -> Vec<Step> {
+    vec![
+        text(&format!("type{suffix}"), prompt),
+        sleep(&format!("typed{suffix}"), 300),
+        quick(keys(&format!("enter{suffix}"), &["Enter"])),
+    ]
+}
+
+fn start() -> Vec<Step> {
+    vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        sleep("idle", 500),
+    ]
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn next_turn_tip_string() {
+    next_turn_tip("two-string");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn next_turn_tip_object() {
+    next_turn_tip("two-object");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn next_turn_tip_file() {
+    next_turn_tip("two-file");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn next_turn_tip_file_from_the_settings_option() {
+    next_turn_tip("two-flag-file");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn next_turn_tip_priority() {
+    next_turn_tip("two-priority");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn next_turn_tip_forced_id() {
+    next_turn_tip("two-forced-low");
+}
+
+/// spinner-settings-120x40.json, a two-Turn variant, launched with its arguments: the first
+/// reply at once, nothing of the tip between the Turns, then in the second Turn the tip picked
+/// when the first ended, with its label, from its start, after 16 s and after a resize past
+/// 30 s, gone with the reply; the tip history after exit as recorded.
+fn next_turn_tip(name: &str) {
+    let fixture = common::fixture("terminal/spinner-settings-120x40.json");
+    let variant = variant(&fixture, name);
+    let states = variant["states"].array();
+    let probe = Probe::new();
+    let extra = prepare(&probe, variant);
+    let mock = replies_mock(&probe, &["Hello there.", "Goodbye now."]);
+    let mut steps = start();
+    steps.extend(quick_turn(&mock, "Hello there.", "between"));
+    steps.extend(next_prompt("Say it again.", ""));
+    steps.extend([
+        quick(sleep("early", 3_000)),
+        quick(sleep("timer", 14_500)),
+        quick(sleep("before-resize", 12_800)),
+        quick(resize("narrower", SIZE.0, SIZE.1 - 1)),
+        quick(sleep("narrower-idle", 300)),
+        quick(resize("restored", SIZE.0, SIZE.1)),
+        quick(sleep("redrawn", 1_000)),
+        tick(&mock, "release", TWO_WORD_EVENTS),
+        wait_for("replied", "Goodbye now."),
+        sleep("final", 1_000),
+    ]);
+    steps.extend(exit());
+    let args: Vec<&str> = variant
+        .get("argv")
+        .map(|argv| argv.array().iter().map(Json::str).collect())
+        .unwrap_or_default();
+    let capture = launch(&probe, &mock, &args, &steps, &extra);
+
+    let between = capture.screen("between");
+    for index in SETTINGS_ROWS {
+        let want = variant["betweenTurns"]["r1"]
+            .get(&index.to_string())
+            .map_or(String::new(), |text| text.str().to_owned());
+        assert_eq!(row(between, index), want, "{name} between: row {index}");
+    }
+    for (label, window) in [
+        ("early", 1_000..15_000),
+        ("timer", 16_500..30_000),
+        ("redrawn", 30_700..40_000),
+    ] {
+        let ms = after_enter(&capture, label);
+        assert!(window.contains(&ms), "{name}: {label} at {ms} ms");
+    }
+    let last = states.len() - 1;
+    assert_eq!(states[last]["rows"], Json::Object(Vec::new()), "{name}");
+    for (label, state) in [("early", 0), ("timer", 1), ("redrawn", last - 1)] {
+        assert_state(
+            &capture,
+            label,
+            SETTINGS_ROWS,
+            &states[state]["rows"],
+            ("Working", "{verb}"),
+            &[],
+            name,
         );
     }
+    assert_ended(&capture, "final", usize::MAX, name);
+    assert_tip_history(&probe, variant, name);
+}
+
+/// spinner-settings-120x40.json, cooldown-launches: a tip of `cooldownSessions` 1 shows in the
+/// second Turn of a launch, not in its third (shown at this startup), and again in the second
+/// Turn of the next launch on the same profile; the history after the second launch as
+/// recorded. Each held Turn is compared at its first state, then released.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn next_turn_tip_cooldown_across_launches() {
+    let name = "cooldown-launches";
+    let fixture = common::fixture("terminal/spinner-settings-120x40.json");
+    let variant = variant(&fixture, name);
+    let held = variant["heldTurns"].array();
+    let probe = Probe::new();
+    let extra = prepare(&probe, variant);
+    let mock = replies_mock(
+        &probe,
+        &[
+            "Hello there.",
+            "Goodbye now.",
+            "Third reply.",
+            "Hello there.",
+            "Fifth reply.",
+        ],
+    );
+    let held_turn = |label: &str, suffix: &str, prompt: &str, reply: &str| {
+        let mut steps = next_prompt(prompt, suffix);
+        steps.extend([
+            quick(sleep(label, 3_000)),
+            tick(&mock, &format!("release-{label}"), TWO_WORD_EVENTS),
+            wait_for(&format!("replied-{label}"), reply),
+        ]);
+        steps
+    };
+    let mut one = start();
+    one.extend(quick_turn(&mock, "Hello there.", "between-1"));
+    one.extend(held_turn("turn-2", "", "Say it again.", "Goodbye now."));
+    one.push(quick(sleep("between-2", 3_000)));
+    one.extend(held_turn("turn-3", "-3", "Once more.", "Third reply."));
+    one.extend(exit());
+    let mut two = start();
+    two.extend(quick_turn(&mock, "Hello there.", "between-1"));
+    two.extend(held_turn("turn-2", "", "Say it again.", "Fifth reply."));
+    two.extend(exit());
+    let captures = [one, two].map(|steps| launch(&probe, &mock, &[], &steps, &extra));
+    for (capture, label, enter, turn) in [
+        (&captures[0], "turn-2", "enter", &held[0]),
+        (&captures[0], "turn-3", "enter-3", &held[1]),
+        (&captures[1], "turn-2", "enter", &held[2]),
+    ] {
+        let context = format!(
+            "{name} launch {} turn {}",
+            turn["launch"].integer(),
+            turn["turn"].integer()
+        );
+        let first = &turn["states"].array()[0];
+        let last_seen = first["observedMsAfterEnter"]["r1"].array()[1].integer();
+        let ms = capture.snapshot_time(label) - capture.input_times(enter)[0];
+        assert!((1_000..=last_seen).contains(&ms), "{context}: at {ms} ms");
+        let screen = capture.screen(label);
+        for index in SETTINGS_ROWS {
+            let want = first["rows"]
+                .get(&index.to_string())
+                .map_or(String::new(), |text| expected_text(text.str()));
+            let got = normalized(&row(screen, index), "Working", "{verb}", ms, &context);
+            assert_eq!(got, want, "{context}: row {index}");
+        }
+    }
+    assert_tip_history(&probe, variant, name);
 }

@@ -971,7 +971,7 @@ pub struct Frame<'a> {
     pub startup: Option<String>,
     pub spinner: Option<String>,
     /// The tip row under the spinner row.
-    pub tip: Option<&'static str>,
+    pub tip: Option<String>,
     pub panel: Option<Vec<String>>,
     pub(super) plan: Option<super::plan::Layout<'a>>,
     /// The cursor cell the panel draws, as its row from the panel's first and its column.
@@ -1126,7 +1126,7 @@ impl Widget for &Frame<'_> {
         let bottom = above.len().saturating_sub(room);
         let scroll = self.scroll.min(bottom);
         let skipped = bottom - scroll;
-        let tip = self.tip.filter(|_| self.spinner.is_some());
+        let tip = self.tip.as_deref().filter(|_| self.spinner.is_some());
         let above_tip = top.checked_sub(3 + usize::from(tip.is_some()));
         if let (Some(spinner), Some(row)) = (&self.spinner, above_tip) {
             put(row, spinner);
@@ -1463,7 +1463,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     }
     if let Some(spinner) = &frame.spinner {
         rows.push(spinner.clone());
-        rows.extend(frame.tip.map(str::to_owned));
+        rows.extend(frame.tip.clone());
         rows.push(String::new());
     }
     rows.push(frame.draft.upper_rule(width, None));

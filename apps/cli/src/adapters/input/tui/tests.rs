@@ -1291,7 +1291,7 @@ fn the_tip_row_shows_once_the_turn_is_redrawn_after_30_seconds() {
     assert_eq!(shell.conversation.tip(), None);
     shell.conversation.turn_redrawn(at(30_600));
     assert_eq!(
-        shell.conversation.tip(),
+        shell.conversation.tip().as_deref(),
         Some("  ⎿ \u{a0}Tip: Use /btw to ask a side question without interrupting Ryuzi")
     );
     for _ in 0..3 {

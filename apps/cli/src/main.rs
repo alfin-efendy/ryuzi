@@ -73,8 +73,12 @@ fn main() -> ExitCode {
             plugin_dirs,
             mcp_config,
             strict_mcp_config,
+            spinner_settings,
         }) => match open_workspace() {
             Some(opening) => {
+                if let Some(value) = &spinner_settings {
+                    settings::set_flag_settings(value);
+                }
                 let system = match system_options(&system, Entrypoint::Shell) {
                     Ok(system) => system,
                     Err(message) => {

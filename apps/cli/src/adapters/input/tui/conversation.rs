@@ -222,6 +222,8 @@ pub struct Conversation {
     /// The Session's policy and working directories as the /permissions panel and /add-dir show
     /// and change them, with the settings files they save changes in; none without Actions.
     policy: Option<Editor>,
+    /// The spinner tip picked when the last Turn ended, which the next Turns draw.
+    picked_tip: Option<spinner::Tip>,
 }
 
 /// Background provider work that can be dismissed without saving a late result.
@@ -1673,6 +1675,7 @@ impl Conversation {
             attach: None,
             judgement: Default::default(),
             policy: None,
+            picked_tip: None,
         }
     }
 
@@ -2449,17 +2452,19 @@ impl Conversation {
         Some(row)
     }
 
-    /// The tip row under the spinner row: the /btw tip, when the Turn's look allows it and the
-    /// Turn was older than [`spinner::TIP_AFTER`] when its rows were last drawn again, except
-    /// while a retry row takes the spinner's place.
-    pub fn tip(&self) -> Option<&'static str> {
+    /// The tip row under the spinner row: the tip picked when the last Turn ended, or the /btw
+    /// tip when the Turn's look allows it and the Turn was older than [`spinner::TIP_AFTER`]
+    /// when its rows were last drawn again; none while a retry row takes the spinner's place.
+    pub fn tip(&self) -> Option<String> {
         if self.operation.is_some() {
             return None;
         }
-        let running = self.running.as_ref()?;
+        let running = self
+            .running
+            .as_ref()
+            .filter(|running| running.wait.is_none())?;
         let age = running.redrawn.saturating_duration_since(running.started);
-        (running.look.tip && running.wait.is_none() && age > spinner::TIP_AFTER)
-            .then_some(spinner::BTW_TIP)
+        spinner::tip_row(&running.look, self.picked_tip.as_ref(), age)
     }
 
     /// The screen was resized at `now`, which draws the running Turn's rows again.
