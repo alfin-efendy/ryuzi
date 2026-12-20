@@ -72,13 +72,29 @@ impl<'a> Stream<'a> {
         request_id: Option<String>,
         access: Access<'_>,
     ) -> Self {
+        Self::for_gateway(
+            sent,
+            request,
+            request_id,
+            access.gateway(),
+            matches!(access, Access::Codex(..)),
+        )
+    }
+
+    pub(super) fn for_gateway(
+        sent: Instant,
+        request: &'a Request,
+        request_id: Option<String>,
+        gateway: &'static str,
+        require_completion: bool,
+    ) -> Self {
         Self {
             sent,
             first_event: None,
             first_text: None,
             requested_model: &request.model,
-            gateway: access.gateway(),
-            require_completion: matches!(access, Access::Codex(..)),
+            gateway,
+            require_completion,
             tools: &request.tools,
             model: request.model.clone(),
             response_id: String::new(),

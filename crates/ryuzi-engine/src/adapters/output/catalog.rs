@@ -1869,7 +1869,13 @@ pub(super) mod tests {
                 }
                 let mut bytes = vec![0; length];
                 reader.read_exact(&mut bytes).unwrap();
-                let body = if bytes.is_empty() { Value::Null } else { serde_json::from_slice(&bytes).unwrap() };
+                let body = if bytes.is_empty() {
+                    Value::Null
+                } else if head.to_ascii_lowercase().contains("content-encoding: gzip\r\n") {
+                    serde_json::from_reader(flate2::read::GzDecoder::new(&bytes[..])).unwrap()
+                } else {
+                    serde_json::from_slice(&bytes).unwrap()
+                };
                 write!(
                     reader.get_mut(),
                     "HTTP/1.1 {status}\r\nContent-Type: {media_type}\r\nContent-Length: {}\r\n\r\n{reply}",

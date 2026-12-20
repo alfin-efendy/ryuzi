@@ -1,5 +1,10 @@
 //! OpenCode Go accounts are separate from keyless Zen and its public free catalog.
+mod go;
 pub(super) mod identity;
+pub(super) use go::GoStream;
+
+#[cfg(test)]
+mod go_tests;
 
 #[cfg(test)]
 pub(super) use identity::FREE_USER_AGENT;
@@ -244,13 +249,17 @@ pub(super) fn free_answer(
 /// Model IDs or delegate paid requests to the public Free adapter.
 pub struct OpenCodeGo {
     effort: catalog::Effort,
+    identity: identity::GoIdentity,
 }
 
 impl OpenCodeGo {
     pub const ID: &'static str = "opencode-go";
 
     pub fn new(effort: catalog::Effort) -> Self {
-        Self { effort }
+        Self {
+            effort,
+            identity: identity::GoIdentity::new(),
+        }
     }
 
     pub fn for_print(effort: catalog::Effort) -> Result<Self, String> {
@@ -290,19 +299,12 @@ impl Provider for OpenCodeGo {
     fn stream(
         &self,
         request: &Request,
-        _: &Credential,
-        _: &mut dyn FnMut(Delta),
-        _: &mut dyn FnMut(Event),
-        _: &Interrupt,
+        key: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        if self.effort.go_model(&request.model).is_none() {
-            return Err(TurnError::Invalid(
-                "OpenCode Go model unavailable. Reload /model.".into(),
-            ));
-        }
-        Err(TurnError::Invalid(
-            "OpenCode Go inference is unavailable in this build.".into(),
-        ))
+        self.send(request, key, delta, event, interrupt)
     }
 }
 

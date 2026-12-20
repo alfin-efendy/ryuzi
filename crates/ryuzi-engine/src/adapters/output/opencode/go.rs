@@ -1,0 +1,193 @@
+//! One paid request on the catalog route. Only the codecs are shared with other Providers.
+use super::super::{anthropic, catalog::go::Api, http, openai, plan, sse};
+use super::{identity, OpenCodeGo};
+use crate::application::{
+    chat::{Credential, Delta, Request},
+    retry::Interrupt,
+};
+use crate::domain::turn::{Answer, Event, Limit, Reply, TurnError};
+use flate2::{write::GzEncoder, Compression};
+use serde_json::Value;
+use std::{io::Read, net::Shutdown, time::Instant};
+
+impl OpenCodeGo {
+    pub(super) fn send(
+        &self,
+        request: &Request,
+        key: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        if interrupt.is_set() {
+            return Err(TurnError::Interrupted);
+        }
+        if key.method() != "api_key"
+            || key.secret().is_empty()
+            || !key.secret().bytes().all(|byte| byte.is_ascii_graphic())
+        {
+            return Err(TurnError::Invalid(
+                "OpenCode Go requires a personal key. Use /connect.".into(),
+            ));
+        }
+        let model = self.effort.go_model(&request.model).ok_or_else(|| {
+            TurnError::Invalid("OpenCode Go model unavailable. Reload /model.".into())
+        })?;
+        let effort = self
+            .effort
+            .level(Self::ID, &model.id)
+            .map_err(TurnError::Invalid)?;
+        let effort = effort.as_deref();
+        let limited;
+        let request = if model.tools == Some(false) && !request.tools.is_empty() {
+            limited = Request {
+                tools: vec![],
+                ..request.clone()
+            };
+            &limited
+        } else {
+            request
+        };
+        let max = model.limits.max_output_tokens;
+        let body = match model.api {
+            Api::ChatCompletions => openai::go_chat_body(request, &model, effort)?,
+            Api::Responses => openai::responses::go_body(request, max, effort)?,
+            Api::Messages => anthropic::go_body(request, max, effort),
+            Api::GenerateContent => {
+                return Err(TurnError::Invalid(
+                    "OpenCode Go inference is unavailable in this build.".into(),
+                ))
+            }
+        };
+        let route = identity::go_route(model.api, key.secret(), &body);
+        let headers = self.identity.headers(interrupt.turn(), &route);
+        if headers
+            .iter()
+            .any(|(_, value)| value.is_empty() || value.chars().any(char::is_control))
+        {
+            return Err(TurnError::Invalid(
+                "Invalid OpenCode Go request header.".into(),
+            ));
+        }
+        let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
+        serde_json::to_writer(&mut gzip, &body)
+            .map_err(|_| TurnError::Invalid("Invalid OpenCode Go request.".into()))?;
+        let bytes = gzip
+            .finish()
+            .map_err(|_| TurnError::Invalid("Cannot encode OpenCode Go request.".into()))?;
+        let endpoint = self.effort.go_endpoint();
+        let sent = Instant::now();
+        let result = http::post(
+            &endpoint,
+            &endpoint.target(route.path),
+            &headers,
+            &bytes,
+            &mut |socket| {
+                if let Ok(socket) = socket.try_clone() {
+                    interrupt.on_set(Box::new(move || {
+                        let _ = socket.shutdown(Shutdown::Both);
+                    }));
+                }
+            },
+        )
+        .map_err(http::unreached)
+        .and_then(|response| {
+            if response.status != 200 {
+                return Err(refusal(response));
+            }
+            let stream = GoStream {
+                sent,
+                request,
+                response,
+                interrupt,
+            };
+            match model.api {
+                Api::ChatCompletions => {
+                    openai::go_chat_reply(stream, model.reasoning_field.as_deref(), delta, event)
+                }
+                Api::Responses => openai::responses::go_reply(stream, delta, event),
+                Api::Messages => anthropic::go_reply(stream, delta, event),
+                Api::GenerateContent => unreachable!(),
+            }
+            .map_err(|error| match error {
+                // Stream error events can contain arbitrary server text.
+                TurnError::Failed(_) => TurnError::Failed("OpenCode Go stream failed.".into()),
+                TurnError::Dropped { usage, .. } => TurnError::Dropped {
+                    usage,
+                    gateway: "OpenCode Go",
+                },
+                other => other,
+            })
+        });
+        interrupt.clear_close();
+        if interrupt.is_set() {
+            Err(TurnError::Interrupted)
+        } else {
+            result
+        }
+    }
+}
+
+pub(in crate::adapters::output) struct GoStream<'a> {
+    pub sent: Instant,
+    pub request: &'a Request,
+    response: http::Response,
+    interrupt: &'a Interrupt,
+}
+
+impl GoStream<'_> {
+    pub fn read(
+        self,
+        mut apply: impl FnMut(&str) -> Result<bool, TurnError>,
+    ) -> Result<(), TurnError> {
+        sse::read_events(self.response.body(), |data| {
+            if self.interrupt.is_set() {
+                return Err(TurnError::Interrupted);
+            }
+            apply(data)
+        })
+    }
+}
+
+// Never copy the response body, arbitrary headers or provider prose into a Turn error.
+fn refusal(response: http::Response) -> TurnError {
+    let status = response.status;
+    let retry_after = plan::go_wait(&response).map(|ms| {
+        std::time::Duration::from_millis(ms)
+            .as_secs_f64()
+            .to_string()
+    });
+    let json: Value = serde_json::from_reader(response.body().take(64 * 1024)).unwrap_or_default();
+    let error = &json["error"];
+    let kind = error["type"].as_str().filter(|name| {
+        matches!(
+            *name,
+            "AuthenticationError"
+                | "EntitlementError"
+                | "GoUsageLimitError"
+                | "RateLimitError"
+                | "AccessDeniedError"
+        )
+    });
+    let limit = if kind == Some("GoUsageLimitError") {
+        error["limitName"]
+            .as_str()
+            .or_else(|| error["metadata"]["limitName"].as_str())
+            .filter(|name| matches!(*name, "rolling" | "weekly" | "monthly"))
+            .map(|name| Limit {
+                claim: name.to_owned(),
+                reset: error["reset"].as_u64(),
+            })
+    } else {
+        None
+    };
+    TurnError::Answered(Box::new(Answer {
+        status,
+        kind: kind.map(str::to_owned),
+        limit,
+        gateway: Some("OpenCode Go".into()),
+        should_retry: Some("false".into()),
+        retry_after,
+        ..Answer::default()
+    }))
+}

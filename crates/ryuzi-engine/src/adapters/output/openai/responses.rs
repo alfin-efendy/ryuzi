@@ -1,4 +1,4 @@
-//! Responses streaming for Zen and registered Codex grants.
+//! Responses streaming for OpenCode Go, Zen and registered Codex grants.
 
 mod denial;
 mod input;
@@ -30,7 +30,19 @@ use crate::domain::{
     turn::{Answer, Event, Reply, TurnError},
 };
 
+pub(in crate::adapters::output) use input::go_body;
 use stream::Stream;
+
+pub(in crate::adapters::output) fn go_reply(
+    stream: opencode::GoStream<'_>,
+    delta: &mut dyn FnMut(Delta),
+    event: &mut dyn FnMut(Event),
+) -> Result<Reply, TurnError> {
+    let mut state = Stream::for_gateway(stream.sent, stream.request, None, "OpenCode Go", true);
+    let mut sinks = Sinks { delta, event };
+    stream.read(|data| state.apply(data, &mut sinks))?;
+    state.finish(&mut sinks)
+}
 
 const CODEX_STREAM_IDLE: Duration = if cfg!(test) {
     Duration::from_secs(1)

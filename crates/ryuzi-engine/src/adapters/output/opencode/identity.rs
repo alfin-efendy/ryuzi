@@ -1,6 +1,127 @@
 //! OpenCode endpoints and ordered request headers.
 
-use crate::identity::USER_AGENT;
+use super::super::{catalog::go::Api, digest, history, profile};
+use crate::application::retry::RequestTurn;
+use crate::identity::{COMMAND, USER_AGENT};
+use serde_json::Value;
+
+pub(super) struct GoIdentity {
+    project: String,
+    fallback_session: String,
+}
+
+impl GoIdentity {
+    pub(super) fn new() -> Self {
+        let project = std::env::current_dir()
+            .map(|root| digest::sha256_hex(profile::project_key(&root).as_bytes()))
+            .unwrap_or_else(|_| history::new_session_id());
+        Self {
+            project,
+            fallback_session: history::new_session_id(),
+        }
+    }
+
+    pub(super) fn headers<'a>(
+        &'a self,
+        turn: Option<&'a RequestTurn>,
+        route: &'a GoRoute,
+    ) -> Vec<(&'static str, &'a str)> {
+        let session = turn.map_or(self.fallback_session.as_str(), |t| t.session_id.as_str());
+        let parent = turn.and_then(|t| t.parent_session_id.as_deref());
+        let affinity = parent.unwrap_or(session);
+        let mut headers = vec![
+            ("Accept", "text/event-stream"),
+            ("Content-Type", "application/json"),
+            ("Content-Encoding", "gzip"),
+            (route.auth.0, route.auth.1.as_str()),
+        ];
+        if let Some(betas) = route.betas.as_deref() {
+            headers.extend([
+                ("anthropic-version", "2023-06-01"),
+                ("anthropic-beta", betas),
+            ]);
+        }
+        headers.extend([
+            ("User-Agent", USER_AGENT),
+            ("x-opencode-client", COMMAND),
+            ("x-opencode-project", &self.project),
+            ("x-opencode-session-id", session),
+        ]);
+        if let Some(parent) = parent {
+            headers.extend([
+                ("x-opencode-parent-session-id", parent),
+                ("x-parent-session-id", parent),
+            ]);
+        }
+        headers.extend([
+            ("x-session-affinity", affinity),
+            ("X-Session-Id", affinity),
+            ("x-opencode-session", affinity),
+        ]);
+        headers
+    }
+}
+
+pub(super) struct GoRoute {
+    pub path: &'static str,
+    auth: (&'static str, String),
+    betas: Option<String>,
+}
+
+pub(super) fn go_route(api: Api, key: &str, body: &Value) -> GoRoute {
+    match api {
+        Api::ChatCompletions | Api::Responses => GoRoute {
+            path: if api == Api::Responses {
+                "/openai/v1/responses"
+            } else {
+                "/openai/v1/chat/completions"
+            },
+            auth: ("Authorization", format!("Bearer {key}")),
+            betas: None,
+        },
+        Api::Messages => GoRoute {
+            path: "/anthropic/v1/messages",
+            auth: ("x-api-key", key.into()),
+            betas: Some(go_betas(body)),
+        },
+        Api::GenerateContent => unreachable!("GenerateContent has no Go binding yet"),
+    }
+}
+
+fn go_betas(body: &Value) -> String {
+    let mut compact = body["context_management"]["edits"]
+        .as_array()
+        .is_some_and(|edits| !edits.is_empty());
+    let mut output_config = false;
+    let mut tools = false;
+    for message in body["messages"].as_array().into_iter().flatten() {
+        let system = message["role"] == "system";
+        output_config |= system && message.get("output_config").is_some();
+        for block in message["content"].as_array().into_iter().flatten() {
+            compact |= block["type"] == "compaction";
+            tools |= system
+                && matches!(
+                    block["type"].as_str(),
+                    Some("tool_addition" | "tool_removal")
+                );
+        }
+    }
+    let thinking = &body["thinking"];
+    let binding = thinking["type"] != "disabled" && !thinking["block_binding"].is_null();
+    let mut betas = vec!["interleaved-thinking-2025-05-14"];
+    for (needed, beta) in [
+        (compact, "compact-2026-01-12"),
+        (output_config, "mid-conversation-output-config-2026-07-01"),
+        (tools, "inline-tools-2026-09-15"),
+        (body.get("speed").is_some(), "fast-mode-2026-02-01"),
+        (binding, "thinking-binding-controls-2026-08-01"),
+    ] {
+        if needed {
+            betas.push(beta);
+        }
+    }
+    betas.join(",")
+}
 
 pub(in crate::adapters::output) const GO_BASE: &str = "https://opencode.ai/inference/go";
 pub(in crate::adapters::output) const GO_MODELS: &str = "/v1/models";
@@ -80,6 +201,45 @@ mod tests {
     const JSON: &str = "Accept: application/json\r\nContent-Type: application/json\r\n";
     const STREAM: &str = "Accept: text/event-stream\r\nContent-Type: application/json\r\n";
     const VERSION: &str = "anthropic-version: 2023-06-01\r\n";
+
+    #[test]
+    fn go_messages_only_adds_betas_for_features_in_the_body() {
+        use serde_json::json;
+        let base = "interleaved-thinking-2025-05-14";
+        let compact = "compact-2026-01-12";
+        for (body, beta) in [
+            (json!({"context_management":{"edits":[{}]}}), compact),
+            (
+                json!({"messages":[{"content":[{"type":"compaction"}]}]}),
+                compact,
+            ),
+            (
+                json!({"messages":[{"role":"system","output_config":{}}]}),
+                "mid-conversation-output-config-2026-07-01",
+            ),
+            (
+                json!({"messages":[{"role":"system","content":[{"type":"tool_removal"}]}]}),
+                "inline-tools-2026-09-15",
+            ),
+            (
+                json!({"messages":[{"role":"system","content":[{"type":"tool_addition"}]}]}),
+                "inline-tools-2026-09-15",
+            ),
+            (json!({"speed":"fast"}), "fast-mode-2026-02-01"),
+            (
+                json!({"thinking":{"type":"enabled","block_binding":{}}}),
+                "thinking-binding-controls-2026-08-01",
+            ),
+        ] {
+            assert_eq!(identity::go_betas(&body), format!("{base},{beta}"));
+        }
+        assert_eq!(
+            identity::go_betas(&json!({"context_management":{"edits":[]},
+            "messages":[{"role":"user","output_config":{},"content":[{"type":"tool_addition"}]}],
+            "thinking":{"type":"disabled","block_binding":{}}})),
+            base
+        );
+    }
 
     fn session_headers(id: &str) -> String {
         format!(

@@ -770,7 +770,7 @@ impl Client {
     }
 }
 
-fn go_wait(response: &http::Response) -> Option<u64> {
+pub(super) fn go_wait(response: &http::Response) -> Option<u64> {
     if let Some(ms) = response
         .header("retry-after-ms")
         .and_then(|s| s.parse().ok())

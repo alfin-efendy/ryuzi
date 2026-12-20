@@ -34,9 +34,7 @@ pub struct Model {
 }
 
 impl Effort {
-    /// The worker reads a snapshot. Only the caller of a completed, uncancelled
-    /// discovery installs it, alongside the resolver's IDs.
-    pub fn discover_go(&self, stop: &Interrupt) -> Result<Vec<Model>, String> {
+    pub(in crate::adapters::output) fn go_endpoint(&self) -> Endpoint {
         let endpoint = Endpoint::parse(opencode::GO_BASE).expect("fixed Go endpoint");
         #[cfg(any(test, feature = "testing"))]
         let endpoint = match self.0.lock().unwrap().go_port {
@@ -45,7 +43,13 @@ impl Effort {
             }
             None => endpoint,
         };
-        fetch(&endpoint, stop)
+        endpoint
+    }
+
+    /// The worker reads a snapshot. Only the caller of a completed, uncancelled
+    /// discovery installs it, alongside the resolver's IDs.
+    pub fn discover_go(&self, stop: &Interrupt) -> Result<Vec<Model>, String> {
+        fetch(&self.go_endpoint(), stop)
     }
 
     pub fn refresh_go(&self, models: Vec<Model>) {
@@ -297,6 +301,17 @@ mod tests {
         use crate::domain::turn::TurnError;
 
         let effort = Effort::default();
+        let reply = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        let (endpoint, worker) = serve(vec![("200 OK", "text/event-stream", reply.into()); 2]);
+        effort.go_loopback(
+            endpoint
+                .host_header()
+                .split_once(':')
+                .unwrap()
+                .1
+                .parse()
+                .unwrap(),
+        );
         let go = OpenCodeGo::new(effort.clone());
         let list = |id: &str| decode(&json!({"object":"list","data":[{"id":id}]})).unwrap();
         effort.refresh_go(list("kept"));
@@ -316,17 +331,19 @@ mod tests {
                 &mut |_| sent.set(sent.get() + 1),
                 &Interrupt::default(),
             )
-            .unwrap_err()
+            .map(|reply| reply.text)
         };
         let unavailable =
             TurnError::Invalid("OpenCode Go model unavailable. Reload /model.".into());
-        let unrouted =
-            TurnError::Invalid("OpenCode Go inference is unavailable in this build.".into());
-        assert_eq!(send("kept"), unrouted);
+        assert_eq!(send("kept").unwrap(), "ok");
         effort.refresh_go(list("other"));
-        assert_eq!(send("kept"), unavailable);
-        assert_eq!(send("other"), unrouted);
-        assert_eq!(sent.get(), 0);
+        let before = sent.get();
+        assert_eq!(send("kept"), Err(unavailable));
+        assert_eq!(sent.get(), before);
+        assert_eq!(send("other").unwrap(), "ok");
+        let requests = worker.join().unwrap();
+        assert_eq!(requests[0].body["model"], "kept");
+        assert_eq!(requests[1].body["model"], "other");
     }
 
     #[test]
