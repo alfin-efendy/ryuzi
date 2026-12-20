@@ -452,7 +452,7 @@ fn stop_task() {
         shell.key(Key::Esc);
         shell
             .composer
-            .expire(Instant::now() + Duration::from_secs(1));
+            .idle_until(Instant::now() + Duration::from_secs(1));
         check(&shell.screen(), &steps[4]["rows"]);
     }
     assert_eq!(record.provider.requests().len(), 2);

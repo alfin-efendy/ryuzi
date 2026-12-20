@@ -999,3 +999,230 @@ fn a_session_reset_forgets_a_failed_background_agent() {
     shell.key(Key::Esc);
     assert!(shell.conversation.rewind_open(), "{:#?}", shell.screen());
 }
+
+fn kill_agents() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/terminal/kill-agents-120x40.json"
+    ))
+    .unwrap()
+}
+
+/// The step of `case` in the stop chord's recording taken after `label`.
+fn kill_step<'a>(fixture: &'a Value, case: &str, label: &str) -> &'a Value {
+    let steps = fixture["cases"][case]["steps"].as_array().unwrap();
+    steps.iter().find(|step| step["after"] == label).unwrap()
+}
+
+/// A recorded row, its leading spaces written `{padToN}`.
+fn kill_row(step: &Value, row: usize) -> String {
+    let row = step["rows"][row.to_string()].as_str().unwrap();
+    match row.strip_prefix("{padTo") {
+        Some(rest) => {
+            let (pad, text) = rest.split_once('}').unwrap();
+            format!("{}{text}", " ".repeat(pad.parse().unwrap()))
+        }
+        None => row.into(),
+    }
+}
+
+/// Ctrl+X then Ctrl+K, both read at `at`.
+fn stop_chord(shell: &mut Shell, at: Instant) {
+    let mut parser = keys::Parser::default();
+    let mut inputs = parser.push("\x18\x0b");
+    inputs.extend(parser.flush());
+    for input in inputs {
+        let effects = shell.take_console_input(None, false, input, at, WIDTH, HEIGHT);
+        assert!(effects.is_empty(), "{effects:?}");
+    }
+}
+
+/// The agent case of fixtures/terminal/kill-agents-120x40.json: its sub-agent is held at the
+/// Provider until the returned sender releases it.
+fn held_kill_agent(boot: &mut Boot) -> (Shell<'_>, ToolRecord, Sender<Vec<Content>>) {
+    let fixture = kill_agents();
+    let case = &fixture["cases"]["agent"];
+    let queue = &case["queue"];
+    let model = case["argv"][1].as_str().unwrap();
+    let mut provider = Recording::new("anthropic", "Anthropic", &[model], Some(model)).turns(vec![
+        vec![tool_call(
+            "toolu_kill_1",
+            "Agent",
+            queue[0]["input"].clone(),
+        )],
+        text(queue[1].as_str().unwrap()),
+        vec![],
+        text(queue[3].as_str().unwrap()),
+    ]);
+    let release = provider.hold_prompt(queue[0]["input"]["prompt"].as_str().unwrap());
+    let (mut shell, record) = background_shell(boot, provider);
+    shell.enter(case["steps"][0]["text"].as_str().unwrap());
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+    (shell, record, release)
+}
+
+/// fixtures/terminal/kill-agents-120x40.json, agent: the first chord leaves the held agent
+/// running and asks for another press for 3 s; a chord after the window asks again, and one
+/// inside it stops the agent with the stop notice of Ctrl+C (F12 R7).
+#[test]
+fn kill_agents_agent() {
+    let fixture = kill_agents();
+    let step = |label| kill_step(&fixture, "agent", label);
+    let sent = |label| step(label)["sentAtMs"].as_u64().unwrap();
+    let mut boot = Boot::default();
+    let (mut shell, _record, _release) = held_kill_agent(&mut boot);
+    let running = step("running");
+    let screen = shell.screen();
+    assert_eq!(screen[13], kill_row(running, 13));
+    assert!(screen[39].starts_with("  ◯ general-purpose  BG task"));
+    let start = Instant::now();
+    let at = |ms: u64| start + Duration::from_millis(ms - sent("first-k"));
+    for label in ["first-k", "late-k"] {
+        stop_chord(&mut shell, at(sent(label)));
+        let screen = shell.screen();
+        assert_eq!(screen[32], kill_row(step(label), 32), "{label}");
+        assert_eq!(screen[13], kill_row(step(label), 13), "{label}");
+        assert_eq!(shell.conversation.agent_count(), 1, "{label}");
+        if label == "first-k" {
+            let expired = step("expired")["atMs"].as_u64().unwrap()
+                - step("first-k")["atMs"].as_u64().unwrap();
+            shell.composer.expire(at(sent("first-k") + expired));
+            assert!(!shell.screen()[32].contains("again to stop"));
+        }
+    }
+    stop_chord(&mut shell, at(sent("confirm-k")));
+    let confirmed = step("confirm-k");
+    let screen = shell.screen();
+    assert_eq!(screen[15], kill_row(confirmed, 15));
+    assert!(!screen[32].contains("again to stop"), "{}", screen[32]);
+    assert!(screen[39].starts_with("  ◯ general-purpose  BG task"));
+    assert!(screen[39].contains("stopped · "), "{}", screen[39]);
+    assert_eq!(shell.conversation.agent_count(), 0);
+    assert!(shell.key(Key::CtrlC).is_empty());
+    assert!(shell.key(Key::CtrlC).contains(&Effect::Exit));
+}
+
+#[test]
+fn stop_confirmation_uses_pair_reads() {
+    for gap in [2999, 3000, 3001] {
+        let mut boot = Boot::default();
+        let (mut shell, _record, _release) = held_kill_agent(&mut boot);
+        let mut console = terminal::scripted("");
+        let now = Instant::now();
+        let start = now - Duration::from_secs(4);
+        for read in [start, start + Duration::from_millis(gap)] {
+            console.last_read = read;
+            let dispatch = if gap <= 3000 && read == start {
+                start
+            } else {
+                now
+            };
+            let mut parser = keys::Parser::default();
+            let mut inputs = parser.push("\x18\x0b");
+            inputs.extend(parser.flush());
+            for input in inputs {
+                shell.console_input(&console, input, dispatch, WIDTH, HEIGHT);
+            }
+            shell.composer.expire(now);
+        }
+        assert_eq!(
+            shell.conversation.agent_count(),
+            usize::from(gap > 3000),
+            "{gap}"
+        );
+    }
+}
+
+/// chunk-7efwbsvy.js `Prt`: a second chord 3000 ms after the first stops the agents, and one
+/// 3001 ms after it asks again, from which the window starts anew.
+#[test]
+fn kill_agents_window_holds_the_third_second() {
+    for gap in [3000, 3001] {
+        let mut boot = Boot::default();
+        let (mut shell, _record, _release) = held_kill_agent(&mut boot);
+        let start = Instant::now();
+        stop_chord(&mut shell, start);
+        stop_chord(&mut shell, start + Duration::from_millis(gap));
+        let stopped = gap == 3000;
+        assert_eq!(
+            shell.conversation.agent_count(),
+            usize::from(!stopped),
+            "{gap}"
+        );
+        let screen = shell.screen();
+        assert_eq!(screen[32].contains("again to stop"), !stopped, "{gap}");
+        assert_eq!(
+            screen[15] == "∷ Background agents stopped",
+            stopped,
+            "{gap}"
+        );
+        if !stopped {
+            stop_chord(&mut shell, start + Duration::from_millis(gap + 3000));
+            assert_eq!(shell.conversation.agent_count(), 0);
+        }
+    }
+}
+
+/// An agent that ends between the presses leaves nothing to stop: the second chord gives the
+/// no-agent notice (chunk-7efwbsvy.js checks for work before the window; the finish case of
+/// fixtures/terminal/kill-agents-120x40.json records it with a shell).
+#[test]
+fn kill_agents_after_the_agent_ends() {
+    let fixture = kill_agents();
+    let mut boot = Boot::default();
+    let (mut shell, record, release) = held_kill_agent(&mut boot);
+    let start = Instant::now();
+    stop_chord(&mut shell, start);
+    assert!(shell.screen()[32].contains("again to stop"));
+    release.send(text("BG_ALPHA done")).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+    stop_chord(&mut shell, start + Duration::from_millis(1000));
+    let screen = shell.screen();
+    let none = kill_step(&fixture, "none", "empty-k");
+    assert_eq!(screen[35], kill_row(none, 35));
+    assert!(!screen
+        .iter()
+        .any(|row| row.contains("Background agents stopped")));
+}
+
+/// fixtures/terminal/kill-agents-120x40.json, shell: a running background shell is no
+/// background agent. Every chord, first, late and repeated inside the window, gives the
+/// no-agent notice and leaves the shell running.
+#[test]
+fn kill_agents_leaves_a_shell_running() {
+    let fixture = kill_agents();
+    let step = |label| kill_step(&fixture, "shell", label);
+    let sent = |label| step(label)["sentAtMs"].as_u64().unwrap();
+    let (provider, _release) = anthropic()
+        .turns(vec![background_calls(1), text("Started.")])
+        .gated(&["Done."]);
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        allow_bash(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    shell.prompt("Start background work.");
+    assert_eq!(record.ran().len(), 1);
+    assert!(shell.screen()[39].contains(" · 1 shell · "));
+    let start = Instant::now();
+    for label in ["first-k", "late-k", "confirm-k"] {
+        stop_chord(
+            &mut shell,
+            start + Duration::from_millis(sent(label) - sent("first-k")),
+        );
+        let screen = shell.screen();
+        assert_eq!(screen[35], kill_row(step(label), 35), "{label}");
+        assert!(
+            screen[39].contains(" · 1 shell · "),
+            "{label}: {}",
+            screen[39]
+        );
+        assert!(!screen
+            .iter()
+            .any(|row| row.contains("Background agents stopped")));
+    }
+}

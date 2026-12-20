@@ -2,6 +2,8 @@
 //! fixtures/terminal/key-chords-120x40.json (a chord waits 3 s for its next key, and what ends
 //! it), composer-model-key-120x40.json (Meta+P opens the Model picker) and
 //! ctrlc-during-turn-120x40.json (Ctrl+C stops a running Turn and does not arm the exit).
+//! effort-notices-120x40.json and prompt-bar-colour-120x40.json time the effort indicator on
+//! row 35 around /color, /effort and the key notices.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -176,8 +178,7 @@ fn a_chord_waits_three_seconds_for_its_next_key() {
     let (probe, ws, mock) = probe();
     let mut steps = vec![
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-        // Match chord-timing's 12 s window. The reference restores the effort indicator
-        // after a notice, Ryuzi does not, so compare row 35 after both hints have expired.
+        // Match chord-timing's 12 s window. An expired effort indicator stays gone.
         sleep("hints-go", 12_000),
         quick(keys("x", &["Ctrl+X"])),
         quick(sleep("x-wait", 2500)),
@@ -614,4 +615,205 @@ fn ctrl_c_stops_a_running_turn_without_arming_the_exit() {
         check("after", "after", &[]);
         mock.finish();
     }
+}
+
+fn notice_launch(mut steps: Vec<Step>) -> Capture {
+    let (probe, ws, mock) = probe();
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_coloured(
+        &["--model", MODEL],
+        &ws,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    assert!(mock.finish().is_empty());
+    capture
+}
+
+/// Compare row 35 including its padding and the visible styles of all 120 cells.
+fn assert_notice(capture: &Capture, label: &str, frame: &Json) {
+    let screen = capture.screen(label);
+    let expected = frame["rows"].get("35").map_or("", Json::str);
+    assert_eq!(row(screen, 35), expected, "{label}");
+    let mut styles = vec![""; 120];
+    for run in frame["styles"].array() {
+        if run[0].integer() == 35 {
+            styles[run[1].integer() as usize..run[2].integer() as usize].fill(run[3].str());
+        }
+    }
+    for (column, ch) in expected
+        .chars()
+        .chain(std::iter::repeat(' '))
+        .take(120)
+        .enumerate()
+    {
+        if ch == ' ' {
+            styles[column] = "";
+        }
+    }
+    assert_eq!(common::shell::cell_styles(screen, 35), styles, "{label}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn effort_notice_during_color_commands() {
+    let color = common::fixture("terminal/prompt-bar-colour-120x40.json");
+    let frames = &common::fixture("terminal/effort-notices-120x40.json")["frames"];
+    let medium = frames["medium"]["rows"]["35"].str().trim();
+    let high = frames["high"]["rows"]["35"].str().trim();
+    let capture = notice_launch(vec![
+        wait_for("start", medium),
+        raw("set-red", "/color red\r"),
+        wait_for("red", "Session color set to: red"),
+        raw("set-blue", "/color blue\r"),
+        wait_for("blue-answer", "Session color set to: blue"),
+        common::shell::wait_gone("blue", medium),
+        raw("open", "/effort\r"),
+        wait_for("panel", "Effort"),
+        keys("apply", &["Right", "Enter"]),
+        wait_for("applied", high),
+        common::shell::wait_gone("expired", high),
+    ]);
+    assert_notice(&capture, "start", &color["start"]);
+    assert_notice(&capture, "red", &color["colors"][0]);
+    assert_notice(&capture, "blue-answer", &frames["medium"]);
+    assert_notice(&capture, "blue", &color["colors"][1]);
+    assert_notice(&capture, "applied", &frames["panel-high"]);
+    assert_notice(&capture, "expired", &frames["panel-blank"]);
+
+    let capture = notice_launch(vec![
+        wait_for("start", medium),
+        raw("level", "/effort high\r"),
+        wait_for("changed", high),
+        raw("again", "/color red\r"),
+        wait_for("after-color", "Session color set to: red"),
+        common::shell::wait_gone("gone", high),
+    ]);
+    assert_notice(&capture, "changed", &frames["high"]);
+    assert_notice(&capture, "after-color", &frames["high"]);
+    assert_notice(&capture, "gone", &frames["blank"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn effort_notice_returns_without_input_after_key_feedback() {
+    let frames = &common::fixture("terminal/effort-notices-120x40.json")["frames"];
+    let medium = frames["medium"]["rows"]["35"].str().trim();
+    let timeout = frames["timeout"]["rows"]["35"].str().trim();
+    let none = frames["noneRunning"]["rows"]["35"].str().trim();
+    for replace in [false, true] {
+        let mut steps = vec![
+            wait_for("start", medium),
+            quick(keys("prefix", &["Ctrl+X"])),
+            wait_for("timeout", timeout),
+        ];
+        if replace {
+            // Overlap the last part of the timeout and cross its old deadline.
+            steps.extend([
+                sleep("overlap", 1350),
+                keys("kill", &["Ctrl+X", "Ctrl+K"]),
+                wait_for("replacement", none),
+            ]);
+        }
+        steps.extend([
+            wait_for("restored", medium),
+            common::shell::wait_gone("gone", medium),
+        ]);
+        let capture = notice_launch(steps);
+        assert_notice(&capture, "start", &frames["medium"]);
+        assert_notice(&capture, "timeout", &frames["timeout"]);
+        if replace {
+            assert_notice(&capture, "replacement", &frames["noneRunning"]);
+        }
+        assert_notice(&capture, "restored", &frames["medium"]);
+        assert_notice(&capture, "gone", &frames["blank"]);
+        let duration = capture.snapshot_time("gone") - capture.snapshot_time("restored");
+        assert!(
+            (9500..=10500).contains(&duration),
+            "restored for {duration} ms"
+        );
+    }
+}
+
+/// fixtures/settings/settings-key-order-and-detailed-view-120x40.json, detailed-ctrlc-draft.
+/// With only a draft there is nothing to collapse. Both Ctrl+E presses leave the detailed
+/// transcript unchanged. Esc, q and Ctrl+C each return to the composer with the draft kept.
+/// Ryuzi's detailed footer is a prefix of the recorded one. The composer footer varies by mode.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_e_keeps_the_draft_only_view_and_esc_q_or_ctrl_c_restores_the_composer() {
+    const FOOTER: &str = "  Showing detailed transcript · ctrl+o to toggle";
+    let fixture = common::fixture("settings/settings-key-order-and-detailed-view-120x40.json");
+    let screens = &fixture["screens"];
+    let rows = |name: &str| -> Vec<(usize, String)> {
+        expected(&screens[name]["rows"])
+            .into_iter()
+            .map(|(at, text)| (at, text.replace("{boxRule}", &"─".repeat(120))))
+            .collect()
+    };
+    let (probe, ws, mock) = probe();
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("type", "c09 draft"),
+        wait_for("typed", "c09 draft"),
+    ];
+    for (key, leave) in [("esc", keys("esc", &["Esc"])), ("q", text("q", "q"))] {
+        steps.extend([
+            keys(&format!("{key}-ctrl-o"), &["Ctrl+O"]),
+            wait_for(&format!("{key}-detailed"), "Showing detailed transcript"),
+        ]);
+        if key == "esc" {
+            steps.extend([keys("ctrl-e-1", &["Ctrl+E"]), keys("ctrl-e-2", &["Ctrl+E"])]);
+        }
+        steps.extend([leave, wait_for(&format!("{key}-after"), "c09 draft")]);
+    }
+    steps.extend([
+        keys("ctrl-c-ctrl-o", &["Ctrl+O"]),
+        wait_for("ctrl-c-detailed", "Showing detailed transcript"),
+        keys("ctrl-c", &["Ctrl+C"]),
+        wait_for("ctrl-c-after", "c09 draft"),
+        // The first Ctrl+C's exit window (800 ms) passes before the session ends.
+        sleep("window", 1000),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = launch(&probe, &ws, &mock, &steps);
+    assert_eq!(capture.exit_code(), 0);
+    let composer: Vec<_> = rows("draftTyped")
+        .into_iter()
+        .filter(|(at, _)| *at < 39)
+        .collect();
+    let detailed = rows("draftDetailed");
+    assert!(detailed[1].1.starts_with(FOOTER), "{detailed:?}");
+    for (at, want) in &composer {
+        assert_eq!(&shown(capture.screen("typed"), *at), want, "typed row {at}");
+    }
+    let typed_footer = shown(capture.screen("typed"), 39);
+    for key in ["esc", "q", "ctrl-c"] {
+        let open = capture.screen(&format!("{key}-detailed"));
+        assert_eq!(shown(open, 38), detailed[0].1, "{key}: detailed row 38");
+        assert_eq!(shown(open, 39), FOOTER, "{key}: detailed row 39");
+        assert!(!open["rows"]
+            .strings()
+            .iter()
+            .any(|row| row.contains("c09 draft")));
+        let after = capture.screen(&format!("{key}-after"));
+        for (at, want) in rows("draftAfterCtrlC") {
+            if at < 39 {
+                assert_eq!(&shown(after, at), &want, "{key}: after row {at}");
+            }
+        }
+        if key != "ctrl-c" {
+            assert_eq!(shown(after, 39), typed_footer, "{key}: no exit hint");
+        }
+    }
+    for label in ["ctrl-e-1", "ctrl-e-2"] {
+        assert_eq!(
+            capture.screen(label)["rows"],
+            capture.screen("esc-detailed")["rows"],
+            "{label}"
+        );
+    }
+    assert!(mock.finish().is_empty(), "no request");
 }

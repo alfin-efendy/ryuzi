@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/65
 type: story
 title: "Draw Edit result lines and changed words even with highlighting off"
-status: ready-for-agent
+status: done
 blocked_by: [18]
 covers: [R4]
 areas: [highlight/edit]
@@ -53,7 +53,7 @@ Out of scope: Syntax foregrounds, the sidebar (R74) and Edit permission prompt c
 
 ## Hints (may be stale)
 
-Read [highlighting-engine.md](../research/highlighting-engine.md) and [highlighting-measurements.md](../research/highlighting-measurements.md) with [ADR 0084](../../../adr/0084-run-highlight-js-in-quickjs.md). Read Edit `Q.buildRows` in `chunk-h3v5g6aa.js` and the disabled path from `chunk-nvn26ctv.js` `zTe`. Section 4 of the measurements excludes backgrounds and removals.
+Read [highlighting-engine.md](../research/highlighting-engine.md) and [highlighting-measurements.md](../research/highlighting-measurements.md) with [ADR 0085](../../../adr/0085-run-highlight-js-in-quickjs.md). Read Edit `Q.buildRows` in `chunk-h3v5g6aa.js` and the disabled path from `chunk-nvn26ctv.js` `zTe`. Section 4 of the measurements excludes backgrounds and removals.
 
 ## Open questions
 

@@ -366,7 +366,17 @@ fn fold_plan_system_messages(body: &mut Value) {
         if text.trim().is_empty() {
             continue;
         }
-        let block = json!({"type": "text", "text": text});
+        let mut block = json!({"type": "text", "text": text});
+        // Preserve an extended breakpoint when this Model needs the
+        // environment folded into the user turn. Leave the short wire shape alone.
+        if let Some(mark) = message["content"]
+            .as_array()
+            .and_then(|blocks| blocks.last())
+            .and_then(|last| last.get("cache_control"))
+            .filter(|mark| mark["ttl"] == "1h")
+        {
+            block["cache_control"] = mark.clone();
+        }
         let previous_is_user = folded
             .last()
             .is_some_and(|previous| previous["role"].as_str() == Some("user"));

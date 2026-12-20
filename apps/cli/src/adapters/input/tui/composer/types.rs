@@ -30,6 +30,12 @@ pub(super) const EFFORT_NOTICE: Duration = Duration::from_secs(10);
 /// A chord's timeout notice shows this long (chunk-b91r404j.js, `timeoutMs:3000`;
 /// fixtures/terminal/key-chords-120x40.json).
 pub(super) const CHORD_NOTICE: Duration = Duration::from_secs(3);
+/// A second stop chord at most this long after the one that asked for it stops the background
+/// agents, and the question shows this long (chunk-7efwbsvy.js, `Prt=3000`).
+pub(super) const KILL_AGENTS_WINDOW: Duration = Duration::from_secs(3);
+/// What the first stop chord asks (chunk-7efwbsvy.js, `kill-agents-confirm`;
+/// fixtures/terminal/kill-agents-120x40.json).
+pub(super) const KILL_AGENTS_CONFIRM: &str = "Press ctrl+x ctrl+k again to stop background agents";
 /// The paste hint shows this long after a paste becomes a placeholder.
 pub(super) const PASTE_HINT: Duration = Duration::from_secs(8);
 /// A paste longer than this many characters becomes a placeholder.
@@ -161,6 +167,11 @@ pub(super) enum List {
     Commands {
         found: Vec<Found>,
         selected: Option<usize>,
+    },
+    Emoji {
+        start: usize,
+        matches: Vec<(&'static str, &'static str)>,
+        selected: usize,
     },
     /// The draft names no command.
     NoMatch,

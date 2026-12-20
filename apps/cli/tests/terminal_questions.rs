@@ -4,7 +4,8 @@
 mod common;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, keys, raw, row, sleep, text, wait_for, Probe, LOGO, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, inverse_cells, keys, raw, row, sleep, text, wait_for, wait_gone, Probe,
+    LOGO, PRODUCT, VERSION,
 };
 use serde_json::Value;
 use std::fs;
@@ -38,6 +39,290 @@ fn question_three_questions() {
     ))
     .unwrap();
     replay(&data["cases"][0]);
+}
+
+fn paging(name: &str) {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/terminal/question-paging-120x40.json"
+    ))
+    .unwrap();
+    let case = data["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap();
+    replay(case);
+}
+
+/// The forward steps of question-paging-120x40.json draw the frames of the same steps in
+/// ask-user-question-three-questions-120x40.json; Tab draws the frame of Right.
+#[test]
+fn question_paging_shares_the_three_questions_frames() {
+    let three: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/authorization/ask-user-question-three-questions-120x40.json"
+    ))
+    .unwrap();
+    let paging: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/terminal/question-paging-120x40.json"
+    ))
+    .unwrap();
+    let frame = |launch: &Value, label: &str| {
+        launch["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["label"] == label)
+            .unwrap()["rows"]
+            .clone()
+    };
+    let old = &three["cases"][0]["observed"]["launches"][0];
+    let new = &paging["cases"][0]["observed"]["launches"][0];
+    for (step, recorded) in [
+        ("q-dialog", "q-dialog"),
+        ("q1-enter", "q1-enter"),
+        ("q2-space-a", "q2-space-a"),
+        ("q2-down", "q2-down"),
+        ("q2-down-2", "q2-down-2"),
+        ("q2-space-c", "q2-space-c"),
+        ("q2-tab", "q2-right"),
+        ("q2-right", "q2-right"),
+    ] {
+        assert_eq!(frame(new, step), frame(old, recorded), "{step}");
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_paging_submit() {
+    paging("paging-submit");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_paging_cancel() {
+    paging("paging-cancel");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_paging_up_top() {
+    paging("paging-up-top");
+}
+
+/// Replays one case of question-preview-format-120x40.json: the rows and the drawn cursor after
+/// every recorded step, the number of requests, the AskUserQuestion schema of the second request
+/// and the tool result it carries.
+fn preview(name: &str) {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/terminal/question-preview-format-120x40.json"
+    ))
+    .unwrap();
+    let case = data["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap();
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    // The stock mock answers "ok" when the html case sends a third request.
+    let mut args = vec!["--reply".to_owned(), "ok".to_owned()];
+    for (i, reply) in case["scriptedReplies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        let path = root.join(format!("{i}.sse"));
+        let message = format!("msg_{i}");
+        let script = match reply.get("toolUse") {
+            Some(call) => tool_use_script(
+                &message,
+                call["id"].as_str().unwrap(),
+                call["name"].as_str().unwrap(),
+                &call["input"].to_string(),
+            ),
+            None => text_script(&message, reply["text"].as_str().unwrap()),
+        };
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut env = vec![
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    // ADR 0004: the comparator's variable is read under its RYUZI_ name.
+    if let Some(format) = case["environment"]["CLAUDE_CODE_QUESTION_PREVIEW_FORMAT"].as_str() {
+        env.push(("RYUZI_QUESTION_PREVIEW_FORMAT", format.to_owned()));
+    }
+    let launch = &case["observed"]["launches"][0];
+    let recorded = launch["steps"].as_array().unwrap();
+    let mut steps = vec![wait_for("start", &format!("{PRODUCT} v{VERSION}"))];
+    for (before, step) in recorded.iter().zip(&recorded[1..]) {
+        let label = step["label"].as_str().unwrap();
+        for (i, input) in step["input"].as_array().unwrap().iter().enumerate() {
+            let id = format!("{label}-{i}");
+            steps.push(match input["text"].as_str() {
+                Some(words) => text(&id, words),
+                None => keys(&id, &[input["keys"][0].as_str().unwrap()]),
+            });
+        }
+        let old = before["rows"].array_strs();
+        let rows = step["rows"].array_strs();
+        // In html the launch notice is still visible at p-down and gone by p-n.
+        let notice = "◐ medium · /effort";
+        if old.iter().any(|r| r.ends_with(notice)) && !rows.iter().any(|r| r.ends_with(notice)) {
+            steps.push(wait_gone(&format!("{label}-notice"), notice));
+        }
+        // Prefer the new reply, dialog hint or typed text. Unchanged screens
+        // after submission still show the last reply.
+        let new: Vec<&str> = rows
+            .iter()
+            .copied()
+            .filter(|r| !r.trim().is_empty() && !old.contains(r) && !is_timing_row(r))
+            .collect();
+        let target = new
+            .iter()
+            .find(|r| r.ends_with("-DONE") || **r == "● ok")
+            .or_else(|| new.iter().find(|r| r.starts_with("Enter to select")))
+            .or_else(|| new.iter().find(|r| r.starts_with("❯\u{a0}")))
+            .or(new.last())
+            .or_else(|| rows.iter().rfind(|row| row.starts_with("● ")))
+            .unwrap();
+        let target = match target.find("ctrl+g to edit in") {
+            Some(at) => target[at..].trim_end_matches(" · Esc to cancel"),
+            None => target.trim(),
+        };
+        steps.push(wait_for(label, &target.replace("Claude", PRODUCT)));
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let argv: Vec<&str> = launch["argv"].array_strs();
+    let cap = probe.launch_with(&argv, &ws, (120, 40), &steps, &env);
+    assert_eq!(cap.exit_code(), 0);
+    let ctx = ScreenCtx {
+        case_name: name,
+        model: "claude-opus-5-5",
+        probe: &probe,
+        ws: &ws,
+    };
+    for step in recorded {
+        let label = step["label"].as_str().unwrap();
+        let screen = cap.screen(label);
+        let rows = step["rows"].as_array().unwrap();
+        assert_step_rows(&ctx, label, screen, rows, &mut None);
+        assert_eq!(
+            screen["cursor"]["visible"].bool(),
+            step["cursor"]["visible"].as_bool().unwrap(),
+            "{name} {label} terminal cursor"
+        );
+        let drawn: Vec<(usize, usize)> = step["styles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|run| run[3] == "inverse")
+            .map(|run| {
+                (
+                    run[0].as_u64().unwrap() as usize,
+                    run[1].as_u64().unwrap() as usize,
+                )
+            })
+            .collect();
+        assert_eq!(inverse_cells(screen), drawn, "{name} {label} drawn cursor");
+    }
+    let requests = mock.finish();
+    assert_eq!(
+        requests.len() as u64,
+        launch["requestCount"].as_u64().unwrap(),
+        "{name} requests"
+    );
+    let body: Value = serde_json::from_str(requests[1]["bodyUtf8"].str()).unwrap();
+    let tool = body["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "AskUserQuestion")
+        .unwrap();
+    let recorded_tool = &case["observed"]["definitions"]["AskUserQuestion"];
+    let schema = &recorded_tool["input_schema"];
+    let description = tool["description"].as_str().unwrap();
+    // ADRs 0025 and 0079 permit Ryuzi wording. Verify the format-specific facts
+    // on the actual request, including the fallback for an invalid variable.
+    let facts = recorded_tool["descriptionFacts"].array_strs();
+    let html = facts.last().unwrap().starts_with("HTML");
+    assert_eq!(description.contains("HTML fragment"), html, "{name}");
+    assert_eq!(description.contains("Markdown"), !html, "{name}");
+    assert_eq!(
+        definition(tool["input_schema"].clone()),
+        definition(schema.clone()),
+        "{name} AskUserQuestion schema"
+    );
+    let result = &body["messages"].as_array().unwrap().last().unwrap()["content"][0];
+    assert_eq!(
+        strip_cache_control(result.clone()),
+        strip_cache_control(launch["result"].clone()),
+        "{name} tool_result"
+    );
+}
+
+trait Strs {
+    fn array_strs(&self) -> Vec<&str>;
+}
+
+impl Strs for Value {
+    fn array_strs(&self) -> Vec<&str> {
+        self.as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect()
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_preview_unset() {
+    preview("unset");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_preview_markdown() {
+    preview("markdown");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_preview_invalid() {
+    preview("invalid");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_preview_html() {
+    preview("html");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_preview_html_markdown() {
+    preview("html-markdown");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_preview_html_tags() {
+    preview("html-tags");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_preview_revisit() {
+    preview("revisit");
 }
 
 #[test]
@@ -676,11 +961,14 @@ fn replay(case: &Value) {
                     "two-enter" => "Do you want to proceed?",
                     "e2-escape" => "· Which size? (Small / Large)",
                     _ if dialog => lines.rfind(|r| r.starts_with('❯')).unwrap(),
-                    _ => lines.rfind(|r| r.ends_with("-DONE")).unwrap(),
+                    // question-paging-120x40.json: a cancelled dialog sends no request.
+                    _ => lines
+                        .rfind(|r| r.ends_with("-DONE"))
+                        .unwrap_or("● Declined to answer"),
                 };
                 steps.push(wait_for(label, target));
             }
-            screens.push((label, rows));
+            screens.push((label, rows, step.get("styles")));
         }
         steps.extend(exit_by_ctrl_c_twice());
         let cap = probe.launch_with(&argv, &ws, (120, 40), &steps, &env);
@@ -691,8 +979,29 @@ fn replay(case: &Value) {
             probe: &probe,
             ws: &ws,
         };
-        for (label, rows) in screens {
-            assert_step_rows(&ctx, label, cap.screen(label), rows, &mut banner);
+        for (label, rows, styles) in screens {
+            let screen = cap.screen(label);
+            assert_step_rows(&ctx, label, screen, rows, &mut banner);
+            // question-paging-120x40.json keeps the drawn cursor: the inverse cells of a step.
+            if let Some(styles) = styles {
+                let recorded: Vec<(usize, usize)> = styles
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|run| run[3].as_str().unwrap().split(',').any(|a| a == "inverse"))
+                    .map(|run| {
+                        (
+                            run[0].as_u64().unwrap() as usize,
+                            run[1].as_u64().unwrap() as usize,
+                        )
+                    })
+                    .collect();
+                assert_eq!(
+                    inverse_cells(screen),
+                    recorded,
+                    "{case_name} {label} drawn cursor"
+                );
+            }
         }
     }
     let requests = mock.finish();

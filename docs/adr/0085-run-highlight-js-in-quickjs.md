@@ -1,4 +1,4 @@
-# 0084. Run highlight.js in QuickJS
+# 0085. Run highlight.js in QuickJS
 
 - Status: accepted
 - Date: 2026-12-20
