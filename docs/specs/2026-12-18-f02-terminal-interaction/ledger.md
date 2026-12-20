@@ -78,6 +78,46 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R78 | unmeasured | gap: The composer lacks the cleaning, notice and review step on Enter. Ticket 43 covers display only. | f02-terminal-interaction/74 |
 | R79 | unmeasured | gap: The grouped row counts `cat sample.txt` as a shell command. The command classes and combinations need a recording of their own. | f02-terminal-interaction/76 |
 
+## R4 reply space differences
+
+Case (f) at 120x40. The frame test `replies_take_the_colours_case_f_records` checks all cells against the recording and pins eleven foreground differences on spaces per enabled variant. The full conhost replay `replies_take_their_recorded_colours` with `--include-ignored --show-output` reported 39 per enabled variant on 2026-12-21. A blank can retain the preceding glyph’s foreground on conhost. The fixture compares its background and inverse video. Both match, as do all glyphs. The `off` variant had no differences.
+
+The table lists palette indices or the terminal default. Each range `row[start..end)` uses the recording’s coordinates and excludes the end. `custom` means `custom:my-theme`.
+
+| Check | Variants | Step | Recorded foreground | Drawn foreground | Cells |
+|---|---|---|---|---|---|
+| Frame | dark, dark-ansi, custom | javascript | 12 | default | `27[10..11)`, `29[10..11)` |
+| Frame | light | javascript | 4 | default | `27[10..11)`, `29[10..11)` |
+| Frame | dark, light, dark-ansi, custom | bash | 6 | default | `29[8..9)` |
+| Frame | dark, light, dark-ansi, custom | yaml | 6 | default | `25[7..8)`, `27[10..11)` |
+| Frame | dark, light, dark-ansi, custom | toml | 6 | default | `29[9..10)` |
+| Frame | dark, dark-ansi, custom | html | 12 | 8 | `25[7..8)`, `26[9..10)`, `28[8..9)` |
+| Frame | light | html | 4 | 8 | `25[7..8)`, `26[9..10)`, `28[8..9)` |
+| Frame | dark, dark-ansi, custom | go | 12 | default | `22[9..10)` |
+| Frame | light | go | 4 | default | `22[9..10)` |
+| Frame | dark, dark-ansi, custom | go | 12 | 3 | `27[6..7)` |
+| Frame | light | go | 4 | 3 | `27[6..7)` |
+| AS2 | dark, dark-ansi, custom | javascript | 12 | default | `27[10..11)`, `29[10..11)` |
+| AS2 | light | javascript | 4 | default | `27[10..11)`, `29[10..11)` |
+| AS2 | dark, dark-ansi, custom | javascript | default | 12 | `28[7..8)` |
+| AS2 | light | javascript | default | 4 | `28[7..8)` |
+| AS2 | dark, dark-ansi, custom | python | default | 12 | `26[8..9)` |
+| AS2 | light | python | default | 4 | `26[8..9)` |
+| AS2 | dark, light, dark-ansi, custom | python | default | 2 | `29[12..18)` |
+| AS2 | dark, light, dark-ansi, custom | json | default | 2 | `29[17..18)` |
+| AS2 | dark, light, dark-ansi, custom | bash | default | 8 | `25[13..14)` |
+| AS2 | dark, light, dark-ansi, custom | bash | default | 2 | `26[18..23)` |
+| AS2 | dark, light, dark-ansi, custom | yaml | default | 2 | `24[12..17)` |
+| AS2 | dark, light, dark-ansi, custom | yaml | 6 | default | `25[7..8)` |
+| AS2 | dark, light, dark-ansi, custom | yaml | default | 6 | `26[10..11)` |
+| AS2 | dark, light, dark-ansi, custom | yaml | default | 1 | `29[11..16)` |
+| AS2 | dark, light, dark-ansi, custom | toml | default | 1 | `26[11..12)` |
+| AS2 | dark, light, dark-ansi, custom | toml | default | 6 | `27[6..7)` |
+| AS2 | dark, light, dark-ansi, custom | html | default | 8 | `25[18..19)`, `29[11..12)` |
+| AS2 | dark, dark-ansi, custom | go | default | 12 | `24[8..9)` |
+| AS2 | light | go | default | 4 | `24[8..9)` |
+| AS2 | dark, light, dark-ansi, custom | go | default | 1 | `24[14..19)` |
+
 ## R4 Edit foreground differences
 
 Case (f) at AS2 on conhost, 120x40. Run `terminal_theme::edit_results_take_their_recorded_backgrounds` with `--include-ignored --show-output` to see the raw style differences after the twelve replies and three Updates in each variant. Rows and columns refer to the recording. In `row[start..end)`, the start is included and the end is excluded. Only the foreground differs. Each cell keeps the recorded background and attributes.
