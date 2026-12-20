@@ -740,7 +740,7 @@ pub(super) struct Call {
     command: Option<String>,
     description: Option<String>,
     file: Option<String>,
-    read_path: Option<String>,
+    detail_target: Option<String>,
     cell_id: Option<String>,
     web_target: Option<String>,
     pub(super) pattern: Option<String>,
@@ -833,7 +833,7 @@ impl Call {
             command: None,
             description: None,
             file: None,
-            read_path: None,
+            detail_target: None,
             cell_id: None,
             web_target: None,
             pattern: None,
@@ -866,7 +866,7 @@ impl Call {
         self.description = call.text("description").map(str::to_owned);
         self.file = call.file_path().map(|path| shown_file(path, places));
         if call.name == "Read" {
-            self.read_path = call
+            self.detail_target = call
                 .file_path()
                 .map(|path| web_permission_text(path, false).into_owned());
         }
@@ -878,6 +878,9 @@ impl Call {
                 .map(|text| web_permission_text(text, false).into_owned()),
             _ => None,
         };
+        if call.name == "Grep" {
+            self.detail_target = self.pattern.as_deref().map(|p| search_summary(call, p));
+        }
     }
 
     fn agent_title(&self) -> String {
@@ -1071,7 +1074,7 @@ impl Call {
         let kind = self.kind()?;
         Some(grouped::Folded {
             kind,
-            path: self.read_path.clone().filter(|_| self.tool == "Read"),
+            path: self.detail_target.clone().filter(|_| self.tool == "Read"),
             failed: self.failed,
             detail: self.expanded_result(),
         })
@@ -1084,6 +1087,31 @@ impl Call {
             ("Bash", grouped::Kind::Search) => None,
             _ => self.target(),
         }
+    }
+
+    pub(super) fn classic_group(
+        &self,
+        previous: Option<&Entry>,
+        now: Instant,
+        width: usize,
+        still: bool,
+    ) -> Option<Vec<String>> {
+        if self.phase != Phase::Ran {
+            return None;
+        }
+        let member = self.folded()?;
+        let prior = match previous {
+            Some(Entry::Group(members)) => members.as_slice(),
+            _ => &[],
+        };
+        let blink = super::bullet(now.saturating_duration_since(self.started), still);
+        let mut rows = grouped::classic_active(prior, &member, width, blink);
+        if member.kind != grouped::Kind::Command {
+            if let Some(hint) = self.group_hint().or_else(|| self.hint.clone()) {
+                rows.extend(wrapped(&format!("  ⎿  {hint}"), 5, width));
+            }
+        }
+        Some(rows)
     }
 
     /// The rows a call refused without words leaves after calls of its group were refused with
@@ -1311,7 +1339,7 @@ impl Call {
             return;
         }
         match self.tool.as_str() {
-            "Bash" => self.result = Some(web_permission_text(content, true).into_owned()),
+            "Bash" | "Grep" => self.result = Some(web_permission_text(content, true).into_owned()),
             "Read" => {
                 // Read numbers a final empty line after a trailing newline.
                 let mut lines = content.lines();
@@ -1328,7 +1356,8 @@ impl Call {
     fn expanded_result(&self) -> Option<(String, Vec<String>)> {
         let result = self.result.as_ref()?;
         let title = match self.tool.as_str() {
-            "Read" => format!("● Read({})", self.read_path.as_ref()?),
+            "Read" => format!("● Read({})", self.detail_target.as_ref()?),
+            "Grep" => format!("● Search({})", self.detail_target.as_ref()?),
             "Bash" => format!(
                 "● Bash({})",
                 web_permission_text(self.command.as_ref()?, false)

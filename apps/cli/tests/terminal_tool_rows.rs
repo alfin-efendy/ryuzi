@@ -287,6 +287,9 @@ fn grouped_differences(screen: &Json, recorded: &Json, home: &str) -> Vec<String
 fn grouped_run(fixture: &Json, name: &str, prompts: &[Prompt]) -> (Capture, Vec<Json>, String) {
     let probe = Probe::new();
     let ws = workspace(&probe);
+    if name == "classic" {
+        probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
+    }
     fs::write(
         ws.join("sample.txt"),
         fixture["workspaceFiles"]["sample.txt"].str(),
@@ -335,16 +338,15 @@ fn grouped_run(fixture: &Json, name: &str, prompts: &[Prompt]) -> (Capture, Vec<
 }
 
 /// The tool results the requests carry, each once in the order first sent: each call's ID and
-/// whether it failed, and a Bash call's output as the comparator sent it. Showing the calls changes nothing the Provider is
-/// sent.
+/// whether it failed, and its output. Check the calls themselves against the scripts too.
 fn assert_results(requests: &[Json], fixture: &Json, name: &str, home: &str) {
-    let bash: Vec<&str> = fixture["scripts"][name]
+    let calls: Vec<&Json> = fixture["scripts"][name]
         .array()
         .iter()
         .filter_map(|script| script.get("toolUse"))
-        .filter(|call| call["name"].str() == "Bash")
-        .map(|call| call["id"].str())
         .collect();
+    let mut seen = Vec::new();
+    let workspace = format!(r"{home}\ws");
     let failed = |block: &Json| matches!(block.get("is_error"), Some(Json::Bool(true)));
     let mut sent: Vec<(String, bool, String)> = Vec::new();
     for request in requests {
@@ -356,7 +358,24 @@ fn assert_results(requests: &[Json], fixture: &Json, name: &str, home: &str) {
             let Json::Array(content) = &message["content"] else {
                 continue;
             };
-            for block in content.iter().filter(|b| b["type"].str() == "tool_result") {
+            for block in content {
+                if block["type"].str() == "tool_use" {
+                    let id = block["id"].str();
+                    if !seen.iter().any(|s| s == id) {
+                        let want = calls[seen.len()];
+                        assert_eq!(block["id"], want["id"]);
+                        assert_eq!(block["name"], want["name"]);
+                        let input = block["input"]
+                            .to_text()
+                            .replace(&workspace.replace('\\', "\\\\"), "{workspace}");
+                        assert_eq!(Json::parse(&input), want["input"], "{name}: {id}");
+                        seen.push(id.to_owned());
+                    }
+                    continue;
+                }
+                if block["type"].str() != "tool_result" {
+                    continue;
+                }
                 let id = block["tool_use_id"].str();
                 if sent.iter().any(|(seen, ..)| seen == id) {
                     continue;
@@ -374,36 +393,26 @@ fn assert_results(requests: &[Json], fixture: &Json, name: &str, home: &str) {
         .iter()
         .flat_map(Json::array)
         .collect();
+    assert_eq!(seen.len(), calls.len(), "{name}: calls");
     assert_eq!(sent.len(), recorded.len(), "{name}: results");
     for ((id, error, text), want) in sent.iter().zip(recorded) {
         assert_eq!(id, want["tool_use_id"].str(), "{name}");
         assert_eq!(*error, failed(want), "{name}: {id}");
-        if bash.contains(&id.as_str()) {
-            assert_eq!(
-                text.replace(home, "<run>"),
-                want["content"].str(),
-                "{name}: {id}"
-            );
-        }
+        assert_eq!(
+            text.replace(home, "<run>"),
+            want["content"].str(),
+            "{name}: {id}"
+        );
     }
 }
 
 /// Checks the active, collapsed, detailed and closed rows of each prompt of a grouped-bash
-/// variant, but those `skipped`; a failure lists every differing row with the whole screen.
-fn assert_prompts(
-    capture: &Capture,
-    recorded: &Json,
-    prompts: &[Prompt],
-    home: &str,
-    skipped: &[&str],
-) {
+/// variant. A failure lists every differing row with the whole screen.
+fn assert_prompts(capture: &Capture, recorded: &Json, prompts: &[Prompt], home: &str) {
     let mut failures = Vec::new();
     for p in prompts {
         for kind in ["active-2", "done", "detail", "closed"] {
             let label = format!("{}-{kind}", p.tag);
-            if skipped.contains(&label.as_str()) {
-                continue;
-            }
             let screen = capture.screen(&label);
             let differences = grouped_differences(screen, snapshot(recorded, &label), home);
             if !differences.is_empty() {
@@ -466,7 +475,7 @@ fn bash_reads_searches_and_listings_collapse_as_recorded() {
     ];
     let (capture, requests, home) = grouped_run(&fixture, "singles", &prompts);
     let recorded = variant(&fixture, "singles");
-    assert_prompts(&capture, recorded, &prompts, &home, &[]);
+    assert_prompts(&capture, recorded, &prompts, &home);
     assert_results(&requests, &fixture, "singles", &home);
     assert_eq!(capture.exit_code(), 0);
 }
@@ -516,9 +525,8 @@ fn mixed_commands_and_consecutive_calls_collapse_as_recorded() {
     ];
     let (capture, requests, home) = grouped_run(&fixture, "mixed", &prompts);
     let recorded = variant(&fixture, "mixed");
-    // The native Grep call's own rows in the detailed transcript are not built (R79's gap).
-    assert_prompts(&capture, recorded, &prompts, &home, &["m4-detail"]);
     assert_results(&requests, &fixture, "mixed", &home);
+    assert_prompts(&capture, recorded, &prompts, &home);
     assert_eq!(capture.exit_code(), 0);
 }
 
@@ -550,7 +558,63 @@ fn a_group_keeps_its_boundaries_as_recorded() {
     ];
     let (capture, requests, home) = grouped_run(&fixture, "boundaries", &prompts);
     let recorded = variant(&fixture, "boundaries");
-    assert_prompts(&capture, recorded, &prompts, &home, &[]);
+    assert_prompts(&capture, recorded, &prompts, &home);
     assert_results(&requests, &fixture, "boundaries", &home);
+    assert_eq!(capture.exit_code(), 0);
+}
+
+/// In classic, a plain shell command splits the counted runs even while the reply is held.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn classic_bash_groups_match_the_recorded_runs() {
+    let fixture = common::fixture(GROUPED);
+    let recorded = variant(&fixture, "classic");
+    let prompts = [
+        ("c1", "Step one.", 1, "Reading 1 file…", "ONE-DONE"),
+        ("c2", "Step two.", 1, "Searching for 1 pattern…", "TWO-DONE"),
+        ("c3", "Step three.", 1, "Bash(printf hello)", "THREE-DONE"),
+        ("c4", "Step four.", 4, "listing 1 directory…", "MIX-DONE"),
+    ]
+    .map(|(tag, text, calls, title, done)| Prompt {
+        tag,
+        text,
+        calls,
+        title,
+        done,
+        detail: "Showing detailed transcript",
+    });
+    let (capture, requests, home) = grouped_run(&fixture, "classic", &prompts);
+    assert_results(&requests, &fixture, "classic", &home);
+    for prompt in &prompts {
+        for kind in ["active-2", "done", "detail", "closed"] {
+            let label = format!("{}-{kind}", prompt.tag);
+            let screen = capture.screen(&label);
+            let rows = fixture_rows(&snapshot(recorded, &label)["rows"], 120, "");
+            let echo = format!("❯ {}", prompt.text);
+            let start = rows.iter().find(|(_, text)| text == &echo).unwrap().0;
+            let actual = (0..40)
+                .find(|&at| row(screen, at) == echo)
+                .unwrap_or_else(|| panic!("{label}: missing {echo}"));
+            // Compare the call rows between the prompt and the spinner or reply, including gaps.
+            for offset in 1..40 - start {
+                let want = rows
+                    .iter()
+                    .find(|(i, _)| *i == start + offset)
+                    .map_or("", |(_, text)| text.as_str());
+                if want == "{spinner}" || want.contains("{time}") || want.contains(prompt.done) {
+                    break;
+                }
+                let got = row(screen, actual + offset).replace(&home, "<run>");
+                if let Some(rest) = want.strip_prefix("{blink}") {
+                    assert!(
+                        got == format!("● {rest}") || got == format!("  {rest}"),
+                        "{label} offset {offset}: expected {want:?}, got {got:?}"
+                    );
+                } else {
+                    assert_eq!(got, want, "{label} offset {offset}");
+                }
+            }
+        }
+    }
     assert_eq!(capture.exit_code(), 0);
 }

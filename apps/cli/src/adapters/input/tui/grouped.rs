@@ -50,9 +50,13 @@ pub fn bash_kind(command: Option<&str>) -> Kind {
 /// word capitalised, and how many failed ('Searched for 2 patterns, read 1 file, listed 1
 /// directory'; 'Read 1 file · 1 failed').
 pub fn summary(members: &[Folded]) -> String {
-    let count = |kind: Kind| members.iter().filter(|m| m.kind == kind).count();
-    let files: BTreeSet<&str> = members
-        .iter()
+    counted(members, None)
+}
+
+fn counted(members: &[Folded], active: Option<&Folded>) -> String {
+    let calls = || members.iter().chain(active);
+    let count = |kind: Kind| calls().filter(|m| m.kind == kind).count();
+    let files: BTreeSet<&str> = calls()
         .filter(|m| m.kind == Kind::Read)
         .filter_map(|m| m.path.as_deref())
         .collect();
@@ -68,17 +72,28 @@ pub fn summary(members: &[Folded]) -> String {
     let searches = count(Kind::Search);
     if searches > 0 {
         parts.push(format!(
-            "searched for {}",
+            "{} for {}",
+            if active.is_some() {
+                "searching"
+            } else {
+                "searched"
+            },
             plural(searches, "pattern", "patterns")
         ));
     }
     if reads > 0 {
-        parts.push(format!("read {}", plural(reads, "file", "files")));
+        let verb = if active.is_some() { "reading" } else { "read" };
+        parts.push(format!("{verb} {}", plural(reads, "file", "files")));
     }
     let lists = count(Kind::List);
     if lists > 0 {
         parts.push(format!(
-            "listed {}",
+            "{} {}",
+            if active.is_some() {
+                "listing"
+            } else {
+                "listed"
+            },
             plural(lists, "directory", "directories")
         ));
     }
@@ -95,11 +110,35 @@ pub fn summary(members: &[Folded]) -> String {
         Some(first) => format!("  {}{}", first.to_uppercase(), chars.as_str()),
         None => "  ".to_owned(),
     };
-    let failed = members.iter().filter(|m| m.failed).count();
+    let failed = calls().filter(|m| m.failed).count();
     if failed > 0 {
         row.push_str(&format!(" · {failed} failed"));
     }
     row
+}
+
+/// The classic frame holds completed runs above the active one until the group is printed.
+/// A plain command ends a run and shows its own result (classic c3 and c4).
+pub fn classic_active(prior: &[Folded], call: &Folded, width: usize, blink: &str) -> Vec<String> {
+    let split = if call.kind == Kind::Command {
+        prior.len()
+    } else {
+        prior
+            .iter()
+            .rposition(|m| m.kind == Kind::Command)
+            .map_or(0, |i| i + 1)
+    };
+    let mut shown = rows(&prior[..split], width, false, true);
+    if !shown.is_empty() {
+        shown.push(String::new());
+    }
+    if call.kind == Kind::Command {
+        shown.extend(rows(std::slice::from_ref(call), width, false, true));
+    } else {
+        let title = counted(&prior[split..], Some(call));
+        shown.push(format!("{blink}{}… (ctrl+o to expand)", title.trim_start()));
+    }
+    shown
 }
 
 /// The group's rows. The fullscreen renderer draws its one row. The detailed transcript draws each

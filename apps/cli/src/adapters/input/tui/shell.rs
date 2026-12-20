@@ -2029,7 +2029,12 @@ impl Shell<'_> {
         if let (Some(rows), Some(hint)) = (&mut panel, self.composer.interrupt_hint()) {
             rows.push(hint.to_owned());
         }
-        let mut group = self.conversation.group(Instant::now(), width);
+        let mut group = if self.composer.classic {
+            self.conversation
+                .classic_group(Instant::now(), width, self.transcript.last())
+        } else {
+            self.conversation.group(Instant::now(), width)
+        };
         let mut placeholder = self.conversation.placeholder();
         let mut queued = false;
         for effect in &self.queue {

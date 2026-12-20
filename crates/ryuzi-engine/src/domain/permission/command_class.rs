@@ -64,15 +64,29 @@ pub fn command_class(command: &str) -> CommandClass {
     if !first_word(command).is_some_and(known) {
         return none;
     }
-    if command.contains('>') && !only_null_output(command) {
-        return none;
-    }
+    // Above the parser limit (chunk-36wx91gt.js, VP), IE returns the original string
+    // as one segment and Sie reports no redirections. JS lengths count UTF-16 units.
+    let long = command.encode_utf16().count() > 10_000;
+    let segments = if long {
+        vec![command.to_owned()]
+    } else {
+        let text = without_comments(&without_here_document_bodies(&joined_lines(command)));
+        if command.contains('>') && !only_null_output(&text, !command.contains(['<', '$', '`'])) {
+            return none;
+        }
+        // The pipe of a forced output redirection is not a command separator.
+        split_command(&text.replace(">|", ">"))
+    };
     let mut class = none;
     let mut counted = false;
-    for part in parts(command) {
+    for part in segments {
         let words: Vec<&str> = part.split_whitespace().collect();
         // The name ends where a redirection starts, which is no part of the command.
-        let name = first_word(&part).unwrap_or_default();
+        let name = if long {
+            words.first().copied().unwrap_or_default()
+        } else {
+            first_word(&part).unwrap_or_default()
+        };
         if NEUTRAL.contains(&name) {
             continue;
         }
@@ -122,14 +136,6 @@ fn first_word(command: &str) -> Option<&str> {
         .find(|c: char| c.is_whitespace() || "|&;<>()".contains(c))
         .unwrap_or(rest.len());
     Some(&rest[..end]).filter(|word| !word.is_empty())
-}
-
-/// The simple commands of `command`, as the reference's parser lists them: split at the list
-/// and pipe operators and line breaks, without comments and without the bodies of here-documents.
-fn parts(command: &str) -> Vec<String> {
-    split_command(&without_comments(&without_here_document_bodies(
-        &joined_lines(command),
-    )))
 }
 
 /// The command without the lines of each here-document's body and its closing delimiter.
@@ -234,8 +240,7 @@ fn sort_output(word: &str) -> bool {
 /// descriptor copy or close is none, `NUL` stands for `/dev/null` when the command holds no `<`,
 /// `$` or backquote, and a target the parser cannot read plainly (an expansion, a quote joined to
 /// other text, a leading `~`, `!` or `=`, a wildcard, a network device) is not allowed.
-fn only_null_output(command: &str) -> bool {
-    let nul_is_null = !command.contains(['<', '$', '`']);
+fn only_null_output(command: &str, nul_is_null: bool) -> bool {
     let read = lex(command).0;
     let mut at = 0;
     while at < read.len() {
@@ -271,7 +276,8 @@ fn only_null_output(command: &str) -> bool {
             next += 1;
         }
         let copy = read.get(next) == Some(&('&', Read::Bare));
-        if copy || read.get(next) == Some(&('|', Read::Bare)) {
+        let force = read.get(next) == Some(&('|', Read::Bare));
+        if copy || force {
             next += 1;
         }
         if copy && read.get(next) == Some(&('-', Read::Bare)) {
@@ -311,7 +317,11 @@ fn only_null_output(command: &str) -> bool {
             return false;
         }
         let null = text == "/dev/null"
-            || (nul_is_null && !copy && !target.quoted && text.eq_ignore_ascii_case("nul"));
+            || (nul_is_null
+                && !copy
+                && !force
+                && !target.quoted
+                && text.eq_ignore_ascii_case("nul"));
         if !null {
             return false;
         }
@@ -470,6 +480,26 @@ mod tests {
         assert_eq!(class("cat \u{7}x"), NONE);
         assert_eq!(class("cat \u{85}x"), NONE);
         assert_eq!(class("cat\tx"), READ);
+    }
+
+    #[test]
+    fn output_in_a_comment_or_here_document_is_not_redirected() {
+        assert_eq!(class("cat x # > out.txt"), READ);
+        assert_eq!(class("grep x <<EOF\nx > out.txt\nEOF"), SEARCH);
+    }
+
+    #[test]
+    fn a_forced_null_redirection_does_not_start_a_pipeline() {
+        assert_eq!(class("cat x >|/dev/null"), READ);
+        assert_eq!(class("cat x >|NUL"), NONE);
+    }
+
+    #[test]
+    fn long_commands_use_the_unsplit_text_like_the_parser_fallback() {
+        let line = format!("cat {} && mkdir x", "a".repeat(9985));
+        assert_eq!(line.len(), 10000);
+        assert_eq!(class(&line), NONE);
+        assert_eq!(class(&format!("{line} ")), READ);
     }
 
     #[test]

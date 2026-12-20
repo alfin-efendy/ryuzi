@@ -2014,24 +2014,32 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             .iter()
             .enumerate()
             .rev()
-            .filter(|(_, entry)| {
-                matches!(
-                    entry,
+            .flat_map(|(index, entry)| {
+                let count = match entry {
+                    Entry::Group(members) => members.len(),
                     Entry::Submitted { .. }
-                        | Entry::Reply { .. }
-                        | Entry::Tool { .. }
-                        | Entry::Agent { .. }
-                )
+                    | Entry::Reply { .. }
+                    | Entry::Tool { .. }
+                    | Entry::Agent { .. } => 1,
+                    _ => 0,
+                };
+                (0..count).rev().map(move |offset| (index, offset))
             })
             .collect::<Vec<_>>();
         let hidden = messages.len().saturating_sub(30);
-        let start = if hidden > 0 && !frame.show_all {
-            messages[29].0
+        let (start, offset) = if hidden > 0 && !frame.show_all {
+            messages[29]
         } else {
-            0
+            (0, 0)
         };
+        let mut transcript = std::borrow::Cow::Borrowed(&frame.transcript[start..]);
+        if offset > 0 {
+            if let Entry::Group(members) = &mut transcript.to_mut()[0] {
+                members.drain(..offset);
+            }
+        }
         let capped = Frame {
-            transcript: &frame.transcript[start..],
+            transcript: &transcript,
             ..frame.clone()
         };
         // The classic renderer's hidden characters are not measured: no markers there.
@@ -3598,6 +3606,29 @@ pub(super) mod tests {
         );
         assert_eq!(row(17), "  suggestion and the arguments both run long");
         assert_eq!(row(18), "");
+    }
+
+    #[test]
+    fn detailed_classic_cap_counts_calls_in_a_group() {
+        let member = grouped::Folded {
+            kind: grouped::Kind::Read,
+            path: None,
+            failed: false,
+            detail: Some(("● Bash(cat x)".into(), vec!["x".into()])),
+        };
+        let mut transcript = vec![Entry::reply("old".into()), Entry::Group(vec![member; 2])];
+        transcript.extend((0..29).map(|i| Entry::reply(format!("reply-{i}"))));
+        let frame = Frame {
+            detailed: true,
+            verbose: true,
+            transcript: &transcript,
+            ..Default::default()
+        };
+        let rows = classic_frame(120, 100, &frame);
+        assert!(rows
+            .iter()
+            .any(|r| r.contains("ctrl+e to show 2 previous messages")));
+        assert_eq!(rows.iter().filter(|r| r.contains("Bash(cat x)")).count(), 1);
     }
 
     #[test]
