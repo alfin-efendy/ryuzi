@@ -172,21 +172,36 @@ impl Conversation {
             self.chat.append_local(Message::UserBlocks(kept));
             return true;
         }
-        self.submit_shell(blocks, shell.command, now, transcript.len());
+        self.submit_shell(blocks, shell.command, now, transcript);
         true
     }
 
     /// Sends a command's blocks to the Model as the prompt of a Turn of their own, with no
     /// UserPromptSubmit hooks, as a background command's notification is sent
     /// ([`Conversation::notify`]).
-    fn submit_shell(&mut self, blocks: Vec<Content>, line: String, now: Instant, at: usize) {
+    fn submit_shell(
+        &mut self,
+        blocks: Vec<Content>,
+        line: String,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
         let message = Message::UserBlocks(blocks);
         let outgoing = match self
             .chat
             .submit_message(message.clone(), &Mentioned::default())
         {
             Ok(outgoing) => outgoing,
-            Err(_) => {
+            Err(denied) => {
+                let reason = match (&denied, &self.launch_error) {
+                    (Denied::NoModel, Some(error)) => error.clone(),
+                    _ => selection::denied(&denied),
+                };
+                transcript.push(Entry::Notice(reason));
+                self.chat
+                    .append_local(Message::UserBlocks(vec![Content::Text(
+                        bash::LOCAL_CAVEAT.into(),
+                    )]));
                 self.chat.append_local(message);
                 return;
             }
@@ -202,7 +217,7 @@ impl Conversation {
             line,
             sent: now,
             history: Some(self.chat.history().len()),
-            transcript: at,
+            transcript: transcript.len(),
             index: self.prompts,
         });
         self.prompts += 1;

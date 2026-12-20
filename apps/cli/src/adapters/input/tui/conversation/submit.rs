@@ -208,7 +208,7 @@ impl Conversation {
         }
     }
 
-    /// With no Turn running and no panel open, the end of a background command the Actions
+    /// With no Turn running and no unrelated panel open, the end of a background command the Actions
     /// started draws its summary as a row of its own and sends its notification as the next
     /// prompt, on its own (fixtures/authorization/bash-failures-120x40.json and
     /// bash-process-control-120x40.json, the wait for the command's end): '● Background command
@@ -217,7 +217,10 @@ impl Conversation {
     /// row. Without a Model, or with a journal that cannot record it, only the row is drawn.
     /// Reports whether it drew a row.
     pub(super) fn notify(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
-        if self.panel.is_some() && !matches!(self.panel, Some(Panel::Background(_))) {
+        if !matches!(
+            self.panel,
+            None | Some(Panel::Background(_) | Panel::BackgroundExit(_))
+        ) {
             return false;
         }
         let Some((actions, _)) = &self.actions else {
@@ -232,7 +235,11 @@ impl Conversation {
             return false;
         };
         let hooks = self.turn_hooks();
-        self.panel = None;
+        // The reply arrives while the exit dialog stays open
+        // (fixtures/terminal/composer-shell-background-120x40.json, wait-exit).
+        if !self.background_exit_open() {
+            self.panel = None;
+        }
         self.shells_changed(transcript);
         let at = transcript.len();
         for ended in &batch {

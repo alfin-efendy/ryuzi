@@ -292,7 +292,10 @@ pub(super) fn wire_messages(
                     if let Some(Value::String(text)) =
                         blocks.last_mut().and_then(|last| last.get_mut("text"))
                     {
-                        if text.ends_with("</bash-stderr>") {
+                        if at > 0
+                            && is_shell_input(&messages[at - 1])
+                            && text.ends_with("</bash-stderr>")
+                        {
                             text.push('\n');
                         }
                     }
@@ -470,6 +473,16 @@ mod tests {
     use super::*;
     use crate::application::chat::Delta;
     use crate::domain::turn::{Block, Event};
+
+    #[test]
+    fn joining_prompts_preserves_a_literal_shell_tag() {
+        let history = [
+            Message::User("Explain </bash-stderr>".into()),
+            Message::User("Give an example.".into()),
+        ];
+        let wire = wire_messages(&history, &NONE, None);
+        assert_eq!(wire[0]["content"][0]["text"], "Explain </bash-stderr>");
+    }
 
     #[test]
     fn prompts_around_a_removed_thinking_only_reply_join_on_resume() {

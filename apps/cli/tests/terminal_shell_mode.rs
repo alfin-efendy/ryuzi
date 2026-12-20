@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use common::json::Json;
 use common::mock::{text_script, MockProvider};
 use common::shell::{
-    assert_drawn_cursor, exit_by_ctrl_c_twice, keys, post, quick, row, sleep, text, wait_for,
+    assert_drawn_cursor, exit_by_ctrl_c_twice, keys, keys_apart, post, quick, row, text, wait_for,
     wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
 };
 
@@ -229,7 +229,27 @@ impl Launch {
         self.probe
             .history()
             .iter()
-            .map(|entry| entry["display"].str().to_owned())
+            .map(|entry| {
+                let Json::Object(fields) = entry else {
+                    panic!("expected a history record");
+                };
+                assert_eq!(
+                    fields
+                        .iter()
+                        .map(|(key, _)| key.as_str())
+                        .collect::<Vec<_>>(),
+                    [
+                        "display",
+                        "pastedContents",
+                        "timestamp",
+                        "project",
+                        "sessionId"
+                    ]
+                );
+                assert_eq!(entry["project"].str(), self.ws.to_string_lossy());
+                assert_eq!(entry["pastedContents"], Json::Object(Vec::new()));
+                entry["display"].str().to_owned()
+            })
             .collect()
     }
 
@@ -340,18 +360,12 @@ fn shell_mode_runs_a_command_and_sends_its_output() {
     for step in case["steps"].array() {
         let label = step["after"].str();
         let mut step = step.clone();
-        if label == "submit-cmd" || label == "ask" {
-            // The command ends within the step's quiet window; its running row is checked by
-            // the escape case. Ryuzi's footer has no agents hint (ADR 0025).
-            if let Json::Object(members) = &mut step {
-                for (name, value) in members.iter_mut() {
-                    if name == "rows" {
-                        if let Json::Object(rows) = value {
-                            rows.retain(|(row, _)| row != "7" && row != "39" && row != "35");
-                        }
-                    }
-                }
-            }
+        // The command can finish before the submit snapshot. The effort notice
+        // expires on its own timer.
+        match label {
+            "submit-cmd" => drop_rows(&mut step, &["7", "39"]),
+            "ask" => drop_rows(&mut step, &["35"]),
+            _ => {}
         }
         check_step(
             run.screen(label),
@@ -385,6 +399,34 @@ fn shell_mode_runs_a_command_and_sends_its_output() {
     assert_eq!(texts(&second["messages"][2]), ["What did I run?"]);
     assert!(texts(&second["messages"][3])[0].starts_with("# Environment"));
     assert_eq!(run.history(), ["!echo bang-one", "What did I run?"]);
+}
+
+/// ADR 0036 also applies to the request after a command. Keep the local result
+/// visible and tell the user why the Model did not answer.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn shell_mode_shows_a_refused_request_after_the_output() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mut steps = vec![
+        composer(),
+        text("command", "!echo bang-one"),
+        keys("submit", &["Enter"]),
+        wait_for("result", "⎿ \u{a0}bang-one"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--model", "nowhere::some-model"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[],
+    );
+    assert_eq!(row(capture.screen("result"), 7), "  ⎿ \u{a0}bang-one");
+    assert!((8..35)
+        .any(|i| row(capture.screen("result"), i).contains("Not logged in to provider: nowhere")));
+    probe.assert_no_provider_request();
 }
 
 /// The program each fixture's `{python}` ran, as a shell script at a 51-character path with
@@ -517,6 +559,13 @@ fn a_failing_command_sends_its_output_as_standard_error() {
         ]
     );
 
+    assert_eq!(
+        run.history(),
+        [format!(
+            "!{py} -I -c \"import sys; print('ERR_RHO', file=sys.stderr); sys.exit(3)\""
+        )]
+    );
+
     let steps = steps_of("composer-shell-exit-code-120x40.json");
     let (run, py) = launch_with_python(&["EXIT_REPLY", "EXIT_EXTRA"], None, |py| {
         vec![
@@ -578,23 +627,20 @@ fn a_shell_command_typed_during_a_turn_waits_for_it() {
             text("type-p1", "Wait please."),
             keys("submit-p1", &["Enter"]),
             text("type-bang", "!echo busy-two"),
-            keys("send-bang-busy", &["Enter"]),
+            keys("queue", &["Enter"]),
+            wait_for("send-bang-busy", "! echo busy-two"),
             quick(post("release", &format!("{mock}/__mock/tick?n=100"))),
             wait_for("snap-after", "● SECOND_DONE"),
         ]
     });
     let steps = case["steps"].array();
     let mut queued = steps[1].clone();
-    // The spinner rows and the queued placeholder follow the queued-prompt fixture, whose
-    // own test covers them.
-    drop_rows(&mut queued, &["34", "35", "37", "39"]);
-    if let Json::Object(members) = &mut queued {
-        members.retain(|(name, _)| name != "drawnCursor");
-    }
+    // The spinner and effort notice change on timers.
+    drop_rows(&mut queued, &["34", "35"]);
     check_step(
         run.screen("send-bang-busy"),
         &queued,
-        &same,
+        &with_python(""),
         "send-bang-busy",
     );
     let mut after = steps[3].clone();
@@ -689,6 +735,13 @@ fn esc_stops_a_command_and_gives_it_back_as_a_draft() {
     drop_rows(&mut restored, &["35"]);
     check_step(run.screen("restored"), &restored, &replace, "restored");
     check_step(run.screen("replied"), &steps[3], &replace, "replied");
+    assert_eq!(
+        run.history(),
+        [
+            format!("!{py} -I -c \"import time; time.sleep(20)\""),
+            format!("!{py} -I -c \"import time; time.sleep(20)\"What happened?"),
+        ]
+    );
     let requests = run.requests();
     assert_eq!(requests.len(), 1, "no request for the stopped command");
     let blocks = shell_blocks(&requests[0]["messages"][0]);
@@ -723,11 +776,32 @@ fn ctrl_b_moves_a_command_to_the_background() {
             ),
             keys("submit", &["Enter"]),
             wait_for("running", "Running… (2s)"),
-            keys("moved", &["Ctrl+B"]),
+            keys("move", &["Ctrl+B"]),
+            wait_for("moved", "1 shell · ↓ to manage"),
+            keys_apart("ask", &["Ctrl+C", "Ctrl+C"], 100),
+            wait_for("dialog", "Background work is running"),
             wait_for("ended", "● BG_UNUSED"),
+            keys("close", &["Esc"]),
         ]
     });
     let replace = with_python(&py);
+    check_step(run.screen("running"), &steps[1], &replace, "running");
+    // The existing exit dialog has one fewer choice (terminal_shell), so the
+    // description is one row lower than the recording's row 33.
+    let description = steps[3]["rows"]["33"]
+        .str()
+        .replace("{pythonPrefix}", &py[..49]);
+    assert_eq!(row(run.screen("dialog"), 34), description);
+    assert_eq!(row(run.screen("ended"), 34), description);
+    assert_eq!(row(run.screen("dialog"), 27), "");
+    assert_eq!(
+        row(run.screen("ended"), 39),
+        "  Enter to confirm · Esc to cancel"
+    );
+    assert_eq!(
+        run.history(),
+        [format!("!{py} -I -c \"import time; time.sleep(20)\"")]
+    );
     let mut moved = steps[2].clone();
     // The output file is under Ryuzi's own temporary folder (ADR 0004).
     // Row 35's effort notice ends on a timer the steps do not keep.
@@ -801,12 +875,20 @@ fn a_long_output_is_drawn_and_sent_whole() {
     let requests = run.requests();
     assert_eq!(requests.len(), 2);
     let lines: Vec<String> = (1..=300).map(|i| format!("LINE_{i:03}")).collect();
+    let command = format!("{py} -I -c \"for i in range(1,301): print(f'LINE_{{i:03d}}')\"");
     assert_eq!(
-        shell_blocks(&requests[0]["messages"][0])[1],
-        format!(
-            "<bash-stdout>{}</bash-stdout><bash-stderr></bash-stderr>",
-            lines.join("\r\n")
-        )
+        run.history(),
+        [format!("!{command}"), "What did I run?".into()]
+    );
+    assert_eq!(
+        shell_blocks(&requests[0]["messages"][0]),
+        [
+            format!("<bash-input>{command}</bash-input>\n"),
+            format!(
+                "<bash-stdout>{}</bash-stdout><bash-stderr></bash-stderr>",
+                lines.join("\r\n")
+            )
+        ]
     );
 }
 
@@ -868,7 +950,6 @@ fn tab_completes_a_shell_draft_from_the_history_file() {
     }
     assert!(run.requests().is_empty());
     assert_eq!(run.history(), ["!echo first-cmd"]);
-    let _ = &run.ws;
 }
 
 /// composer-shell-tab-and-silent-120x40.json, silent (AC1's recording): with
@@ -890,8 +971,7 @@ fn respond_to_bash_commands_false_keeps_the_output_for_the_next_prompt() {
                 text("bang", "!"),
                 text("type-cmd", "echo bang-one"),
                 keys("submit-cmd", &["Enter"]),
-                wait_gone("ran", "Running…"),
-                sleep("snap-cmd", 1500),
+                wait_for("snap-cmd", "⎿ \u{a0}bang-one"),
                 text("type-ask", "What did I run?"),
                 keys("submit-ask", &["Enter"]),
                 wait_for("ask", "● NORESP_FIRST"),
