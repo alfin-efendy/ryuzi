@@ -731,7 +731,8 @@ impl Shell<'_> {
             }
             clipboard::Clipboard::Text(text) => Ran::Input(Input::Paste(text)),
             clipboard::Clipboard::Nothing => {
-                self.composer.post_no_image(now);
+                // The notice gets its full second after both clipboard commands finish.
+                self.composer.post_no_image(Instant::now());
                 Ran::Done
             }
         }

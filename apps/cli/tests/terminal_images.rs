@@ -428,6 +428,17 @@ fn clipboard_text_is_pasted_as_recorded() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn an_empty_clipboard_shows_the_notice_as_recorded() {
+    assert_empty_notice("empty");
+}
+
+/// The recorded second starts when the notice appears, even if reading the clipboard took time.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_slow_clipboard_read_leaves_the_full_notice_time() {
+    assert_empty_notice("slow-empty");
+}
+
+fn assert_empty_notice(clipboard: &str) {
     let fixture = fixture();
     let notice = &case(&fixture, "empty")["notice"];
     let text = "no image in clipboard · alt+v to paste images";
@@ -438,7 +449,7 @@ fn an_empty_clipboard_shows_the_notice_as_recorded() {
     steps.push(quick(wait_for("notice", text)));
     steps.push(wait_gone("gone", text));
     steps.extend(exit_by_ctrl_c_twice());
-    let capture = launch(&probe, &mock, "empty".into(), Some("1"), &steps);
+    let capture = launch(&probe, &mock, clipboard.into(), Some("1"), &steps);
     let row35 = notice["row35"].str();
     let pad: usize = row35["{padTo".len()..row35.find('}').unwrap()]
         .parse()

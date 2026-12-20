@@ -8,7 +8,7 @@ cargo build --release --locked --manifest-path tools/clipboard-stand-in/Cargo.to
 
 | Variable | Effect |
 | --- | --- |
-| `CLIPBOARD_STAND_IN` | What the clipboard holds: `image=<PNG file>`, `text=<words>` or `empty`. |
+| `CLIPBOARD_STAND_IN` | Use `image=<PNG file>`, `text=<words>`, `empty` or `slow-empty` (an empty clipboard whose text read takes 700 ms). |
 | `CLIPBOARD_STAND_IN_LOG` | Append one JSON line for each call here: `{"args": [...], "exit": <code>, "answer": <what was done>}`. |
 
 The commands:

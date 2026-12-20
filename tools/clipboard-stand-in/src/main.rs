@@ -48,6 +48,10 @@ fn answer(setting: &str, command: &str) -> (u8, String) {
         };
     }
     if command.contains("Get-Clipboard") {
+        if kind == "slow-empty" {
+            // Simulate the time spent starting the shell and reading the clipboard.
+            std::thread::sleep(std::time::Duration::from_millis(700));
+        }
         if kind == "text" {
             let mut out = std::io::stdout();
             let _ = out.write_all(value.as_bytes());
