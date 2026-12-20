@@ -1153,6 +1153,30 @@ pub fn assert_rows(screen: &Json, expected: &[(usize, String)], context: &str) {
     }
 }
 
+/// The two esc-key-pairs fixtures share the text of esc-in-pickers. The Provider's
+/// catalogue and effort levels determine the intervening rows and the picker's height.
+pub fn assert_meta_p_picker(screen: &Json, rule: &str, context: &str) {
+    let fixture = super::fixture("terminal/esc-in-pickers-120x40.json");
+    let expected = &fixture["expected"]["model"]["picker"]["rows"];
+    let rows = screen["rows"].strings();
+    let title = rows
+        .iter()
+        .position(|line| line.trim_end() == expected["27"].str())
+        .unwrap_or_else(|| panic!("{context}: missing Select model"));
+    assert_eq!(row(screen, title + 1), expected["28"].str(), "{context}");
+    assert!(
+        rows[title + 2..]
+            .iter()
+            .any(|line| line.trim_end() == expected["39"].str()),
+        "{context}: missing picker controls"
+    );
+    assert!(
+        rows.iter().all(|line| !line.contains("esc again to clear")),
+        "{context}: unexpected clear hint"
+    );
+    assert_eq!(row(screen, title - 1), rule, "{context}: picker rule");
+}
+
 /// A fixture's `{"row": "text"}` object as row indices and texts, with the product identity
 /// substituted.
 pub fn fixture_rows(rows: &Json, columns: usize, workspace: &str) -> Vec<(usize, String)> {

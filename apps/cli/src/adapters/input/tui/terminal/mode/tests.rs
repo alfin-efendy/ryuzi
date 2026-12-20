@@ -67,8 +67,27 @@ fn ctrl_b_escape_order() {
 }
 
 #[test]
+fn waiting_chord_ends_on_resize() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = history_shell(&mut boot, false);
+    let mut console = console();
+    let mut screen = drawing(40);
+    deliver(&console, "\x18");
+    console.wake.send(Received::Resize).unwrap();
+    deliver(&console, "z");
+    for _ in 0..3 {
+        step(&mut shell, &mut console, &mut screen);
+    }
+    assert_eq!(shell.composer.draft().text(), "z");
+}
+
+#[test]
 fn waiting_buffered_chord_uses_read_times() {
+    // Ctrl+X and Ctrl+S handled at once, but read `seconds` apart: a chord that waited 3 s or
+    // more is over before Ctrl+S, with its notice (fixtures/terminal/key-chords-120x40.json).
     for seconds in [4, 3, 2] {
+        let mut boot = Boot::default();
+        let (mut shell, _) = history_shell(&mut boot, false);
         let mut console = console();
         for (key, ago) in [("\x18", seconds), ("\x13.", 0)] {
             let mut read = Read::new(false, false);
@@ -77,15 +96,18 @@ fn waiting_buffered_chord_uses_read_times() {
                 .buffered
                 .push_back(Received::Text(0, key.into(), read));
         }
-        let key = if seconds < 3 {
-            Key::SendNow
-        } else {
-            Key::Char('.')
-        };
+        for _ in 0..3 {
+            let Some(Event::Input(input)) = console.next(None).unwrap() else {
+                panic!("expected a key")
+            };
+            shell.console_input(&console, input, Instant::now(), 120, 40);
+        }
         assert_eq!(
-            console.next(None).unwrap(),
-            Some(Event::Input(Input::Key(key)))
+            shell.composer.notice().as_deref() == Some("ctrl+x cancelled · no next key within 3s"),
+            seconds >= 3,
+            "{seconds} s"
         );
+        assert_eq!(shell.composer.draft().text(), ".", "{seconds} s");
     }
 }
 

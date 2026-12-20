@@ -355,7 +355,7 @@ pub(super) fn dialog_key(
     console: &mut Console,
 ) -> Option<Answer> {
     let choices = dialog.choices();
-    match key {
+    match key.handler() {
         // Focus wraps from either end to the other.
         Key::Up => *focus = (*focus + choices - 1) % choices,
         Key::Down => *focus = (*focus + 1) % choices,

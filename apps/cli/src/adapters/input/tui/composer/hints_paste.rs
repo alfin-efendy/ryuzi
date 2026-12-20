@@ -59,6 +59,10 @@ impl Composer {
         }
         let over = |since: Option<Instant>, period| since.filter(|since| now < *since + period);
         self.bypass_notice = self.bypass_notice.filter(|end| now < *end);
+        if let Some(shown) = self.chords.expire(now) {
+            self.key_notice = Some((now + CHORD_NOTICE, keybindings::timeout_notice(&shown)));
+        }
+        self.key_notice = self.key_notice.take().filter(|(end, _)| now < *end);
         self.exit = self.exit.filter(|(_, since)| now < *since + EXIT_WINDOW);
         self.esc = over(self.esc, ESC_WINDOW);
         self.empty_esc = over(self.empty_esc, ESC_WINDOW);
@@ -89,6 +93,8 @@ impl Composer {
             self.esc.map(|since| since + ESC_WINDOW),
             self.editor_hint.map(|since| since + EDITOR_HINT),
             self.bypass_notice,
+            self.chords.deadline(),
+            self.key_notice.as_ref().map(|(end, _)| *end),
             self.effort_notice.as_ref().map(|(end, _)| *end),
             self.paste_hint
                 .as_ref()
@@ -146,6 +152,9 @@ impl Composer {
     /// The notice on the right: above the draft in the fullscreen renderer, at the end of the
     /// footer row in the classic one.
     pub fn notice(&self) -> Option<String> {
+        if let Some((_, text)) = &self.key_notice {
+            return Some(text.clone());
+        }
         if self.esc.is_some() {
             return Some("esc again to clear".into());
         }
@@ -155,6 +164,34 @@ impl Composer {
         self.editor_hint
             .map(|_| format!("ctrl+g to edit in {}", editor_name()))
             .or_else(|| self.effort_notice.as_ref().map(|(_, text)| text.clone()))
+    }
+
+    /// Reads `key`, read at `at`, against the bindings of the `focused` contexts, with the chord
+    /// that waits for its next key. A chord whose time ran out first posts its notice.
+    pub(in super::super) fn bind(
+        &mut self,
+        focused: &[Context],
+        key: Decoded,
+        at: Instant,
+    ) -> Resolved {
+        self.expire(at);
+        self.chords.press(keybindings::table(), focused, key, at)
+    }
+
+    /// A paste, a resize or a change of input owner ends a waiting chord.
+    pub(in super::super) fn cancel_chord(&mut self) {
+        self.chords.cancel();
+    }
+
+    /// Shows `text` on the notice row for `period` from `now`.
+    pub(in super::super) fn post_key_notice(&mut self, text: &str, now: Instant, period: Duration) {
+        self.key_notice = Some((now + period, text.into()));
+    }
+
+    /// Whether a list (the command menu, the @ list or a command's choices) is open under the
+    /// draft: the Autocomplete context.
+    pub(in super::super) fn list_open(&self) -> bool {
+        !matches!(self.list, None | Some(List::NoMatch))
     }
 }
 
