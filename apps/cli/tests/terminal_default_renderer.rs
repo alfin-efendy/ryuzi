@@ -27,8 +27,8 @@ use common::mock::{text_script, MockProvider};
 use common::shell::{
     assert_drawn_cursor, assert_restored, assert_rows, assert_screen, cell_width, ending_at,
     exit_by_ctrl_c_twice_apart, fixture_rows, forward, inverse_cells, keys, keys_apart, paste,
-    quick, raw, row, sleep, text, wait_exit, wait_for, wait_gone, wide_cells, Capture, Probe, Step, LOGO,
-    PRODUCT, VERSION,
+    quick, raw, row, sleep, text, wait_exit, wait_for, wait_gone, wide_cells, Capture, Probe, Step,
+    LOGO, PRODUCT, VERSION,
 };
 use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
 
@@ -947,54 +947,83 @@ fn rows_below_a_header_of_combining_marks_stay_in_place() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn the_header_and_frame_at_narrow_widths() {
-    let sizes = [
-        (70, 24, false),
-        (60, 20, false),
-        (40, 20, false),
-        (30, 20, true),
-        (20, 12, true),
-        (30, 50, true),
-        (20, 60, true),
-    ];
-    for (columns, rows, long) in sizes {
-        let probe = Probe::new();
-        let workspace = match long {
-            true => probe.dir_of_length(170),
-            false => probe.dir("ws"),
-        };
-        probe.seed_profile(&[&workspace]);
-        let shown = workspace.to_string_lossy().into_owned();
-        // Below 30 columns the name and version take a row each.
-        let mut steps = vec![
-            wait_for("composer", &format!("v{VERSION}")),
-            // widths-below-40 and composer-narrow-widths compare the same frame
-            // at 2.5 s and about 11 s, across the timed footer and notice changes.
-            sleep("idle", 2500),
-            sleep("late", 8500),
-        ];
-        steps.extend(exit_steps());
-        let capture = probe.launch(&workspace, (columns, rows), &steps);
-        let context = format!("{columns}x{rows}");
+fn the_header_and_frame_at_narrow_widths_70x24() {
+    assert_narrow_frame(70, 24, false);
+}
 
-        // Above the frame: a blank row, the header and a blank row, the start scrolled away
-        // when they do not fit above the indicator row.
-        let header = header(columns, &shown);
-        let room = rows - 5;
-        let skipped = (header.len() + 2).saturating_sub(room);
-        let mut expected: Vec<(usize, String)> = header
-            .into_iter()
-            .filter_map(|(index, text)| Some((index.checked_sub(skipped)?, text)))
-            .collect();
-        expected.extend(frame_rows(columns, rows, PROMPT));
-        for label in ["composer", "idle", "late"] {
-            let screen = capture.screen(label);
-            assert_eq!(screen["buffer"].str(), "alternate", "{context}");
-            assert_screen(screen, &expected, &format!("{context}: {label}"));
-            assert_drawn_cursor(screen, rows - 3, 2, &format!("{context}: {label}"));
-        }
-        assert_clean_exit(&capture, &context);
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_60x20() {
+    assert_narrow_frame(60, 20, false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_40x20() {
+    assert_narrow_frame(40, 20, false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_30x20() {
+    assert_narrow_frame(30, 20, true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_20x12() {
+    assert_narrow_frame(20, 12, true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_30x50() {
+    assert_narrow_frame(30, 50, true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_header_and_frame_at_narrow_widths_20x60() {
+    assert_narrow_frame(20, 60, true);
+}
+
+fn assert_narrow_frame(columns: usize, rows: usize, long: bool) {
+    let probe = Probe::new();
+    let workspace = match long {
+        true => probe.dir_of_length(170),
+        false => probe.dir("ws"),
+    };
+    probe.seed_profile(&[&workspace]);
+    let shown = workspace.to_string_lossy().into_owned();
+    // Below 30 columns the name and version take a row each.
+    let mut steps = vec![
+        wait_for("composer", &format!("v{VERSION}")),
+        // widths-below-40 and composer-narrow-widths compare the same frame
+        // at 2.5 s and about 11 s, across the timed footer and notice changes.
+        sleep("idle", 2500),
+        sleep("late", 8500),
+    ];
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, (columns, rows), &steps);
+    let context = format!("{columns}x{rows}");
+
+    // Above the frame: a blank row, the header and a blank row, the start scrolled away
+    // when they do not fit above the indicator row.
+    let header = header(columns, &shown);
+    let room = rows - 5;
+    let skipped = (header.len() + 2).saturating_sub(room);
+    let mut expected: Vec<(usize, String)> = header
+        .into_iter()
+        .filter_map(|(index, text)| Some((index.checked_sub(skipped)?, text)))
+        .collect();
+    expected.extend(frame_rows(columns, rows, PROMPT));
+    for label in ["composer", "idle", "late"] {
+        let screen = capture.screen(label);
+        assert_eq!(screen["buffer"].str(), "alternate", "{context}");
+        assert_screen(screen, &expected, &format!("{context}: {label}"));
+        assert_drawn_cursor(screen, rows - 3, 2, &format!("{context}: {label}"));
     }
+    assert_clean_exit(&capture, &context);
 }
 
 /// The rows of the one-row draft `text` at 120x40, with `indicator` ending at cell 118.
@@ -1330,7 +1359,10 @@ fn placeholder_edges() {
             sleep(&format!("{case}-later"), 1000),
             keys(&format!("{case}-again"), &[key]),
         ]);
-        steps.extend(clear_draft(&format!("{case}-clear"), &format!("{case}-window")));
+        steps.extend(clear_draft(
+            &format!("{case}-clear"),
+            &format!("{case}-window"),
+        ));
     }
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
@@ -1411,7 +1443,10 @@ fn paste_hint_endings() {
             sleep(&format!("{case}-1s"), 1000),
             sleep(&format!("{case}-3s"), 2000),
         ]);
-        steps.extend(clear_draft(&format!("{case}-clear"), &format!("{case}-window")));
+        steps.extend(clear_draft(
+            &format!("{case}-clear"),
+            &format!("{case}-window"),
+        ));
     }
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
@@ -2223,7 +2258,10 @@ fn a_second_paste_expands_the_last_placeholder() {
         lines_of("third", 4),
     );
     let pasted = |label: &str, text: &str, shown: &str| {
-        [quick(paste(label, text)), wait_for(&format!("{label}-w"), shown)]
+        [
+            quick(paste(label, text)),
+            wait_for(&format!("{label}-w"), shown),
+        ]
     };
     let cases: [(&str, Vec<Step>, Vec<&str>); 3] = [
         (
@@ -2418,7 +2456,34 @@ fn a_launch_survives_a_harness_stall_between_its_last_two_keys() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn more_keys_after_esc() {
+fn more_keys_after_esc_lower() {
+    let keys: Vec<String> = "aceghijklmnqrsuxyz".chars().map(String::from).collect();
+    assert_esc_pairs(&keys, &["a"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn more_keys_after_esc_upper() {
+    let keys: Vec<String> = "ABDFPTYZ".chars().map(String::from).collect();
+    assert_esc_pairs(&keys, &["B"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn more_keys_after_esc_digit_tab() {
+    let mut digits: Vec<String> = ('0'..='9').map(String::from).collect();
+    digits.push("Tab".into());
+    assert_esc_pairs(&digits, &["5", "Tab"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn more_keys_after_esc_otw() {
+    let keys: Vec<String> = "otw".chars().map(String::from).collect();
+    assert_esc_pairs(&keys, &[]);
+}
+
+fn assert_esc_pairs(keys_tried: &[String], after_hold: &[&str]) {
     // esc-key-pairs-more-keys-120x40.json: within the hold nothing changes and no hint shows;
     // after it the Esc is Escape and the key acts alone. meta-t's notice in the comparator names
     // the Active Model and waits for M2 (ADR 0018).
@@ -2426,75 +2491,70 @@ fn more_keys_after_esc() {
     assert!(fixture["expected"]["withinHold"]
         .str()
         .contains("Capitals do not act as their lowercase meta keys"));
-    let lower: Vec<String> = "aceghijklmnqrsuxyz".chars().map(String::from).collect();
-    let upper: Vec<String> = "ABDFPTYZ".chars().map(String::from).collect();
-    let mut digits: Vec<String> = ('0'..='9').map(String::from).collect();
-    digits.push("Tab".into());
-    let otw: Vec<String> = "otw".chars().map(String::from).collect();
-    let groups = [
-        (lower, vec!["a"]),
-        (upper, vec!["B"]),
-        (digits, vec!["5", "Tab"]),
-        (otw, vec![]),
-    ];
-    for (keys_tried, after_hold) in &groups {
-        let probe = Probe::new();
-        let workspace = probe.dir("ws");
-        probe.seed_profile(&[&workspace]);
-        let mut trials: Vec<(String, &str, u64)> = Vec::new();
-        for key in keys_tried {
-            for gap in [0, 20] {
-                trials.push((format!("{key}-{gap}"), key.as_str(), gap));
-            }
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mut trials: Vec<(String, &str, u64)> = Vec::new();
+    for key in keys_tried {
+        for gap in [0, 20] {
+            trials.push((format!("{key}-{gap}"), key.as_str(), gap));
         }
-        for key in after_hold {
-            trials.push((format!("{key}-100"), *key, 100));
-        }
-        let mut steps = vec![composer()];
-        for (name, key, gap) in &trials {
-            steps.extend([
-                quick(text(&format!("hello-{name}"), "hello world")),
-                wait_for(&format!("pre-{name}"), "hello world"),
-                keys_apart(&format!("pair-{name}"), &["Esc", key], *gap),
-                // withinHold: check the unchanged draft again at the recorded post gap.
-                sleep(&format!("post-{name}"), 400),
-                keys(&format!("esc-{name}"), &["Esc"]),
-                // Reset Esc can arm or clear depending on the measured pair gap.
-                sleep(&format!("esc-w-{name}"), 300),
-            ]);
-            steps.extend(clear_draft(&format!("clear-{name}"), &format!("window-{name}")));
-        }
-        steps.extend(exit_steps());
-        let capture = probe.launch(&workspace, SIZE, &steps);
-        for (name, key, _) in &trials {
-            let gap = gap_of(&capture, &format!("pair-{name}"));
-            let joined = match gap {
-                g if g <= 44 => true,
-                g if g >= 57 => false,
-                _ => continue,
-            };
-            let context = format!("Esc and {key} {gap} ms apart");
-            let (rows, cursor) = match (joined, *key) {
-                (true, _) => (draft_at_120("hello world", None), 13),
-                (false, "Tab") => (draft_at_120("hello world", Some(ESC_HINT)), 13),
-                (false, key) => (
-                    draft_at_120(&format!("hello world{key}"), Some(ESC_HINT)),
-                    14,
-                ),
-            };
-            // The pair's own snapshot, once the output has settled after it: inside the Esc
-            // window when the Esc was Escape.
-            let screen = capture.screen(&format!("pair-{name}"));
-            assert_rows(screen, &rows, &context);
-            assert_drawn_cursor(screen, 37, cursor, &context);
-            if joined {
-                let later = capture.screen(&format!("post-{name}"));
-                assert_rows(later, &rows, &format!("{context}, later"));
-            }
-        }
-        assert_eq!(capture.exit_code(), 0);
     }
+    for key in after_hold {
+        trials.push((format!("{key}-100"), *key, 100));
+    }
+    let mut steps = vec![composer()];
+    for (name, key, gap) in &trials {
+        steps.extend([
+            quick(text(&format!("hello-{name}"), "hello world")),
+            wait_for(&format!("pre-{name}"), "hello world"),
+            keys_apart(&format!("pair-{name}"), &["Esc", key], *gap),
+            // withinHold: check the unchanged draft again at the recorded post gap.
+            sleep(&format!("post-{name}"), 400),
+            keys(&format!("esc-{name}"), &["Esc"]),
+            // Reset Esc can arm or clear depending on the measured pair gap.
+            sleep(&format!("esc-w-{name}"), 300),
+        ]);
+        steps.extend(clear_draft(
+            &format!("clear-{name}"),
+            &format!("window-{name}"),
+        ));
+    }
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, SIZE, &steps);
+    for (name, key, _) in &trials {
+        let gap = gap_of(&capture, &format!("pair-{name}"));
+        let joined = match gap {
+            g if g <= 44 => true,
+            g if g >= 57 => false,
+            _ => continue,
+        };
+        let context = format!("Esc and {key} {gap} ms apart");
+        let (rows, cursor) = match (joined, *key) {
+            (true, _) => (draft_at_120("hello world", None), 13),
+            (false, "Tab") => (draft_at_120("hello world", Some(ESC_HINT)), 13),
+            (false, key) => (
+                draft_at_120(&format!("hello world{key}"), Some(ESC_HINT)),
+                14,
+            ),
+        };
+        // The pair's own snapshot, once the output has settled after it: inside the Esc
+        // window when the Esc was Escape.
+        let screen = capture.screen(&format!("pair-{name}"));
+        assert_rows(screen, &rows, &context);
+        assert_drawn_cursor(screen, 37, cursor, &context);
+        if joined {
+            let later = capture.screen(&format!("post-{name}"));
+            assert_rows(later, &rows, &format!("{context}, later"));
+        }
+    }
+    assert_eq!(capture.exit_code(), 0);
+}
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn more_keys_after_esc_mid() {
+    let fixture = common::fixture("terminal/esc-key-pairs-more-keys-120x40.json");
     // kp-mid: meta-d and meta-Backspace inside the draft, as Esc and the key in one write or as
     // one Alt+key.
     let probe = Probe::new();
@@ -2536,7 +2596,10 @@ fn more_keys_after_esc() {
             // As above, a delayed pair can have armed Esc already.
             sleep(&format!("esc-w-{name}"), 300),
         ]);
-        steps.extend(clear_draft(&format!("clear-{name}"), &format!("window-{name}")));
+        steps.extend(clear_draft(
+            &format!("clear-{name}"),
+            &format!("window-{name}"),
+        ));
     }
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
