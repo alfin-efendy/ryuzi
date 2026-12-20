@@ -939,7 +939,9 @@ mod tests {
                 other(Name::Char('x'), 5),
                 other(Name::Char('s'), 5),
                 other(Name::Char('k'), 5),
-                other(Name::Char('t'), 5),
+                // Ctrl+T has a key of its own (the theme picker's); the table reads it
+                // through `Key::decoded`, as the next test pins.
+                Input::Key(Key::CtrlT),
                 other(Name::Char('_'), 5),
             ]
         );
@@ -968,6 +970,7 @@ mod tests {
             "\x1b[99;5u",
             "\x1b[27;5;99~",
             "\x04",
+            "\x05",
             "\x07",
             "\x0f",
             "\x01",
@@ -975,6 +978,7 @@ mod tests {
             "\x0e",
             "\x10",
             "\x12",
+            "\x14",
             "\x15",
             "\x7f",
             "\x1b[3~",
