@@ -479,7 +479,7 @@ impl Conversation {
             );
         }
         running.collapse_call(transcript);
-        running.end_block(transcript);
+        running.end_block(transcript, self.chat.model_id(), &self.preferences);
         // A streamed prefix can follow earlier, already recorded replies.
         let mut partial = running.reply.as_str();
         for message in &saved {
