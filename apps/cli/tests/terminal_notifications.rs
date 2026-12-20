@@ -553,6 +553,16 @@ fn replay_nudges(name: &str, plans: &[&[Part]]) -> Vec<NudgeLaunch> {
         .unwrap_or_else(|| panic!("no case {name}"));
     let recorded = spec["launches"].array();
     assert_eq!(recorded.len(), plans.len(), "{name}: the launches");
+    for (plan, launch) in plans.iter().zip(recorded) {
+        let turns: usize = plan
+            .iter()
+            .map(|part| match part {
+                Part::Turns(_, _, count, _) => *count,
+                Part::Idle(_) => 0,
+            })
+            .sum();
+        assert_eq!(turns as i64, launch["turns"].integer(), "{name}: Turns");
+    }
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
@@ -597,7 +607,9 @@ fn replay_nudges(name: &str, plans: &[&[Part]]) -> Vec<NudgeLaunch> {
             let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
             let mut idle = 0;
             let mut first_turn = None;
-            let mut snapshots = vec!["composer".to_owned()];
+            steps.push(sleep("start-idle", 1_500));
+            steps.push(wait_for("start", &format!("{PRODUCT} v{VERSION}")));
+            let mut snapshots = vec!["composer".to_owned(), "start".to_owned()];
             for part in plan.iter() {
                 match part {
                     Part::Turns(tag, first, count, gap) => {
@@ -664,11 +676,11 @@ fn sent_after_settings(launch: &NudgeLaunch, label: &str) -> i64 {
 fn the_break_reminder_draws_no_nudge() {
     let interval = replay_nudges(
         "breakReminder, interval 1 minute",
-        &[&[Part::Turns("a", 1, 5, 18_000)]],
+        &[&[Part::Turns("a", 1, 8, 18_000)]],
     );
     let composer = interval[0].capture.snapshot_time("composer");
     assert!(
-        interval[0].capture.input_times("submit-a5")[0] - composer > 60_000,
+        interval[0].capture.input_times("submit-a8")[0] - composer > 60_000,
         "the last Turn after the interval"
     );
     replay_nudges(
@@ -676,7 +688,7 @@ fn the_break_reminder_draws_no_nudge() {
         &[&[
             Part::Turns("a", 1, 2, 15_000),
             Part::Idle(70_000),
-            Part::Turns("a", 3, 2, 15_000),
+            Part::Turns("b", 1, 6, 15_000),
         ]],
     );
 }
@@ -688,11 +700,11 @@ fn the_break_reminder_draws_no_nudge() {
 fn a_quiet_hours_window_opening_draws_no_nudge() {
     let launches = replay_nudges(
         "breakReminder and a quiet-hours window opening during the launch",
-        &[&[Part::Turns("a", 1, 8, 28_000)]],
+        &[&[Part::Turns("a", 1, 16, 28_000)]],
     );
     // The window opens at the case's clock minute plus 3, at most 180 s after it was built.
     assert!(
-        sent_after_settings(&launches[0], "submit-a8") > 180_000,
+        sent_after_settings(&launches[0], "submit-a16") > 180_000,
         "the last Turn after the window opened"
     );
 }
