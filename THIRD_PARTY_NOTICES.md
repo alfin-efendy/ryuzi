@@ -4,7 +4,7 @@ This file lists third-party code included in Ryuzi's executable or adapted into 
 
 ## Included code
 
-The terminal adapter runs these, unchanged, to highlight code blocks and Edit results ([ADR 0084](docs/adr/0084-run-highlight-js-in-quickjs.md)).
+The terminal adapter runs these, unchanged, to highlight code blocks and Edit results ([ADR 0085](docs/adr/0085-run-highlight-js-in-quickjs.md)).
 
 - **highlight.js** 11.11.2 (<https://github.com/highlightjs/highlight.js>), BSD-3-Clause, by Ivan Sagalaev, Josh Goebel and other contributors. The core and 186 grammars of the published package `@highlightjs/cdn-assets` 11.11.2 are in `apps/cli/vendor/highlight.js/` and compiled into the executable as scripts.
 

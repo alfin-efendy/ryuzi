@@ -3605,6 +3605,29 @@ fn ctrl_d_and_a_paste_leave_the_detailed_view_unchanged() {
     assert_eq!(shell.screen(), normal);
 }
 
+/// With only a draft there is nothing to collapse. Both Ctrl+E presses leave the detailed
+/// transcript unchanged. Esc and q return to the composer with the draft and no exit hint.
+#[test]
+fn ctrl_e_keeps_the_draft_only_view_and_escape_or_q_restores_the_composer() {
+    for leave in [Key::Esc, Key::Char('q')] {
+        let mut boot = Boot::default();
+        let (mut shell, _) = from_project(&mut boot, None);
+        typed(&mut shell, "c09 draft");
+        let composer = shell.rows(36, 39);
+        shell.key(Key::CtrlO);
+        let detailed = shell.screen();
+        assert_eq!(detailed[39], view::DETAILED_FOOTER);
+        for _ in 0..2 {
+            assert!(shell.key(Key::CtrlE).is_empty());
+            assert_eq!(shell.screen(), detailed, "{leave:?}");
+        }
+        assert!(shell.key(leave).is_empty(), "{leave:?}");
+        assert!(!shell.conversation.detailed(), "{leave:?}");
+        assert_eq!(shell.composer.draft().text(), "c09 draft");
+        assert_eq!(shell.rows(36, 39), composer, "{leave:?}");
+    }
+}
+
 /// rewind-summarize-120x40.json, with a tracked edit and a malformed reply as negative checks.
 #[test]
 fn rewind_summary_preserves_files_and_commits_only_a_valid_reply() {

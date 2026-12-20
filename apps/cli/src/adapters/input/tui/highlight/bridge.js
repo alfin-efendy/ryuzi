@@ -1,4 +1,4 @@
-// Ryuzi's wrapper around the published highlight.js 11.11.2 (ADR 0084), kept apart from the
+// Ryuzi's wrapper around the published highlight.js 11.11.2 (ADR 0085), kept apart from the
 // vendored scripts. runtime.rs evaluates it once in each engine, before the core, and keeps the
 // object it returns; nothing of it is put where the scripts can reach it but `console`.
 (() => {

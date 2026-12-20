@@ -545,7 +545,7 @@ const LONGEST: usize = 50_000;
 /// grammar Ryuzi carries, loaded one after another into one engine and given its own name and a
 /// line end (measurements section 3), and every block of case (f), each in a new engine that
 /// starts and loads the block's grammars in the same call, then the block repeated to nearly
-/// [`LONGEST`] units. Only `lsl` fails, with the error QuickJS gives on its first use (ADR 0084).
+/// [`LONGEST`] units. Only `lsl` fails, with the error QuickJS gives on its first use (ADR 0085).
 #[test]
 fn every_grammar_and_every_case_f_block_fits_the_bounds() {
     on_the_main_threads_stack(|| {

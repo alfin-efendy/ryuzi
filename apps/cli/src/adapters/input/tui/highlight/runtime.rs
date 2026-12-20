@@ -1,4 +1,4 @@
-//! The tokenizer: upstream highlight.js run in QuickJS through `rquickjs` (ADR 0084).
+//! The tokenizer: upstream highlight.js run in QuickJS through `rquickjs` (ADR 0085).
 //!
 //! Nothing starts before the first call. The first [`tokenize`] on the shell's thread starts the
 //! engine: a runtime, a context, Ryuzi's wrapper (bridge.js) and the published core. A grammar is
@@ -25,7 +25,7 @@
 //! it began; [`STACK`] keeps the scripts' recursion within the shell's stack. The ordinary work
 //! fits them by a wide margin (`every_grammar_and_every_case_f_block_fits_the_bounds`, run on a
 //! 1 MiB stack, with QuickJS optimised as in the release build). These are the numbers of
-//! 2026-12-20, on the machine of ADR 0084's measurements, which other builds shared:
+//! 2026-12-20, on the machine of ADR 0085's measurements, which other builds shared:
 //!
 //! - Every grammar Ryuzi carries, loaded into one engine and given its own name: no call took
 //!   more than 11 ms, and the engine held 30 MiB after the last.

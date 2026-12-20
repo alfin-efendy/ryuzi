@@ -1508,7 +1508,7 @@ fn paint_roles(
             }
             Role::Submitted => {
                 let width = cells.len();
-                if text.starts_with("❯ ") {
+                if text.starts_with(&format!("{} ", super::glyphs::glyphs().pointer)) {
                     set(0, 2, palette.subtle.bg(palette.submitted));
                     set(2, width, fg(palette.text).bg(palette.submitted));
                 } else {
@@ -1703,6 +1703,35 @@ mod tests {
             level,
             ..theme("custom:mine", vec![mine])
         }
+    }
+
+    /// colour-levels-120x40.json launch g-none (WT_SESSION unset): the '>' of a submitted line
+    /// takes the colours of '❯', fg #999999 on #373737 in its two cells.
+    #[test]
+    fn a_fallback_echo_row_takes_the_colours_of_the_unicode_one() {
+        let theme = Theme {
+            level: Level::TrueColour,
+            ..theme("dark", Vec::new())
+        };
+        let echo = |line: &str| {
+            let area = Rect::new(0, 0, 20, 1);
+            let mut buf = Buffer::empty(area);
+            buf.set_string(0, 0, line, Style::new());
+            paint(
+                &mut buf,
+                area,
+                &[Role::Submitted],
+                &[],
+                theme.colours(None),
+                None,
+            );
+            (0..20).map(|x| buf[(x, 0)].style()).collect::<Vec<_>>()
+        };
+        let unicode = echo("❯ Show the styles.");
+        let fallback = super::super::glyphs::with_fallback(|| echo("> Show the styles."));
+        assert_eq!(fallback, unicode);
+        assert_eq!(fallback[0].fg, Some(rgb(0x999999)));
+        assert_eq!(fallback[0].bg, Some(rgb(0x373737)));
     }
 
     fn paint_custom(level: Level) -> Buffer {

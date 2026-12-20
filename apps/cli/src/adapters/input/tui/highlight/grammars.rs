@@ -60,7 +60,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    /// The upstream grammars ADR 0084 leaves out: the reference does not carry them.
+    /// The upstream grammars ADR 0085 leaves out: the reference does not carry them.
     const LEFT_OUT: [&str; 6] = ["1c", "gml", "isbl", "mathematica", "maxima", "sqf"];
 
     fn vendored() -> std::path::PathBuf {
@@ -68,7 +68,7 @@ mod tests {
     }
 
     /// The table names every script of the vendored folder once, in byte order, and no other: 186
-    /// grammars, none of those ADR 0084 leaves out.
+    /// grammars, none of those ADR 0085 leaves out.
     #[test]
     fn the_table_is_the_vendored_folder() {
         let mut files: Vec<String> = fs::read_dir(vendored().join("es/languages"))
