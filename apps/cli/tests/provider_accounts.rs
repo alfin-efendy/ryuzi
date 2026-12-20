@@ -1745,10 +1745,23 @@ fn check_cache(request: &common::json::Json, system_hour: bool, message_hour: bo
 
 #[test]
 fn print_subscription_cache_ttl() {
+    check_print_subscription_cache(false);
+}
+
+#[test]
+fn print_subscription_cache_ttl_ignores_base_url() {
+    check_print_subscription_cache(true);
+}
+
+fn check_print_subscription_cache(custom_base: bool) {
     let dirs = FreshDirs::new();
     let mock = MockProvider::start(dirs.harness(), "hello");
     mock_claude(dirs.dir("config"), &mock);
-    let output = cache_print(&dirs).output().unwrap();
+    let mut command = cache_print(&dirs);
+    if custom_base {
+        command.env("ANTHROPIC_BASE_URL", "http://127.0.0.1:1");
+    }
+    let output = command.output().unwrap();
     let requests = mock.finish();
     assert!(
         output.status.success(),
@@ -1863,61 +1876,44 @@ fn shell_subscription_cache_ttl() {
 }
 
 #[test]
-fn cache_ttl_overrides_and_api_key() {
-    for (settings, var, key, system, message) in [
+fn subscription_cache_ttl_overrides() {
+    for (settings, env, system, message) in [
         (
             r#"{"promptCacheTtl":"1h"}"#,
-            "FORCE_PROMPT_CACHING_5M",
-            false,
+            &[
+                ("FORCE_PROMPT_CACHING_5M", "1"),
+                ("RYUZI_PROMPT_CACHE_TTL", "1h"),
+            ][..],
             false,
             false,
         ),
         (
             r#"{"promptCacheTtl":"5m"}"#,
-            "ENABLE_PROMPT_CACHING_1H",
-            false,
+            &[("ENABLE_PROMPT_CACHING_1H", "1")],
             false,
             false,
         ),
         (
             r#"{"promptCacheTtl":"1h"}"#,
-            "ENABLE_PROMPT_CACHING_1H",
+            &[("RYUZI_MESSAGES_PROMPT_CACHE_TTL", "5m")],
             true,
             false,
-            false,
         ),
         (
             r#"{"promptCacheTtl":"1h"}"#,
-            "ANTHROPIC_BASE_URL",
+            &[("RYUZI_PROMPT_CACHE_TTL", "5m")],
             false,
-            false,
-            false,
-        ),
-        (
-            r#"{"promptCacheTtl":"1h"}"#,
-            "RYUZI_MESSAGES_PROMPT_CACHE_TTL",
-            false,
-            true,
             false,
         ),
     ] {
         let dirs = FreshDirs::new();
         let mock = MockProvider::start(dirs.harness(), "reply");
         std::fs::write(dirs.dir("config").join("settings.json"), settings).unwrap();
-        let mut command = cache_print(&dirs);
-        if key {
-            command
-                .env("ANTHROPIC_BASE_URL", mock.base_url())
-                .env("ANTHROPIC_API_KEY", "dummy-key");
-        } else {
-            mock_claude(dirs.dir("config"), &mock);
-        }
-        let value = match var {
-            "ANTHROPIC_BASE_URL" => mock.base_url(),
-            "RYUZI_MESSAGES_PROMPT_CACHE_TTL" => "5m".into(),
-            _ => "1".into(),
-        };
-        let output = command.env(var, value).output().unwrap();
+        mock_claude(dirs.dir("config"), &mock);
+        let output = cache_print(&dirs)
+            .envs(env.iter().copied())
+            .output()
+            .unwrap();
         assert!(
             output.status.success(),
             "{}",
@@ -1927,7 +1923,63 @@ fn cache_ttl_overrides_and_api_key() {
     }
 }
 
-fn check_agent_cache(settings: &str, enable: bool, child: bool) {
+fn api_key_cache_body(dirs: &FreshDirs, env: &[(&str, &str)]) -> String {
+    let mock = MockProvider::start(dirs.harness(), "reply");
+    let output = cache_print(dirs)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("ANTHROPIC_API_KEY", "dummy-key")
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    mock.finish()[0]["bodyUtf8"].str().to_owned()
+}
+
+#[test]
+fn api_key_cache_ttl_defaults_to_five_minutes() {
+    let dirs = FreshDirs::new();
+    let body = api_key_cache_body(&dirs, &[]);
+    assert_eq!(
+        body.matches(r#""cache_control":{"type":"ephemeral"}"#)
+            .count(),
+        3
+    );
+    let forced = api_key_cache_body(&dirs, &[("FORCE_PROMPT_CACHING_5M", "1")]);
+    assert!(body == forced);
+}
+
+#[test]
+fn api_key_cache_ttl_enable_hour() {
+    let dirs = FreshDirs::new();
+    let body = api_key_cache_body(&dirs, &[("ENABLE_PROMPT_CACHING_1H", "1")]);
+    assert_eq!(
+        body.matches(r#""cache_control":{"type":"ephemeral","ttl":"1h"}"#)
+            .count(),
+        3
+    );
+}
+
+#[test]
+fn api_key_cache_ttl_setting() {
+    let dirs = FreshDirs::new();
+    std::fs::write(
+        dirs.dir("config").join("settings.json"),
+        r#"{"promptCacheTtl":"1h"}"#,
+    )
+    .unwrap();
+    let body = api_key_cache_body(&dirs, &[]);
+    assert_eq!(
+        body.matches(r#""cache_control":{"type":"ephemeral","ttl":"1h"}"#)
+            .count(),
+        3
+    );
+}
+
+fn check_agent_cache(settings: &str, env: &[(&str, &str)], child: bool) {
     let dirs = FreshDirs::new();
     let script = dirs.harness().join("agent.sse");
     std::fs::write(
@@ -1951,11 +2003,10 @@ fn check_agent_cache(settings: &str, enable: bool, child: bool) {
     );
     mock_claude(dirs.dir("config"), &mock);
     std::fs::write(dirs.dir("config").join("settings.json"), settings).unwrap();
-    let mut command = cache_print(&dirs);
-    if enable {
-        command.env("ENABLE_PROMPT_CACHING_1H", "1");
-    }
-    let output = command.output().unwrap();
+    let output = cache_print(&dirs)
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
     let requests = mock.finish();
     assert!(
         output.status.success(),
@@ -1969,18 +2020,39 @@ fn check_agent_cache(settings: &str, enable: bool, child: bool) {
 
 #[test]
 fn subagent_cache_ttl() {
-    check_agent_cache("{}", false, false);
+    check_agent_cache("{}", &[], false);
 }
 
 #[test]
 fn subagent_cache_ttl_setting() {
-    check_agent_cache(r#"{"subagentPromptCacheTtl":"1h"}"#, false, true);
-    check_agent_cache(r#"{"subagentPromptCacheTtl":"5m"}"#, true, false);
+    check_agent_cache(r#"{"subagentPromptCacheTtl":"1h"}"#, &[], true);
+    check_agent_cache(
+        r#"{"subagentPromptCacheTtl":"5m"}"#,
+        &[("ENABLE_PROMPT_CACHING_1H", "1")],
+        false,
+    );
+}
+
+#[test]
+fn subagent_cache_ttl_env_overrides_short_setting() {
+    check_agent_cache(
+        r#"{"subagentPromptCacheTtl":"5m"}"#,
+        &[("RYUZI_SUBAGENT_PROMPT_CACHE_TTL", "1h")],
+        true,
+    );
 }
 
 #[test]
 fn subagent_cache_ttl_env() {
-    check_agent_cache("{}", true, true);
+    check_agent_cache("{}", &[("ENABLE_PROMPT_CACHING_1H", "1")], true);
+    check_agent_cache(
+        r#"{"subagentPromptCacheTtl":"1h"}"#,
+        &[
+            ("RYUZI_PROMPT_CACHE_TTL", "1h"),
+            ("RYUZI_SUBAGENT_PROMPT_CACHE_TTL", "5m"),
+        ],
+        false,
+    );
 }
 
 #[test]

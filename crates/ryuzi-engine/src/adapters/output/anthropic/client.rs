@@ -45,13 +45,15 @@ struct PromptCache {
 }
 
 impl PromptCache {
-    fn hour(self, main: bool, key: &Credential) -> bool {
+    fn hour(self, main: bool, subscription: Option<&Credential>) -> bool {
         if self.force_short {
             return false;
         }
         let setting = if main { self.main } else { self.other };
         setting.unwrap_or_else(|| {
-            self.enable_hour || (main && !super::super::plan::claude_overage(key))
+            self.enable_hour
+                || (main
+                    && subscription.is_some_and(|key| !super::super::plan::claude_overage(key)))
         })
     }
 }
@@ -115,12 +117,12 @@ impl Anthropic {
             .map(|model| model.id)
     }
 
-    /// Read the Session's settings once. Each subscription request still uses
-    /// its own source and the current target's limit observation.
+    /// Environment overrides take priority over the Session's settings for each source.
     pub fn for_session(var: impl Fn(&str) -> Option<String>, workspace: &std::path::Path) -> Self {
         let mut client = Self::new(var);
-        (client.cache.main, client.cache.other) =
-            super::super::settings::prompt_cache_hours(workspace);
+        let (main, other) = super::super::settings::prompt_cache_hours(workspace);
+        client.cache.main = client.cache.main.or(main);
+        client.cache.other = client.cache.other.or(other);
         client
     }
 
@@ -138,6 +140,11 @@ impl Anthropic {
                 )
             })
         };
+        let cache_hour = |name| match var(name).as_deref() {
+            Some("1h") => Some(true),
+            Some("5m") => Some(false),
+            _ => None,
+        };
         let endpoint = Endpoint::parse(&base_url)
             .ok_or_else(|| "Invalid Anthropic base URL. Use HTTP or HTTPS.".to_owned());
         Anthropic {
@@ -145,11 +152,11 @@ impl Anthropic {
             betas: None,
             subscription: false,
             cache: PromptCache {
-                force_short: base_url.trim_end_matches('/') != DEFAULT_BASE_URL
-                    || enabled("FORCE_PROMPT_CACHING_5M"),
+                force_short: enabled("FORCE_PROMPT_CACHING_5M"),
                 enable_hour: enabled("ENABLE_PROMPT_CACHING_1H"),
                 short_messages: var("RYUZI_MESSAGES_PROMPT_CACHE_TTL").as_deref() == Some("5m"),
-                ..Default::default()
+                main: cache_hour("RYUZI_PROMPT_CACHE_TTL"),
+                other: cache_hour("RYUZI_SUBAGENT_PROMPT_CACHE_TTL"),
             },
             gateway: endpoint.as_ref().ok().map(Endpoint::host_header),
             endpoint,
@@ -366,17 +373,22 @@ impl Anthropic {
             .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
         let mut body = request_body(request, follow_up, streaming);
         let settings = self.effort.levels(Self::PROVIDER, model);
+        // The shell and print conversation correspond to repl_main_thread* and sdk.
+        let main = !request.context.compacting
+            && request.search.is_none()
+            && !interrupt.turn().is_some_and(|turn| turn.helper);
+        let extend_cache = self.free_session.is_none()
+            && self
+                .cache
+                .hour(main, self.subscription.then_some(credential));
         if effort.is_some()
             || settings.max_output_tokens.is_some()
             || thinking != Thinking::Disabled
             || self.subscription
+            || extend_cache
         {
             let mut json: Value = serde_json::from_str(&body).map_err(|e| failed(e.to_string()))?;
-            // The shell and print conversation correspond to repl_main_thread* and sdk.
-            let main = !request.context.compacting
-                && request.search.is_none()
-                && !interrupt.turn().is_some_and(|turn| turn.helper);
-            if self.subscription && self.cache.hour(main, credential) {
+            if extend_cache {
                 super::request::extend_cache(&mut json, self.cache.short_messages);
             }
             // `Effort::level` decides, the Model's default included, on a subscription as with
@@ -1862,6 +1874,21 @@ mod tests {
             )
             .unwrap();
         worker.join().unwrap().pop().unwrap()
+    }
+
+    #[test]
+    fn api_key_cache_ttl_without_effort() {
+        let messages = [
+            Message::User("hello".into()),
+            Message::Assistant("hi".into()),
+        ];
+        let request = outbound("fixture", &messages);
+        let client = Anthropic::new(|name| (name == "RYUZI_PROMPT_CACHE_TTL").then(|| "1h".into()));
+        let sent = capture_outbound(client, &request);
+        assert_eq!(
+            sent.body["messages"][1]["content"][0]["cache_control"],
+            json!({"type":"ephemeral","ttl":"1h"})
+        );
     }
 
     #[test]
