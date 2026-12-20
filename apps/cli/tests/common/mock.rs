@@ -59,6 +59,17 @@ impl MockProvider {
         format!("http://127.0.0.1:{}", self.port)
     }
 
+    /// As HTTPS_PROXY the mock refuses CONNECT with 404, so the public
+    /// catalog finishes without waiting for the discovery timeout.
+    pub fn assert_opencode_tunnels(self, expected: usize) {
+        let requests = self.finish();
+        assert_eq!(requests.len(), expected);
+        for request in requests {
+            assert_eq!(request["method"].str(), "CONNECT");
+            assert_eq!(request["target"].str(), "opencode.ai:443");
+        }
+    }
+
     /// The base URL an OpenAI client points at the mock: OpenAI base URLs include `/v1`.
     pub fn openai_base_url(&self) -> String {
         format!("{}/v1", self.base_url())

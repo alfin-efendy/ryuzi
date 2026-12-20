@@ -7,6 +7,7 @@ use super::{
 use crate::adapters::input::combos::{self, Stale};
 use crate::application::combo::Combo;
 
+pub(super) const NOT_LOADED: &str = "Catalog not loaded · r to reload";
 pub(super) const MAX_WARNING: &str = "May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.";
 
 #[derive(Clone, Default)]
@@ -24,7 +25,6 @@ pub(super) struct Model {
 pub(super) enum Decision {
     Cancel,
     Reload,
-    Stop,
     Changed(Action),
     Choose {
         selector: String,
@@ -138,12 +138,16 @@ impl Picker {
     }
 
     pub fn restore(&mut self, old: Self) {
+        self.filter = old.filter;
+        self.editing_filter = old.editing_filter;
+        self.builder = old.builder;
+        self.message = old.message;
         if let Some(row) = old.models.get(old.focus) {
             if let Some(i) = self.models.iter().position(|m| m.selector == row.selector) {
                 self.focus = i;
+                self.adjusted = old.adjusted;
             }
         }
-        self.adjusted = old.adjusted;
         self.expanded |= old.expanded;
         self.refocus();
     }
@@ -180,9 +184,6 @@ impl Picker {
                 action => return Some(Decision::Changed(action)),
             }
             return None;
-        }
-        if self.loading {
-            return (key == Key::Esc).then_some(Decision::Stop);
         }
         self.message = None;
         if self.editing_filter {
@@ -324,8 +325,9 @@ impl Picker {
             }
         }
         if self.loading {
-            footer.push("  Reloading catalogs… · Esc to stop".into());
-        } else if self.editing_filter {
+            footer.push("  Reloading catalogs…".into());
+        }
+        if self.editing_filter {
             rows[3] = format!("  Filter  {}▏", self.filter);
             footer.push("  ↑/↓ to navigate · Enter to save · Esc to clear filter".into());
         } else {
@@ -370,7 +372,9 @@ impl Picker {
                 entries.push(format!("  {heading}"));
             }
             if model.selector.is_none() {
-                entries.push(format!("    {}", model.label));
+                if !self.loading || model.label != NOT_LOADED {
+                    entries.push(format!("    {}", model.label));
+                }
                 continue;
             }
             if i == self.focus {

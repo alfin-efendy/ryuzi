@@ -684,7 +684,6 @@ impl Binding {
 
 /// The action the focused contexts bind `key` to, from the first context in [`Context::ORDER`]
 /// that binds it. Chords are left to [`Chords`].
-#[cfg(test)]
 pub fn lookup<'a>(table: &'a [Binding], focused: &[Context], key: Decoded) -> Option<&'a str> {
     exact(table, focused, &[Stroke::of(key)])?.action.as_deref()
 }

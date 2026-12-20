@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/70
 type: task
 title: "Record the stop chord during a Turn and the background exit hint"
-status: ready-for-agent
+status: done
 blocked_by: [60, 68]
 covers: [R57, R59]
 areas: [input/background-controls]

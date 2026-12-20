@@ -94,6 +94,7 @@ pub(super) struct Shell<'a> {
     pub(super) info: Option<String>,
     /// How many rows the fullscreen transcript is scrolled up from its bottom.
     pub(super) scroll: usize,
+    pub(super) anchor: Option<view::ScrollAnchor>,
     pub(super) panel_scroll: usize,
     pub(super) list_start: Option<usize>,
     pub(super) boot: &'a mut Boot,
@@ -323,7 +324,7 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let read = self.composer.key_read.take().unwrap_or(now);
-        let mut input = match self.bind(input, read, now) {
+        let mut input = match self.bind(input, read, now, width, height) {
             Ok(Bound::Input(input)) => input,
             Ok(Bound::Command(name)) => {
                 self.composer.has_session_store = self.session_data.is_some();
@@ -714,7 +715,8 @@ impl Shell<'_> {
     }
 
     /// Shared dialogs take Confirmation ahead of panel fallbacks. The composer
-    /// and Transcript regain their contexts as soon as the dialog closes.
+    /// and Transcript regain their contexts as soon as the dialog closes. Both fullscreen views
+    /// also use Scroll.
     fn focused_contexts(&self) -> Vec<Context> {
         let mut focused = vec![Context::Global];
         if self.dismissal().is_some() {
@@ -735,6 +737,11 @@ impl Shell<'_> {
         {
             focused.push(Context::Transcript);
         }
+        if !self.composer.classic
+            && (focused.contains(&Context::Chat) || focused.contains(&Context::Transcript))
+        {
+            focused.push(Context::Scroll);
+        }
         focused
     }
 
@@ -744,7 +751,14 @@ impl Shell<'_> {
     /// action has no effect here goes on to its own handler, as in the reference
     /// (chunk-b91r404j.js); a key that starts, ends or completes a chord goes no further
     /// (fixtures/terminal/key-chords-120x40.json). A paste ends a waiting chord.
-    fn bind(&mut self, input: Input, read: Instant, now: Instant) -> Result<Bound, Vec<Effect>> {
+    fn bind(
+        &mut self,
+        input: Input,
+        read: Instant,
+        now: Instant,
+        width: usize,
+        height: usize,
+    ) -> Result<Bound, Vec<Effect>> {
         let Input::Key(key) = input else {
             self.composer.cancel_chord();
             return Ok(Bound::Input(input));
@@ -760,6 +774,22 @@ impl Shell<'_> {
         let focused = self.focused_contexts();
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
+        }
+        // The question dialog's Other input takes the image paste key and, with images, the
+        // Attachments keys (chunk-mj5w9p1s.js `svt`; question-attachments-120x40.json). The key
+        // reads only an image there: without one it does nothing.
+        if let Some(action) = self.conversation.question_action(decoded) {
+            match action {
+                "chat:imagePaste" => {
+                    if let clipboard::Clipboard::Image(bytes) = clipboard::read() {
+                        let number = self.composer.next_paste();
+                        let image = clipboard::image(&bytes);
+                        self.conversation.paste_question_image(number, image);
+                    }
+                }
+                action => self.conversation.question_attachments(action),
+            }
+            return Err(Vec::new());
         }
         // The dialog is read first: the resolved binding borrows the composer's table.
         let dialog = self.dismissal();
@@ -785,6 +815,16 @@ impl Shell<'_> {
         match resolved {
             Resolved::Started | Resolved::Cancelled => Err(Vec::new()),
             Resolved::Unbound => pass(key),
+            // Page keys and wheel events also serve panels and keep their existing route.
+            Resolved::Action { action, .. }
+                if focused.contains(&Context::Scroll)
+                    && action.starts_with("scroll:")
+                    && !Input::Key(key).paging() =>
+            {
+                let action = action.to_owned();
+                self.scroll_transcript(&action, width, height);
+                Err(Vec::new())
+            }
             Resolved::Action { action, chord } => {
                 if let Some(command) = action.strip_prefix("command:") {
                     return Ok(Bound::Command(command.to_owned()));
@@ -907,8 +947,8 @@ impl Shell<'_> {
             // With no background agent running, a notice for 2 s; a running shell is none and
             // keeps running (chunk-7efwbsvy.js, fixtures/terminal/key-chords-120x40.json and
             // kill-agents-120x40.json). Otherwise the first chord asks for another press, and a
-            // second one inside its window stops the agents as Ctrl+C does (F12 R7). While a Turn
-            // runs, the chord does nothing.
+            // second one inside its window stops the agents as Ctrl+C does (F12 R7). A running
+            // Turn changes nothing of this and keeps running (background-controls-120x40.json).
             "chat:killAgents" => {
                 if !self.conversation.agents_running() {
                     self.composer.post_key_notice(
@@ -916,9 +956,8 @@ impl Shell<'_> {
                         now,
                         std::time::Duration::from_secs(2),
                     );
-                } else if !self.conversation.busy() && self.composer.confirm_kill_agents(read, now)
-                {
-                    self.conversation.stop_agents(&mut self.transcript);
+                } else if self.composer.confirm_kill_agents(read, now) {
+                    self.conversation.stop_agents_by_chord(&mut self.transcript);
                 }
                 return Ran::Done;
             }
@@ -1408,6 +1447,40 @@ impl Shell<'_> {
         format!("Reloaded skills: {count} {noun} available ({changes}).")
     }
 
+    fn scroll_transcript(&mut self, action: &str, width: usize, height: usize) {
+        let (_, frame) = self.frame(None, width, height);
+        let Some((rows, limit)) = frame.scroll_bounds(width, height) else {
+            return;
+        };
+        let offset = limit - frame.scroll_start(limit);
+        // A full page keeps one row of overlap (transcript-keys-120x40.json).
+        let full = rows.saturating_sub(1);
+        let offset = match action {
+            "scroll:top" => limit,
+            "scroll:bottom" => 0,
+            "scroll:lineUp" => offset.saturating_add(1).min(limit),
+            "scroll:lineDown" => offset.saturating_sub(1),
+            "scroll:halfPageUp" => offset.saturating_add(rows / 2).min(limit),
+            "scroll:halfPageDown" => offset.saturating_sub(rows / 2),
+            "scroll:fullPageUp" => offset.saturating_add(full).min(limit),
+            "scroll:fullPageDown" => offset.saturating_sub(full),
+            _ => offset,
+        };
+        self.set_scroll(offset, limit);
+    }
+
+    fn set_scroll(&mut self, offset: usize, limit: usize) {
+        let entries = self
+            .anchor
+            .filter(|_| self.scroll > 0)
+            .map_or(self.transcript.len(), |anchor| anchor.entries);
+        self.scroll = offset;
+        self.anchor = (offset > 0 && !self.conversation.detailed()).then_some(view::ScrollAnchor {
+            first: limit - offset,
+            entries,
+        });
+    }
+
     /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
     /// than its top; Ctrl+End goes back to its bottom (fixtures/terminal/reply-rendering-120x40.json,
     /// reply-rendering-80x24.json and three-prompts-120x40.json).
@@ -1431,13 +1504,13 @@ impl Shell<'_> {
             self.list_start = key.scroll(first, height, limit);
             return true;
         };
-        let offset = if panel {
-            &mut self.panel_scroll
+        let start = frame.scroll_start(limit);
+        let offset = limit - key.scroll(start, rows, limit).unwrap_or(limit);
+        if panel {
+            self.panel_scroll = offset;
         } else {
-            &mut self.scroll
-        };
-        let start = limit.saturating_sub(*offset);
-        *offset = limit - key.scroll(start, rows, limit).unwrap_or(limit);
+            self.set_scroll(offset, limit);
+        }
         true
     }
 
@@ -2471,6 +2544,9 @@ impl Shell<'_> {
             verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose
                 && !self.conversation.preferences.focus,
             scroll: shown.scroll,
+            anchor: self
+                .anchor
+                .filter(|_| self.scroll > 0 && shown.panel.is_none() && !shown.detailed),
             group: shown.group.clone(),
             colours: shown.colours,
             bar: shown.bar.clone(),
