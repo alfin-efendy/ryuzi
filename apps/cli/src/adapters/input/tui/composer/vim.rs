@@ -506,7 +506,9 @@ impl Vim {
             Mode::Visual => {
                 let rest: String = text[high..].iter().collect();
                 let next = rest.graphemes(true).next().map_or(0, |g| g.chars().count());
-                Some((low, high + next))
+                let start = objects::snap(text, low).start;
+                let end = objects::snap(text, high + next).end;
+                Some((start, end))
             }
             Mode::VisualLine => {
                 let start = text[..low]
@@ -1568,6 +1570,41 @@ x
                 assert!(!kept.linewise, "{before:?} {keys}");
             }
         }
+    }
+
+    #[test]
+    fn text_object_edits_keep_placeholders_whole() {
+        // Le snaps both ends before editing or filling the register.
+        let before = "é [Pasted text #1] end";
+        for (keys, after) in [
+            ("0f[diw", "é  end"),
+            ("0f[ci[", "é  end"),
+            ("0f[yi[", before),
+            ("0f[viwd", "é  end"),
+        ] {
+            let composer = operated(before, keys);
+            assert_eq!(composer.draft().text(), after, "{keys}");
+            let register = composer.vim.unwrap().register.unwrap();
+            assert_eq!(register.range, 2..18, "{keys}");
+            assert_eq!(register.text, "[Pasted text #1]", "{keys}");
+        }
+        // He stops around-blanks before a placeholder.
+        assert_eq!(
+            operated(before, "0ldaw").draft().text(),
+            "é[Pasted text #1] end"
+        );
+    }
+
+    #[test]
+    fn visual_text_objects_keep_placeholders_whole() {
+        // selectRange puts the cursor at the start even when the object ends inside.
+        for keys in ["0vi[", "0viw", "0va["] {
+            let composer = operated("[Pasted text #1] end", keys);
+            assert_eq!(composer.draft().cursor(), 0, "{keys}");
+            assert_eq!(composer.vim_selection(), Some((0, 16)), "{keys}");
+        }
+        let adjacent = operated("[Image #1][Image #2]", "0f[viw");
+        assert_eq!(adjacent.vim_selection(), Some((10, 20)));
     }
 
     #[test]

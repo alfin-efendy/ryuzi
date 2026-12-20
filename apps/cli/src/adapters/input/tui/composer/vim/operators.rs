@@ -7,7 +7,7 @@ use std::ops::Range;
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::objects::{scope, OBJECTS};
+use super::objects::{placeholder, scope, snap, OBJECTS};
 use super::{Command, Draft, Mode, Text, Vim, COUNT_CAP};
 
 /// The last text cut or yanked. A linewise register always ends in a newline.
@@ -283,7 +283,9 @@ impl Vim {
             && start > 0
             && "([{<".contains(text.chars[start - 1])
             && text.chars.get(start) == Some(&'\n');
-        self.edit(draft, op, Target::chars(range));
+        let from = snap(text.chars, start).start;
+        let to = snap(text.chars, range.end).end;
+        self.edit(draft, op, Target::chars(from..to));
         if op != 'y' {
             self.record(Action::Operator(op, motion), count);
         } else if opens_line {
@@ -298,13 +300,23 @@ impl Vim {
         let Some(range) = text.object(key, inner, draft.cursor()) else {
             return;
         };
-        let to = match range.end > range.start {
-            true => text.prev(range.end),
-            false => range.start,
-        };
-        self.anchor = range.start;
+        let start = snap(text.chars, range.start);
+        let mut from = start.start;
+        let mut end = range.end;
+        // A punctuation run can span the touching brackets of adjacent placeholders.
+        // selectRange keeps only the one under the cursor in that case.
+        if let Some(current) = placeholder(text.chars, draft.cursor()) {
+            if start.end == current.start {
+                from = current.start;
+            }
+            if snap(text.chars, end).start == current.end {
+                end = current.end;
+            }
+        }
+        let to = if end > from { text.prev(end) } else { from };
+        self.anchor = from;
         self.wanted = None;
-        draft.set_cursor(to);
+        draft.set_cursor(snap(text.chars, to).start);
     }
 
     /// Pe, Oe and St. Save the original range before splicing. Removing

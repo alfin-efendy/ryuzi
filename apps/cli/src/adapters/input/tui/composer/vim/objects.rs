@@ -19,19 +19,41 @@ pub(super) fn scope(key: char) -> Option<bool> {
     }
 }
 
-/// Whether a placeholder such as '[Pasted text #1]' starts at `at` (chunk-vd2jpngb.js `aOr`).
+/// Placeholder syntax shared by aOr and snapOutOfPlaceholder in chunk-vd2jpngb.js.
+static PLACEHOLDER: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(
+        r"\[(?:Pasted text|Image|\.\.\.Truncated text|\x{2726} Team setup guide) #[0-9]+(?: \+[0-9]+ lines)?\.*\]|\[\x{29C9} [^\]\n]+\]",
+    )
+    .unwrap()
+});
+
 fn placeholder_at(chars: &[char], at: usize) -> bool {
-    static START: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(
-            r"\A(?:\[(?:Pasted text|Image|\.\.\.Truncated text|\x{2726} Team setup guide) #[0-9]+(?: \+[0-9]+ lines)?\.*\]|\[\x{29C9} [^\]\n]+\])",
-        )
-        .unwrap()
-    });
     if chars.get(at) != Some(&'[') {
         return false;
     }
     let line: String = chars[at..].iter().take_while(|c| **c != '\n').collect();
-    START.is_match(&line)
+    PLACEHOLDER.find(&line).is_some_and(|m| m.start() == 0)
+}
+
+/// The placeholder containing the character at this offset, including its opening bracket.
+pub(super) fn placeholder(chars: &[char], at: usize) -> Option<Range<usize>> {
+    if at >= chars.len() || !chars[..=at].contains(&'[') {
+        return None;
+    }
+    let text: String = chars.iter().collect();
+    let byte = chars[..at].iter().map(|c| c.len_utf8()).sum::<usize>();
+    let found = PLACEHOLDER
+        .find_iter(&text)
+        .find(|m| m.range().contains(&byte))?;
+    let start = text[..found.start()].chars().count();
+    Some(start..start + found.as_str().chars().count())
+}
+
+/// A boundary inside a placeholder can move to either edge. Leave exact edges alone.
+pub(super) fn snap(chars: &[char], at: usize) -> Range<usize> {
+    placeholder(chars, at)
+        .filter(|p| p.start < at)
+        .unwrap_or(at..at)
 }
 
 /// The quotes `quote` of `line` that pair around `column` (`pt`): quotes pair in order, and with
