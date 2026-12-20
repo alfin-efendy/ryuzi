@@ -199,18 +199,15 @@ impl<'a> Functions<'a> {
         let mut signed = false;
         for block in blocks {
             match block {
+                // Google streams can end with an empty text part. Leave it out on replay.
+                Content::Text(text) if text.is_empty() => {}
                 Content::Text(text) => parts.push(text_part(text)),
-                Content::Thinking {
-                    thinking,
-                    signature,
-                    ..
-                } => {
-                    let mut part = json!({"text":thinking,"thought":true});
-                    if !signature.is_empty() {
-                        part["thoughtSignature"] = json!(signature);
-                    }
-                    parts.push(part);
+                // The decoder keeps no signature for reasoning, so a signature here came
+                // from Messages or Responses on the same Go account. Google gets none.
+                Content::Thinking { thinking, .. } if !thinking.is_empty() => {
+                    parts.push(json!({"text":thinking,"thought":true}));
                 }
+                Content::Thinking { .. } => {}
                 Content::ToolUse(call) => {
                     self.names.insert(call.id.as_str(), call.name.as_str());
                     let mut part = json!({"functionCall":{"name":call.name,"args":call.input}});

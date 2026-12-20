@@ -423,3 +423,72 @@ data: {"candidates":[{"finishReason":"STOP"}]}
     );
     assert!(!requests[3].body.to_string().contains("test-signed-call"));
 }
+
+// Reasoning from Messages or Responses shares the Go origin with a Gemini Model. OpenCode 2.5.1
+// replays only Google's own `thoughtSignature` (`ai/src/protocols/gemini.ts`, `lowerMessages`).
+#[test]
+fn generate_content_replays_reasoning_without_another_routes_signature() {
+    let (go, worker) = provider(google_with_alternative(), vec![sse(GEMINI)]);
+    let mut req = request("g");
+    req.messages[1] = Message::AssistantBlocks(vec![
+        Content::Thinking {
+            thinking: "prior".into(),
+            signature: "test-encrypted-reasoning".into(),
+            origin: Some([OpenCodeGo::ID.into(), String::new()]),
+        },
+        Content::ToolUse(ToolUse {
+            id: "call-1".into(),
+            name: "Read".into(),
+            input: Default::default(),
+        }),
+    ]);
+    go.stream(
+        &req,
+        &key(),
+        &mut |_| {},
+        &mut |_| {},
+        &Interrupt::default(),
+    )
+    .unwrap();
+    let requests = worker.join().unwrap();
+    assert_eq!(
+        requests[1].body["contents"][1]["parts"][0],
+        json!({"text":"prior","thought":true})
+    );
+}
+
+// OpenCode 2.5.1 ignores empty text chunks (`ai/src/protocols/gemini.ts`, `step`), so an empty
+// part never returns in the history.
+#[test]
+fn generate_content_leaves_empty_text_out_of_the_replayed_model_turn() {
+    let call = r#"data: {"candidates":[{"content":{"parts":[{"thought":true,"text":""}]}}]}
+
+data: {"candidates":[{"content":{"parts":[{"functionCall":{"id":"read-3","name":"Read","args":{"file_path":"demo"}},"thoughtSignature":"test-call-signature"}]}}]}
+
+data: {"candidates":[{"content":{"parts":[{"text":"","thoughtSignature":"test-tail-signature"}]},"finishReason":"STOP"}]}
+
+"#;
+    let (go, worker) = provider(google_with_alternative(), vec![sse(call), sse(GEMINI)]);
+    let mut req = request("g");
+    req.messages.truncate(1);
+    let stop = Interrupt::default();
+    let reply = go
+        .stream(&req, &key(), &mut |_| {}, &mut |_| {}, &stop)
+        .unwrap();
+    assert_eq!(reply.stop_reason.as_deref(), Some("tool_use"));
+    req.messages.push(Message::AssistantBlocks(reply.content));
+    req.messages
+        .push(Message::UserBlocks(vec![Content::ToolResult(
+            ToolResult::ran("read-3", "done", None),
+        )]));
+    go.stream(&req, &key(), &mut |_| {}, &mut |_| {}, &stop)
+        .unwrap();
+    let requests = worker.join().unwrap();
+    assert_eq!(
+        requests[2].body["contents"][1],
+        json!({"role":"model","parts":[{
+            "functionCall":{"id":"read-3","name":"Read","args":{"file_path":"demo"}},
+            "thoughtSignature":"test-call-signature"
+        }]})
+    );
+}
