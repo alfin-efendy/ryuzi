@@ -3461,3 +3461,190 @@ fn classic_paste_hint_endings_as_recorded() {
     // Only the Esc pair puts the cleared draft into the history.
     assert_eq!(history_texts(&probe), ["[Pasted text #1 +4 lines]"]);
 }
+
+/// The recorded rows of `step` from the rule above the draft down, as the screen shows them:
+/// that rule carries the `History N/M` label of a recalled entry. The row above it, where the
+/// editor hint follows its own period, is not compared.
+fn rows_from_rule(step: &Json) -> Vec<(usize, String)> {
+    let Json::Object(rows) = &step["rows"] else {
+        panic!("rows")
+    };
+    let mut rows: Vec<(usize, String)> = rows
+        .iter()
+        .map(|(index, text)| (index.parse().unwrap(), expand_row(text.str())))
+        .collect();
+    rows.sort();
+    let rule = rows
+        .iter()
+        .position(|(_, text)| text.starts_with('─'))
+        .expect("a rule");
+    rows.split_off(rule)
+}
+
+/// Replays `name` of fixtures/terminal/multiline-history-keys-120x40.json against a mock
+/// Provider: the three seeded prompts (the second of two lines), then every recorded step's
+/// input and a wait for the draft rows it changed (or for the reply after Enter), then the rows
+/// from the rule above the draft down and the drawn cursor as recorded, and the prompts sent.
+fn replay_history_keys(name: &str) {
+    let fixture = common::fixture("terminal/multiline-history-keys-120x40.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .expect("the case");
+    let replies = case["replies"].strings();
+    let replies: Vec<&str> = replies.iter().map(String::as_str).collect();
+    let probe = Probe::new();
+    let mock = mock_replying(&probe, &replies);
+    let mut steps = vec![composer(), sleep("start", 1500)];
+    let seeds: [&[&str]; 3] = [
+        &["alpha one"],
+        &["bravo top", "bravo bottom row"],
+        &["charlie three"],
+    ];
+    for (index, lines) in seeds.iter().enumerate() {
+        let label = format!("seed-{index}");
+        for (at, line) in lines.iter().enumerate() {
+            if at > 0 {
+                steps.push(keys(&format!("{label}-nl-{at}"), &["Ctrl+J"]));
+            }
+            steps.push(text(&format!("{label}-text-{at}"), line));
+        }
+        steps.push(keys(&format!("{label}-enter"), &["Enter"]));
+        steps.push(wait_for(&label, &format!("● {}", replies[index])));
+        steps.push(wait_gone(&format!("{label}-done"), "esc to interrupt"));
+    }
+    let mut reply = replies.iter().skip(seeds.len());
+    let seeded: Vec<&str> = seeds
+        .iter()
+        .flat_map(|lines| lines.iter().copied())
+        .collect();
+    // The History label on the rule above the draft, and the draft's lines.
+    let shown = |step: &Json| -> (Option<String>, Vec<String>) {
+        let rows = rows_from_rule(step);
+        let label = rows[0].1.trim_matches(['─', ' ']).to_owned();
+        let lines = rows
+            .iter()
+            .filter(|(_, text)| !text.starts_with('─'))
+            .map(|(_, text)| text.trim_start_matches('❯').trim().to_owned())
+            .collect();
+        ((!label.is_empty()).then_some(label), lines)
+    };
+    let mut before: (Option<String>, Vec<String>) = (None, Vec::new());
+    let recorded = case["steps"].array();
+    for (index, step) in recorded.iter().enumerate() {
+        let label = format!("step-{index}");
+        let mut submits = false;
+        for (at, input) in step["input"].array().iter().enumerate() {
+            let at = format!("{label}-input-{at}");
+            if let Some(typed) = input.get("text") {
+                steps.push(text(&at, typed.str()));
+            } else {
+                let names = input["keys"].strings();
+                submits |= names.iter().any(|name| name == "Enter");
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                steps.push(keys(&at, &names));
+            }
+        }
+        // The sent prompts stay in the transcript above, so a wait reads the label, or a line
+        // of the draft no prompt holds; a move alone waits for quiet output.
+        let now = shown(step);
+        let new_line = now.1.iter().find(|line| {
+            !line.is_empty() && !before.1.contains(line) && !seeded.contains(&line.as_str())
+        });
+        steps.push(if submits {
+            wait_for(&label, &format!("● {}", reply.next().expect("a reply")))
+        } else if now.0 != before.0 {
+            match &now.0 {
+                Some(history) => wait_for(&label, history),
+                None => wait_gone(&label, "History "),
+            }
+        } else if let Some(line) = new_line {
+            wait_for(&label, line)
+        } else {
+            wait_for(&label, "❯")
+        });
+        before = now;
+    }
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let capture = launch_against(&probe, &mock, &steps);
+    for (index, step) in recorded.iter().enumerate() {
+        let context = format!("{name}: {}", step["after"].str());
+        let screen = capture.screen(&format!("step-{index}"));
+        for (at, text) in rows_from_rule(step) {
+            assert_eq!(screen_row(screen, at), text, "{context}: row {at}");
+        }
+        let cursor = &step["drawnCursor"];
+        assert_drawn_cursor(
+            screen,
+            cursor["row"].integer() as usize,
+            cursor["column"].integer() as usize,
+            &context,
+        );
+    }
+    assert_eq!(
+        sent_prompts(&mock),
+        case["expected"]["requestTexts"].strings(),
+        "{name}"
+    );
+    assert_eq!(capture.exit_code(), 0, "{name}");
+}
+
+/// multiline-history-keys-120x40.json, ctrl-up: Ctrl+P moves up from the middle line before it
+/// recalls at the top row, walks a two-line entry row by row, and Ctrl+N brings the draft back.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn history_keys_ctrl_p_moves_before_it_recalls() {
+    replay_history_keys("ctrl-up");
+}
+
+/// multiline-history-keys-120x40.json, arrow-up: the same walk with Up and Down.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn history_keys_up_moves_before_it_recalls() {
+    replay_history_keys("arrow-up");
+}
+
+/// multiline-history-keys-120x40.json, ctrl-down: Ctrl+N moves down first and does nothing on
+/// the last row without a recalled entry.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn history_keys_ctrl_n_moves_down_first() {
+    replay_history_keys("ctrl-down");
+}
+
+/// multiline-history-keys-120x40.json, arrow-down: the same with Down and Up.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn history_keys_down_moves_down_first() {
+    replay_history_keys("arrow-down");
+}
+
+/// multiline-history-keys-120x40.json, ctrl-wrap: Ctrl+P and Ctrl+N move by drawn row, and a
+/// Ctrl+N right after a Ctrl+P that landed keeps the column the Ctrl+P started from.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn history_keys_ctrl_p_on_a_wrapped_line() {
+    replay_history_keys("ctrl-wrap");
+}
+
+/// multiline-history-keys-120x40.json, arrow-wrap: the same with Up and Down.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn history_keys_up_on_a_wrapped_line() {
+    replay_history_keys("arrow-wrap");
+}
+
+/// multiline-history-keys-120x40.json, ctrl-empty: Ctrl+P recalls at once on the empty draft.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn history_keys_ctrl_p_on_the_empty_draft() {
+    replay_history_keys("ctrl-empty");
+}
+
+/// multiline-history-keys-120x40.json, arrow-empty: Up recalls at once on the empty draft.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn history_keys_up_on_the_empty_draft() {
+    replay_history_keys("arrow-empty");
+}

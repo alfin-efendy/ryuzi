@@ -633,8 +633,15 @@ impl Draft {
     /// To the row above at the same cell column, or that row's end when it is shorter. Returns
     /// false on the first row, where the cursor stays.
     pub fn up(&mut self, width: usize) -> bool {
+        let column = self.position(&self.rows(width)).1;
+        self.up_to(width, column)
+    }
+
+    /// To the row above at cell `column`, or that row's end when it is shorter. Returns false on
+    /// the first row, where the cursor stays.
+    pub fn up_to(&mut self, width: usize, column: usize) -> bool {
         let rows = self.rows(width);
-        let (row, column) = self.position(&rows);
+        let row = self.position(&rows).0;
         if row == 0 {
             return false;
         }
@@ -646,8 +653,15 @@ impl Draft {
     /// To the row below at the same cell column, or that row's end when it is shorter. Returns
     /// false on the last row, where the cursor stays.
     pub fn down(&mut self, width: usize) -> bool {
+        let column = self.position(&self.rows(width)).1;
+        self.down_to(width, column)
+    }
+
+    /// To the row below at cell `column`, or that row's end when it is shorter. Returns false on
+    /// the last row, where the cursor stays.
+    pub fn down_to(&mut self, width: usize, column: usize) -> bool {
         let rows = self.rows(width);
-        let (row, column) = self.position(&rows);
+        let row = self.position(&rows).0;
         if row + 1 == rows.len() {
             return false;
         }
