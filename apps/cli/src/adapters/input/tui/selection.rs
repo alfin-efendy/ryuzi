@@ -171,8 +171,25 @@ impl Selection {
         let width = self.screen.0;
         let last = first + rows.checked_sub(1)?;
         let can_scroll = (first..=last).contains(&self.anchor?.row);
-        let focus = self.focus.as_mut()?;
-        let before = *focus;
+        let before = self.focus?;
+        // A focus scrolled out of view moves from the edge row it is held at: the first cell
+        // above, the last below (chunk-jejvrp4j.js vx).
+        let held = if before.row < first {
+            Cell {
+                row: first,
+                column: 0,
+            }
+        } else if before.row > last {
+            Cell {
+                row: last,
+                column: width.saturating_sub(1),
+            }
+        } else {
+            before
+        };
+        let mut moved = held;
+        let focus = &mut moved;
+        let start = first;
         // Horizontal moves cross the row boundary (chunk-jejvrp4j.js moveSelectionFocus).
         match action {
             "selection:extendLeft" if focus.column == 0 && focus.row > first => {
@@ -207,7 +224,11 @@ impl Selection {
             "selection:extendLineEnd" => focus.column = width.saturating_sub(1),
             _ => return None,
         }
-        if *focus != before {
+        // A move that goes nowhere leaves the selection as it was.
+        if moved != held || first != start {
+            self.focus = Some(moved);
+        }
+        if self.focus != Some(before) {
             self.copied = None;
         }
         Some(first)
@@ -395,6 +416,43 @@ mod tests {
             selection.text(&rows),
             "bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima."
         );
+    }
+
+    /// A focus the view scrolled away from, with the anchor still shown: Shift+Up or Shift+Down
+    /// scrolls one row and holds the focus on the edge row, at the first or last cell
+    /// (chunk-7efwbsvy.js `so`, its `focus.row<=top` and `focus.row>=bottom`; chunk-jejvrp4j.js
+    /// `vx` keeps such a focus on the edge row at that cell).
+    #[test]
+    fn a_vertical_shift_brings_a_focus_scrolled_out_of_view_to_the_edge() {
+        let (rows, at) = (rows(), Instant::now());
+        let mut selection = Selection::default();
+        selection.press(cell(30, 8), at, &rows, (120, 40));
+        selection.drag(cell(5, 7));
+        assert!(selection.release());
+        assert_eq!(selection.extend("selection:extendUp", 12, 20, 40), Some(11));
+        assert_eq!(selection.range(), Some((cell(11, 0), cell(30, 8))));
+
+        let mut selection = Selection::default();
+        selection.press(cell(15, 8), at, &rows, (120, 40));
+        selection.drag(cell(40, 7));
+        assert!(selection.release());
+        assert_eq!(selection.extend("selection:extendDown", 10, 20, 30), Some(11));
+        assert_eq!(selection.range(), Some((cell(15, 8), cell(30, 119))));
+    }
+
+    /// The other moves start from that edge cell too (chunk-jejvrp4j.js `moveSelectionFocus`
+    /// reads the focus `vx` left there); a move that goes nowhere keeps the selection as it was.
+    #[test]
+    fn a_horizontal_shift_starts_from_the_edge_a_scrolled_focus_is_held_at() {
+        let (rows, at) = (rows(), Instant::now());
+        let mut selection = Selection::default();
+        selection.press(cell(30, 8), at, &rows, (120, 40));
+        selection.drag(cell(5, 7));
+        assert!(selection.release());
+        assert_eq!(selection.extend("selection:extendLeft", 12, 20, 40), Some(12));
+        assert_eq!(selection.range(), Some((cell(5, 7), cell(30, 8))));
+        assert_eq!(selection.extend("selection:extendRight", 12, 20, 40), Some(12));
+        assert_eq!(selection.range(), Some((cell(12, 1), cell(30, 8))));
     }
 
     #[test]
