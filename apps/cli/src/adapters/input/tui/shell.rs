@@ -1696,7 +1696,8 @@ impl Shell<'_> {
                         | Effect::Resume(_)
                         | Effect::Redraw
                         | Effect::ForceRedraw => {
-                            if effect == Effect::ForceRedraw {
+                            let force_redraw = effect == Effect::ForceRedraw;
+                            if force_redraw {
                                 drawing.invalidate()?;
                             }
                             if effect == Effect::EditDraft {
@@ -1732,7 +1733,12 @@ impl Shell<'_> {
                             }
                             drawing.shown = None;
                             if matches!(drawing.screen, Screen::Classic(_)) {
-                                terminal::write("\x1b[2J\x1b[H")?;
+                                // Classic redraw keys repaint from home without erasing the screen.
+                                if force_redraw {
+                                    terminal::write("\x1b[H")?;
+                                } else {
+                                    terminal::write("\x1b[2J\x1b[H")?;
+                                }
                                 drawing = self.open(console, Renderer::Classic, drawing.message)?;
                                 drawing.printed = 0;
                             }

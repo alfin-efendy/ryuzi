@@ -2662,6 +2662,9 @@ fn assert_redrawn(capture: &Capture, label: &str, erases: bool, context: &str) {
     );
     if erases {
         assert!(has(b"\x1b[2J"), "{context}: the screen was not erased");
+    } else {
+        assert!(has(b"\x1b[H"), "{context}: missing cursor home");
+        assert!(!has(b"\x1b[2J"), "{context}: classic erased the screen");
     }
 }
 
