@@ -3605,6 +3605,31 @@ fn ctrl_d_and_a_paste_leave_the_detailed_view_unchanged() {
     assert_eq!(shell.screen(), normal);
 }
 
+/// The Transcript context's keys in the detailed view: Ctrl+E (`transcript:toggleShowAll`) leaves
+/// the view as it is, pressed twice, because the view already shows every entry; Esc and `q`
+/// (`transcript:exit`, Ctrl+C's action there) return to the composer with the draft kept and
+/// without the exit hint.
+#[test]
+fn escape_and_q_leave_the_detailed_view_and_keep_the_draft() {
+    for leave in [Key::Esc, Key::Char('q')] {
+        let mut boot = Boot::default();
+        let (mut shell, _) = from_project(&mut boot, None);
+        typed(&mut shell, "c09 draft");
+        let composer = shell.rows(36, 39);
+        shell.key(Key::CtrlO);
+        let detailed = shell.screen();
+        assert_eq!(detailed[39], view::DETAILED_FOOTER);
+        for _ in 0..2 {
+            assert!(shell.key(Key::CtrlE).is_empty());
+            assert_eq!(shell.screen(), detailed, "{leave:?}");
+        }
+        assert!(shell.key(leave).is_empty(), "{leave:?}");
+        assert!(!shell.conversation.detailed(), "{leave:?}");
+        assert_eq!(shell.composer.draft().text(), "c09 draft");
+        assert_eq!(shell.rows(36, 39), composer, "{leave:?}");
+    }
+}
+
 /// rewind-summarize-120x40.json, with a tracked edit and a malformed reply as negative checks.
 #[test]
 fn rewind_summary_preserves_files_and_commits_only_a_valid_reply() {

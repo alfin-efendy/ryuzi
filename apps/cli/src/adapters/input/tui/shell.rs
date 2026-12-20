@@ -530,7 +530,8 @@ impl Shell<'_> {
 
     /// The contexts whose bindings a key is read against: Global always; Chat, with
     /// Autocomplete while a list is open and Task while a Turn runs, when the composer has the
-    /// keys (no panel, export dialog or detailed transcript stands in its place).
+    /// keys (no panel, export dialog or detailed transcript stands in its place); Transcript
+    /// while the detailed transcript has them.
     fn focused_contexts(&self) -> Vec<Context> {
         let mut focused = vec![Context::Global];
         if self.export.is_none() && !self.conversation.modal() {
@@ -541,6 +542,11 @@ impl Shell<'_> {
             if self.conversation.turn_running() {
                 focused.push(Context::Task);
             }
+        } else if self.export.is_none()
+            && !self.conversation.panel_open()
+            && self.conversation.detailed()
+        {
+            focused.push(Context::Transcript);
         }
         focused
     }
@@ -569,7 +575,7 @@ impl Shell<'_> {
         match self.composer.bind(&focused, decoded, read) {
             Resolved::Started | Resolved::Cancelled => None,
             Resolved::Unbound => pass(key),
-            Resolved::Action { action, chord } => match self.run_action(action, chord, now) {
+            Resolved::Action { action, chord } => match self.run_action(action, key, chord, now) {
                 Ran::Done => None,
                 Ran::Key(bound) => pass(bound),
                 Ran::Nothing if chord => None,
@@ -578,8 +584,8 @@ impl Shell<'_> {
         }
     }
 
-    /// The effect of `action`: the handler of the key it is run as, or its own.
-    fn run_action(&mut self, action: &str, chord: bool, now: Instant) -> Ran {
+    /// The effect of `action`, bound to `key`: the handler of the key it is run as, or its own.
+    fn run_action(&mut self, action: &str, key: Key, chord: bool, now: Instant) -> Ran {
         Ran::Key(match action {
             // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
             // with a draft waiting, the Turn keeps its prompt and shows its interruption row
@@ -596,6 +602,14 @@ impl Shell<'_> {
             "app:interrupt" => Key::CtrlC,
             "app:exit" => Key::CtrlD,
             "app:toggleTranscript" => Key::CtrlO,
+            // Ctrl+C leaves the detailed transcript as it did (it arms the exit); Esc and q leave
+            // it with the draft kept. The reference's cancel keys are inactive on its transcript
+            // screen (chunk-7efwbsvy.js), so a running Turn runs on.
+            "transcript:exit" if key == Key::CtrlC => Key::CtrlC,
+            "transcript:exit" => {
+                self.conversation.leave_detailed();
+                return Ran::Done;
+            }
             "chat:cancel" => Key::Esc,
             "autocomplete:dismiss" => {
                 self.composer.dismiss_list(now);
