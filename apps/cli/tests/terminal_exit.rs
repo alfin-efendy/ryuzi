@@ -510,7 +510,16 @@ fn forced_termination_strikes_and_fallback() {
     let shown = workspace.to_string_lossy().into_owned();
     let host = host_name();
     let one_strike = Json::parse(&format!(r#"{{"count": 1, "version": "{VERSION}"}}"#));
-    let killed = || [composer(), sleep("running", 1500), terminate("kill")];
+    // The harness ends the job at once; the wait sees the exit before the cleanup can, which
+    // would take a program still running then for one it had to end itself.
+    let killed = || {
+        [
+            composer(),
+            sleep("running", 1500),
+            terminate("kill"),
+            wait_exit("killed"),
+        ]
+    };
     // The Ctrl+C pair after the frame's footer; a strike notice is drawn before the frame.
     let ctrl_c_twice = || {
         let mut steps = vec![
