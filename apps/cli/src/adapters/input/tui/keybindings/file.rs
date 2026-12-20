@@ -184,9 +184,17 @@ fn parse(raw: &str, platform: Platform) -> Loaded {
                 .suggest(r#"Set "bindings" to an array of keybinding blocks"#),
         );
     };
+    // chunk-xp3vtj82.js P: a block of another shape gives one issue, and the defaults stay.
+    if let Some(issue) = blocks
+        .iter()
+        .enumerate()
+        .find_map(|(index, block)| diagnostics::shape(index, block))
+    {
+        return Loaded::error(platform, issue);
+    }
     let mut loaded = Loaded {
         bindings: defaults(platform),
-        diagnostics: diagnostics::duplicates(raw),
+        diagnostics: Vec::new(),
     };
     let mut actions = Vec::new();
     for name in loaded.bindings.iter().filter_map(|b| b.action.as_deref()) {
@@ -194,169 +202,82 @@ fn parse(raw: &str, platform: Platform) -> Loaded {
             actions.push(name);
         }
     }
+    let diagnostics = diagnostics::validate(raw, blocks, &actions, platform);
     let mut entries = vec![];
-    let mut malformed = false;
-    for (index, block) in blocks.iter().enumerate() {
-        let prefix = format!("Keybinding block {}", index + 1);
-        if !block.is_object() {
-            loaded.diagnostics.push(Diagnostic::error(
-                "parse_error",
-                format!("{prefix} is not an object"),
-            ));
-            malformed = true;
-            continue;
-        }
+    for block in blocks {
         let name = block["context"].as_str();
-        if let Some(name) = name {
-            if !diagnostics::CONTEXTS.split(", ").any(|c| c == name) {
-                loaded.diagnostics.push(
-                    Diagnostic::error("invalid_context", format!(r#"Unknown context "{name}""#))
-                        .suggest(format!("Valid contexts: {}", diagnostics::CONTEXTS)),
-                );
-            }
-        } else {
-            loaded.diagnostics.push(Diagnostic::error(
-                "parse_error",
-                format!(r#"{prefix} missing "context" field"#),
-            ));
-            malformed = true;
-        }
-        let Some(bindings) = block["bindings"].as_object() else {
-            loaded.diagnostics.push(Diagnostic::error(
-                "parse_error",
-                format!(r#"{prefix} missing "bindings" field"#),
-            ));
-            malformed = true;
+        let Some(context) = Context::ORDER
+            .into_iter()
+            .find(|c| name.is_some_and(|s| s == format!("{c:?}")))
+        else {
             continue;
         };
-        let context = Context::ORDER
-            .into_iter()
-            .find(|c| name.is_some_and(|s| s == format!("{c:?}")));
-        for (key, value) in bindings {
-            if !value.is_string() && !value.is_null() {
-                loaded.diagnostics.push(Diagnostic::error(
-                    "invalid_action",
-                    format!(r#"Invalid action for "{key}": must be a string or null"#),
-                ));
-                malformed = true;
-                continue;
-            }
-            if let Some(context) = context {
-                if let Some(entry) = entry(
-                    context,
-                    key,
-                    value.as_str(),
-                    &actions,
-                    &mut loaded.diagnostics,
-                ) {
-                    entries.push(entry);
-                }
-            }
+        for (key, value) in block["bindings"].as_object().into_iter().flatten() {
+            entries.extend(entry(context, key, value.as_str(), &actions));
         }
     }
-    if !malformed {
-        loaded.merge(entries, platform);
-    }
+    loaded.diagnostics = diagnostics;
+    loaded.merge(entries);
     loaded
 }
 
-fn entry(
-    context: Context,
-    key: &str,
-    action: Option<&str>,
-    actions: &[&str],
-    issues: &mut Vec<Diagnostic>,
-) -> Option<Binding> {
+/// A key pattern as a binding holds it: lowercase, one space between the keys of a chord.
+fn normal(key: &str) -> String {
+    if key == " " {
+        return "space".to_owned();
+    }
+    key.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
+}
+
+/// A command name holds only letters, digits, colons, hyphens and underscores.
+fn valid_command(command: &str) -> bool {
+    !command.is_empty()
+        && command
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'))
+}
+
+/// The binding an entry adds, if it is valid. Its issues are the validator's.
+fn entry(context: Context, key: &str, action: Option<&str>, actions: &[&str]) -> Option<Binding> {
     if key != " " && key.split('+').any(|part| part.trim().is_empty()) {
-        issues.push(
-            Diagnostic::error("parse_error", format!(r#"Empty key part in "{key}""#))
-                .suggest(r#"Remove extra "+" characters"#),
-        );
         return None;
     }
     if let Some(name) = action {
-        if let Some(command) = name.strip_prefix("command:") {
-            if context != Context::Chat {
-                issues.push(Diagnostic::warning("invalid_action",format!(r#"Command binding "{name}" must be in "Chat" context, not "{context:?}""#)).suggest(r#"Move this binding to a block with "context": "Chat""#));
-                return None;
-            }
-            if command.is_empty()
-                || !command
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'))
-            {
-                issues.push(Diagnostic::warning("invalid_action",format!(r#"Command binding "{name}" for "{key}": a command name can only contain letters, numbers, colons, hyphens, and underscores"#)));
-                return None;
-            }
-        } else if !actions.contains(&name) {
-            issues.push(Diagnostic::error("invalid_action",format!(r#"Unknown action "{name}" for "{key}" in {context:?} — this binding is ignored"#)).suggest(diagnostics::suggestion(name,actions)));
+        let valid = match name.strip_prefix("command:") {
+            Some(command) => context == Context::Chat && valid_command(command),
+            None => actions.contains(&name),
+        };
+        if !valid {
             return None;
         }
     }
-    let keys = if key == " " {
-        "space".to_owned()
-    } else {
-        key.split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_ascii_lowercase()
-    };
     Some(Binding {
         context,
-        keys,
+        keys: normal(key),
         action: action.map(str::to_owned),
     })
 }
 
 impl Loaded {
-    fn merge(&mut self, entries: Vec<Binding>, platform: Platform) {
-        let reserved = reserved(platform);
-        let mut warnings = vec![];
+    fn merge(&mut self, entries: Vec<Binding>) {
         let mut user: Vec<Binding> = vec![];
         for entry in entries {
             let chord = entry.chord();
-            let single = !entry.keys.contains(' ');
-            if let Some(key) = reserved.iter().find(|k| {
-                single
-                    && (k.key == entry.keys
-                        || Stroke::parse(k.key).is_some_and(|stroke| chord == [stroke]))
-            }) {
-                warnings.push(Diagnostic {
-                    kind: "reserved",
-                    severity: key.severity,
-                    message: format!(r#""{}" may not work: {}"#, key.key, key.reason),
-                    suggestion: None,
-                });
-            }
-            // Diagnose even undeliverable reserved keys such as Caps Lock, but
-            // never let an invalid prefix collapse a chord to its final key.
+            // Never let an invalid prefix collapse a chord to its final key.
             if chord.len() != entry.keys.split(' ').count() {
                 continue;
             }
             let same = |other: &Binding| other.context == entry.context && other.chord() == chord;
             if let Some(previous) = user.iter_mut().find(|b| same(b)) {
-                if previous.action != entry.action {
-                    let old = previous.action.as_deref().unwrap_or("null");
-                    self.diagnostics.push(
-                        Diagnostic::warning(
-                            "duplicate",
-                            format!(
-                                r#"Duplicate binding "{}" in {:?} context"#,
-                                entry.keys, entry.context
-                            ),
-                        )
-                        .suggest(format!(
-                            r#"Previously bound to "{old}". Only the last binding will be used."#
-                        )),
-                    );
-                }
                 *previous = entry;
             } else {
                 self.bindings.retain(|b| !same(b));
                 user.push(entry);
             }
         }
-        self.diagnostics.extend(warnings);
         self.bindings.extend(user);
     }
 }

@@ -338,3 +338,95 @@ fn every_reserved_key_is_diagnosed_even_if_the_terminal_cannot_send_it() {
         }
     }
 }
+
+// chunk-xp3vtj82.js O: a file that fails the block shape (P) gives one issue; otherwise every
+// block is checked (Pn), then repeated keys ($n) and reserved keys (Ln) over every entry, and
+// an issue with the type, key and context of an earlier one is dropped.
+#[test]
+fn combined_faults_follow_the_reference_validator() {
+    let hardcoded =
+        r#""ctrl+c" may not work: Cannot be rebound - used for interrupt/exit (hardcoded)"#;
+    let actions: Vec<&str> = {
+        let mut names = Vec::new();
+        for binding in table() {
+            let name = binding.action.as_deref().unwrap();
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
+    };
+    let unknown = |action: &str, key: &str, context: &str| {
+        Diagnostic::error(
+            "invalid_action",
+            format!(r#"Unknown action "{action}" for "{key}"{context} — this binding is ignored"#),
+        )
+        .suggest(diagnostics::suggestion(action, &actions))
+    };
+    let cases = [
+        (
+            r#"{"bindings":[{"context":"X","bindings":{"ctrl+g":"chat:bogus","ctrl+c":"chat:externalEditor"}}]}"#,
+            vec![
+                Diagnostic::error("invalid_context", r#"Unknown context "X""#)
+                    .suggest(format!("Valid contexts: {}", diagnostics::CONTEXTS)),
+                unknown("chat:bogus", "ctrl+g", ""),
+                Diagnostic::error("reserved", hardcoded),
+            ],
+        ),
+        (
+            r#"{"bindings":[{"context":"Chat","bindings":{"ctrl++e":"chat:bogus"}}]}"#,
+            vec![
+                Diagnostic::error("parse_error", r#"Empty key part in "ctrl++e""#)
+                    .suggest(r#"Remove extra "+" characters"#),
+                unknown("chat:bogus", "ctrl++e", " in Chat"),
+            ],
+        ),
+        (
+            r#"{"bindings":[{"context":"Global","bindings":{"ctrl+g":"command:a b"}}]}"#,
+            vec![Diagnostic::warning(
+                "invalid_action",
+                r#"Command binding "command:a b" for "ctrl+g": a command name can only contain letters, numbers, colons, hyphens, and underscores"#.into(),
+            )],
+        ),
+        (
+            r#"{"bindings":[{"context":"Chat","bindings":{"ctrl+e":"bogus:x"}},{"context":"Chat","bindings":{"ctrl+e":"chat:externalEditor"}}]}"#,
+            vec![
+                unknown("bogus:x", "ctrl+e", " in Chat"),
+                Diagnostic::warning("duplicate", r#"Duplicate binding "ctrl+e" in Chat context"#.into())
+                    .suggest(r#"Previously bound to "bogus:x". Only the last binding will be used."#),
+            ],
+        ),
+        (
+            r#"{"bindings":[{"context":"Chat","bindings":{"ctrl+c":"chat:externalEditor"}},{"context":"Chat","bindings":{"ctrl+c":"chat:externalEditor"}}]}"#,
+            vec![Diagnostic::error("reserved", hardcoded)],
+        ),
+        (
+            r#"{"bindings":[{}]}"#,
+            vec![Diagnostic::error(
+                "parse_error",
+                r#"Keybinding block 1 missing "context" field"#,
+            )],
+        ),
+        (
+            r#"{"bindings":[{"context":"X","bindings":{"ctrl+e":"chat:externalEditor","ctrl+e ":"x"}},5]}"#,
+            vec![Diagnostic::error(
+                "parse_error",
+                "Keybinding block 2 is not an object",
+            )],
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (text, want) in &cases {
+        let loaded = parse(text, Platform::Windows);
+        if loaded.diagnostics != *want {
+            failures.push((text, loaded.diagnostics));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+    // The unknown action is ignored, and the later block's action takes the key.
+    let loaded = parse(cases[3].0, Platform::Windows);
+    assert_eq!(
+        action(&loaded, Context::Chat, 'e'),
+        Some("chat:externalEditor")
+    );
+}
