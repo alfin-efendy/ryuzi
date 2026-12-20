@@ -1,20 +1,62 @@
 //! What a key or an edit does to the composer: the draft keys, the Ctrl+C, Ctrl+D and Esc
 //! windows, and this launch's history that Up and Down recall.
 
+use super::super::keys::Name;
 use super::*;
 
 impl Composer {
-    /// Acts on `input` at `now`, on a screen `rows` high whose draft wraps at `width` cells.
+    /// Advance past reads known to have been handled. A timer wake alone cannot do this.
+    fn expire_presses(&mut self, read: Instant) {
+        self.last_exit = self.last_exit.filter(|(_, at)| read < *at + EXIT_WINDOW);
+        self.last_esc = self.last_esc.filter(|at| read < *at + ESC_WINDOW);
+        self.empty_esc = self.empty_esc.filter(|at| read < *at + ESC_WINDOW);
+    }
+
+    /// Recording steps separated by idle time have no queued keys.
+    #[cfg(test)]
+    pub(in super::super) fn idle_until(&mut self, at: Instant) {
+        self.expire(at);
+        self.expire_presses(at);
+    }
+
+    #[cfg(test)]
     pub fn handle(&mut self, input: Input, now: Instant, width: usize, rows: usize) -> Vec<Effect> {
+        self.handle_read(input, now, now, width, rows)
+    }
+
+    /// Compare presses at read time and start visible hints at dispatch.
+    pub fn handle_read(
+        &mut self,
+        input: Input,
+        read: Instant,
+        now: Instant,
+        width: usize,
+        rows: usize,
+    ) -> Vec<Effect> {
         self.expire(now);
+        self.expire_presses(read);
         if input != Input::Key(Key::Esc) {
             self.empty_esc = None;
         }
         let lines = self.draft.lines();
         let before = self.draft.text();
         let held = std::mem::take(&mut self.typing) && matches!(input, Input::Key(Key::Char(_)));
-        let recall = matches!(input, Input::Key(Key::Up | Key::Down));
+        let recall = matches!(
+            input,
+            Input::Key(Key::Up | Key::Down | Key::CtrlP | Key::CtrlN)
+        );
         self.undo_owed.get_or_insert_with(|| self.draft.clone());
+        // Right after an image's chip a typed character that is not a space or closing
+        // punctuation comes after a space; any input ends that (chunk-7efwbsvy.js `SA`, chunk-
+        // xxmeht65.js `q2i` and `yAr`; fixtures/terminal/image-paste-120x40.json, follow).
+        if std::mem::take(&mut self.follows_chip) {
+            if let Input::Key(Key::Char(c)) = &input {
+                let spaced = !c.is_whitespace() && !".,?!:;)]".contains(*c);
+                if spaced && self.vim_mode().is_none_or(|mode| mode == "INSERT") {
+                    self.draft.insert(" ");
+                }
+            }
+        }
         let replacement = self.replaced_prompt.take();
         let (effects, refresh) = match (input, replacement) {
             (Input::Key(Key::Enter), Some(old)) => {
@@ -36,14 +78,14 @@ impl Composer {
                 {
                     self.replaced_prompt = old;
                 }
-                if let Some(effects) = self.vim_key(key, now) {
+                if let Some(effects) = self.vim_key(key, read, width) {
                     (effects, true)
                 } else {
-                    let taken = match self.list_key(key, now) {
+                    let taken = match self.list_key(key, read, now) {
                         Some(taken) => taken,
-                        None => (self.key(key, now, width), true),
+                        None => (self.key(key, read, now, width), true),
                     };
-                    self.vim_typed(key, now);
+                    self.vim_typed(key, read);
                     taken
                 }
             }
@@ -73,6 +115,9 @@ impl Composer {
             self.owed.get_or_insert(before);
         } else if refresh {
             let before = self.owed.take().unwrap_or(before);
+            if !self.emoji_disabled {
+                emoji::replace(&mut self.draft, &before);
+            }
             let edited = self.draft.text() != before;
             if edited {
                 self.replaced_prompt = None;
@@ -98,6 +143,7 @@ impl Composer {
 
     pub fn edited(&mut self, result: Result<String, String>, now: Instant) {
         self.expire(now);
+        self.expire_presses(now);
         let text = match result {
             Ok(text) => text,
             Err(message) => {
@@ -125,8 +171,11 @@ impl Composer {
             self.redrawn_clearing = false;
             return;
         }
-        if edited && self.esc.take().is_some() {
-            self.redrawn_clearing = true;
+        if edited {
+            self.esc = None;
+            if self.last_esc.take().is_some() {
+                self.redrawn_clearing = true;
+            }
         }
     }
 
@@ -162,23 +211,35 @@ impl Composer {
         }
     }
 
-    fn key(&mut self, key: Key, now: Instant, width: usize) -> Vec<Effect> {
+    fn key(&mut self, key: Key, read: Instant, now: Instant, width: usize) -> Vec<Effect> {
+        // Kr handles Shift+Escape and Shift+Return only in the draft. Ctrl+Return
+        // belongs to chat:sendNow and has no fallback if the binding did not match.
+        let key = match key {
+            Key::Modified(d) if d.name == Name::Return && d.ctrl => return Vec::new(),
+            Key::Modified(d) if d.name == Name::Return && d.shift => Key::MetaEnter,
+            Key::Modified(d) if d.name == Name::Escape && self.list_open() => return Vec::new(),
+            _ => key.handler(),
+        };
         let draft = &mut self.draft;
         match key {
             Key::CtrlC => {
-                if self.exit.is_some_and(|(key, _)| key == ExitKey::CtrlC) {
+                if self.last_exit.is_some_and(|(key, _)| key == ExitKey::CtrlC) {
+                    self.last_exit = None;
                     self.exit = None;
                     return vec![Effect::Exit];
                 }
                 // The Esc window, and its notice, run out on their own.
                 draft.clear();
+                self.last_exit = Some((ExitKey::CtrlC, read));
                 self.exit = Some((ExitKey::CtrlC, now));
             }
             Key::CtrlD if !draft.is_empty() => draft.delete(),
             Key::CtrlD => {
-                if self.exit.is_some_and(|(key, _)| key == ExitKey::CtrlD) {
+                if self.last_exit.is_some_and(|(key, _)| key == ExitKey::CtrlD) {
+                    self.last_exit = None;
                     return vec![Effect::Exit];
                 }
+                self.last_exit = Some((ExitKey::CtrlD, read));
                 self.exit = Some((ExitKey::CtrlD, now));
             }
             // Esc on an empty draft draws nothing, also while a second Ctrl+C or Ctrl+D would
@@ -186,19 +247,21 @@ impl Composer {
             // (fixtures/terminal/esc-window-ctrlc-120x40.json).
             // rewind-picker-open-cancel-120x40.json: no hint on the first press.
             Key::Esc if draft.is_empty() => {
-                if self.exit.is_none() && self.empty_esc.replace(now).is_some() {
+                if self.last_exit.is_none() && self.empty_esc.replace(read).is_some() {
                     self.empty_esc = None;
                     return vec![Effect::Rewind];
                 }
             }
-            Key::Esc if self.esc.is_some() => {
+            Key::Esc if self.last_esc.is_some() => {
                 let text = draft.snapshot(false, false);
                 draft.clear();
+                self.last_esc = None;
                 self.esc = None;
                 self.restart_effort(now);
                 return vec![Effect::History(text)];
             }
             Key::Esc => {
+                self.last_esc = Some(read);
                 self.esc = Some(now);
                 self.restart_effort(now);
             }
@@ -223,6 +286,9 @@ impl Composer {
             Key::Delete => draft.delete(),
             Key::Left => draft.left(),
             Key::Right => draft.right(),
+            // A footer link leaves focus in the draft (footer-badges-120x40, alt).
+            Key::CtrlP => self.history_up(),
+            Key::CtrlN => self.history_down(),
             Key::Up => {
                 if !draft.up(width) {
                     self.history_up();
@@ -239,6 +305,7 @@ impl Composer {
             Key::Meta('f') => draft.word_right(),
             Key::Meta('d') => draft.delete_word_after(),
             Key::MetaBackspace => draft.delete_word_before(),
+            Key::MetaEnter if draft.before_cursor() == Some('\\') => return self.enter(),
             Key::MetaEnter => draft.insert("\n"),
             // meta-p opens the model picker, which waits for the Active Model (ADR 0018). The
             // shell takes Shift+Tab before the composer, for the mode cycle.
@@ -250,9 +317,7 @@ impl Composer {
             | Key::PageDown
             | Key::WheelUp
             | Key::WheelDown
-            | Key::CtrlP
             | Key::CtrlR
-            | Key::CtrlN
             | Key::CtrlB
             | Key::CtrlO
             | Key::CtrlE
@@ -267,7 +332,7 @@ impl Composer {
 
     /// Up on the draft's first row: the next older entry of this launch's history in place of the
     /// draft, with the cursor at its end; the draft is kept to come back to.
-    fn history_up(&mut self) {
+    pub(super) fn history_up(&mut self) {
         let index = self.browsing.as_ref().map_or(0, |browse| browse.index) + 1;
         let Some(entry) = self
             .history
@@ -298,7 +363,7 @@ impl Composer {
 
     /// Down on the draft's last row while an entry is shown: the next newer entry, or the kept
     /// draft after the newest, with the cursor at its start.
-    fn history_down(&mut self) {
+    pub(super) fn history_down(&mut self) {
         let Some(browse) = self.browsing.take() else {
             return;
         };

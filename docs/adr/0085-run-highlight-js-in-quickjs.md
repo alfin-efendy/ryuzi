@@ -36,6 +36,27 @@ The releases tested from 11.9.0 through 11.11.2 have 192 languages. The referenc
 
 The orchestrator judges on what tickets 61, 64 and 66 report: the engine's bounds hold in their tests, the recorded cells of case (f) are reached but for the residuals R4 names, a first block and a block drawn again cost about what the measurements show, a streamed reply does not stall the shell, and the executable grows by about the measured size. Taking the fallback gives up the recorded token boundaries, so it needs a record of its own then, with `Deviates from reference: yes` for the highlighted cells of R4.
 
+**Amended 2026-12-20 (owner ruling, about 14:42 WIB).** Keep QuickJS with highlight.js. This closes the engine choice above. The dependency fetch failed before the `syntect` variant could be measured. These runs say nothing about its relative cost.
+
+On a shared Windows host the build and gate measurements compared the baseline (`6a6018d5`) with ticket 61 (`36357250`). Times below are elapsed seconds.
+
+| Measurement | Baseline | QuickJS | Difference |
+|---|---:|---:|---:|
+| Fresh dev unit binary | 295.319 | 257.172 | −38.147 |
+| Fresh release application | 373.195 | 414.971 | +41.776 |
+| Warm module edit, median of 3 | 16.886 | 16.874 | −0.012 |
+| Warm main.rs edit, median of 3 | 17.900 | 13.173 | −4.727 |
+| First Clippy check | 248.357 | 303.233 | +54.876 |
+| Warm Clippy, mean of rounds 2–3 | 9.102 | 8.5445 | −0.5575 |
+| Workspace unit lane including Cargo | 125.140 | 118.734 | −6.406 |
+| Unit harnesses combined | 61.68 | 60.37 | −1.31 |
+
+The first engine-only builds took 34.648 s in dev and 21.103 s in release. They overlap the fresh builds. The dev unit binary grew by 4,235,264 bytes. The release executable shrank by 9,728 bytes before it had a drawing caller. That run cannot establish the final distribution cost.
+
+The 16 `highlight::` tests alone took 8.54 s at the median of 3 runs. They already run in the unit lane. One full build per variant and changing load leave the incremental cost uncertain.
+
+Across 5 fresh processes the median first Rust block took 4.9464 ms in dev and 6.4017 ms in release. Repeats took 0.6209 ms and 0.6381 ms. One cold call in each of 15 candidate terminal tests would total 74.196 ms in dev. This is an estimate. Ticket 61 had no drawing caller and the measurement did not run the terminal lane.
+
 ## Consequences
 
 ### Build and distribution
@@ -59,6 +80,8 @@ The smoke test covers one short line per grammar. The recorded blocks cover twel
 The recording has no scope trace. Foregrounds alone leave scopes, attributes, backgrounds, word bands and disabled behaviour unverified. Memory use, worst-case runtime, distribution overhead, in-product performance and idle-host timings remain unmeasured. The runtime bounds need testing in the adapter.
 
 ## Evidence
+
+- `highlighter-cost-results.md`, 2026-12-20, tables P1–P7 and the failed B fetch. P2 and P4 cover binaries, P5 covers the filtered tests and Rust calls, and P6 covers the gate.
 
 - [Reference inventory, callers, colours, limits and alternatives](../specs/2026-12-18-f02-terminal-interaction/research/highlighting-engine.md) and [measurements, sections 3 to 8](../specs/2026-12-18-f02-terminal-interaction/research/highlighting-measurements.md) support [decision D19](../specs/2026-12-18-f02-terminal-interaction/spec.md#decision-log). [Case (f)](../../tests/fixtures/terminal/custom-themes-and-highlighting-120x40.json) records the cells.
 - Under `D:/ryuzi-probes/orchestrator/tmp/f02-highlight/`, compare the published `es/languages/` lists with the inventory. See `versions/v11.11.2/package/LICENSE` and `versions/all.json` at `versions["11.11.2"].dist.integrity`.

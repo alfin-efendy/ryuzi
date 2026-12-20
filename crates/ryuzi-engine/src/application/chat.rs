@@ -740,7 +740,7 @@ impl Outgoing {
     fn helper_turn(&self, role: &'static str) -> Option<Arc<RequestTurn>> {
         self.turn
             .as_ref()
-            .map(|parent| Arc::new(RequestTurn::new(format!("{}:{role}", parent.session_id))))
+            .map(|parent| Arc::new(RequestTurn::helper(format!("{}:{role}", parent.session_id))))
     }
 
     fn responder(&self) -> Option<(&dyn Provider, &Credential, &str)> {
@@ -772,7 +772,7 @@ impl Outgoing {
                     .as_ref()
                     .map_or("", |turn| turn.session_id.as_str());
                 let turn = agent.turn.get_or_init(|| {
-                    Arc::new(RequestTurn::new(format!("{parent}:agent:{}", agent.id)))
+                    Arc::new(RequestTurn::helper(format!("{parent}:agent:{}", agent.id)))
                 });
                 Some(turn.clone())
             }
@@ -1207,6 +1207,11 @@ impl Chat {
 
     pub fn note_prompt_context(&mut self, message: Message) {
         self.session.note(message);
+    }
+
+    /// Takes back `message`, noted for the next prompt, which was not sent; whether it was noted.
+    pub fn withdraw_prompt_context(&mut self, message: &Message) -> bool {
+        self.session.withdraw(message)
     }
 
     /// Preserve the instruction and git reminders while restoring the tool list.

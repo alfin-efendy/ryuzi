@@ -7,7 +7,7 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     exit_by_ctrl_c_twice, fixture_rows, keys, observe_text, post, quick, row, sleep, text, tree,
-    wait_for, Probe, PRODUCT, VERSION,
+    wait_for, wait_gone, Probe, PRODUCT, VERSION,
 };
 use std::fs;
 
@@ -173,7 +173,7 @@ fn replay(id: &str) {
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
         text("prompt", expected[0][0]["text"].str()),
         quick(keys("send", &["Enter"])),
-        quick(sleep("started", 400)),
+        wait_for("started", "esc to interrupt"),
     ];
     if id == "q-after-result" {
         steps.push(tick("read", 7));
@@ -186,7 +186,23 @@ fn replay(id: &str) {
         }
         steps.push(quick(keys(&format!("submit{i}"), &["Enter"])));
     }
-    steps.push(quick(sleep("held", 400)));
+    // A previous prompt can already show the placeholder. Wait for the last
+    // draft to appear first, then for its submission to restore the placeholder.
+    if let Some(last) = case["beforeReply"]
+        .array()
+        .last()
+        .filter(|_| id != "q-slash")
+    {
+        steps.push(quick(wait_for("last-prompt", last.str())));
+    }
+    steps.push(wait_for(
+        "held",
+        match id {
+            "q-slash" => "Estimated cost:",
+            "s-send-now-idle" => "esc to interrupt",
+            _ => "Press up to edit queued messages",
+        },
+    ));
     let actions = case.get("actions").map(Json::array).unwrap_or_default();
     for (i, action) in actions.iter().enumerate() {
         if let Some(value) = action.get("text") {
@@ -202,12 +218,19 @@ fn replay(id: &str) {
         if let Some(key) = step.get("key") {
             steps.push(quick(keys(&format!("{label}-key"), &[key.str()])));
         }
-        steps.push(match label {
+        let snapshot = match label {
             "question" => observe_text(label, "Do you want to proceed?", 4000),
             "modal" => observe_text(label, " · done ", 4000),
-            _ if later => observe_text(label, "LATER", 4000),
-            _ => observe_text(label, "DONE", 4000),
-        });
+            _ => {
+                // The reply block can be visible before the Turn ends.
+                steps.push(quick(wait_for(
+                    "answer",
+                    if later { "● LATER" } else { "● DONE" },
+                )));
+                wait_for(label, "? for shortcuts")
+            }
+        };
+        steps.push(snapshot);
     }
     steps.extend(exit_by_ctrl_c_twice());
     let capture = probe.launch_with(
@@ -450,4 +473,425 @@ fn check_blocks(content: &Json, expected: &Json, ran: bool) {
             }
         }
     }
+}
+
+const MODEL: &str = "claude-opus-5-5";
+
+/// Rows 6 to 39, below the header: the listed rows, and every other row blank. Row 35 is left
+/// out, as the recordings leave out the reference's transient effort notice there.
+fn queue_frame(screen: &Json, rows: &[(usize, String)], cursor: &Json, port: u16) {
+    use common::shell::{assert_drawn_cursor, DEFAULT_FOOTER, DRAFT_FOOTER};
+
+    assert_drawn_cursor(
+        screen,
+        cursor["row"].integer() as usize,
+        cursor["column"].integer() as usize,
+        "queue",
+    );
+    for at in (6..40).filter(|&at| at != 35) {
+        let actual = row(screen, at).trim_end().replace('\u{a0}', " ");
+        let Some((_, want)) = rows.iter().find(|(listed, _)| *listed == at) else {
+            assert_eq!(actual, "", "queue row {at} is blank");
+            continue;
+        };
+        // ADR 0025: manual mode and no timed agents suffix (as in terminal_renderer).
+        let want = want
+            .replace("Claude", PRODUCT)
+            .replace("{mockPort}", &port.to_string())
+            .replace(" · ← for agents", "");
+        match want.as_str() {
+            "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt" => {
+                assert_eq!(actual, format!("{DRAFT_FOOTER} · esc to interrupt"));
+            }
+            "  ⏵⏵ auto mode on (shift+tab to cycle)" => {
+                let editing = cursor["column"].integer() > 2;
+                assert_eq!(
+                    actual,
+                    if editing {
+                        DRAFT_FOOTER
+                    } else {
+                        DEFAULT_FOOTER
+                    }
+                );
+            }
+            "{spinner} {verb}…" => assert!(actual.contains(" Working…"), "{at}: {actual}"),
+            "{spinner} {verb}… ({seconds}s · ↓ {tokens} tokens)" => {
+                assert!(
+                    actual.contains(" Working… (") && actual.ends_with("s · ↓ 2 tokens)"),
+                    "{actual}"
+                );
+            }
+            retry if retry.contains("{n}") => {
+                let (prefix, suffix) = retry.split_once("{n}").unwrap();
+                actual
+                    .strip_prefix(prefix)
+                    .unwrap()
+                    .strip_suffix(suffix)
+                    .unwrap()
+                    .parse::<u64>()
+                    .unwrap();
+            }
+            "  ⎿  {tip}" => assert_eq!(actual, "  ⎿  Tip: Queue test"),
+            "✻ {pastVerb} for {seconds}s · done {clock}" => {
+                assert!(
+                    actual.starts_with("✻ ") && actual.contains(" · done "),
+                    "{at}: {actual}"
+                );
+            }
+            _ => assert_eq!(actual, want, "queue row {at}"),
+        }
+    }
+}
+
+fn queue_requests(mock: MockProvider, case: &Json, before_release: Option<usize>) {
+    let log = mock.finish_log();
+    if let Some(count) = before_release {
+        let sent = log
+            .iter()
+            .take_while(|r| r["type"].str() != "tick" || r["n"].integer() != 100)
+            .filter(|r| r["type"].str() == "request")
+            .count();
+        assert_eq!(sent, count, "requests before releasing the stream");
+    }
+    // The reference also asks Haiku for titles. Ryuzi sends only the main conversation.
+    let expected: Vec<_> = case["expected"]["requests"]
+        .array()
+        .iter()
+        .filter(|r| r["model"].str() == MODEL)
+        .collect();
+    let requests: Vec<_> = log
+        .iter()
+        .filter(|r| r["type"].str() == "request")
+        .map(|r| Json::parse(r["bodyUtf8"].str()))
+        .collect();
+    assert_eq!(requests.len(), expected.len());
+    for (request, recording) in requests.iter().zip(expected) {
+        assert_eq!(request["model"], recording["model"]);
+        let messages = request["messages"].array();
+        let history = recording["history"].array();
+        assert_eq!(messages.len(), history.len());
+        for (message, recorded) in messages.iter().zip(history) {
+            assert_eq!(message["role"], recorded["role"]);
+            if recorded["role"].str() == "system" {
+                continue;
+            }
+            let actual = match &message["content"] {
+                Json::String(s) => vec![s.as_str()],
+                blocks => blocks
+                    .array()
+                    .iter()
+                    .map(|b| b["text"].str())
+                    .filter(|s| !s.starts_with("<system-reminder>"))
+                    .collect(),
+            };
+            let expected: Vec<_> = recorded["text"]
+                .array()
+                .iter()
+                .map(Json::str)
+                .filter(|s| *s != "{systemReminder}")
+                .collect();
+            assert_eq!(actual, expected);
+        }
+    }
+}
+
+fn release(mock: &MockProvider, n: usize) -> common::shell::Step {
+    quick(post(
+        &format!("tick-{n}"),
+        &format!("{}/__mock/tick?n={n}", mock.base_url()),
+    ))
+}
+
+fn queue_variant(path: &str, id: &str) -> Json {
+    common::fixture(path)["variants"]
+        .array()
+        .iter()
+        .find(|case| case["variant"].str() == id)
+        .unwrap()
+        .clone()
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn queue_chord_running() {
+    replay_chord(&queue_variant("terminal/queue-chords-120x40.json", "one"));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn queue_chord_second() {
+    replay_chord(&queue_variant("terminal/queue-chords-120x40.json", "two"));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn queue_chord_empty() {
+    replay_chord(&queue_variant("terminal/queue-chords-120x40.json", "empty"));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn queue_chord_send_now() {
+    replay_chord(&queue_variant("terminal/queue-chords-120x40.json", "now"));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn queue_chord_idle() {
+    replay_chord(&queue_variant("terminal/queue-chords-120x40.json", "idle"));
+}
+
+fn replay_chord(case: &Json) {
+    let id = case["variant"].str();
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    let first = root.join("first.sse");
+    fs::write(&first, text_script("msg_first", "First reply.")).unwrap();
+    let mut args = vec!["--reply", "Second reply.", "--target-model", MODEL];
+    if id != "idle" {
+        args.extend(["--manual-ticks", "--queue-events", first.to_str().unwrap()]);
+    }
+    let mock = MockProvider::start_with(&root, &args);
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    if id != "idle" {
+        steps.extend([
+            text("first", "Say hello."),
+            quick(keys("send", &["Enter"])),
+            wait_for("running", "esc to interrupt"),
+        ]);
+    }
+    if id == "two" {
+        steps.extend([
+            text("previous", "Queued text"),
+            quick(keys("queue", &["Enter"])),
+            wait_for("queued", "Queued ·"),
+        ]);
+    }
+    if id != "empty" {
+        steps.extend([
+            quick(text("draft", "Draft text")),
+            wait_for("typed", "Draft text"),
+        ]);
+    }
+    let suffix = if id == "now" { "Ctrl+S" } else { "Enter" };
+    steps.push(keys("chord", &["Ctrl+X", suffix]));
+    match id {
+        "now" => steps.extend([
+            wait_for("replaced", "esc to interrupt"),
+            release(&mock, 100),
+            wait_for("after", " · done "),
+        ]),
+        "idle" => steps.push(wait_for("after", " · done ")),
+        "empty" => steps.extend([wait_for("after", "esc to interrupt"), release(&mock, 100)]),
+        _ => steps.extend([
+            wait_for("after", "Press up to edit queued messages"),
+            release(&mock, 100),
+        ]),
+    }
+    steps.push(wait_for(
+        "answer",
+        if id == "empty" {
+            "● First reply."
+        } else {
+            "● Second reply."
+        },
+    ));
+    steps.push(wait_gone("done", "esc to interrupt"));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0, "{id}");
+    for step in case["steps"].array() {
+        queue_frame(
+            capture.screen(step["label"].str()),
+            &fixture_rows(&step["rows"], 120, ""),
+            &step["drawnCursor"],
+            mock.port(),
+        );
+    }
+    queue_requests(
+        mock,
+        case,
+        match id {
+            "idle" => None,
+            "now" => Some(2),
+            _ => Some(1),
+        },
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn queued_prompt_esc() {
+    replay_queued_prompt(&queue_variant(
+        "terminal/queued-prompt-120x40.json",
+        "esc-with-queued-prompt",
+    ));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn queued_prompt_up() {
+    replay_queued_prompt(&queue_variant(
+        "terminal/queued-prompt-120x40.json",
+        "up-with-queued-prompt",
+    ));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn queued_prompt_send_now() {
+    replay_queued_prompt(&queue_variant(
+        "terminal/queued-prompt-120x40.json",
+        "send-now",
+    ));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn queued_prompt_turn_fails() {
+    replay_queued_prompt(&queue_variant(
+        "terminal/queued-prompt-120x40.json",
+        "turn-fails-with-queued-prompt",
+    ));
+}
+
+fn replay_queued_prompt(case: &Json) {
+    let id = case["variant"].str();
+    let failed = id == "turn-fails-with-queued-prompt";
+    let up = id == "up-with-queued-prompt";
+    let probe = Probe::new();
+    if up {
+        // Pin the recording's {tip} on the second Turn (spinner-settings-120x40).
+        probe.write_settings(
+            r#"{"spinnerTipsOverride":{"tips":["Queue test"],"excludeDefault":true}}"#,
+        );
+    }
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    let first = root.join("abc.sse");
+    let mut args = vec!["--reply", "Queued answer.", "--target-model", MODEL];
+    if failed {
+        for _ in 0..4 {
+            args.extend(["--respond", "status:500"]);
+        }
+        args.extend([
+            "--respond",
+            "status:500;x-should-retry=false",
+            "--respond",
+            "reply:Queued answer.",
+        ]);
+    } else {
+        // Three ticks expose only Alpha to the interruption.
+        let script = text_script("msg_abc", "Alpha\n");
+        let delta = script.split("\n\n").nth(2).unwrap();
+        let abc = format!(
+            "{delta}\n\n{}\n\n{}",
+            delta.replace("Alpha", "Bravo"),
+            delta.replace(&common::json::quote("Alpha\n"), "\"Charlie.\"")
+        );
+        fs::write(&first, script.replace(delta, &abc)).unwrap();
+        args.extend(["--manual-ticks", "--queue-events", first.to_str().unwrap()]);
+    }
+    let mock = MockProvider::start_with(&root, &args);
+    let frames = case["steps"].array();
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("first", frames[1]["input"]["text"].str()),
+        quick(keys("send", &["Enter"])),
+    ];
+    if failed {
+        steps.push(quick(wait_for("retry", "attempt 4/10")));
+    } else {
+        steps.extend([
+            quick(wait_for("running", "esc to interrupt")),
+            release(&mock, 3),
+            quick(wait_for("alpha", "↓ 2 tokens")),
+        ]);
+    }
+    steps.extend([
+        quick(text("draft", "Queued text")),
+        quick(wait_for("typed", "Queued text")),
+        quick(keys("queue", &["Enter"])),
+        quick(wait_for("queued", "Press up to edit queued messages")),
+    ]);
+    if up {
+        steps.extend([
+            quick(keys("edit", &["Up"])),
+            wait_gone("editing", "Queued ·"),
+            release(&mock, 5),
+            wait_for("first-done", "Charlie."),
+            quick(keys("resubmit", &["Enter"])),
+            wait_for("resubmitted", "Queue test"),
+            release(&mock, 100),
+        ]);
+    } else if !failed {
+        let keys_to_send: Vec<_> = frames[4]["input"]["keys"]
+            .array()
+            .iter()
+            .map(Json::str)
+            .collect();
+        steps.extend([
+            quick(keys("replace", &keys_to_send)),
+            wait_for("replaced", "● Alpha"),
+            release(&mock, 100),
+        ]);
+    }
+    steps.push(wait_for("answer", "● Queued answer."));
+    steps.push(wait_gone("done", "esc to interrupt"));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &[],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0, "{id}");
+    // A step lists the rows that changed since the step before it: compare the state it leaves
+    // below the header.
+    let check = |label, index: usize| {
+        let mut rows: Vec<(usize, String)> = Vec::new();
+        for frame in &frames[..=index] {
+            for (at, text) in fixture_rows(&frame["rows"], 120, "") {
+                rows.retain(|(listed, _)| *listed != at);
+                if at >= 6 && !text.is_empty() {
+                    rows.push((at, text));
+                }
+            }
+        }
+        queue_frame(
+            capture.screen(label),
+            &rows,
+            &frames[index]["drawnCursor"],
+            mock.port(),
+        );
+    };
+    check(if failed { "retry" } else { "alpha" }, 1);
+    check("typed", 2);
+    check("queued", 3);
+    if up {
+        check("editing", 4);
+        check("first-done", 5);
+        check("resubmitted", 6);
+    } else if !failed {
+        // Send-now's step 4 is the frame right after the chord; the state of step 5 keeps its rows.
+        check("replaced", if id == "send-now" { 5 } else { 4 });
+    }
+    check("done", frames.len() - 3);
+    queue_requests(mock, case, (!failed).then_some(2));
 }

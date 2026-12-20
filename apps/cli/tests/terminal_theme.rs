@@ -985,8 +985,7 @@ fn the_syntax_highlight_variable_turns_highlighting_off() {
 
 /// AC3: with `syntaxHighlightingDisabled` true and no key pressed, a reply's code block shows its
 /// language name, dim, on its first row and draws its code with no style
-/// (codeHighlighting.variants[off], rust), and the changed rows of an Edit's diff carry no
-/// foreground colour on their code.
+/// (codeHighlighting.variants[off], rust). The Edit uses the theme's text and diff colours.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn without_highlighting_a_code_block_names_its_language() {
@@ -1067,22 +1066,221 @@ fn without_highlighting_a_code_block_names_its_language() {
             "styles of reply row {index}"
         );
     }
-    let screen = capture.screen("edit");
-    let changed: Vec<usize> = (0..SIZE.1)
-        .filter(|&index| {
-            let text = row(screen, index);
-            text.contains("let x = add(1, 2);") || text.contains("let total: i32")
-        })
-        .collect();
-    assert_eq!(changed.len(), 2, "the diff's changed rows");
-    for index in changed {
-        let text = row(screen, index);
-        let code = text[..text.find("let ").unwrap()].chars().count();
-        for (column, cell) in cell_styles(screen, index).iter().enumerate().skip(code) {
-            assert!(
-                !cell.split(',').any(|attr| attr.starts_with("fg=")),
-                "diff row {index} column {column}: {cell}"
+    // The Update's rows in the theme's text and diff colours, its changed words marked
+    // (`edit-rs`, rows 24 to 30).
+    let edit_shot = &variant["steps"][12];
+    assert_eq!(edit_shot["step"].str(), "edit-rs");
+    assert_edit_rows(
+        capture.screen("edit"),
+        edit_shot,
+        "lib.rs",
+        false,
+        "off edit-rs",
+    );
+}
+
+/// The last row of `screen` that is `text`.
+fn last_row_of(screen: &Json, text: &str) -> Option<usize> {
+    (0..SIZE.1).rev().find(|&index| row(screen, index) == text)
+}
+
+/// Keep the attributes of spaces too, including the padding after the code.
+fn edit_cells(screen: &Json, index: usize) -> Vec<String> {
+    let mut cells = vec![String::new(); SIZE.0];
+    for run in screen["styles"].array() {
+        if run[0].integer() as usize == index {
+            cells[run[1].integer() as usize..run[2].integer() as usize]
+                .fill(run[3].str().to_owned());
+        }
+    }
+    cells
+}
+
+fn compare_edit_foreground(style: &str, blank: bool, syntax_fg: bool) -> bool {
+    if blank {
+        return style
+            .split(',')
+            .any(|attr| matches!(attr, "inverse" | "underline" | "strike"));
+    }
+    !syntax_fg
+}
+
+#[test]
+fn edit_foregrounds_include_visibly_styled_spaces() {
+    assert!(compare_edit_foreground("fg=7", false, false));
+    assert!(!compare_edit_foreground("fg=7", false, true));
+    assert!(!compare_edit_foreground("dim,fg=7", true, false));
+    for style in ["inverse,fg=7", "underline,fg=7", "strike,fg=7"] {
+        assert!(compare_edit_foreground(style, true, false), "{style}");
+        assert!(compare_edit_foreground(style, true, true), "{style}");
+    }
+}
+
+/// The rows of the Update of `file` on `screen` against the recording's `shot`: from the row
+/// after its result row to its last diff row. Compare backgrounds and attributes even on
+/// spaces. Report raw foreground differences too, including the blank cells that vary with
+/// preceding frames on conhost (R4) and syntax foregrounds left for ticket 66.
+fn assert_edit_rows(screen: &Json, shot: &Json, file: &str, highlighting: bool, context: &str) {
+    let header = format!("● Update({file})");
+    let recorded_rows = |index: usize| {
+        shot["rows"]
+            .get(&index.to_string())
+            .map_or(String::new(), |text| text.str().to_owned())
+    };
+    let recorded_header = (0..SIZE.1)
+        .rev()
+        .find(|&index| recorded_rows(index) == header)
+        .unwrap_or_else(|| panic!("{context}: the recorded {header}"));
+    let header_at = last_row_of(screen, &header).unwrap_or_else(|| panic!("{context}: {header}"));
+    assert!(recorded_rows(recorded_header + 1).starts_with("  ⎿ \u{a0}Added "));
+    let mut compared = 0;
+    for offset in 2.. {
+        let recorded = recorded_header + offset;
+        let expected = recorded_rows(recorded);
+        if !expected.starts_with("     ") || expected.trim().is_empty() {
+            break;
+        }
+        let index = header_at + offset;
+        let actual = row(screen, index);
+        assert_eq!(actual, expected, "{context}: row {index}");
+        // The cell after the line number and its space is the marker.
+        let indent = expected.len() - expected.trim_start().len();
+        let number = expected.trim_start();
+        let marker = indent + number.find(' ').unwrap_or(number.len()) + 1;
+        let syntax = highlighting && expected.chars().nth(marker) != Some('-');
+        let captured = edit_cells(screen, index);
+        let wanted = edit_cells(shot, recorded);
+        let mut start = 0;
+        while start < SIZE.0 {
+            let mut end = start + 1;
+            while end < SIZE.0 && wanted[end] == wanted[start] && captured[end] == captured[start] {
+                end += 1;
+            }
+            if wanted[start] != captured[start] {
+                eprintln!(
+                    "{context} row {recorded} {start}..{end} expected {:?} actual {:?}",
+                    wanted[start], captured[start]
+                );
+            }
+            start = end;
+        }
+        let text: Vec<char> = expected.chars().collect();
+        for (column, (actual, expected)) in captured.iter().zip(&wanted).enumerate() {
+            let blank = matches!(text.get(column), None | Some(' '));
+            let syntax_fg = syntax && column > marker && column < text.len();
+            let compare_fg = compare_edit_foreground(expected, blank, syntax_fg);
+            let keep = |attr: &&str| !attr.is_empty() && (compare_fg || !attr.starts_with("fg="));
+            assert_eq!(
+                actual.split(',').filter(keep).collect::<Vec<_>>(),
+                expected.split(',').filter(keep).collect::<Vec<_>>(),
+                "{context} row {recorded} column {column}: expected {expected:?}, got {actual:?}"
             );
+        }
+        compared += 1;
+    }
+    assert!(compared >= 6, "{context}: {compared} diff rows");
+}
+
+/// Case (f): an Update of a .rs, a .ts and a .py file under each recorded variant, `dark`,
+/// `light`, `dark-ansi`, `custom:my-theme` and `dark` with `syntaxHighlightingDisabled`: each
+/// Update's rows in its recorded gutters, markers, line and word backgrounds and removed lines,
+/// and with highlighting off in its recorded colours throughout (AS2).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn edit_results_take_their_recorded_backgrounds() {
+    let fixture = custom_fixture();
+    let code = &fixture["codeHighlighting"];
+    let edits = code["edits"].array();
+    for variant in code["variants"].array() {
+        let name = variant["variant"].str();
+        let probe = Probe::new();
+        let ws = workspace(&probe);
+        let settings = &variant["userSettings"];
+        probe.write_settings(&settings.to_text());
+        if name == "custom" {
+            let folder = probe.dir(r"profile\themes");
+            fs::write(
+                folder.join("my-theme.json"),
+                code["customThemeFile"].to_text(),
+            )
+            .unwrap();
+        }
+        let root = probe.dir("mock");
+        let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
+        let mut steps = start();
+        for (block, shot) in code["blocks"].array().iter().zip(variant["steps"].array()) {
+            let language = block["language"].str();
+            let input = &shot["input"];
+            let done = input["waitFor"].str();
+            let reply = format!("```{language}\n{}\n```\n\n{done}", block["code"].str());
+            let path = root.join(format!("script-{language}.sse"));
+            fs::write(&path, text_script(&format!("msg_{language}"), &reply)).unwrap();
+            args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+            steps.extend([
+                text(&format!("type-{language}"), input["text"].str()),
+                keys(&format!("send-{language}"), &["Enter"]),
+                wait_for(language, done),
+            ]);
+        }
+        for (n, edit) in edits.iter().enumerate() {
+            let file = ws.join(edit["file"].str());
+            fs::write(&file, edit["before"].str()).unwrap();
+            let path = common::json::quote(&file.display().to_string());
+            let extension = edit["file"].str().rsplit('.').next().unwrap().to_owned();
+            let edited = format!(
+                r#"{{"file_path":{path},"old_string":{},"new_string":{}}}"#,
+                common::json::quote(edit["old_string"].str()),
+                common::json::quote(edit["new_string"].str())
+            );
+            let scripts = [
+                tool_use_script(
+                    &format!("msg_read_{n}"),
+                    &format!("toolu_read_{n}"),
+                    "Read",
+                    &format!(r#"{{"file_path":{path}}}"#),
+                ),
+                tool_use_script(
+                    &format!("msg_edit_{n}"),
+                    &format!("toolu_edit_{n}"),
+                    "Edit",
+                    &edited,
+                ),
+                text_script(&format!("msg_edited_{n}"), &format!("Edited {extension}.")),
+            ];
+            for (m, script) in scripts.iter().enumerate() {
+                let path = root.join(format!("script-{n}-{m}.sse"));
+                fs::write(&path, script).unwrap();
+                args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+            }
+            steps.extend([
+                text(
+                    &format!("type-{extension}"),
+                    &format!("Edit the {extension} file."),
+                ),
+                keys(&format!("send-{extension}"), &["Enter"]),
+                wait_for(
+                    &format!("edit-{extension}"),
+                    &format!("Edited {extension}."),
+                ),
+            ]);
+        }
+        steps.extend(exit_by_ctrl_c_twice());
+        let mock =
+            MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+        let extra = [
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ];
+        let capture =
+            probe.launch_coloured(&["--allowedTools", "Read,Edit"], &ws, SIZE, &steps, &extra);
+        assert_eq!(capture.exit_code(), 0, "{name}");
+        let highlighting = settings.get("syntaxHighlightingDisabled").is_none();
+        for (edit, shot) in edits.iter().zip(&variant["steps"].array()[12..]) {
+            let file = edit["file"].str();
+            let extension = file.rsplit('.').next().unwrap();
+            let context = format!("{name} {}", shot["step"].str());
+            let label = format!("edit-{extension}");
+            assert_edit_rows(capture.screen(&label), shot, file, highlighting, &context);
         }
     }
 }

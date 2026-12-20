@@ -21,6 +21,7 @@ mod usage;
 #[cfg(test)]
 mod sign_in;
 
+use std::hash::{BuildHasher, RandomState};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::thread;
@@ -48,7 +49,7 @@ use crate::adapters::output::assembly::Disk;
 use crate::adapters::output::catalog::{codex_account, Effort, Levels};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
-use crate::adapters::output::settings::ModelEdit;
+use crate::adapters::output::settings::{transcript::Preferences, ModelEdit};
 use crate::adapters::output::{enrollment, mcp, plan, process, themes};
 use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
@@ -187,6 +188,7 @@ pub struct Conversation {
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
+    powerup_start: Instant,
     /// The prompts a restore can go back to, oldest first.
     points: Vec<Point>,
     /// Checkpoints written for Turns that never entered this Session's history.
@@ -205,6 +207,8 @@ pub struct Conversation {
     /// The notice under the header naming the file the Session's Model came from, while that
     /// Model is the Session's: its ID and the notice.
     origin: Option<(String, String)>,
+    /// The company announcement shown under the header for the launch.
+    pub(super) announcement: Option<String>,
     /// Why the launch's configured Model named no Model, which a prompt is refused with until a
     /// Model is selected (ADR 0036).
     launch_error: Option<String>,
@@ -213,6 +217,8 @@ pub struct Conversation {
     pin: Option<Pin>,
     save: Save,
     detailed: bool,
+    pub(super) show_all: bool,
+    pub(super) preferences: Preferences,
     /// `prefersReducedMotion`: the spinner's glyph and a running group's first cells stay still.
     reduced_motion: bool,
     /// The composer's placeholder after the last Turn failed, until the next prompt.
@@ -228,6 +234,7 @@ pub struct Conversation {
     started_servers: Vec<mcp::StartedServer>,
     // Retain the current journal chain until ToolSearch can see the server inventory.
     pub(super) mcp_startup: Option<(mcp::Startup, Vec<Record>)>,
+    pub(super) footer: super::footer::Footer,
     agents: background::Agents,
     /// Last snapshot before a Turn takes the Actions lock.
     footer_shells: Vec<tools::RunningShell>,
@@ -322,7 +329,11 @@ fn transcript(
         .copied()
         .enumerate()
         .peekable();
+    let mut turn = None;
     for (at, record) in records.iter().enumerate() {
+        if let Record::Prompt { model, .. } = record {
+            turn = Some((entries.len(), super::resume::model_id(model)));
+        }
         if let Some((index, _)) = checkpoints.next_if(|&(_, position)| position == at) {
             // /compact checkpoints its summary immediately before the command.
             let source = if matches!(record, Record::Message(Message::Summary(_))) {
@@ -413,13 +424,13 @@ fn transcript(
                 }
             }
             Record::Message(Message::Assistant(text)) if !is_blank(text) => {
-                entries.push(Entry::Reply(text.clone()));
+                entries.push(Entry::reply(text.clone()));
             }
             Record::Message(Message::AssistantBlocks(blocks)) => {
                 for block in blocks {
                     match block {
                         Content::Text(text) if !is_blank(text) => {
-                            entries.push(Entry::Reply(text.clone()));
+                            entries.push(Entry::reply(text.clone()));
                         }
                         Content::ToolUse(call) => {
                             let mut shown = Call::streaming(call.name.clone(), Instant::now(), mcp);
@@ -518,6 +529,7 @@ fn transcript(
                     match result.outcome {
                         Outcome::Ran(failed) => {
                             call.failed = failed == Some(true);
+                            call.keep_result(&result.content);
                             call.record_run(&mut entries);
                         }
                         Outcome::NotRun if result.content != REJECTED => {
@@ -546,6 +558,19 @@ fn transcript(
             }),
             Record::TurnEnded { elapsed_ms, clock } => {
                 unrecorded(&mut calls, &mut entries);
+                if let Some((start, id)) = turn.take() {
+                    // The journal keeps the completion clock for the whole Turn.
+                    let clock = if clock.len() == 7 && clock.ends_with("M") {
+                        format!("0{clock}")
+                    } else {
+                        clock.clone()
+                    };
+                    for entry in &mut entries[start..] {
+                        if let Entry::Reply { label, .. } = entry {
+                            *label = Some(format!("{clock} {id}"));
+                        }
+                    }
+                }
                 let elapsed = Duration::from_millis(*elapsed_ms);
                 entries.push(Entry::Row(worked_row(elapsed, clock)));
             }
@@ -709,11 +734,17 @@ impl Event {
                 content,
                 failed,
                 hook,
-                ..
+                called,
             } => Event::Answered {
                 id,
+                content: if matches!(report, Report::Ran { .. })
+                    && matches!(called.call.name.as_str(), "Read" | "Bash")
+                {
+                    called.result.content
+                } else {
+                    content
+                },
                 report,
-                content,
                 failed,
                 hook,
             },
@@ -970,6 +1001,7 @@ fn account_selection_asks_before_sharing_history() {
     let mut transcript = Vec::new();
     conversation.key(
         Key::Enter,
+        Instant::now(),
         (120, 40),
         &mut transcript,
         &mut Default::default(),
@@ -1096,6 +1128,7 @@ enum Panel {
     Rewind(Picker),
     Memory(super::memory::Browser),
     Help(super::help::Panel),
+    Powerup(super::powerup::Panel),
     Plugins(plugin_panel::Panel),
     Skills(super::skill_panel::Panel),
     ModelPicker(super::model_picker::Picker),
@@ -1158,6 +1191,7 @@ struct Switch {
     drawn: PromptFrame,
     reason: SwitchReason,
     cancel: Option<(Key, Instant)>,
+    last_ctrl_d: Option<Instant>,
     target: ModelRef,
     line: String,
     selector: String,
@@ -1681,6 +1715,7 @@ impl Conversation {
             interrupted: Vec::new(),
             turns,
             panel: None,
+            powerup_start: Instant::now(),
             points: Vec::new(),
             omitted: Vec::new(),
             prompts: 0,
@@ -1693,11 +1728,14 @@ impl Conversation {
             approved_command: None,
             debug_log: None,
             origin: None,
+            announcement: None,
             launch_error: None,
             fallback: None,
             pin,
             save,
             detailed: false,
+            show_all: false,
+            preferences: Preferences::default(),
             reduced_motion: false,
             placeholder: None,
             actions: None,
@@ -1706,6 +1744,7 @@ impl Conversation {
             started_servers: Vec::new(),
             mcp_state: None,
             mcp_startup: None,
+            footer: super::footer::Footer::default(),
             agents: background::Agents::default(),
             footer_shells: Vec::new(),
             shell_focus: false,
@@ -1878,6 +1917,7 @@ impl Conversation {
             }
             self.chat.restore_journal(reopened);
         }
+        self.footer.rehydrate(&reopened.history);
         let mut points = Vec::new();
         let rows = transcript(
             &reopened.records,
@@ -1967,6 +2007,7 @@ impl Conversation {
     }
 
     pub fn reset_session(&mut self) {
+        self.footer.clear();
         self.session_name = None;
         self.session_color = None;
         self.session_title = None;
@@ -2122,6 +2163,16 @@ impl Conversation {
         })
     }
 
+    /// Shows one of `announcements` under the header, drawn at random
+    /// (fixtures/terminal/company-announcements-120x40.json).
+    pub fn with_announcement(mut self, announcements: &[String]) -> Conversation {
+        if !announcements.is_empty() {
+            let drawn = RandomState::new().hash_one(Instant::now()) as usize;
+            self.announcement = Some(announcements[drawn % announcements.len()].clone());
+        }
+        self
+    }
+
     /// Adds the notice under the header that the Session's Model came from `file`.
     pub fn with_origin(mut self, file: &str) -> Conversation {
         self.origin = self.chat.model_id().map(|id| {
@@ -2240,6 +2291,7 @@ impl Conversation {
 
     pub(super) fn switch_interrupt(&mut self, at: Instant) -> bool {
         if let Some(Panel::Switch(switch)) = &mut self.panel {
+            switch.last_ctrl_d = None;
             switch.cancel = Some((Key::CtrlC, at + super::EXIT_WINDOW));
             return true;
         }
@@ -2458,6 +2510,10 @@ impl Conversation {
     /// When the shell next looks for a running Turn's events, or for the end of a background
     /// command that runs, or for a queued notification to start its Turn.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        let demo = match &self.panel {
+            Some(Panel::Powerup(panel)) => panel.deadline(),
+            _ => None,
+        };
         if let Some(Panel::Offer(offer)) = &self.panel {
             if let Some(until) = offer.cancel_until {
                 return Some(until.min(now + POLL));
@@ -2482,7 +2538,12 @@ impl Conversation {
         {
             return Some(now + POLL);
         }
-        self.usage.dismissed_until.filter(|until| *until > now)
+        self.usage
+            .dismissed_until
+            .filter(|until| *until > now)
+            .into_iter()
+            .chain(demo)
+            .min()
     }
 
     /// Whether each Provider has a credential, saved or from the environment.
@@ -2549,6 +2610,7 @@ impl Conversation {
     /// Closes the detailed transcript.
     pub(super) fn leave_detailed(&mut self) {
         self.detailed = false;
+        self.show_all = false;
     }
 
     /// The spinner row of a running Turn at `now`: the frame and verb, and from the first reply
@@ -2819,6 +2881,7 @@ mod tests {
     fn usage_key(view: &mut Conversation, key: Key) {
         view.key(
             key,
+            Instant::now(),
             (120, 40),
             &mut Vec::new(),
             &mut Default::default(),
@@ -3222,6 +3285,7 @@ mod tests {
         let mut queue = Default::default();
         view.key(
             Key::Esc,
+            Instant::now(),
             (120, 40),
             &mut transcript,
             &mut queue,

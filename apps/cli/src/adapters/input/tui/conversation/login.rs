@@ -691,6 +691,7 @@ impl Conversation {
                 self.panel = Some(Panel::Switch(Switch {
                     drawn: PromptFrame::Pending,
                     cancel: None,
+                    last_ctrl_d: None,
                     reason: SwitchReason::Transfer {
                         name: name.to_owned(),
                         messages: consent.messages,

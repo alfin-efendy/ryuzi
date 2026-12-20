@@ -20,6 +20,150 @@ fn send(shell: &mut Shell, keys: &str) {
     }
 }
 
+fn encoded_key(sequence: &str) -> Key {
+    let [Input::Key(key)] = keys::Parser::default().push(sequence)[..] else {
+        panic!("{sequence:?}")
+    };
+    key
+}
+
+#[test]
+fn windows_terminal_backspace_edits_the_draft() {
+    for (key, expected) in [
+        ("\x1b[127;2u", "one two-thre"),
+        ("\x1b[127;5u", "one two-"),
+        ("\x1b[127;6u", "one two-"),
+        ("\x1b[127;3u", "one two-"),
+        ("\x1b[127;66u", "one two-thre"),
+        ("\x1b[127;133u", "one two-"),
+    ] {
+        let mut boot = Boot::default();
+        let mut shell = shell(&mut boot, talk(chat(&[])).0);
+        send(&mut shell, "one two-three");
+        send(&mut shell, key);
+        assert_eq!(shell.composer.draft().text(), expected, "{key:?}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_terminal_legacy_control_backspace_deletes_a_word() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    send(&mut shell, "one two\x08");
+    assert_eq!(shell.composer.draft().text(), "one ");
+}
+
+#[test]
+fn windows_terminal_control_backspace_deletes_one_word() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    send(&mut shell, "one two three\x1b[127;5u");
+    assert_eq!(shell.composer.draft().text(), "one two ");
+    send(&mut shell, "\x1b[127;6u");
+    assert_eq!(shell.composer.draft().text(), "one ");
+}
+
+#[test]
+fn windows_terminal_word_delete_stops_after_punctuation() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    send(&mut shell, "one two-three!\x1b[127;3u");
+    assert_eq!(shell.composer.draft().text(), "one two-");
+}
+
+#[test]
+fn windows_terminal_backspace_keeps_graphemes_whole() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    send(&mut shell, "one e\u{301}\x1b[127;2u");
+    assert_eq!(shell.composer.draft().text(), "one ");
+}
+
+#[test]
+fn windows_terminal_shift_escape_arms_the_draft_clear() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    send(&mut shell, "one\x1b[27;2u");
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("esc again to clear")));
+    assert_eq!(
+        shell.key(encoded_key("\x1b[27;2u")),
+        [Effect::History("one".into())]
+    );
+    assert!(shell.composer.draft().is_empty());
+}
+
+#[test]
+fn windows_terminal_modified_return_replaces_a_trailing_backslash() {
+    for key in ["\x1b[13;2u", "\x1b[13;3u"] {
+        let mut boot = Boot::default();
+        let mut shell = shell(&mut boot, talk(chat(&[])).0);
+        send(&mut shell, "one\\");
+        assert_eq!(shell.key(encoded_key(key)), [Effect::BackslashReturn]);
+        assert_eq!(shell.composer.draft().text(), "one\n", "{key:?}");
+    }
+}
+
+#[test]
+fn windows_terminal_unbound_control_shift_return_keeps_the_draft() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    send(&mut shell, "one\x1b[13;2utwo\x1b[13;3uthree\x1b[13;6u");
+    assert_eq!(shell.composer.draft().text(), "one\ntwo\nthree");
+}
+
+#[test]
+fn windows_terminal_theme_accepts_only_plain_return() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.enter("/theme");
+    assert!(shell.conversation.modal());
+    for key in [
+        "\x1b[27;2u",
+        "\x1b[13;2u",
+        "\x1b[13;3u",
+        "\x1b[13;5u",
+        "\x1b[13;6u",
+    ] {
+        send(&mut shell, key);
+        assert!(shell.conversation.modal(), "{key:?}");
+    }
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.modal());
+}
+
+#[test]
+fn windows_terminal_modified_return_does_not_confirm_trust() {
+    let dialog = Dialog::Trust {
+        workspace: Path::new("ws"),
+        root: &TrustRoot::Folder,
+        sets_environment: false,
+    };
+    let mut console = terminal::scripted("");
+    let mut focus = 1;
+    for sequence in [
+        "\x1b[27;2u",
+        "\x1b[13;2u",
+        "\x1b[13;3u",
+        "\x1b[13;5u",
+        "\x1b[13;6u",
+    ] {
+        let key = encoded_key(sequence);
+        assert!(
+            dialog_key(&dialog, key, &mut focus, &mut console).is_none(),
+            "{sequence:?}"
+        );
+    }
+    let key = encoded_key("\x1b[13;193u");
+    assert!(matches!(
+        dialog_key(&dialog, key, &mut focus, &mut console),
+        Some(super::super::Answer::Proceed)
+    ));
+}
+
 #[test]
 fn running_turn_keeps_the_prompt_with_a_draft() {
     for key in [Key::CtrlC, Key::Esc] {

@@ -1841,6 +1841,19 @@ fn typed(shell: &mut Shell, text: &str) {
     }
 }
 
+#[test]
+fn windows_terminal_return_leaves_rule_search() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = panel_shell(&mut boot, Vec::new(), seeded(), Vec::new(), None);
+    shell.enter("/permissions");
+    for input in keys::Parser::default().push("echo cli\x1b[127;5u\x1b[13;3u") {
+        shell.input(input, Instant::now(), WIDTH, HEIGHT);
+    }
+    let rows = shell.screen();
+    assert!(rows.iter().any(|row| row.trim() == "⌕ echo"));
+    assert!(rows[39].contains("Enter to select"));
+}
+
 /// permissions-panel-120x40's allowTab: the panel opens on Allow with every source's rules sorted
 /// by text and the active tab in inverse video; without auto mode the tab row has no Auto mode tab
 /// and Allow reads the comparator's description for that state. Esc closes it with no transcript

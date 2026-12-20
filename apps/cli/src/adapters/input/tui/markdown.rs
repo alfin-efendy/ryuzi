@@ -43,7 +43,8 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
     marked(text, width, width, false, false).0
 }
 
-/// A reply cell containing code, a language name or struck text.
+/// A reply cell containing code, a language name or struck text, or a cell of an Edit result in
+/// its style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
     Code,
@@ -51,6 +52,7 @@ pub enum Mark {
     Struck,
     /// A hidden character's marker (RYUZI_SHOW_HIDDEN_CHARACTERS).
     Hidden,
+    Edit(ratatui::style::Style),
 }
 
 /// A run of a row's cells drawn with a mark: its first column, its end column (exclusive) and
