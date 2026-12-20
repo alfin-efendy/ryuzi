@@ -251,6 +251,15 @@ fn open_picker() -> Vec<Step> {
     ]
 }
 
+/// The picker is gone and the composer has the keys again. A Ctrl+C that
+/// reaches a picker still open asks before cancelling it instead of exiting.
+fn closed() -> [Step; 2] {
+    [
+        wait_gone("esc-gone", PICKER),
+        wait_for("esc-back", "for shortcuts"),
+    ]
+}
+
 fn prompt(label: &str) -> Vec<Step> {
     vec![
         text(&format!("type-{label}"), "Run the tool."),
@@ -530,6 +539,7 @@ fn auto_follows_colorfgbg() {
         let mut steps = start();
         steps.extend(open_picker());
         steps.push(keys("esc", &["Esc"]));
+        steps.extend(closed());
         steps.extend(exit_by_ctrl_c_twice());
         let extra: Vec<(&'static str, String)> = match case.get("COLORFGBG") {
             Some(Json::String(value)) => vec![("COLORFGBG", value.clone())],
@@ -559,6 +569,7 @@ fn esc_restores_the_saved_theme() {
         steps.extend(open_picker());
         steps.push(keys("down", &["Down"]));
         steps.push(keys("esc", &["Esc"]));
+        steps.extend(closed());
         steps.extend(exit_by_ctrl_c_twice());
         let capture = launch(&probe, &ws, &steps, &[]);
         let shots = case["steps"].array();
@@ -600,6 +611,7 @@ fn unset_and_custom_themes_draw_dark() {
         let mut steps = start();
         steps.extend(open_picker());
         steps.push(keys("esc", &["Esc"]));
+        steps.extend(closed());
         steps.extend(exit_by_ctrl_c_twice());
         let colours = [("COLORFGBG", case["COLORFGBG"].str().to_owned())];
         let capture = launch(&probe, &ws, &steps, &colours);
@@ -628,6 +640,7 @@ fn picker_rows_without_colours() {
     steps.extend(open_picker());
     steps.push(keys("down", &["Down"]));
     steps.push(keys("esc", &["Esc"]));
+    steps.extend(closed());
     steps.extend(exit_by_ctrl_c_twice());
     let capture = probe.launch_with(&[], &ws, SIZE, &steps, &[]);
     assert_eq!(capture.exit_code(), 0);
@@ -906,6 +919,7 @@ fn the_themes_folder_lists_only_the_files_that_read() {
         }
         steps.extend(recorded_steps(shots));
         steps.push(keys("close", &["Esc"]));
+        steps.extend(closed());
         steps.extend(exit_by_ctrl_c_twice());
         let capture = launch(&probe, &ws, &steps, &[]);
         for shot in shots {
