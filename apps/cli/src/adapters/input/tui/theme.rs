@@ -111,6 +111,14 @@ impl Colours {
     pub fn panel_palette(&self) -> Option<&Palette> {
         self.palette.as_ref().filter(|_| self.level != Level::None)
     }
+
+    /// The theme's error colour, the preset of its base (misspelled words take it by default:
+    /// fixtures/terminal/draft-spelling-120x40.json, auto-all and theme-light); none without
+    /// colours (nocolor).
+    pub fn error(&self) -> Option<Color> {
+        let palette = self.panel_palette()?;
+        custom::colour(custom::preset(palette.name, custom::token("error")?))
+    }
 }
 
 /// The colour levels the comparator draws on the Windows pseudo console
@@ -2254,6 +2262,31 @@ mod tests {
         }
         assert_eq!(palette_256(Color::Indexed(9)), Color::Indexed(9));
         assert_eq!(palette_256(Color::Reset), Color::Reset);
+    }
+
+    /// The error colour misspelled words take: the dark theme's under `auto` and the light
+    /// theme's (fixtures/terminal/draft-spelling-120x40.json, auto-all and theme-light), none
+    /// without colours (nocolor).
+    #[test]
+    fn the_error_colour_follows_the_theme() {
+        let colours = |palette: Palette, level: Level| Colours {
+            palette: Some(palette),
+            level,
+            struck: false,
+        };
+        assert_eq!(
+            colours(DARK, Level::TrueColour).error(),
+            Some(rgb(0xff6b80))
+        );
+        assert_eq!(
+            colours(LIGHT, Level::TrueColour).error(),
+            Some(rgb(0xab2b3f))
+        );
+        assert_eq!(
+            colours(DARK_ANSI, Level::TrueColour).error(),
+            Some(Color::Indexed(9))
+        );
+        assert_eq!(colours(DARK, Level::None).error(), None);
     }
 
     /// The attributes of a cell in `style`, as the recordings write them, sorted.

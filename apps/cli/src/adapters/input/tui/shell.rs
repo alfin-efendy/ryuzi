@@ -19,6 +19,7 @@ use super::keybindings::{Context, Resolved};
 use super::keys::{Input, Key};
 use super::menu::Menu;
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
+use super::spelling::Spelling;
 use super::status_line::StatusLine;
 use super::terminal::{self, Console, Event};
 use super::theme;
@@ -96,6 +97,8 @@ pub(super) struct Shell<'a> {
     /// The terminal title and progress state, written once the composer runs.
     pub(super) status: Option<terminal::Status>,
     pub(super) status_line: Option<StatusLine>,
+    /// Spell checking of the draft, off until the composer runs.
+    pub(super) spelling: Spelling,
 }
 
 pub(super) type Queue = std::collections::VecDeque<Effect>;
@@ -1462,6 +1465,13 @@ impl Shell<'_> {
                 return Ok(Some((drawing.size()?.0, vec![Effect::Exit])));
             }
         }
+        let draft = self.composer.draft();
+        self.spelling.follow(
+            &draft.text(),
+            draft.cursor(),
+            &draft.paste_spans(),
+            Instant::now(),
+        );
         // Keys read in one batch, such as text typed in one write, are drawn once, after the
         // last: the menu a '/' would open is not drawn for a whole command line, and a
         // permission prompt the Turn opens during the batch takes none of its keys.
@@ -1503,6 +1513,7 @@ impl Shell<'_> {
             self.conversation.deadline(Instant::now()),
             self.status.as_ref().and_then(terminal::Status::deadline),
             self.status_line.as_ref().and_then(StatusLine::deadline),
+            self.spelling.deadline(Instant::now()),
         ]
         .into_iter()
         .flatten()
@@ -1595,6 +1606,7 @@ impl Shell<'_> {
         let terminal_settings = settings::terminal_settings(&self.workspace);
         // Shell::run starts only after the Workspace trust dialog has been accepted.
         self.status_line = terminal_settings.status_line.map(StatusLine::new);
+        self.spelling = Spelling::new(&settings::spellcheck());
         self.conversation.title_from_rename = terminal_settings.title_from_rename;
         self.status = Some(terminal::Status::start(
             terminal_settings.progress_bar,
@@ -2011,6 +2023,21 @@ impl Shell<'_> {
                 group = Some(rows);
             }
         }
+        let colours = self.conversation.colours();
+        let (misspelled, misspelled_style) = match colours.error() {
+            Some(error) => {
+                let draft = self.composer.draft();
+                let mut style = self.spelling.style(error);
+                if colours.level == theme::Level::Palette256 {
+                    style.fg = style.fg.map(theme::palette_256);
+                }
+                let ranges =
+                    self.spelling
+                        .misspelled(&draft.text(), draft.cursor(), &draft.paste_spans());
+                (ranges, style)
+            }
+            None => Default::default(),
+        };
         let mut shown = Shown {
             status_rows: self
                 .status_line
@@ -2024,7 +2051,8 @@ impl Shell<'_> {
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
                 .with_name(self.conversation.session_name.clone())
-                .with_placeholder(agent_hint.as_deref().or(placeholder)),
+                .with_placeholder(agent_hint.as_deref().or(placeholder))
+                .with_misspelled(self.composer.draft(), width, &misspelled, misspelled_style),
             menu: self.composer.menu(),
             notice: self
                 .conversation

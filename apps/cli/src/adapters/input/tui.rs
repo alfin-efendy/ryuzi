@@ -41,6 +41,7 @@ mod rewind;
 mod shell;
 mod skill_panel;
 mod skills;
+mod spelling;
 mod status;
 mod status_line;
 mod terminal;

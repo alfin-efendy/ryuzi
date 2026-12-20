@@ -178,6 +178,11 @@ impl Draft {
         self.pastes.iter().map(|p| (p.number, p.text.as_ref()))
     }
 
+    /// The character ranges of the paste placeholders.
+    pub fn paste_spans(&self) -> Vec<(usize, usize)> {
+        self.pastes.iter().map(|p| (p.start, p.end)).collect()
+    }
+
     pub fn expand_repeat(&mut self, last: usize, text: &str) -> bool {
         let Some(paste) = self.pastes.iter().max_by_key(|p| p.number) else {
             return false;

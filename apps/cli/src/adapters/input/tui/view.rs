@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::widgets::Widget;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -606,6 +606,8 @@ pub struct DraftView {
     /// The cells a Vim visual mode selects, drawn in inverse video in place of the cursor's, as
     /// their row, first column and cells.
     pub selection: Option<Vec<(usize, usize, usize)>>,
+    /// The cells of misspelled words, as their row, first column, cells and style.
+    pub misspelled: Vec<(usize, usize, usize, Style)>,
 }
 
 impl DraftView {
@@ -631,7 +633,25 @@ impl DraftView {
             name: None,
             agent: None,
             selection: None,
+            misspelled: Vec::new(),
         }
+    }
+
+    /// The view with the characters `ranges` of `draft`, misspelled words, drawn in `style`
+    /// (fixtures/terminal/draft-spelling-120x40.json).
+    pub fn with_misspelled(
+        mut self,
+        draft: &Draft,
+        width: usize,
+        ranges: &[(usize, usize)],
+        style: Style,
+    ) -> DraftView {
+        self.misspelled = ranges
+            .iter()
+            .flat_map(|&(start, end)| draft.cells_of(start, end, text_width(width)))
+            .map(|(row, column, cells)| (row, column + 2, cells, style))
+            .collect();
+        self
     }
 
     /// The view with the characters `start..end` of `draft` selected: their cells drawn in inverse
@@ -1473,6 +1493,20 @@ impl Frame<'_> {
                 area.width,
             );
         }
+        let drawn_rows = skipped_rows..skipped_rows + shown;
+        for &(row, column, count, style) in &self.draft.misspelled {
+            if !drawn_rows.contains(&row) {
+                continue;
+            }
+            for x in column..column + count {
+                let at = (u16::try_from(x), u16::try_from(top + row - skipped_rows));
+                if let (Ok(x), Ok(y)) = at {
+                    if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
+                        cell.set_style(style);
+                    }
+                }
+            }
+        }
         if let Some(count) = footer
             .first()
             .and_then(|row| row.strip_prefix(MANUAL_MODE))
@@ -1945,8 +1979,20 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     rows.push(frame.draft.upper_rule(width, None));
     let (cursor_row, cursor_column) = frame.draft.cursor;
     for (index, text) in frame.draft.rows.iter().enumerate() {
+        let misspelled: Vec<_> = frame
+            .draft
+            .misspelled
+            .iter()
+            .filter(|cell| cell.0 == index)
+            .map(|&(_, column, count, style)| (column, column + count, style))
+            .collect();
         rows.push(match &frame.draft.selection {
             Some(cells) => inverse_runs(text, cells, index),
+            None if !misspelled.is_empty() => marked_row(
+                text,
+                &misspelled,
+                (index == cursor_row).then_some(cursor_column),
+            ),
             None if index == cursor_row => inverse_at(text, cursor_column),
             None => text.clone(),
         });
@@ -2019,6 +2065,66 @@ fn inverse_runs(text: &str, cells: &[(usize, usize, usize)], row: usize) -> Stri
 }
 
 /// `text` with the character at cell `column` in inverse video, or an inverse space after it.
+/// `text`, a draft row of the classic renderer, with the cells `marks` (first column, end
+/// column, style) in their styles, misspelled words, and the drawn cursor at `cursor` in inverse
+/// video, as [`inverse_at`] draws it (fixtures/terminal/draft-spelling-120x40.json, classic).
+fn marked_row(text: &str, marks: &[(usize, usize, Style)], cursor: Option<usize>) -> String {
+    const OFF: &str = "\x1b[24m\x1b[39m";
+    let mut out = String::new();
+    let mut used = 0;
+    let mut open: Option<usize> = None;
+    let mut cursor_drawn = false;
+    // A word's cells come one grapheme at a time: one run for each word.
+    let mut runs: Vec<(usize, usize, Style)> = Vec::new();
+    for &(from, to, style) in marks {
+        match runs.last_mut() {
+            Some(last) if last.1 == from && last.2 == style => last.1 = to,
+            _ => runs.push((from, to, style)),
+        }
+    }
+    let marks = &runs;
+    for c in text.chars() {
+        if open.is_some_and(|end| used >= end) {
+            out.push_str(OFF);
+            open = None;
+        }
+        if open.is_none() {
+            if let Some(&(_, end, style)) = marks.iter().find(|mark| mark.0 == used) {
+                out.push_str(&sgr(style));
+                open = Some(end);
+            }
+        }
+        if !cursor_drawn && cursor.is_some_and(|column| used >= column) {
+            out.push_str(&format!("\x1b[7m{c}\x1b[27m"));
+            cursor_drawn = true;
+        } else {
+            out.push(c);
+        }
+        used += draft::cells(c);
+    }
+    if open.is_some() {
+        out.push_str(OFF);
+    }
+    if !cursor_drawn && cursor.is_some() {
+        out.push_str("\x1b[7m \x1b[27m");
+    }
+    out
+}
+
+/// The SGR sequence of `style`'s underline and foreground colour.
+fn sgr(style: Style) -> String {
+    let mut codes = Vec::new();
+    if style.add_modifier.contains(Modifier::UNDERLINED) {
+        codes.push("4".to_owned());
+    }
+    match style.fg {
+        Some(Color::Rgb(r, g, b)) => codes.push(format!("38;2;{r};{g};{b}")),
+        Some(Color::Indexed(index)) => codes.push(format!("38;5;{index}")),
+        _ => {}
+    }
+    codes.iter().map(|code| format!("\x1b[{code}m")).collect()
+}
+
 fn inverse_at(text: &str, column: usize) -> String {
     let mut used = 0;
     for (at, c) in text.char_indices() {
@@ -2323,6 +2429,50 @@ pub(super) mod tests {
         let mut draft = Draft::default();
         draft.insert(text);
         draft
+    }
+
+    /// fixtures/terminal/draft-spelling-120x40.json, auto-all and classic: the cells of a
+    /// misspelled word are underlined in its colour in both renderers, the drawn cursor stays
+    /// inverse beside them.
+    #[test]
+    fn misspelled_words_are_underlined_in_their_colour() {
+        let style = Style::new()
+            .fg(Color::Rgb(255, 107, 128))
+            .add_modifier(Modifier::UNDERLINED);
+        let text = draft("the teh ");
+        let frame = Frame {
+            draft: DraftView::new(&text, 120).with_misspelled(&text, 120, &[(4, 7)], style),
+            ..Default::default()
+        };
+        let area = Rect::new(0, 0, 120, 24);
+        let mut buf = Buffer::empty(area);
+        (&frame).render(area, &mut buf);
+        let row = (0..24).find(|y| buf[(0, *y)].symbol() == "❯").unwrap();
+        let styled = |x: u16| {
+            let cell = &buf[(x, row)];
+            (cell.fg, cell.modifier.contains(Modifier::UNDERLINED))
+        };
+        assert_eq!(styled(5), (Color::Reset, false));
+        for x in 6..9 {
+            assert_eq!(styled(x), (Color::Rgb(255, 107, 128), true), "{x}");
+        }
+        assert_eq!(styled(9), (Color::Reset, false));
+        assert!(buf[(10, row)].modifier.contains(Modifier::REVERSED));
+        let classic = classic_frame(120, 24, &frame);
+        let row = classic
+            .iter()
+            .find(|row| row.starts_with('❯'))
+            .expect("a draft row");
+        assert_eq!(
+            row,
+            "❯\u{a0}the \x1b[4m\x1b[38;2;255;107;128mteh\x1b[24m\x1b[39m \x1b[7m \x1b[27m"
+        );
+        assert_eq!(
+            sgr(Style::new()
+                .fg(Color::Indexed(5))
+                .add_modifier(Modifier::UNDERLINED)),
+            "\x1b[4m\x1b[38;5;5m"
+        );
     }
 
     #[test]
