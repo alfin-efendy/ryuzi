@@ -1,0 +1,721 @@
+{
+  "case": "composer-clear-keys-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "5fa590dc-d760-488a-853d-963222935db4",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "renderer": "fullscreen (the default) in draft-run1, draft-run2, draft-slow and empty; classic in classic-draft",
+  "conditions": [
+    "Four runs of the stock harness on the host: clear-keys (two launches), clear-keys-quick (twice) and clear-keys-classic. Each run has its own home, profile, app data, temporary directory and trusted workspace {ws}. No workspace files seeded. The onboarded profile seed is that of fixtures/terminal/composer-keys-queued-classic-120x40.json conditions[1].",
+    "User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}, with \"tui\": \"default\" added for clear-keys-classic. argv is --model claude-opus-5-5.",
+    "Wait for the composer, then a 1500 ms idle step and the start snapshot. Keys and typed text use win32-input-mode records except for raw writes. Ctrl+L is the harness's keys step; Cmd+K is the raw write CSI 107 ; 9 u (the kitty encoding of k with the super modifier).",
+    "In clear-keys-quick and clear-keys-classic each key is followed by a 300 ms wait and its snapshot; in clear-keys by a 1500 ms wait and its snapshot. Each step also waits for 400 ms of quiet output.",
+    "A launch with a draft ends with Ctrl+C (which clears the draft), a 1500 ms wait, two Ctrl+C writes and a wait for exit; the empty launch ends with two Ctrl+C writes and a wait for exit.",
+    "Title requests get ok. clear-keys and clear-keys-quick queue one unused text reply (CLEAR_UNUSED). clear-keys-classic queues one six-event text reply CLEAR_DONE for its one prompt.",
+    "The captures report no failed steps, leftover processes or non-loopback connections."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "launches": [
+    {
+      "name": "draft-run1",
+      "source": "clear-keys-quick run 1",
+      "renderer": "fullscreen (the default)",
+      "steps": [
+        {
+          "label": "line-two",
+          "input": {
+            "writes": [
+              {
+                "text": "line one"
+              },
+              {
+                "keys": [
+                  "Ctrl+J"
+                ]
+              },
+              {
+                "text": "line two"
+              }
+            ]
+          },
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ line one",
+            "37": "  line two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "observed": {
+            "snapshotMs": 5527
+          },
+          "note": "'line one', Ctrl+J and 'line two' are three writes without snapshots in between; the snapshot follows a 300 ms wait."
+        },
+        {
+          "label": "ctrl-l-draft",
+          "input": {
+            "keys": [
+              "Ctrl+L"
+            ]
+          },
+          "rowsAs": "line-two",
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ line one",
+            "37": "  line two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "redraw": {
+            "bytes": 1233,
+            "erasesScreen": true,
+            "startsAtHome": true,
+            "rowBreaks": 37
+          },
+          "observed": {
+            "writeMs": 6001,
+            "snapshotMs": 6727
+          }
+        },
+        {
+          "label": "cmd-k-draft",
+          "input": {
+            "raw": "\u001b[107;9u"
+          },
+          "rowsAs": "ctrl-l-draft",
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ line one",
+            "37": "  line two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "redraw": {
+            "bytes": 1233,
+            "erasesScreen": true,
+            "startsAtHome": true,
+            "rowBreaks": 37
+          },
+          "observed": {
+            "writeMs": 7138,
+            "snapshotMs": 7853
+          }
+        },
+        {
+          "label": "hint-gone",
+          "input": {
+            "sleepMs": 5000
+          },
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ line one",
+            "37": "  line two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "observed": {
+            "snapshotMs": 13272
+          },
+          "note": "The editor hint expired on its own period (fixtures/terminal/composer-editing-120x40.json timedEffects.editorHint.expiry); neither key restarted or ended it."
+        },
+        {
+          "label": "ctrl-l-late",
+          "input": {
+            "keys": [
+              "Ctrl+L"
+            ]
+          },
+          "rowsAs": "hint-gone",
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ line one",
+            "37": "  line two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "redraw": {
+            "bytes": 1292,
+            "erasesScreen": true,
+            "startsAtHome": false,
+            "rowBreaks": 37
+          },
+          "observed": {
+            "writeMs": 13747,
+            "snapshotMs": 15665
+          }
+        }
+      ]
+    },
+    {
+      "name": "draft-run2",
+      "source": "clear-keys-quick run 2",
+      "renderer": "fullscreen (the default)",
+      "steps": [
+        {
+          "label": "line-two",
+          "input": {
+            "writes": [
+              {
+                "text": "line one"
+              },
+              {
+                "keys": [
+                  "Ctrl+J"
+                ]
+              },
+              {
+                "text": "line two"
+              }
+            ]
+          },
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ line one",
+            "37": "  line two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "observed": {
+            "snapshotMs": 11274
+          },
+          "note": "'line one', Ctrl+J and 'line two' are three writes without snapshots in between; the snapshot follows a 300 ms wait."
+        },
+        {
+          "label": "ctrl-l-draft",
+          "input": {
+            "keys": [
+              "Ctrl+L"
+            ]
+          },
+          "rowsAs": "line-two",
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ line one",
+            "37": "  line two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "redraw": {
+            "bytes": 1233,
+            "erasesScreen": true,
+            "startsAtHome": true,
+            "rowBreaks": 37
+          },
+          "observed": {
+            "writeMs": 11750,
+            "snapshotMs": 12496
+          }
+        },
+        {
+          "label": "cmd-k-draft",
+          "input": {
+            "raw": "\u001b[107;9u"
+          },
+          "rowsAs": "ctrl-l-draft",
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ line one",
+            "37": "  line two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "redraw": {
+            "bytes": 1233,
+            "erasesScreen": true,
+            "startsAtHome": true,
+            "rowBreaks": 37
+          },
+          "observed": {
+            "writeMs": 12906,
+            "snapshotMs": 13635
+          }
+        },
+        {
+          "label": "hint-gone",
+          "input": {
+            "sleepMs": 5000
+          },
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ line one",
+            "37": "  line two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "observed": {
+            "snapshotMs": 19045
+          },
+          "note": "The editor hint expired on its own period (fixtures/terminal/composer-editing-120x40.json timedEffects.editorHint.expiry); neither key restarted or ended it."
+        },
+        {
+          "label": "ctrl-l-late",
+          "input": {
+            "keys": [
+              "Ctrl+L"
+            ]
+          },
+          "rowsAs": "hint-gone",
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ line one",
+            "37": "  line two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "redraw": {
+            "bytes": 1292,
+            "erasesScreen": true,
+            "startsAtHome": false,
+            "rowBreaks": 37
+          },
+          "observed": {
+            "writeMs": 19517,
+            "snapshotMs": 21438
+          }
+        }
+      ]
+    },
+    {
+      "name": "draft-slow",
+      "source": "clear-keys run 1 launch 1",
+      "renderer": "fullscreen (the default)",
+      "steps": [
+        {
+          "label": "line-two",
+          "input": {
+            "text": "line two"
+          },
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ line one",
+            "37": "  line two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "observed": {
+            "snapshotMs": 10763
+          },
+          "note": "After 'line one' (snapshot), Ctrl+J (snapshot) and 'line two', each followed by a 1500 ms wait."
+        },
+        {
+          "label": "ctrl-l-draft",
+          "input": {
+            "keys": [
+              "Ctrl+L"
+            ]
+          },
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ line one",
+            "37": "  line two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "redraw": {
+            "bytes": 1292,
+            "erasesScreen": true,
+            "startsAtHome": true,
+            "rowBreaks": 37
+          },
+          "observed": {
+            "writeMs": 11442,
+            "snapshotMs": 13358
+          },
+          "note": "Ctrl+L came 4939 ms after Ctrl+J. The redraw still drew the editor hint; the hint expired on its period inside the 1500 ms wait and the effort notice took row 34."
+        },
+        {
+          "label": "cmd-k-draft",
+          "input": {
+            "raw": "\u001b[107;9u"
+          },
+          "rowsAs": "ctrl-l-draft",
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ line one",
+            "37": "  line two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "redraw": {
+            "bytes": 1236,
+            "erasesScreen": true,
+            "startsAtHome": true,
+            "rowBreaks": 37
+          },
+          "observed": {
+            "writeMs": 13771,
+            "snapshotMs": 15695
+          }
+        },
+        {
+          "label": "ctrl-l-draft-2",
+          "input": {
+            "keys": [
+              "Ctrl+L"
+            ]
+          },
+          "rowsAs": "cmd-k-draft",
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ line one",
+            "37": "  line two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "redraw": {
+            "bytes": 1236,
+            "erasesScreen": true,
+            "startsAtHome": true,
+            "rowBreaks": 37
+          },
+          "observed": {
+            "writeMs": 16169,
+            "snapshotMs": 18095
+          }
+        }
+      ]
+    },
+    {
+      "name": "empty",
+      "source": "clear-keys run 1 launch 2",
+      "renderer": "fullscreen (the default)",
+      "steps": [
+        {
+          "label": "start",
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observed": {
+            "snapshotMs": 2792
+          }
+        },
+        {
+          "label": "ctrl-l-empty",
+          "input": {
+            "keys": [
+              "Ctrl+L"
+            ]
+          },
+          "rowsAs": "start",
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "redraw": {
+            "bytes": 1254,
+            "erasesScreen": true,
+            "startsAtHome": true,
+            "rowBreaks": 37
+          },
+          "observed": {
+            "writeMs": 3268,
+            "snapshotMs": 5195
+          }
+        },
+        {
+          "label": "cmd-k-empty",
+          "input": {
+            "raw": "\u001b[107;9u"
+          },
+          "rowsAs": "ctrl-l-empty",
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "redraw": {
+            "bytes": 1254,
+            "erasesScreen": true,
+            "startsAtHome": true,
+            "rowBreaks": 37
+          },
+          "observed": {
+            "writeMs": 5607,
+            "snapshotMs": 7526
+          }
+        }
+      ]
+    },
+    {
+      "name": "classic-draft",
+      "source": "clear-keys-classic run 1",
+      "renderer": "classic, selected by \"tui\": \"default\" in the seeded settings.json",
+      "steps": [
+        {
+          "label": "sent",
+          "input": {
+            "text": "first prompt",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": "CLEAR_DONE"
+          },
+          "rows": {
+            "5": "❯ first prompt",
+            "7": "● CLEAR_DONE",
+            "9": "✻ Baked for 0s · done {clock}",
+            "11": "{ruleFullWidth}",
+            "12": "❯",
+            "13": "{ruleFullWidth}",
+            "14": "  ⏸ manual mode on · ? for shortcuts · ← for agents{padTo100}◐ medium · /effort"
+          },
+          "drawnCursor": {
+            "row": 12,
+            "column": 2
+          },
+          "observed": {
+            "snapshotMs": 6101
+          }
+        },
+        {
+          "label": "line-two",
+          "input": {
+            "writes": [
+              {
+                "text": "line one"
+              },
+              {
+                "keys": [
+                  "Ctrl+J"
+                ]
+              },
+              {
+                "text": "line two"
+              }
+            ]
+          },
+          "rows": {
+            "5": "❯ first prompt",
+            "7": "● CLEAR_DONE",
+            "9": "✻ Baked for 0s · done {clock}",
+            "11": "{ruleFullWidth}",
+            "12": "❯ line one",
+            "13": "  line two",
+            "14": "{ruleFullWidth}",
+            "15": "  ⏸ manual mode on{padTo93}ctrl+g to edit in Notepad"
+          },
+          "drawnCursor": {
+            "row": 13,
+            "column": 10
+          },
+          "observed": {
+            "snapshotMs": 8153
+          }
+        },
+        {
+          "label": "ctrl-l-draft",
+          "input": {
+            "keys": [
+              "Ctrl+L"
+            ]
+          },
+          "rowsAs": "line-two",
+          "rows": {
+            "5": "❯ first prompt",
+            "7": "● CLEAR_DONE",
+            "9": "✻ Baked for 0s · done {clock}",
+            "11": "{ruleFullWidth}",
+            "12": "❯ line one",
+            "13": "  line two",
+            "14": "{ruleFullWidth}",
+            "15": "  ⏸ manual mode on{padTo93}ctrl+g to edit in Notepad"
+          },
+          "drawnCursor": {
+            "row": 13,
+            "column": 10
+          },
+          "redraw": {
+            "bytes": 1277,
+            "erasesScreen": false,
+            "startsAtHome": true,
+            "rowBreaks": 39
+          },
+          "observed": {
+            "writeMs": 8627,
+            "snapshotMs": 9355
+          }
+        },
+        {
+          "label": "cmd-k-draft",
+          "input": {
+            "raw": "\u001b[107;9u"
+          },
+          "rowsAs": "ctrl-l-draft",
+          "rows": {
+            "5": "❯ first prompt",
+            "7": "● CLEAR_DONE",
+            "9": "✻ Baked for 0s · done {clock}",
+            "11": "{ruleFullWidth}",
+            "12": "❯ line one",
+            "13": "  line two",
+            "14": "{ruleFullWidth}",
+            "15": "  ⏸ manual mode on{padTo93}ctrl+g to edit in Notepad"
+          },
+          "drawnCursor": {
+            "row": 13,
+            "column": 10
+          },
+          "redraw": {
+            "bytes": 1277,
+            "erasesScreen": false,
+            "startsAtHome": true,
+            "rowBreaks": 39
+          },
+          "observed": {
+            "writeMs": 9767,
+            "snapshotMs": 10492
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "clear": "Ctrl+L (chat:clearInput) and Cmd+K (chat:clearScreen) leave the draft, the drawn cursor and every row as they were, with a draft of two lines and with an empty draft, in both renderers. Neither clears the draft.",
+    "redraw": "Each press writes the whole screen again. In the fullscreen renderer the write is CSI ?2026h CSI 2J CSI ?2026l, CSI H, then rows 0 to 39 in order, each ended by CSI K and CR LF, or by the row's full width with no CR LF after the two full-width rules (redraw.erasesScreen true, 37 row breaks). In the classic renderer it is CSI ?2026h CSI ?2026l, CSI H, then rows 0 to 39 from the header down with no CSI 2J (redraw.erasesScreen false, 39 row breaks).",
+    "providerRequests": {
+      "fullscreen": 0,
+      "classic": "1: the prompt 'first prompt' of the sent step. Neither key sent a request."
+    },
+    "files": {
+      "history": "No history.jsonl in the fullscreen runs; the classic run's history holds 'first prompt' only.",
+      "workspace": "no entries"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code in the version label and Opus 5.5 with API Usage Billing on rows 1 to 2 (rows 0 to 2 in classic) are comparator names. The header rows are left out of rows and are unchanged by both keys."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profile} its profile directory and {ws} its ws directory. {dummyKey} replaces the dummy API key and {mockPort} the loopback mock port.",
+    "Rows and columns count from zero. rows lists the non-blank rows from row 4: rows 1 to 3 (fullscreen) or 0 to 2 (classic) hold the opening header; U+00A0 is a space and trailing spaces are trimmed. {padToN} pads with spaces to column N, {ruleFullWidth} is 120 horizontal strokes and {clock} the wall-clock time of the completion row.",
+    "drawnCursor is the single inverse cell. The terminal cursor is hidden throughout. rowsAs names the earlier snapshot of the same launch whose rows and drawn cursor this snapshot repeats exactly.",
+    "redraw describes the output written between the key's write and the end of its quiet wait: bytes, whether it holds CSI 2J, whether it begins (after the synchronized-update marks and CSI 2J) with CSI H, and its count of CR LF row breaks. observed times are milliseconds on the launch clock."
+  ],
+  "coverage": "Five launches over four runs, all on build 2.1.337. Both keys, in both renderers, with a two-line draft, and both keys in the fullscreen renderer with an empty draft, behave alike: no change to any row, the draft or the drawn cursor, and a full repaint. A transcript taller than the screen, scrolled fullscreen output, Cmd+K in the classic renderer with an empty draft, Ctrl+L while a Turn runs or a dialog is open, and the reference's other terminals (where Cmd+K may be taken by the terminal itself) were not recorded. The source names both actions in chunk-z0vtgbmd.js and one handler for both in chunk-7efwbsvy.js, which raises a counter whose effect calls forceRedraw."
+}

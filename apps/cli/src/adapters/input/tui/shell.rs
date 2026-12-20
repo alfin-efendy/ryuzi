@@ -115,6 +115,8 @@ enum Ran {
     Input(Input),
     /// The action has no effect here.
     Nothing,
+    /// Its effect is the shell's; the key goes no further.
+    Effect(Effect),
 }
 
 /// A queued command separates batches. Never send through it.
@@ -230,8 +232,9 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let read = self.composer.key_read.take().unwrap_or(now);
-        let Some(mut input) = self.bind(input, read, now) else {
-            return Vec::new();
+        let mut input = match self.bind(input, read, now) {
+            Ok(input) => input,
+            Err(effects) => return effects,
         };
         if self.composer.searching() && self.export.is_none() && !self.conversation.modal() {
             self.composer.search_input(input, now);
@@ -591,32 +594,37 @@ impl Shell<'_> {
 
     /// Reads `input` through the key action table (keybindings.rs) before any handler: runs the
     /// effect of the action the focused contexts bind the key to, and returns the input the
-    /// handlers get, if any. A key whose action has no effect here goes on to its own handler, as
-    /// in the reference (chunk-b91r404j.js); a key that starts, ends or completes a chord goes no
-    /// further (fixtures/terminal/key-chords-120x40.json). A paste ends a waiting chord.
-    fn bind(&mut self, input: Input, read: Instant, now: Instant) -> Option<Input> {
+    /// handlers get, or else the shell's effects. A key whose action has no effect here goes on to
+    /// its own handler, as in the reference (chunk-b91r404j.js); a key that starts, ends or
+    /// completes a chord goes no further (fixtures/terminal/key-chords-120x40.json). A paste ends
+    /// a waiting chord.
+    fn bind(&mut self, input: Input, read: Instant, now: Instant) -> Result<Input, Vec<Effect>> {
         let Input::Key(key) = input else {
             self.composer.cancel_chord();
-            return Some(input);
+            return Ok(input);
         };
         let Some(decoded) = key.decoded() else {
-            return Some(input);
+            return Ok(input);
         };
         // A key with no key of its own reaches no handler.
-        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key.unbound()));
+        let pass = |key: Key| match key {
+            Key::Other(_) => Err(Vec::new()),
+            key => Ok(Input::Key(key.unbound())),
+        };
         let focused = self.focused_contexts();
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
         }
         match self.composer.bind(&focused, decoded, read) {
-            Resolved::Started | Resolved::Cancelled => None,
+            Resolved::Started | Resolved::Cancelled => Err(Vec::new()),
             Resolved::Unbound => pass(key),
             Resolved::Action { action, chord } => {
                 match self.run_action(action, key, chord, read, now) {
-                    Ran::Done => None,
+                    Ran::Done => Err(Vec::new()),
+                    Ran::Effect(effect) => Err(vec![effect]),
                     Ran::Key(bound) => pass(bound),
-                    Ran::Input(input) => Some(input),
-                    Ran::Nothing if chord => None,
+                    Ran::Input(input) => Ok(input),
+                    Ran::Nothing if chord => Err(Vec::new()),
                     Ran::Nothing => pass(key),
                 }
             }
@@ -711,6 +719,10 @@ impl Shell<'_> {
                 return Ran::Done;
             }
             "chat:imagePaste" => return self.paste_image(now),
+            // One handler for both keys in the reference: it forces a redraw of the whole screen
+            // and leaves the draft as it is (chunk-7efwbsvy.js,
+            // fixtures/terminal/composer-clear-keys-120x40.json).
+            "chat:clearInput" | "chat:clearScreen" => return Ran::Effect(Effect::ForceRedraw),
             // The picker /model opens (fixtures/terminal/composer-model-key-120x40.json).
             "chat:modelPicker" => {
                 if self.queue.is_empty()
@@ -1682,7 +1694,11 @@ impl Shell<'_> {
                         | Effect::EditPlan
                         | Effect::Clear(_)
                         | Effect::Resume(_)
-                        | Effect::Redraw => {
+                        | Effect::Redraw
+                        | Effect::ForceRedraw => {
+                            if effect == Effect::ForceRedraw {
+                                drawing.invalidate()?;
+                            }
                             if effect == Effect::EditDraft {
                                 let text = self.composer.draft().text();
                                 let result = editor::edit_draft(console, &text);

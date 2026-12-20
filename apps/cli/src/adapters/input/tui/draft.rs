@@ -486,15 +486,13 @@ impl Draft {
         }
     }
 
-    /// To the end of the word after the cursor.
+    /// To the end of the first word that ends after the cursor, or to the end of the draft. A
+    /// word is a run of alphanumeric characters, so `_` and other punctuation end it
+    /// (chunk-vd2jpngb.js forwardWord and wordsOf,
+    /// fixtures/terminal/composer-keys-queued-classic-120x40.json keysEdit).
     pub fn word_right(&mut self) {
-        let length = self.text.len();
-        while self.cursor < length && self.text[self.cursor].is_whitespace() {
-            self.cursor += 1;
-        }
-        while self.cursor < length && !self.text[self.cursor].is_whitespace() {
-            self.cursor += 1;
-        }
+        let after: String = self.text[self.cursor..].iter().collect();
+        self.cursor += after[..next_word_end(&after)].chars().count();
     }
 
     /// To the row above at the same cell column, or that row's end when it is shorter. Returns
@@ -634,6 +632,19 @@ pub(super) fn previous_word_start(text: &str) -> usize {
         in_word |= word;
     }
     0
+}
+
+/// Byte offset of the end of the first word in `text`, or its length when it holds none.
+fn next_word_end(text: &str) -> usize {
+    let mut in_word = false;
+    for (start, cluster) in text.grapheme_indices(true) {
+        let word = cluster.chars().any(char::is_alphanumeric);
+        if in_word && !word {
+            return start;
+        }
+        in_word |= word;
+    }
+    text.len()
 }
 
 /// The parts of a paste placeholder around its numbers, and the start of an image's chip,
@@ -1099,5 +1110,17 @@ mod tests {
         draft.word_right();
         draft.backspace();
         assert_eq!(draft.text(), "ell world");
+    }
+
+    #[test]
+    fn meta_f_ends_words_at_punctuation() {
+        let mut draft = typed("AFT_FIRST DRAFT_SECOND ..");
+        draft.home(116);
+        let mut ends = Vec::new();
+        for _ in 0..5 {
+            draft.word_right();
+            ends.push(draft.cursor);
+        }
+        assert_eq!(ends, [3, 9, 15, 22, 25]);
     }
 }
