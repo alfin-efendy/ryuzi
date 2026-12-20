@@ -774,7 +774,11 @@ fn recorded_steps(shots: &[Json]) -> Vec<Step> {
         let names: Vec<&str> = (0..count)
             .flat_map(|_| names.iter().map(String::as_str))
             .collect();
-        match input.get("waitFor") {
+        // Closing the custom theme editor redraws the transcript after the picker clears.
+        let wait = input
+            .get("waitFor")
+            .or_else(|| (label == "closed").then(|| &shot["rows"]["7"]));
+        match wait {
             Some(shown) => {
                 steps.push(keys(&format!("send-{label}"), &names));
                 steps.push(wait_for(label, shown.str()));
