@@ -2353,6 +2353,32 @@ impl Conversation {
         matches!(self.panel, Some(Panel::Rewind(_)))
     }
 
+    /// The running Turn's tool call as the screen-reader mode names it, `Bash (mkdir made)`, and
+    /// its state: `Waiting…` until it runs, `Running…` and `Done`
+    /// (fixtures/terminal/screen-reader-120x40.json).
+    pub fn reader_call(&self) -> Option<(String, &'static str)> {
+        let call = self.running.as_ref()?.call.as_ref()?;
+        let state = match call.phase {
+            Phase::Running => "Running…",
+            Phase::Ran => "Done",
+            Phase::Streaming | Phase::Stopped | Phase::Asking | Phase::PlanEntered => "Waiting…",
+            _ => return None,
+        };
+        Some((call.reader_name(), state))
+    }
+
+    /// Whether the open panel answers with a numbered choice: a permission prompt, whose lines
+    /// above its question the screen-reader mode quotes, or the plan dialog.
+    pub fn numbered_panel(&self) -> Option<bool> {
+        match &self.panel {
+            Some(Panel::Permission(prompt)) if prompt.call.name != tools::plan::ENTER.name => {
+                Some(true)
+            }
+            Some(Panel::Plan(_)) => Some(false),
+            _ => None,
+        }
+    }
+
     pub fn undrawn_prompt(&self) -> bool {
         match &self.panel {
             Some(Panel::Rewind(picker)) => !picker.drawn,

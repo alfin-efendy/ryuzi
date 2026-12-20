@@ -9,14 +9,14 @@ use std::time::Instant;
 use super::composer::{Composer, Paths};
 use super::conversation::{self, Conversation, Pin, Save, SaveRule};
 use super::dialogs::{ask, fix_prompt, Answer, Dialog};
-use super::shell::Shell;
+use super::shell::{Reader, Shell};
 use super::skills::Skills;
 use super::terminal::Console;
 use super::theme::{self, Theme};
 use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
 use super::{
-    memory, onboarding, permissions, quit, resume, terminal, terminal_setup, Boot, Ending,
+    memory, onboarding, permissions, quit, reader, resume, terminal, terminal_setup, Boot, Ending,
     EnvironmentKey, Launched,
 };
 use crate::adapters::input::session as sessions;
@@ -652,6 +652,9 @@ pub(super) fn session<P: Profile>(
         boot,
         status: None,
         status_line: None,
+        reader: reader::Settings::read(launch.screen_reader, |name| std::env::var(name).ok())
+            .map(Reader::new),
+        caret: reader::Caret::read(|name| std::env::var(name).ok()),
         subagent_line: None,
         images: Default::default(),
         spelling: super::spelling::Spelling::new(&Default::default()),

@@ -1957,7 +1957,7 @@ fn replay_vim_case(name: &str, idle_ms: u64, gap: impl Fn(u64) -> u64) {
         }
         steps.push(wait_for(label, &footer));
     }
-    steps.extend(exit_steps());
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
     let capture = probe.launch(&workspace, (120, 40), &steps);
     for step in &recorded {
         let label = step["after"].str();
@@ -2116,7 +2116,7 @@ fn replay_vim_keys(fixture: &Json, name: &str) {
         }
         previous_mode = Some(mode);
     }
-    steps.extend(exit_steps());
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
     let mut args = Vec::new();
     if let Some(prefill) = case.get("prefill") {
         args = vec!["--prefill", prefill.str()];
@@ -2413,6 +2413,92 @@ fn vim_operators_forced_follow_the_recording() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn vim_operators_back_follow_the_recording() {
     replay_operator("back");
+}
+
+/// Replay each key of vim-text-objects-120x40.json, including waiting and cancelled scopes.
+fn replay_text_object(name: &str) {
+    replay_vim_keys(
+        &common::fixture("terminal/vim-text-objects-120x40.json"),
+        name,
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_word_follow_the_recording() {
+    replay_text_object("word");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_blank_follow_the_recording() {
+    replay_text_object("blank");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_bigword_follow_the_recording() {
+    replay_text_object("bigword");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_parens_follow_the_recording() {
+    replay_text_object("parens");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_brackets_follow_the_recording() {
+    replay_text_object("brackets");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_quotes_follow_the_recording() {
+    replay_text_object("quotes");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_missing_follow_the_recording() {
+    replay_text_object("missing");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_emptydraft_follow_the_recording() {
+    replay_text_object("emptydraft");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_nested_follow_the_recording() {
+    replay_text_object("nested");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_visual_follow_the_recording() {
+    replay_text_object("visual");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_cancel_follow_the_recording() {
+    replay_text_object("cancel");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_counts_follow_the_recording() {
+    replay_text_object("counts");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_text_objects_vcancel_follow_the_recording() {
+    replay_text_object("vcancel");
 }
 
 /// fixtures/terminal/hidden-characters-120x40.json: a paste of a zero-width space, a no-break
