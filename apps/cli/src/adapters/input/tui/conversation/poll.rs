@@ -54,6 +54,9 @@ impl Conversation {
             transcript.push(Entry::Notice(accounts::GO_WARNING.into()));
             took = true;
         }
+        if let Some(Panel::Powerup(panel)) = &mut self.panel {
+            panel.advance(now);
+        }
         took |= self.poll_agents(transcript);
         if let Some(Panel::Connect(panel)) = &mut self.panel {
             took |= panel.poll();
@@ -150,15 +153,19 @@ impl Conversation {
                     running.received += text.chars().count();
                     running.block.push_str(&text);
                 }
-                Event::Delta(Delta::BlockEnd) => match &mut running.thinking {
-                    Some(thinking) if thinking.stopped.is_none() => {
-                        thinking.stopped = Some(now.saturating_duration_since(running.started));
+                Event::Delta(Delta::BlockEnd) => {
+                    // A block's end draws the Turn's rows again.
+                    running.redrawn = now;
+                    match &mut running.thinking {
+                        Some(thinking) if thinking.stopped.is_none() => {
+                            thinking.stopped = Some(now.saturating_duration_since(running.started));
+                        }
+                        _ => {
+                            running.collapse_call(transcript);
+                            running.end_block(transcript, self.chat.model_id(), &self.preferences);
+                        }
                     }
-                    _ => {
-                        running.collapse_call(transcript);
-                        running.end_block(transcript);
-                    }
-                },
+                }
                 Event::Delta(Delta::Retry(retrying)) => {
                     running.wait = Some(Wait::new(&retrying, now));
                 }
@@ -377,7 +384,7 @@ impl Conversation {
             .context_anchor;
         if ended.is_ok() && !stopped {
             running.collapse_call(transcript);
-            running.end_block(transcript);
+            running.end_block(transcript, self.chat.model_id(), &self.preferences);
         }
         let mut omitted = false;
         if ended.is_err() {
@@ -433,6 +440,16 @@ impl Conversation {
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
         self.running = None;
+        if matches!(ended, Ok(Some(_))) && !stopped {
+            if let Some(places) = &self.places {
+                match spinner::pick(places.root()) {
+                    Ok(tip) => self.picked_tip = tip,
+                    Err(error) => transcript.push(Entry::Notice(format!(
+                        "Could not save tip history: {error}"
+                    ))),
+                }
+            }
+        }
         if let Some(outgoing) = launched {
             self.launch_agents(outgoing, transcript);
         }
@@ -441,7 +458,7 @@ impl Conversation {
         }
         // A finished Turn's completion row, which the journal keeps for a reopened transcript.
         let worked = |conversation: &Conversation| {
-            let clock = process::clock();
+            let clock = conversation.preferences.clock(false);
             let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
             conversation.record(|journal| journal.ended(elapsed_ms, &clock));
             if let Some(waiting) = conversation.agents.waiting() {
@@ -553,6 +570,7 @@ impl Conversation {
                 };
             }
         }
+        self.footer.scan(self.chat.history());
         self.chat.remember_context(context_anchor);
         took
     }

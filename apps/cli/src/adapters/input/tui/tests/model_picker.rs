@@ -97,7 +97,7 @@ fn go_device_reload_revokes_stale_ids_and_explains_a_missing_grant() {
             (
                 "/console/api/v2/config",
                 200,
-                json!({"providers":{"opencode-go":{"models":{"allowed":{}}}}}),
+                json!({"providers":{"opencode-go":{"models":{"denied":{"disabled":true}}}}}),
             ),
             (
                 "/inference/go/v1/models",
@@ -332,6 +332,61 @@ fn open(shell: &mut Shell) {
 }
 
 #[test]
+fn windows_terminal_modified_return_does_not_choose_a_model() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = picker(&mut boot);
+    open(&mut shell);
+    for sequence in ["\x1b[13;2u", "\x1b[13;3u", "\x1b[13;5u", "\x1b[13;6u"] {
+        for input in keys::Parser::default().push(sequence) {
+            shell.input(input, Instant::now(), WIDTH, HEIGHT);
+        }
+        assert!(shell.conversation.modal(), "{sequence:?}");
+    }
+}
+
+#[test]
+fn windows_terminal_model_search_reads_return_before_the_list() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = picker(&mut boot);
+    open(&mut shell);
+    for input in keys::Parser::default().push("/two\x1b[13;2u") {
+        shell.input(input, Instant::now(), WIDTH, HEIGHT);
+    }
+    assert!(shell.conversation.modal());
+    let rows = shell.screen();
+    assert!(rows.iter().any(|row| row.contains("two")));
+    assert!(!rows.iter().any(|row| row.contains("Filter  two▏")));
+    assert!(!rows.iter().any(|row| row.contains("three")));
+    shell.key(Key::Enter);
+    assert!(!shell.conversation.modal());
+}
+
+#[test]
+fn windows_terminal_return_in_an_empty_model_filter_accepts() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = picker(&mut boot);
+    open(&mut shell);
+    for input in keys::Parser::default().push("/\x1b[13;2u") {
+        shell.input(input, Instant::now(), WIDTH, HEIGHT);
+    }
+    assert!(!shell.conversation.modal());
+}
+
+#[test]
+fn windows_terminal_model_search_deletes_a_word() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = picker(&mut boot);
+    open(&mut shell);
+    for input in keys::Parser::default().push("/two words\x1b[127;5u") {
+        shell.input(input, Instant::now(), WIDTH, HEIGHT);
+    }
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("Filter  two ▏")));
+}
+
+#[test]
 fn esc_returns_to_composer_after_help_model_and_effort() {
     let mut boot = Boot::default();
     let (mut shell, _, _) = picker(&mut boot);
@@ -482,6 +537,31 @@ fn equal_ids_filter_session_and_digit() {
     shell.prompt("Hello");
     assert_eq!(second.requests().len(), 1);
     assert!(first.requests().is_empty());
+}
+
+#[test]
+fn opencode_free_reload_offers_models_without_selecting_one() {
+    let sources = ModelSources {
+        option: None,
+        environment: None,
+        settings: [None, None, None],
+    };
+    let (save, saves) = saving(None);
+    let mut conversation = launched(chat(&[]), sources, None, None, save);
+    conversation.script_catalogs(|p, _| {
+        (p == "opencode-free").then(|| vec!["opencode-free::sample".into()])
+    });
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    open(&mut shell);
+    let rows = shell.screen().join("\n");
+    assert!(rows.contains("OpenCode Free · Public"), "{rows}");
+    shell.key(Key::Char('r'));
+    shell.wait(|s| s.screen().iter().any(|r| r.contains(". sample")));
+    assert_eq!(shell.conversation.model_label(), None);
+    assert!(saved(&saves).is_empty());
+    shell.key(Key::Char('1'));
+    assert_eq!(saved(&saves), ["opencode-free::sample"]);
 }
 
 #[test]
@@ -764,6 +844,37 @@ fn empty_wrap_cancel_choose_and_reopen() {
         })
     );
     assert!(journal::history(&records).is_empty());
+}
+
+#[test]
+fn switch_pair_reads_survive_polling() {
+    for key in [Key::CtrlD, Key::CtrlC] {
+        for gap in [799, 800, 801] {
+            let mut boot = Boot::default();
+            let (mut shell, _, _saves) = picker_with_output(&mut boot, 5);
+            shell.prompt("Hello");
+            open(&mut shell);
+            switch_question(&mut shell);
+            shell
+                .conversation
+                .prompt_frame(conversation::PromptFrame::Visible);
+            let mut console = terminal::scripted("");
+            console.last_read = Instant::now();
+            let first = console.last_read + Duration::from_millis(if gap < 800 { 0 } else { 799 });
+            let now = console.last_read + Duration::from_millis(if gap < 800 { 1200 } else { gap });
+            shell.console_input(&console, Input::Key(key), first, WIDTH, HEIGHT);
+            assert!(shell.screen()[39].contains("again to cancel"));
+            shell.tick(now);
+            assert_eq!(shell.screen()[39], "  Enter to confirm · Esc to cancel");
+            console.last_read += Duration::from_millis(gap);
+            shell.console_input(&console, Input::Key(key), now, WIDTH, HEIGHT);
+            assert_eq!(
+                shell.screen().contains(&"  Switch model?".into()),
+                gap >= 800,
+                "{key:?} {gap}"
+            );
+        }
+    }
 }
 
 #[test]

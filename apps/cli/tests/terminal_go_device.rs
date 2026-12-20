@@ -81,7 +81,7 @@ fn console<T>(listener: &TcpListener, task: &thread::ScopedJoinHandle<'_, T>) ->
             "/console/api/user" => json!({"id":PRIVATE[5],"email":PRIVATE[3]}),
             "/console/api/orgs" => json!([{"id":PRIVATE[4],"name":"Workspace"}]),
             "/zen/go/v1/usage" => json!({}),
-            "/console/api/v2/config" => json!({"providers":{"opencode-go":{"models":{"alias":{"modelID":"m1"}}}}}),
+            "/console/api/v2/config" => json!({"providers":{"opencode-go":{"models":{"alias":{"disabled":true}}}}}),
             "/inference/go/v1/models" => json!({"object":"list","data":[{"id":"alias","name":"Wrong model"},{"id":"m1","name":"Allowed model"}]}),
             _ => panic!("unexpected request"),
         }.to_string();

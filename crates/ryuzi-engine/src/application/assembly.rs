@@ -610,6 +610,7 @@ pub fn actions<E: Effects>(
     }
     Actions::new(policy, places, effects)
         .with_tool_search(environment)
+        .with_question_previews(environment)
         .with_timeouts(Timeouts::from_env(environment))
 }
 

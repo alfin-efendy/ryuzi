@@ -4,8 +4,8 @@ spec_id: f04-provider-access-and-models
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: the OpenCode Go Provider, its account sign-in and the live lane's fallback, owner 2026-12-20, ADR 0084; R64 step 5 amended after the owner's login proof, 2026-12-20)"
-approved_digest: "sha256:19bf3331a472767582db91fe971fccf4ba2fc824ccd9ee2e00a3c39d740c49cf"
+approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: the OpenCode Go Provider, its account sign-in and the live lane's fallback, owner 2026-12-20, ADR 0084; R64 step 5 amended twice after the owner's login proofs, 2026-12-20)"
+approved_digest: "sha256:6f43c03a6b6856cc51c3377e35e5edf066c733326b753f4531e6ed2e53e8840c"
 language: id
 published: []
 tickets: ""
@@ -194,7 +194,7 @@ OpenCode signs in under `opencode` (`core/src/plugin/provider/opencode.ts L104�
 4. Check the selected organization's Go subscription before reading its config. A successful identity check alone proves no Go entitlement. The resolver takes the current connection's access token directly (`core/src/model-resolver.ts L527–542,341–346,456–477`). No request creates or fetches a Go key.
 5. At login and on reload, send `GET /zen/go/v1/usage` at the Console server's origin, outside `/console`. Use `Accept: application/json`, Ryuzi's User-Agent, the same Bearer and `x-opencode-org-id: <selected id>`. Omit `x-org-id`. A 2xx confirms Go for that workspace (`core/src/usage-limits.ts`, `readGo` L149–185). On 403 stop before config or catalog discovery. At login say “No OpenCode Go subscription in the "<org name>" workspace. Approve the sign-in for the workspace that has Go, or connect with a key.” On reload show the missing grant. Treat a login 401 as incomplete sign-in and any other failure as Console unavailable.
 
-   Then read `GET /api/v2/config` with the same Bearer and `x-org-id: <selected id>` (`core/src/plugin/provider/opencode.ts`, `fetchConfig` L590–621). A 404 means the workspace has no config. In that case or if the Go provider is absent, keep all usable text Models from R59's public catalog. When config lists `providers["opencode-go"].models`, keep only catalog rows with an exact ID match. Use `modelID` if set and the map key otherwise (`core/src/config/plugin/provider.ts L175–181,233–247`). An empty intersection means no usable Go grant. Say so before dispatch.
+   Then read `GET /api/v2/config` with the same Bearer and `x-org-id: <selected id>` (`core/src/plugin/provider/opencode.ts`, `fetchConfig` L590–621). The owner's second login proof on 2026-12-20 refuted the allow-list reading. OpenCode overlays `providers["opencode-go"].models` on the catalog (`core/src/config/plugin/provider.ts`, `integrate` L173–192 and `overlay` L222–290). At login and on reload, start with all usable text Models from R59's public catalog. Remove a Model only when its exact ID is a map key whose entry sets `"disabled": true`. Ignore `modelID` and other workspace settings. A config 404, an absent Go provider, an empty map or a non-object `models` keeps the whole catalog. If the workspace disables every usable Model, report no usable Go grant before dispatch. An empty public catalog remains a catalog error.
 
    On success save the pair, expiry, server, user ID, org ID and org name together as one labelled DPAPI grant. Discard the email. Follow the activation and consent rules of R58. Recheck access and config on account discovery and after refresh. Keep R67's config check on a challenge. Scope the allowed ID set to the account revision and org. Invalidate it on change or failure. Never import workspace settings, keys, code, instructions or endpoints.
 
