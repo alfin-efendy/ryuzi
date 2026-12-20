@@ -2612,6 +2612,24 @@ fn vim_registers_indent2_follow_the_recording() {
     replay_register("indent2");
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_joincount_follow_the_recording() {
+    replay_register("joincount");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_objcount_follow_the_recording() {
+    replay_register("objcount");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_registers_objcount2_follow_the_recording() {
+    replay_register("objcount2");
+}
+
 /// fixtures/terminal/hidden-characters-120x40.json: a paste of a zero-width space, a no-break
 /// space and a tab between letters, sent, answered after a `cat` of the same text, with
 /// RYUZI_SHOW_HIDDEN_CHARACTERS unset, 1 and 0. The draft draws no marker in any case; the

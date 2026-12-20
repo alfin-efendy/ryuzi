@@ -1865,6 +1865,21 @@ x
     }
 
     #[test]
+    fn registers_joincount_replay_the_recording() {
+        replay_register("joincount");
+    }
+
+    #[test]
+    fn registers_objcount_replay_the_recording() {
+        replay_register("objcount");
+    }
+
+    #[test]
+    fn registers_objcount2_replay_the_recording() {
+        replay_register("objcount2");
+    }
+
+    #[test]
     fn a_visual_paste_keeps_the_replaced_text_for_the_next_put() {
         // chunk-d3cxpte3.js `Dt`: the selection's text becomes the register, linewise for VISUAL
         // LINE, and P puts it back before the cursor.
