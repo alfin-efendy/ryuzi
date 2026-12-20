@@ -83,6 +83,16 @@ fn model_picker_routes_only_the_two_submitted_prompts() {
             &[("ANTHROPIC_BASE_URL", mock.base_url())],
         );
         assert_eq!(capture.exit_code(), 0);
+        // Unlike Meta+P, /model keeps the overline from model-picker-empty-120x40.
+        let overline = "▔".repeat(COLUMNS);
+        for label in ["picker", "populated"] {
+            let rows = capture.screen(label)["rows"].strings();
+            assert!(
+                rows.windows(2)
+                    .any(|pair| pair[0] == overline && pair[1].trim_end() == "  Select model"),
+                "{renderer} {label}: /model picker rule"
+            );
+        }
         let requests = mock.finish();
         let models: Vec<_> = requests
             .iter()

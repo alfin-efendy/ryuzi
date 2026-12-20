@@ -754,7 +754,7 @@ fn esc_pairs_in_the_classic_renderer() {
             let reset = capture.screen(&format!("clear-{label}"));
             let (_, draft, _) = classic_draft_rows(reset);
             assert_eq!(draft, "❯", "{context}: after Esc and Ctrl+C");
-            common::shell::assert_meta_p_picker(screen, &"▔".repeat(SIZE.0), &context);
+            common::shell::assert_meta_p_picker(screen, &rule(SIZE.0), &context);
             continue;
         }
         let (draft_row, draft, footer_row) = classic_draft_rows(screen);

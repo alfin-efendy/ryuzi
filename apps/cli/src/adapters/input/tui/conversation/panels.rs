@@ -21,7 +21,7 @@ impl Conversation {
         Some(match self.panel.as_ref()? {
             Panel::Connect(panel) => panel.rows(width, height),
             Panel::Accounts(panel) => panel.rows(width, height),
-            Panel::ModelPicker(panel) => panel.rows(width, height),
+            Panel::ModelPicker(panel) => panel.rows(width, height, self.picker.by_key),
             Panel::Skills(panel) => panel.rows(width, height),
             Panel::Hooks(panel) => panel.rows(width, height),
             Panel::Plugins(panel) => panel.rows(width, height),
@@ -72,7 +72,7 @@ impl Conversation {
             Panel::Mcp(panel) => Some(panel.rows(width, height)),
             Panel::Accounts(panel) => Some(panel.rows(width, height)),
             Panel::Skills(panel) => Some(panel.rows(width, height)),
-            Panel::ModelPicker(picker) => Some(picker.rows(width, height)),
+            Panel::ModelPicker(picker) => Some(picker.rows(width, height, self.picker.by_key)),
             Panel::Effort(panel) => Some(panel.rows(width)),
             Panel::Theme(picker) => Some(picker.rows(width, self.palette()).0),
             Panel::Transfer {
