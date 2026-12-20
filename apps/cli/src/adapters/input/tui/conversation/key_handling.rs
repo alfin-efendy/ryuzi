@@ -302,6 +302,41 @@ impl Conversation {
                 }
                 None => {}
             },
+            Some(Panel::ScrollSpeed(dialog)) => {
+                use super::super::wheel::Decision;
+                let line = "/scroll-speed".to_owned();
+                match dialog.key(key) {
+                    Some(Decision::Live(variable)) => self.wheel.set_variable(variable),
+                    Some(Decision::Cancel(variable, row)) => {
+                        self.panel = None;
+                        self.wheel.set_variable(variable);
+                        transcript.push(Entry::Submitted {
+                            line,
+                            result: vec![row],
+                        });
+                    }
+                    Some(Decision::Save(saved)) => {
+                        let written = crate::adapters::output::settings::set_user_variable(
+                            super::super::wheel::VARIABLE,
+                            saved.as_deref(),
+                        );
+                        let row = match written {
+                            Ok(()) => dialog.saved(&saved, &user_settings_shown()),
+                            Err(error) => {
+                                let (variable, row) = dialog.failed(&error.to_string());
+                                self.wheel.set_variable(variable);
+                                row
+                            }
+                        };
+                        self.panel = None;
+                        transcript.push(Entry::Submitted {
+                            line,
+                            result: vec![row],
+                        });
+                    }
+                    None => {}
+                }
+            }
             Some(Panel::Theme(picker)) => match picker.key(key) {
                 Some(super::super::theme::Decision::Cancel) => self.panel = None,
                 Some(super::super::theme::Decision::Choose(value)) => {
@@ -827,5 +862,21 @@ impl Conversation {
             }
             _ => {}
         }
+    }
+}
+
+/// The user settings file as /scroll-speed names it, its home folder shown as `~`
+/// (chunk-2mqctdsf.js `bs`).
+fn user_settings_shown() -> String {
+    let file = crate::adapters::output::settings::user_settings_file()
+        .unwrap_or_else(|| std::path::PathBuf::from("settings.json"));
+    let home = crate::adapters::output::profile::home_dir();
+    match home
+        .as_deref()
+        .and_then(|home| file.strip_prefix(home).ok())
+    {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+        Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        None => file.display().to_string(),
     }
 }

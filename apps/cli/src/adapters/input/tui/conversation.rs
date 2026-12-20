@@ -170,6 +170,8 @@ pub struct Conversation {
     pub(super) session_title: Option<String>,
     /// `terminalTitleFromRename`: whether `/rename` names the terminal title too.
     pub(super) title_from_rename: bool,
+    /// The mouse wheel's speed and acceleration, which /scroll-speed changes.
+    pub(super) wheel: super::wheel::Wheel,
     chat: Chat,
     pub(super) memory: super::memory::Memory,
     effort: Effort,
@@ -1143,6 +1145,7 @@ enum Panel {
     Skills(super::skill_panel::Panel),
     ModelPicker(super::model_picker::Picker),
     Effort(effort_panel::Panel),
+    ScrollSpeed(super::wheel::Dialog),
     Theme(super::theme::Picker),
     Hooks(hooks_panel::Panel),
     Mcp(mcp_panel::Panel),
@@ -1769,6 +1772,7 @@ impl Conversation {
             session_color: None,
             session_title: None,
             title_from_rename: true,
+            wheel: Default::default(),
             attach: None,
             judgement: Default::default(),
             policy: None,
@@ -2227,6 +2231,28 @@ impl Conversation {
     /// Whether code is drawn without syntax highlighting.
     pub fn plain_code(&self) -> bool {
         self.theme.syntax().off()
+    }
+
+    /// Opens the /scroll-speed dialog, with its scroll test above it while the Session holds
+    /// fewer than 20 of the reference's messages (chunk-8zjhzam1.js `showDemoRuler`).
+    pub fn show_scroll_speed(&mut self, transcript: &[Entry]) {
+        let terminal =
+            super::wheel::terminal(|name| std::env::var(name).ok(), std::env::consts::OS);
+        let ruler = super::wheel::messages(transcript) < 20;
+        self.panel = Some(Panel::ScrollSpeed(super::wheel::Dialog::open(
+            &self.wheel,
+            terminal,
+            ruler,
+        )));
+    }
+
+    /// While /scroll-speed is open: whether its scroll test stands under the transcript, which
+    /// the wheel then scrolls.
+    pub fn scroll_test(&self) -> Option<bool> {
+        match &self.panel {
+            Some(Panel::ScrollSpeed(dialog)) => Some(dialog.ruler),
+            _ => None,
+        }
     }
 
     /// /theme: the theme picker over the composer, with the custom themes of the profile's

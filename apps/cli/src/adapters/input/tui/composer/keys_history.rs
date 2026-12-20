@@ -58,6 +58,8 @@ impl Composer {
                 }
             }
         }
+        // Only the key right after a vertical move continues it.
+        let vertical = self.vertical.take();
         let replacement = self.replaced_prompt.take();
         let (effects, refresh) = match (input, replacement) {
             (Input::Key(Key::Enter), Some(old)) => {
@@ -84,7 +86,7 @@ impl Composer {
                 } else {
                     let taken = match self.list_key(key, read, now) {
                         Some(taken) => taken,
-                        None => (self.key(key, read, now, width), true),
+                        None => (self.key(key, read, now, width, vertical), true),
                     };
                     self.vim_typed(key, read);
                     taken
@@ -216,7 +218,14 @@ impl Composer {
         }
     }
 
-    fn key(&mut self, key: Key, read: Instant, now: Instant, width: usize) -> Vec<Effect> {
+    fn key(
+        &mut self,
+        key: Key,
+        read: Instant,
+        now: Instant,
+        width: usize,
+        vertical: Option<Vertical>,
+    ) -> Vec<Effect> {
         // Kr handles Shift+Escape and Shift+Return only in the draft. Ctrl+Return
         // belongs to chat:sendNow and has no fallback if the binding did not match.
         let key = match key {
@@ -319,19 +328,12 @@ impl Composer {
             Key::Delete => draft.delete(),
             Key::Left => draft.left(),
             Key::Right => draft.right(),
-            // A footer link leaves focus in the draft (footer-badges-120x40, alt).
-            Key::CtrlP => self.history_up(),
-            Key::CtrlN => self.history_down(),
-            Key::Up => {
-                if !draft.up(width) {
-                    self.history_up();
-                }
-            }
-            Key::Down => {
-                if !draft.down(width) {
-                    self.history_down();
-                }
-            }
+            // Ctrl+P and Ctrl+N are Up and Down: they move in the draft and recall the history
+            // only on its first or last row (chunk-vd2jpngb.js `Dr`, `kn` and `An`;
+            // fixtures/terminal/multiline-history-keys-120x40.json). A footer link leaves focus
+            // in the draft (footer-badges-120x40, alt).
+            Key::Up | Key::CtrlP => self.vertical(true, vertical, width),
+            Key::Down | Key::CtrlN => self.vertical(false, vertical, width),
             Key::Home => draft.home(width),
             Key::End => draft.end(width),
             Key::Meta('b') => draft.word_left(),
@@ -374,6 +376,33 @@ impl Composer {
             | Key::Other(_) => {}
         }
         Vec::new()
+    }
+
+    /// Up or Down: to the row above or below, at the column of the move just before when it
+    /// left the draft as it is, else at the cursor's; on the first or last row, the history.
+    fn vertical(&mut self, up: bool, before: Option<Vertical>, width: usize) {
+        let draft = &mut self.draft;
+        let column = before
+            .filter(|move_| move_.width == width && move_.landed == *draft)
+            .map_or_else(
+                || draft.position(&draft.rows(width)).1,
+                |move_| move_.column,
+            );
+        let moved = match up {
+            true => draft.up_to(width, column),
+            false => draft.down_to(width, column),
+        };
+        match (moved, up) {
+            (true, _) => {
+                self.vertical = Some(Vertical {
+                    column,
+                    landed: self.draft.clone(),
+                    width,
+                })
+            }
+            (false, true) => self.history_up(),
+            (false, false) => self.history_down(),
+        }
     }
 
     /// Up on the draft's first row: the next older entry of this launch's history in place of the
