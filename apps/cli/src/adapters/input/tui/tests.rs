@@ -1761,6 +1761,7 @@ fn reopened_launch_shows_the_option_then_the_last_available_prompt_model_then_se
         (None, None, route, Some("last")),
         (None, None, Some("anthropic::removed"), None),
         (None, None, Some("missing::last"), None),
+        (None, None, Some("opencode-free::last"), None),
     ] {
         let provider = Recording::new("anthropic", "Anthropic", &["flag", "saved", "last"], None);
         let mut chat = chat(&[provider.shared()]);
