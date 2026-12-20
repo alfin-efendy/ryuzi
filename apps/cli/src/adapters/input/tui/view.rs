@@ -1618,8 +1618,12 @@ impl Frame<'_> {
                     // A reply's rows with the marks of their cells, two cells in.
                     let width = width.saturating_sub(2);
                     let prose = MAX_PROSE_WIDTH.get().unwrap_or(width);
+                    let code = markdown::Code {
+                        theme: (!self.plain_code).then(|| self.colours.theme_name()),
+                        level: self.colours.level,
+                    };
                     let (rows, row_marks) =
-                        markdown::marked(text, width, prose, self.colours.struck, self.plain_code);
+                        markdown::marked_with(text, width, prose, self.colours.struck, code);
                     roles.resize(above.len(), Role::Plain);
                     marks.resize(above.len(), Vec::new());
                     for (index, (row, runs)) in
