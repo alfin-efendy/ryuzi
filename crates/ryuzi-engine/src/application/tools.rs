@@ -2724,19 +2724,30 @@ mod tests {
                 "expected dialog: {questions}"
             );
         }
+        // tests/fixtures/terminal/question-preview-format-120x40.json: a preview reaches the
+        // dialog, and with RYUZI_QUESTION_PREVIEW_FORMAT=html one that is no HTML is refused.
         let q = call(
             "q",
             "AskUserQuestion",
             &json!({"questions":[preview]}).to_string(),
         );
+        let Check::Collect(collected) = actions.check(&q) else {
+            panic!("expected dialog for preview")
+        };
+        assert_eq!(collected[0].previews, [None, Some(String::new())]);
+        assert!(actions.offered().contains(&question::SPEC));
+        let mut actions = actions.with_question_previews(|name| {
+            (name == "RYUZI_QUESTION_PREVIEW_FORMAT").then(|| "html".into())
+        });
+        assert!(actions.offered().contains(&question::HTML));
         let Check::Refuse(result, Report::Refused) = actions.check(&q) else {
-            panic!("unexpected dialog for preview")
+            panic!("expected the html refusal")
         };
         assert_eq!(
             result,
             ToolResult::not_run(
                 "q",
-                "<tool_use_error>AskUserQuestion in this build takes options with no preview. Ask again in that form.</tool_use_error>"
+                r#"<tool_use_error>Option "Blue" in question "Which?": preview must contain HTML (previewFormat is set to "html"). Wrap content in a tag like <div> or <pre>.</tool_use_error>"#
             )
         );
     }

@@ -43,12 +43,14 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
     marked(text, width, width, false, false).0
 }
 
-/// A reply cell containing code, a language name or struck text.
+/// A reply cell containing code, a language name or struck text, or a cell of an Edit result in
+/// its style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
     Code,
     Language,
     Struck,
+    Edit(ratatui::style::Style),
 }
 
 /// A run of a row's cells drawn with a mark: its first column, its end column (exclusive) and
@@ -589,6 +591,17 @@ fn quotation(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
             .collect(),
     };
     (rows, next)
+}
+
+/// The lines of an option's preview as the question dialog's box draws them (chunk-7efwbsvy.js,
+/// `vje`; tests/fixtures/terminal/question-preview-format-120x40.json): the text a block quote
+/// holds ([`quoted`]), a heading and a list as their text and a table drawn with '|' and '-',
+/// without the line ends it starts with or the whitespace it ends with.
+pub fn preview(text: &str) -> Vec<String> {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let text = quoted(text.split('\n').collect(), 1);
+    let text = text.trim_start_matches('\n').trim_end();
+    text.split('\n').map(str::to_owned).collect()
 }
 
 /// The text of the lines a block quote inside `quotes - 1` others holds, as the comparator

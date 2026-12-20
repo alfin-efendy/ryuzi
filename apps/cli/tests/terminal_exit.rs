@@ -268,17 +268,19 @@ fn exit_paths_under_cmd() {
     assert!(!history[0]["sessionId"].str().is_empty());
 
     // /tui classic from the fullscreen renderer.
+    let launch = &fixture["launches"].array()[3]["steps"][2]["expect"]["mainScreenFromShellOutput"];
     let steps = [
         composer(),
         text("command", "/tui classic"),
-        keys("switch", &["Enter"]),
+        quick(keys("switch", &["Enter"])),
+        wait_for("classic", launch[4].str()),
         keys("ctrl-c-1", &["Ctrl+C"]),
         keys("ctrl-c-2", &["Ctrl+C"]),
         wait_exit("exit"),
     ];
     let capture = probe.launch_under_cmd(&workspace, SIZE, &steps);
     let context = "/tui classic";
-    let switched = capture.screen("switch");
+    let switched = capture.screen("classic");
     assert_eq!(switched["buffer"].str(), "main", "{context}");
     assert_shell_modes(switched, false, context);
     let rows = after_shell(&capture);
@@ -287,7 +289,6 @@ fn exit_paths_under_cmd() {
         .map(|(_, text)| text)
         .collect();
     assert_eq!(rows[..3], header[..], "{context}: header");
-    let launch = &fixture["launches"].array()[3]["steps"][2]["expect"]["mainScreenFromShellOutput"];
     assert_eq!(rows[3], "", "{context}");
     assert_eq!(rows[4], launch[4].str(), "{context}: the switch notice");
     let prompt = rows
@@ -307,11 +308,14 @@ fn exit_paths_under_cmd() {
     // The classic renderer, then /tui fullscreen after more than 5 s without input.
     let launch = &fixture["launches"].array()[4];
     let command = launch["steps"][1]["text"].str();
+    let expect = &launch["steps"][1]["expect"]["rows"];
+    let notice = substitute(expect["5"].str(), SIZE.0, &shown);
     let steps = [
         composer(),
         sleep("idle", 5300),
         text("command", command),
-        keys("switch", &["Enter"]),
+        quick(keys("switch", &["Enter"])),
+        wait_for("fullscreen", &notice),
         keys("ctrl-c-1", &["Ctrl+C"]),
         keys("ctrl-c-2", &["Ctrl+C"]),
         wait_exit("exit"),
@@ -329,12 +333,11 @@ fn exit_paths_under_cmd() {
         !contains(capture.raw_of("command"), "\x1b[?1000h"),
         "{context}: the classic renderer's rewrite set the mouse modes"
     );
-    let switched = capture.screen("switch");
+    let switched = capture.screen("fullscreen");
     assert_eq!(switched["buffer"].str(), "alternate", "{context}");
     assert_shell_modes(switched, true, context);
-    let expect = &fixture["launches"].array()[4]["steps"][1]["expect"]["rows"];
     let mut expected = composer_header(1, SIZE.0, &shown);
-    expected.push((5, substitute(expect["5"].str(), SIZE.0, &shown)));
+    expected.push((5, notice));
     expected.push((37, "❯\u{a0}".into()));
     expected.push((39, common::shell::DEFAULT_FOOTER.into()));
     assert_rows(switched, &expected, context);

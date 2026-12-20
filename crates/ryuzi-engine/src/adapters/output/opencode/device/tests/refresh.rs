@@ -152,11 +152,20 @@ fn go_refresh_saves_pair_and_receipt_expiry_before_failed_config() {
         assert_eq!(grant["org_id"], "test-org");
         assert_eq!(grant["org_name"], "Work");
         let (rows, next) = serve_console(
-            vec![(200, config()), (200, catalog())],
+            vec![
+                (200, go_config(json!({"m2":{"disabled":true}}))),
+                (200, catalog()),
+            ],
             |_| {},
             |effort| permitted(&account.store(), effort, &saved, &Interrupt::default()),
         );
-        assert_eq!(rows.unwrap().len(), 2);
+        assert_eq!(
+            rows.unwrap()
+                .into_iter()
+                .map(|row| row.id)
+                .collect::<Vec<_>>(),
+            ["alias", "m3", "m1"]
+        );
         assert_eq!(next.len(), 3);
         for request in [&requests[1], &next[0]] {
             assert!(request.head.starts_with("GET /zen/go/v1/usage "));

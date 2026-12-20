@@ -139,6 +139,19 @@ fn observe_at(
         row.insert("at".into(), json!(at));
         row.insert("codex".into(), Value::Bool(codex));
         for (k, window) in [("session", session), ("weekly", weekly)] {
+            // A successful Claude reply with a full window used extra usage.
+            // Keep its reset separately so the Combo still sees an available
+            // account. A missing window says nothing about that limit.
+            if provider == "anthropic" {
+                if let Some(level) = &window {
+                    let field = format!("{k}_overage_until");
+                    if answered && full(level) {
+                        row.insert(field, level["reset"].clone());
+                    } else {
+                        row.remove(&field);
+                    }
+                }
+            }
             // Once the account answered, a window that claims the limit, carried or saved, is
             // not current: an answer at the limit is served from extra usage.
             if answered && window.as_ref().or(row.get(k)).is_some_and(full) {
@@ -159,6 +172,20 @@ fn observe_at(
         // Headers report individual windows, not an account-wide refusal.
         row.remove("exhausted");
     });
+}
+
+/// Missing observations and expired resets do not establish overage.
+pub(super) fn claude_overage(key: &Credential) -> bool {
+    let Some(file) = scope("anthropic", key) else {
+        return false;
+    };
+    let Some(row) = profile::data_dir().and_then(|root| usage::load(&root.join(file))) else {
+        return false;
+    };
+    row["stale"] != true
+        && ["session_overage_until", "weekly_overage_until"]
+            .iter()
+            .any(|field| row[*field].as_u64().is_some_and(|reset| reset > now()))
 }
 
 pub fn snapshot(provider: &str, key: &Credential) -> Option<QuotaSnapshot> {
@@ -601,8 +628,6 @@ impl Client {
             return Err(self.stale(UNAVAILABLE.into())?);
         };
         let status = response.status;
-        let wait = (status == 429).then(|| go_wait(&response)).flatten();
-        let data = Self::response_json(response).unwrap_or_default();
         if matches!(status, 401 | 403) {
             // A refused key must replace even the reading already on screen.
             let mut cleared = Ok(());
@@ -611,14 +636,7 @@ impl Client {
                     cleared = self.save(&json!({}));
                 }
             }
-            let reason = match status {
-                401 => "Invalid key. Use /connect.",
-                403 if data["error"]["type"] == "EntitlementError" => {
-                    "OpenCode Go subscription required."
-                }
-                _ => "Access refused.",
-            };
-            let mut reason = format!("OpenCode Go HTTP {status}. {reason}");
+            let mut reason = super::opencode::go_refusal(response, false).message;
             if let Err(error) = cleared {
                 reason += &format!(" {error}");
             }
@@ -626,21 +644,11 @@ impl Client {
         }
         if status == 429 {
             self.stale(UNAVAILABLE.into())?;
-            let mut reason = "OpenCode Go HTTP 429. Rate limit reached.".to_string();
-            let error = &data["error"];
-            if error["type"] == "GoUsageLimitError" {
-                reason.push_str(" GoUsageLimitError");
-                if let Some(name @ ("rolling" | "weekly" | "monthly")) = error["limitName"].as_str()
-                {
-                    reason += &format!(" ({name})");
-                }
-            }
-            if let Some(wait) = wait {
-                reason += &format!(" Retry after {wait} ms.");
-            }
+            let reason = super::opencode::go_refusal(response, false).message;
             let row = usage::load(&self.path).unwrap_or_default();
             return Ok(account.with_row(&row).refused(reason));
         }
+        let data = Self::response_json(response).unwrap_or_default();
         let Some(row) = usage::parse_go(&data).filter(|_| status == 200) else {
             return Err(self.stale(UNAVAILABLE.into())?);
         };
@@ -786,16 +794,23 @@ impl Client {
     }
 }
 
+/// OpenCode's wait: `retry-after-ms`, else `Retry-After` in seconds or as an HTTP date. A finite
+/// number is rounded up and kept between zero and JavaScript's largest exact integer
+/// (OpenCode 2.5.1 `packages/ai/src/route/executor.ts` L56–69).
 pub(super) fn go_wait(response: &http::Response) -> Option<u64> {
+    let millis = |text: &str, scale: f64| {
+        let number = text.trim().parse::<f64>().ok().filter(|n| n.is_finite())?;
+        Some((number * scale).ceil().clamp(0.0, 9_007_199_254_740_991.0) as u64)
+    };
     if let Some(ms) = response
         .header("retry-after-ms")
-        .and_then(|s| s.parse().ok())
+        .and_then(|s| millis(s, 1.0))
     {
         return Some(ms);
     }
     let after = response.header("retry-after")?;
-    if let Ok(seconds) = after.parse::<u64>() {
-        return seconds.checked_mul(1000);
+    if let Some(ms) = millis(after, 1000.0) {
+        return Some(ms);
     }
     let date =
         time::OffsetDateTime::parse(after, &time::format_description::well_known::Rfc2822).ok()?;

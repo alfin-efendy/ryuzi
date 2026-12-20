@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/62
 type: task
 title: "Resolve reference aliases and register grammars on first use"
-status: ready-for-agent
+status: done
 blocked_by: [61]
 covers: [R4]
 areas: [highlight/registry]

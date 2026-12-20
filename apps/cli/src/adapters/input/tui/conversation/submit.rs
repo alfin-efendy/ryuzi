@@ -116,9 +116,31 @@ impl Conversation {
         let debug_command = invocation
             .as_ref()
             .is_some_and(|i| i.command.file.is_none());
+        // The images whose chips the prompt holds follow its text in its message, then the paths
+        // they are stored at, and a row under its echo shows each chip
+        // (fixtures/terminal/image-paste-120x40.json, explore).
+        let pasted = submission.draft.sent_images();
+        let chips: Vec<Entry> = pasted
+            .iter()
+            .map(|image| Entry::Pasted(super::super::draft::image_chip(image.number)))
+            .collect();
+        let images = (!pasted.is_empty()).then(|| {
+            let blocks = pasted
+                .iter()
+                .map(|image| Content::Image((*image.image).clone()));
+            let sources = pasted.iter().filter_map(|image| image.source.as_ref());
+            let sources = sources.map(|path| Content::Text(format!("[Image: source: {path}]")));
+            Message::UserBlocks(blocks.chain(sources).collect())
+        });
+        if let Some(images) = &images {
+            self.chat.note_prompt_context(images.clone());
+        }
         let submitted = self
             .chat
             .submit_message(submission.request.clone(), &mentioned);
+        if let (Err(_), Some(images)) = (&submitted, &images) {
+            self.chat.withdraw_prompt_context(images);
+        }
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
                 if let Some(journal) = &self.journal {
@@ -136,6 +158,7 @@ impl Conversation {
                     index: self.prompts,
                 });
                 self.prompts += 1;
+                self.usage.prompt_id = hooks.as_ref().map(|turn| turn.prompt_id().to_owned());
                 let attached = mentioned.attached.clone();
                 self.snapshot_shells();
                 let mode = self.mode();
@@ -150,6 +173,7 @@ impl Conversation {
                     now,
                 );
                 running.invocation = invocation;
+                running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
                 self.running = Some(running);
                 mentioned.rows
             }
@@ -168,6 +192,7 @@ impl Conversation {
             (Err(denied), _) => vec![selection::denied(&denied)],
         };
         transcript.push(Entry::Submitted { line, result });
+        transcript.extend(chips);
         if debug_command {
             if let Some(log) = &self.debug_log {
                 transcript.push(Entry::Notice(log.notice()));
@@ -273,7 +298,7 @@ impl Conversation {
         });
         self.prompts += 1;
         let mode = self.mode();
-        self.running = Some(start(
+        let mut running = start(
             &mut self.turns,
             outgoing,
             self.fallback.as_ref(),
@@ -282,7 +307,9 @@ impl Conversation {
             Vec::new(),
             hooks,
             now,
-        ));
+        );
+        running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
+        self.running = Some(running);
         true
     }
 
@@ -322,7 +349,7 @@ impl Conversation {
     /// background/shell-turn-footer-120x40.json leaves a draft during a Turn
     /// unmeasured. Keep the mode alone there.
     pub fn shell_footer(&self, empty: bool, width: usize) -> String {
-        let mut row = view::MANUAL_MODE.to_owned();
+        let mut row = self.footer.mode();
         if self.busy() && !empty {
             return row;
         }
@@ -336,6 +363,8 @@ impl Conversation {
         }
         if self.busy() {
             row.push_str(" · esc to interrupt");
+        } else if count == 0 && self.footer.has_links() {
+            self.footer.append(&mut row);
         } else if empty && count == 0 {
             row.push_str(" · ? for shortcuts");
         }
@@ -475,7 +504,7 @@ impl Conversation {
             );
         }
         running.collapse_call(transcript);
-        running.end_block(transcript);
+        running.end_block(transcript, self.chat.model_id(), &self.preferences);
         // A streamed prefix can follow earlier, already recorded replies.
         let mut partial = running.reply.as_str();
         for message in &saved {
@@ -612,6 +641,41 @@ impl Conversation {
         if !self.finish_interruption(running, saved, false, transcript) {
             return;
         }
+        self.submit_batch(queue, interrupted, now, transcript);
+    }
+
+    /// Consecutive queued prompts form one request, also when the previous Turn
+    /// ended on its own. A block prompt separates a retained failed prompt with LF.
+    pub fn submit_waiting(
+        &mut self,
+        queue: &mut super::super::shell::Queue,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
+        use super::super::Effect;
+
+        // The first prompt of a Session stands alone, including while a switch to
+        // a previous Session awaits consent. Keep single typed prompts' mentions.
+        let batch = match self.chat.history().last() {
+            None => false,
+            Some(Message::User(_)) => true,
+            Some(_) => matches!(queue.get(1), Some(Effect::Submit(_))),
+        };
+        if batch {
+            self.submit_batch(queue, false, now, transcript);
+        } else if let Some(Effect::Submit(prompt)) = queue.front() {
+            self.submit(prompt.clone(), now, transcript);
+            self.accept_waiting(queue, 1, false, transcript);
+        }
+    }
+
+    fn submit_batch(
+        &mut self,
+        queue: &mut super::super::shell::Queue,
+        interrupted: bool,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
         let prompts = super::super::shell::waiting_prompts(queue);
         self.submit_message(
             Submission {
@@ -842,6 +906,8 @@ fn start(
         started: now,
         #[cfg(test)]
         fixed_now: None,
+        look: super::spinner::Look::default(),
+        redrawn: now,
         received: 0,
         block: String::new(),
         reply: String::new(),

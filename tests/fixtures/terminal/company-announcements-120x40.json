@@ -1,0 +1,833 @@
+{
+ "case": "company-announcements-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "35b4d1f0-8a2c-4e57-b3d9-6a02f35c1d08",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "comparator": "the reference build 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "resizedTo": {
+  "columns": 80,
+  "rows": 24
+ },
+ "stdinUtf8": null,
+ "conditions": [
+  "each case has its own fresh profile, home, app data, temporary directory and workspace under one probe root on another drive than the account's home; the workspace is trusted and onboarding is done; the launches of a case share them",
+  "environment built from scratch: system variables, a minimal PATH, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater disabled, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1; a dummy API key and ANTHROPIC_BASE_URL at a loopback mock that receives no request",
+  "a case's userSettings are written as the profile's settings file before its first launch; \"tui\": \"default\" chooses the classic renderer"
+ ],
+ "normalizations": [
+  "rows are the snapshot's rows above the composer's first rule, trailing spaces cut, and the blank rows between the last notice and the composer folded into one and the fullscreen frame's effort indicator row (the composer's) left out. Rows 1-3 of the fullscreen renderer and rows 0-2 of the classic one are the reference's header (logo, product name and version, model and billing, folder): Ryuzi draws its own header there (ADR 0003) and they are not compared."
+ ],
+ "summary": [
+  "One announcement is drawn under the header after one blank row, every row after '▎ ' (U+258E and a space), its text wrapped at spaces in the screen's width less 2 cells: 118 at 120 columns and 78 at 80. A word wider than that is broken at the cell limit. After the resize step the text is wrapped again at the new width. A row of the text may end in the screen's last cell.",
+  "With two announcements one of them is drawn at each launch, chosen at random: over 8 launches the first was drawn 6 times and the second twice.",
+  "In the classic renderer the announcement takes the same rows after the header, followed by one blank row and the composer's rule; after the resize step the header and the announcement are drawn again at 80 columns.",
+  "An empty list draws nothing.",
+  "Without --permission-mode the reference's own notice about its auto permission mode is drawn there and the announcement is folded into '1 more notice hidden (ctrl+o to expand)' (ann-one-default-mode): recorded, not compared, as Ryuzi has no such notice."
+ ],
+ "coverage": "Recorded by the f02-35 case file f02_35_record.py, one run each. The announcement after a submitted prompt, after /clear or a resume, beside another notice under the header, and with project or local settings, was not recorded.",
+ "cases": [
+  {
+   "name": "ann-one",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "companyAnnouncements": [
+     "Reminder from the platform team: rotate your test keys before Friday and file access requests through the internal portal."
+    ]
+   },
+   "steps": [
+    "wait for the composer, 1.5 s idle, snapshot (start)",
+    "resize to 80x24, 1.5 s idle, snapshot (resized)",
+    "Ctrl+C twice, wait for the exit"
+   ],
+   "launches": [
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ Reminder from the platform team: rotate your test keys before Friday and file access requests through the internal",
+        "▎ portal.",
+        ""
+       ]
+      },
+      "resized": {
+       "size": {
+        "columns": 80,
+        "rows": 24
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ Reminder from the platform team: rotate your test keys before Friday and file",
+        "▎ access requests through the internal portal.",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "ann-two",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "companyAnnouncements": [
+     "Reminder from the platform team: rotate your test keys before Friday and file access requests through the internal portal.",
+     "Second notice: the build farm is read-only on Sunday."
+    ]
+   },
+   "steps": [
+    "wait for the composer, 1.5 s idle, snapshot (start)",
+    "Ctrl+C twice, wait for the exit"
+   ],
+   "launches": [
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ Reminder from the platform team: rotate your test keys before Friday and file access requests through the internal",
+        "▎ portal.",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    },
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ Reminder from the platform team: rotate your test keys before Friday and file access requests through the internal",
+        "▎ portal.",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    },
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ Reminder from the platform team: rotate your test keys before Friday and file access requests through the internal",
+        "▎ portal.",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    },
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ Reminder from the platform team: rotate your test keys before Friday and file access requests through the internal",
+        "▎ portal.",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    },
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ Second notice: the build farm is read-only on Sunday.",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    },
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ Reminder from the platform team: rotate your test keys before Friday and file access requests through the internal",
+        "▎ portal.",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    },
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ Reminder from the platform team: rotate your test keys before Friday and file access requests through the internal",
+        "▎ portal.",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    },
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ Second notice: the build farm is read-only on Sunday.",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "ann-one-classic",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default",
+    "companyAnnouncements": [
+     "Reminder from the platform team: rotate your test keys before Friday and file access requests through the internal portal."
+    ]
+   },
+   "steps": [
+    "wait for the composer, 1.5 s idle, snapshot (start)",
+    "resize to 80x24, 1.5 s idle, snapshot (resized)",
+    "Ctrl+C twice, wait for the exit"
+   ],
+   "launches": [
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "main",
+       "rows": [
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ Reminder from the platform team: rotate your test keys before Friday and file access requests through the internal",
+        "▎ portal.",
+        ""
+       ]
+      },
+      "resized": {
+       "size": {
+        "columns": 80,
+        "rows": 24
+       },
+       "buffer": "main",
+       "rows": [
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ Reminder from the platform team: rotate your test keys before Friday and file",
+        "▎ access requests through the internal portal.",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "ann-one-default-mode",
+   "argv": [],
+   "userSettings": {
+    "theme": "auto",
+    "companyAnnouncements": [
+     "Second notice: the build farm is read-only on Sunday."
+    ]
+   },
+   "steps": [
+    "wait for the composer, 1.5 s idle, snapshot (start)",
+    "Ctrl+C twice, wait for the exit"
+   ],
+   "launches": [
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ Auto mode is now Claude Code's default permission mode.",
+        "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "▎ https://code.claude.com/docs/en/permission-modes",
+        "  1 more notice hidden (ctrl+o to expand)",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "ann-empty",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "companyAnnouncements": []
+   },
+   "steps": [
+    "wait for the composer, 1.5 s idle, snapshot (start)",
+    "Ctrl+C twice, wait for the exit"
+   ],
+   "launches": [
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "ann-wrap-112",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "companyAnnouncements": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb"
+    ]
+   },
+   "steps": [
+    "wait for the composer, 1.5 s idle, snapshot (start)",
+    "resize to 80x24, 1.5 s idle, snapshot (resized)",
+    "Ctrl+C twice, wait for the exit"
+   ],
+   "launches": [
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb",
+        ""
+       ]
+      },
+      "resized": {
+       "size": {
+        "columns": 80,
+        "rows": 24
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "ann-wrap-113",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "companyAnnouncements": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb"
+    ]
+   },
+   "steps": [
+    "wait for the composer, 1.5 s idle, snapshot (start)",
+    "resize to 80x24, 1.5 s idle, snapshot (resized)",
+    "Ctrl+C twice, wait for the exit"
+   ],
+   "launches": [
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb",
+        ""
+       ]
+      },
+      "resized": {
+       "size": {
+        "columns": 80,
+        "rows": 24
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "ann-wrap-114",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "companyAnnouncements": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb"
+    ]
+   },
+   "steps": [
+    "wait for the composer, 1.5 s idle, snapshot (start)",
+    "resize to 80x24, 1.5 s idle, snapshot (resized)",
+    "Ctrl+C twice, wait for the exit"
+   ],
+   "launches": [
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb",
+        ""
+       ]
+      },
+      "resized": {
+       "size": {
+        "columns": 80,
+        "rows": 24
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "ann-wrap-115",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "companyAnnouncements": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb"
+    ]
+   },
+   "steps": [
+    "wait for the composer, 1.5 s idle, snapshot (start)",
+    "resize to 80x24, 1.5 s idle, snapshot (resized)",
+    "Ctrl+C twice, wait for the exit"
+   ],
+   "launches": [
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb",
+        ""
+       ]
+      },
+      "resized": {
+       "size": {
+        "columns": 80,
+        "rows": 24
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "ann-wrap-116",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "companyAnnouncements": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb"
+    ]
+   },
+   "steps": [
+    "wait for the composer, 1.5 s idle, snapshot (start)",
+    "resize to 80x24, 1.5 s idle, snapshot (resized)",
+    "Ctrl+C twice, wait for the exit"
+   ],
+   "launches": [
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "▎ bb",
+        ""
+       ]
+      },
+      "resized": {
+       "size": {
+        "columns": 80,
+        "rows": 24
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "ann-wrap-117",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "companyAnnouncements": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb"
+    ]
+   },
+   "steps": [
+    "wait for the composer, 1.5 s idle, snapshot (start)",
+    "resize to 80x24, 1.5 s idle, snapshot (resized)",
+    "Ctrl+C twice, wait for the exit"
+   ],
+   "launches": [
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "▎ bb",
+        ""
+       ]
+      },
+      "resized": {
+       "size": {
+        "columns": 80,
+        "rows": 24
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    }
+   ]
+  },
+  {
+   "name": "ann-wrap-118",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "companyAnnouncements": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb"
+    ]
+   },
+   "steps": [
+    "wait for the composer, 1.5 s idle, snapshot (start)",
+    "resize to 80x24, 1.5 s idle, snapshot (resized)",
+    "Ctrl+C twice, wait for the exit"
+   ],
+   "launches": [
+    {
+     "snapshots": {
+      "start": {
+       "size": {
+        "columns": 120,
+        "rows": 40
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "▎ bb",
+        ""
+       ]
+      },
+      "resized": {
+       "size": {
+        "columns": 80,
+        "rows": 24
+       },
+       "buffer": "alternate",
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   ~\\ws",
+        "",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "▎ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb",
+        ""
+       ]
+      }
+     },
+     "exitCode": 0
+    }
+   ]
+  }
+ ]
+}

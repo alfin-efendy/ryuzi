@@ -3,7 +3,6 @@ use super::{catalog, identity, Credential, Interrupt, OpenCodeGo};
 use crate::adapters::output::credentials::{Protect, Protected};
 use crate::adapters::output::http::{self, Endpoint};
 use serde_json::{json, Value};
-use std::collections::HashSet;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use url::Url;
 
@@ -319,29 +318,15 @@ impl Console<'_> {
         let org = binding(grant)?;
         self.check_go(access, org, login_name)?;
         let config = self.get(identity::CONFIG, access, Some(org))?;
-        let allowed = if let Some(models) = config["providers"][OpenCodeGo::ID].get("models") {
-            let ids: HashSet<_> = models
-                .as_object()
-                .ok_or(NO_GO)?
-                .iter()
-                .filter_map(|(id, model)| match model.as_object()?.get("modelID") {
-                    Some(value) => value.as_str(),
-                    None => Some(id.as_str()),
-                })
-                .collect();
-            if ids.is_empty() {
-                return Err(NO_GO.into());
-            }
-            Some(ids)
-        } else {
-            None
-        };
-        // A catalog that fails says so: only a list without a permitted Model means no grant.
         let rows = effort.discover_go(self.stop);
         self.check()?;
         let mut rows = rows?;
-        if let Some(allowed) = allowed {
-            rows.retain(|row| allowed.contains(row.id.as_str()));
+        if let Some(models) = config["providers"][OpenCodeGo::ID]["models"].as_object() {
+            rows.retain(|row| {
+                models
+                    .get(&row.id)
+                    .is_none_or(|model| model["disabled"] != true)
+            });
         }
         if rows.is_empty() {
             return Err(NO_GO.into());

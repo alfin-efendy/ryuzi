@@ -437,15 +437,20 @@ mod tests {
             (
                 "200 OK",
                 "application/json",
-                json!({"providers":{"opencode-go":{"models":{"two":{}}}}}).to_string(),
+                json!({"providers":{"opencode-go":{"models":{"one":{"disabled":true}}}}})
+                    .to_string(),
             ),
             ("200 OK", "application/json", public.to_string()),
             ("200 OK", "application/json", "{}".into()),
             (
                 "200 OK",
                 "application/json",
-                json!({"providers":{"opencode-go":{"models":{}}}}).to_string(),
+                json!({"providers":{"opencode-go":{"models":{
+                    "one":{"disabled":true},"two":{"disabled":true}
+                }}}})
+                .to_string(),
             ),
+            ("200 OK", "application/json", public.to_string()),
         ]);
         effort.go_loopback(
             server

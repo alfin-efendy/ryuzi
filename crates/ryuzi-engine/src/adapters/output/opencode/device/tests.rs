@@ -316,7 +316,7 @@ fn memberships() -> Value {
 }
 
 #[test]
-fn go_device_scopes_usage_and_config_and_intersects_effective_ids() {
+fn go_device_scopes_usage_and_config_and_ignores_model_id_overrides() {
     for (org, expected, name) in [
         (Some(json!("test-z")), "test-z", "Zed"),
         (Some(Value::Null), "test-a", "A"),
@@ -337,7 +337,7 @@ fn go_device_scopes_usage_and_config_and_intersects_effective_ids() {
         let (key, rows) = r.result.unwrap();
         assert_eq!(
             rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
-            ["m2", "m1"]
+            ["m2", "alias", "m3", "m1"]
         );
         assert_eq!(key.method(), "plan");
         let data = key.authorization.unwrap();
@@ -400,18 +400,28 @@ fn go_device_requires_membership_and_a_usable_grant() {
         let error = r.result.unwrap_err();
         assert!(error.contains("organization") && !error.contains("TEST-z"));
     }
-    for (models, count) in [(json!({}), 6), (json!({"M2":{},"hidden-free":{}}), 7)] {
-        let r = run(vec![
-            (200, code()),
-            (200, token()),
-            (200, user()),
-            (200, memberships()),
-            (200, json!({"providers":{"opencode-go":{"models":models}}})),
-            (200, catalog()),
-        ]);
-        assert_eq!(r.result.unwrap_err(), NO_GO);
-        assert_eq!(r.requests.len(), count);
-    }
+}
+
+fn go_config(models: Value) -> Value {
+    json!({"providers":{"opencode-go":{"models":models}}})
+}
+
+#[test]
+fn go_device_all_models_disabled_means_no_go() {
+    let config = go_config(json!({
+        "m2":{"disabled":true}, "alias":{"disabled":true},
+        "m3":{"disabled":true}, "m1":{"disabled":true}
+    }));
+    let r = run(vec![
+        (200, code()),
+        (200, token()),
+        (200, user()),
+        (200, memberships()),
+        (200, config),
+        (200, catalog()),
+    ]);
+    assert_eq!(r.result.unwrap_err(), NO_GO);
+    assert_eq!(r.requests.len(), 7);
 }
 
 fn login_ids(config: (u16, Value)) -> Vec<String> {
@@ -440,9 +450,31 @@ fn go_device_absent_go_provider_keeps_the_public_catalog() {
 }
 
 #[test]
-fn go_device_config_can_narrow_the_catalog_to_one_model() {
-    let config = json!({"providers":{"opencode-go":{"models":{"m1":{}}}}});
-    assert_eq!(login_ids((200, config)), ["m1"]);
+fn go_device_unlisted_models_stay_in_the_catalog() {
+    let config = go_config(json!({"m1":{}}));
+    assert_eq!(login_ids((200, config)), ["m2", "alias", "m3", "m1"]);
+}
+
+#[test]
+fn go_device_unknown_model_ids_keep_the_catalog() {
+    let config = go_config(json!({"M2":{"disabled":true},"hidden-free":{}}));
+    assert_eq!(login_ids((200, config)), ["m2", "alias", "m3", "m1"]);
+}
+
+#[test]
+fn go_device_empty_or_non_object_models_keep_the_catalog() {
+    for models in [json!({}), json!([])] {
+        assert_eq!(
+            login_ids((200, go_config(models))),
+            ["m2", "alias", "m3", "m1"]
+        );
+    }
+}
+
+#[test]
+fn go_device_only_explicitly_disabled_models_are_removed() {
+    let config = go_config(json!({"m2":{"disabled":true},"m1":{"disabled":false}}));
+    assert_eq!(login_ids((200, config)), ["alias", "m3", "m1"]);
 }
 
 #[test]

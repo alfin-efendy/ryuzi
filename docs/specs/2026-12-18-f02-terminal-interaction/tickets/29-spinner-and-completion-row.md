@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/29
 type: story
 title: "The spinner row and the completion row match their recordings"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R24]
 areas: [screen/spinner]

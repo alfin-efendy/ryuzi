@@ -100,6 +100,7 @@ pub struct Interrupt(Arc<Shared>, Option<Arc<RequestTurn>>);
 pub struct RequestTurn {
     pub session_id: String,
     pub(crate) parent_session_id: Option<String>,
+    pub(crate) helper: bool,
     pub started: std::time::SystemTime,
     account: Mutex<Option<AccountTurn>>,
 }
@@ -115,6 +116,7 @@ impl RequestTurn {
         Self {
             session_id,
             parent_session_id: None,
+            helper: false,
             started: std::time::SystemTime::now(),
             account: Mutex::default(),
         }
@@ -123,6 +125,7 @@ impl RequestTurn {
     pub(super) fn child(parent: &str, role: &str) -> Self {
         Self {
             parent_session_id: (!parent.is_empty()).then(|| parent.to_owned()),
+            helper: true,
             ..Self::new(format!("{parent}:{role}"))
         }
     }

@@ -1,0 +1,20 @@
+# clipboard-stand-in
+
+A stand-in for `powershell.exe` that answers the two clipboard commands of the image paste key (`chat:imagePaste`, Alt+V on Windows) from a fixed setting. It reads no clipboard and starts no PowerShell. It is a test tool: the terminal tests put the folder of its binary, `powershell.exe`, first on the launch's PATH (fixtures/terminal/image-paste-120x40.json).
+
+```sh
+cargo build --release --locked --manifest-path tools/clipboard-stand-in/Cargo.toml --target-dir tools/clipboard-stand-in/target
+```
+
+| Variable | Effect |
+| --- | --- |
+| `CLIPBOARD_STAND_IN` | Use `image=<PNG file>`, `text=<words>`, `empty` or `slow-empty` (an empty clipboard whose text read takes 700 ms). |
+| `CLIPBOARD_STAND_IN_LOG` | Append one JSON line for each call here: `{"args": [...], "exit": <code>, "answer": <what was done>}`. |
+
+The commands:
+
+- A `-Command` text with `[System.Windows.Forms.Clipboard]::GetImage()`: with `image=<file>`, the file is copied to the path in `$img.Save('<path>', ...)` (a PowerShell single-quoted literal) and the exit code is 0; otherwise the exit code is 2, as the command's own when the clipboard holds no image.
+- A `-Command` text with `Get-Clipboard`: with `text=<words>`, the words and CRLF on stdout; otherwise nothing. The exit code is 0.
+- Anything else: exit code 1.
+
+The variables have no `RYUZI_` prefix, since a test runner may remove those.
