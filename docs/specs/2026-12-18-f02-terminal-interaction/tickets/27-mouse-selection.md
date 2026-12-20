@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/27
 type: story
 title: "The mouse selects and copies text in the fullscreen renderer"
-status: ready-for-agent
+status: done
 blocked_by: [03, 26]
 covers: [R22]
 areas: [screen/mouse-selection]
