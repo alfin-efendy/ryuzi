@@ -617,6 +617,41 @@ mod tests {
         }
     }
 
+    /// Source-only neighbours of format characters and variation selectors (chunk-sgwgm3b0.js
+    /// ub and ef). The same character between Latin letters is removed.
+    #[test]
+    fn format_characters_and_selectors_need_their_script_or_mark() {
+        let cases = [
+            ("a", "\u{34f}", "\u{301}", false),
+            ("\u{1780}", "\u{17b4}", "", false),
+            ("\u{1820}", "\u{180b}", "", true),
+            ("\u{11005}", "\u{1107f}", "\u{11006}", false),
+            ("\u{13000}", "\u{13430}", "", false),
+            ("", "\u{1bca0}", "\u{1bc00}", false),
+            ("\u{2229}", "\u{fe00}", "", true),
+            ("\u{13000}", "\u{fe01}", "", true),
+            ("\u{13000}", "\u{fe02}", "", true),
+        ];
+        for (before, hidden, after, selector) in cases {
+            let kept = format!("{before}{hidden}{after}");
+            assert_eq!(cleaned(&kept), (kept, Removed::default()), "{hidden:?}");
+            let removed = if selector {
+                selectors(1)
+            } else {
+                Removed {
+                    total: 1,
+                    other: 1,
+                    ..Removed::default()
+                }
+            };
+            assert_eq!(
+                cleaned(&format!("a{hidden}b")),
+                ("ab".to_owned(), removed),
+                "{hidden:?}"
+            );
+        }
+    }
+
     /// Each removal is counted in its class (`ef`): the recorded draft of four removals and one
     /// character of every class.
     #[test]
