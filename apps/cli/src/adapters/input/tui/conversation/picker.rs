@@ -51,9 +51,8 @@ enum Failure {
 type Discovery = Result<Listing, Failure>;
 
 struct Reload {
-    providers: Vec<String>,
     stop: Interrupt,
-    results: std::sync::mpsc::Receiver<Vec<(String, Discovery)>>,
+    pending: Vec<(String, std::sync::mpsc::Receiver<Discovery>)>,
 }
 
 impl Drop for Reload {
@@ -472,20 +471,16 @@ impl Conversation {
         let Some(Panel::ModelPicker(panel)) = &mut self.panel else {
             return;
         };
-        let (tx, results) = std::sync::mpsc::channel();
         let stop = Interrupt::default();
-        self.picker.reload = Some(Reload {
-            providers: jobs.iter().map(|(p, _, _)| p.clone()).collect(),
-            stop: stop.clone(),
-            results,
-        });
-        panel.loading = true;
+        let mut pending = Vec::with_capacity(jobs.len());
         #[cfg(test)]
         let scripted = self.picker.scripted;
-        let catalogs = self.effort.clone();
-        std::thread::spawn(move || {
-            let mut batch = Vec::new();
-            for (provider, selected, codex_account) in jobs {
+        for (provider, selected, codex_account) in jobs {
+            let (tx, result) = std::sync::mpsc::channel();
+            pending.push((provider.clone(), result));
+            let stop = stop.clone();
+            let catalogs = self.effort.clone();
+            std::thread::spawn(move || {
                 if stop.is_set() {
                     return;
                 }
@@ -496,8 +491,8 @@ impl Conversation {
                         options,
                         ..Listing::default()
                     });
-                    batch.push((provider, listing.ok_or(Failure::Unavailable)));
-                    continue;
+                    let _ = tx.send(listing.ok_or(Failure::Unavailable));
+                    return;
                 }
                 if provider == OpenCodeGo::ID {
                     let listing = selected
@@ -509,8 +504,8 @@ impl Conversation {
                             Err(error) if error == opencode::device::NO_GO => Err(Failure::NoGrant),
                             Err(_) => Err(Failure::Unavailable),
                         });
-                    batch.push((provider, listing));
-                    continue;
+                    let _ = tx.send(listing);
+                    return;
                 }
                 let mut effort = BTreeMap::new();
                 let listing =
@@ -531,31 +526,38 @@ impl Conversation {
                                 ..Listing::default()
                             }
                         });
-                batch.push((provider, listing.ok_or(Failure::Unavailable)));
-            }
-            let _ = tx.send(batch);
-        });
+                let _ = tx.send(listing.ok_or(Failure::Unavailable));
+            });
+        }
+        self.picker.reload = Some(Reload { stop, pending });
+        panel.loading = true;
     }
 
     pub(super) fn poll_catalogs(&mut self) -> bool {
-        let Some(worker) = &self.picker.reload else {
+        let Some(reload) = &mut self.picker.reload else {
             return false;
         };
         if !matches!(self.panel, Some(Panel::ModelPicker(_))) {
             self.picker.reload = None;
             return false;
         }
-        let batch = match worker.results.try_recv() {
-            Ok(batch) => batch,
-            Err(super::TryRecvError::Empty) => return false,
-            Err(_) => worker
-                .providers
-                .iter()
-                .map(|p| (p.clone(), Err(Failure::Unavailable)))
-                .collect(),
-        };
-        self.picker.reload = None;
-        for (provider, listing) in batch {
+        let mut ready = Vec::new();
+        reload.pending.retain(|(provider, result)| {
+            let listing = match result.try_recv() {
+                Ok(listing) => listing,
+                Err(super::TryRecvError::Empty) => return true,
+                Err(super::TryRecvError::Disconnected) => Err(Failure::Unavailable),
+            };
+            ready.push((provider.clone(), listing));
+            false
+        });
+        if ready.is_empty() {
+            return false;
+        }
+        if reload.pending.is_empty() {
+            self.picker.reload = None;
+        }
+        for (provider, listing) in ready {
             let Ok(listing) = listing else {
                 if provider == OpenCodeGo::ID {
                     self.effort.refresh_go(Vec::new());
