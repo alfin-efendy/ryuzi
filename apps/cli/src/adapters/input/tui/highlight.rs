@@ -3,10 +3,12 @@
 //! thread. [`runtime`] runs the scripts within per-call bounds; [`grammars`] holds them, vendored
 //! unchanged under `apps/cli/vendor/highlight.js/`; [`registry`] resolves the names a caller asks
 //! for and registers each grammar with the grammars it depends on. [`edit`] gives an Edit result's
-//! rows their gutters, markers, line backgrounds and changed words, with highlighting on or off.
+//! rows their gutters, markers, line backgrounds and changed words, with highlighting on or off,
+//! and with it on the syntax colours of their code.
 
 pub(super) mod edit;
-// Ticket 64 draws replies with the tokenizer; until then only its tests call it.
+// Edit results draw with the bounded tokenizer; ticket 64 draws replies with it. Until then
+// part of it only its tests call.
 #[cfg_attr(not(test), allow(dead_code))]
 mod grammars;
 #[cfg_attr(not(test), allow(dead_code))]
