@@ -2223,8 +2223,6 @@ impl Conversation {
         self.theme.syntax().off()
     }
 
-    /// /theme: the theme picker over the composer, with the custom themes of the profile's
-    /// themes folder as it holds them now.
     /// Opens the /scroll-speed dialog, with its scroll test above it while the Session holds
     /// fewer than 20 of the reference's messages (chunk-8zjhzam1.js `showDemoRuler`).
     pub fn show_scroll_speed(&mut self, transcript: &[Entry]) {
@@ -2247,6 +2245,8 @@ impl Conversation {
         }
     }
 
+    /// /theme: the theme picker over the composer, with the custom themes of the profile's
+    /// themes folder as it holds them now.
     pub fn show_theme(&mut self) {
         self.theme.set_customs(read_customs());
         let folder =

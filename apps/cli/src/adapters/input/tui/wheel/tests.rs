@@ -35,6 +35,8 @@ fn the_variable_is_read_as_parse_float_reads_it() {
         (Some("30"), 20.0),
         (Some("20.5"), 20.0),
         (Some(" 2.5x"), 2.5),
+        (Some("\u{85}5"), 3.0),
+        (Some("\u{feff}5"), 5.0),
         (Some("-1"), 3.0),
         (Some("-0"), 3.0),
         (Some("+4"), 4.0),
@@ -47,7 +49,7 @@ fn the_variable_is_read_as_parse_float_reads_it() {
         (Some("NaN"), 3.0),
         (Some("."), 3.0),
     ] {
-        assert_eq!(speed(value), rows, "{value:?}");
+        assert_eq!(speed(value, AUTO), rows, "{value:?}");
     }
 }
 
@@ -62,7 +64,7 @@ fn recorded_notches_replay_on_a_controlled_clock() {
     for variant in fixture["series"]["variants"].as_array().unwrap() {
         let name = variant["name"].as_str().unwrap();
         let accel = variant["settings"]["wheelScrollAccelerationEnabled"] != false;
-        let mut curve = Curve::new(speed(variant["env"].as_str()), accel);
+        let mut curve = Curve::new(speed(variant["env"].as_str(), AUTO), accel, false);
         for (index, step) in fixture["series"]["steps"]
             .as_array()
             .unwrap()
@@ -104,7 +106,7 @@ fn a_new_speed_starts_the_curve_again() {
     assert_eq!(wheel.variable(), Some("5"));
     assert_eq!(wheel.rows(true, start + Duration::from_millis(60)), 5);
     // Without acceleration a notch moves the speed's rows, and one read in the same moment one.
-    let mut off = Wheel::new(Some("5".into()), false);
+    let mut off = Wheel::new(Some("5".into()), false, false);
     assert_eq!(off.rows(false, start), 5);
     assert_eq!(off.rows(false, start + Duration::from_millis(48)), 5);
     assert_eq!(off.rows(false, start + Duration::from_millis(49)), 1);
@@ -139,7 +141,7 @@ fn arrows_change_the_speed_at_once_and_enter_saves_it() {
         recorded(&save["save"]["rows"], 34)
     );
     // Reopened with the saved speed.
-    let reopened = Dialog::open(&Wheel::new(saved, true), TERMINAL.into(), true);
+    let reopened = Dialog::open(&Wheel::new(saved, true, false), TERMINAL.into(), true);
     assert_eq!(reopened.rows(120, 40)[3], recorded(&save["reopen"], 31));
 }
 
@@ -168,7 +170,11 @@ fn escape_puts_back_the_speed_the_dialog_found() {
         recorded(&cancel["cancel"]["rows"], 34)
     );
     // Esc puts back a variable the dialog found set.
-    let mut found = Dialog::open(&Wheel::new(Some("20".into()), true), TERMINAL.into(), true);
+    let mut found = Dialog::open(
+        &Wheel::new(Some("20".into()), true, false),
+        TERMINAL.into(),
+        true,
+    );
     assert_eq!(found.key(Key::Home), Some(Decision::Live(Some("1".into()))));
     assert_eq!(found.key(Key::End), Some(Decision::Live(Some("10".into()))));
     assert!(matches!(found.key(Key::Esc), Some(Decision::Cancel(Some(v), _)) if v == "20"));
@@ -178,7 +184,11 @@ fn escape_puts_back_the_speed_the_dialog_found() {
 fn r_resets_to_auto_and_enter_removes_the_saved_speed() {
     let fixture = fixture();
     let reset = &fixture["reset"];
-    let mut dialog = Dialog::open(&Wheel::new(Some("4".into()), true), TERMINAL.into(), true);
+    let mut dialog = Dialog::open(
+        &Wheel::new(Some("4".into()), true, false),
+        TERMINAL.into(),
+        true,
+    );
     assert_eq!(dialog.rows(120, 40)[3], recorded(&reset["reopen"], 31));
     assert_eq!(dialog.key(Key::Char('r')), Some(Decision::Live(None)));
     let rows = dialog.rows(120, 40);
@@ -198,7 +208,7 @@ fn each_variable_opens_the_dialog_at_its_recorded_speed() {
     let fixture = fixture();
     for variant in fixture["series"]["variants"].as_array().unwrap() {
         let name = variant["name"].as_str().unwrap();
-        let wheel = Wheel::new(variant["env"].as_str().map(str::to_owned), true);
+        let wheel = Wheel::new(variant["env"].as_str().map(str::to_owned), true, false);
         let mut dialog = Dialog::open(&wheel, TERMINAL.into(), true);
         assert_eq!(
             dialog.rows(120, 40)[3],
@@ -250,7 +260,54 @@ fn the_terminal_row_names_the_console_the_platform_and_windows_terminal() {
         "TERM_PROGRAM_VERSION" => Some("1.99.0".to_owned()),
         _ => None,
     };
-    assert_eq!(terminal(vscode, "macos"), "VS Code 1.99.0 · macOS");
+    assert_eq!(
+        terminal(vscode, "macos"),
+        "VS Code 1.99.0 · macOS · high-rate wheel events"
+    );
+}
+
+#[test]
+fn high_rate_terminals_have_a_distinct_wheel_default() {
+    for (version, high_rate) in [
+        ("1.91.9", false),
+        ("1.92.0", true),
+        ("1.104.1-insider", true),
+        ("1.105.0", false),
+        ("1.99", false),
+    ] {
+        let vars = |name: &str| match name {
+            "TERM_PROGRAM" => Some("vscode".into()),
+            "TERM_PROGRAM_VERSION" => Some(version.into()),
+            _ => None,
+        };
+        assert_eq!(
+            terminal(vars, "windows").contains("high-rate"),
+            high_rate,
+            "{version}"
+        );
+    }
+    for (key, value) in [
+        ("CURSOR_TRACE_ID", ""),
+        ("VSCODE_GIT_ASKPASS_MAIN", "cursor/askpass"),
+    ] {
+        let vars = |name: &str| (name == key).then(|| value.to_owned());
+        assert!(terminal(vars, "windows").contains("high-rate"), "{key}");
+    }
+}
+
+#[test]
+fn high_rate_reports_triple_only_after_forty_milliseconds() {
+    for accel in [true, false] {
+        let mut wheel = Wheel::new(None, accel, true);
+        let start = Instant::now();
+        assert_eq!(wheel.rows(true, start), 3);
+        assert_eq!(wheel.rows(false, start + Duration::from_millis(40)), 1);
+        assert_eq!(wheel.rows(false, start + Duration::from_millis(81)), 3);
+        wheel.set_variable(Some("0.75".into()));
+        assert_eq!(wheel.rows(false, start + Duration::from_millis(82)), 2);
+        wheel.set_variable(None);
+        assert_eq!(wheel.rows(true, start + Duration::from_millis(83)), 3);
+    }
 }
 
 /// The reference's Session holds 13 messages after a first Turn and 3 more for each later Turn or

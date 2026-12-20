@@ -13,25 +13,34 @@ pub(super) const VARIABLE: &str = "RYUZI_SCROLL_SPEED";
 
 /// The rows a notch moves when no valid speed is set: `UUs` on a terminal that does not flood
 /// wheel events.
-pub(super) const AUTO: f64 = 3.0;
+const AUTO: f64 = 3.0;
+
+fn default_speed(high_rate: bool) -> f64 {
+    if high_rate {
+        1.0
+    } else {
+        AUTO
+    }
+}
 
 /// The most rows per notch the variable can ask for.
 const MOST: f64 = 20.0;
 
 /// The rows per notch the speed `value` gives: its number as JavaScript's `parseFloat` reads it,
-/// capped at 20; an empty, invalid or nonpositive value gives [`AUTO`].
-pub(super) fn speed(value: Option<&str>) -> f64 {
+/// capped at 20. Empty, invalid and nonpositive values use the terminal's default.
+fn speed(value: Option<&str>, auto: f64) -> f64 {
     value
         .filter(|value| !value.is_empty())
         .and_then(parse_float)
         .filter(|speed| *speed > 0.0)
-        .map_or(AUTO, |speed| speed.min(MOST))
+        .map_or(auto, |speed| speed.min(MOST))
 }
 
 /// JavaScript's `parseFloat`: the longest decimal number, or `Infinity`, at the start of `text`
 /// after white space.
 fn parse_float(text: &str) -> Option<f64> {
-    let text = text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let text =
+        text.trim_start_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}');
     let bytes = text.as_bytes();
     let sign = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
     if text[sign..].starts_with("Infinity") {
@@ -68,6 +77,31 @@ fn parse_float(text: &str) -> Option<f64> {
     text[..end].parse().ok()
 }
 
+/// The local terminal check in chunk-g2fmx5fx.js, isJetBrainsIdeTerminal.
+pub(super) fn jetbrains() -> bool {
+    std::env::var("TERMINAL_EMULATOR").as_deref() == Ok("JetBrains-JediTerm")
+}
+
+/// Cursor and VS Code 1.92 through 1.104 send high-rate reports (chunk-h49vmghb.js, Z6i).
+fn high_rate(var: impl Fn(&str) -> Option<String>) -> bool {
+    if var("CURSOR_TRACE_ID").is_some()
+        || var("VSCODE_GIT_ASKPASS_MAIN").is_some_and(|path| path.contains("cursor"))
+    {
+        return true;
+    }
+    if var("TERM_PROGRAM").as_deref() != Some("vscode") {
+        return false;
+    }
+    let version = var("TERM_PROGRAM_VERSION").unwrap_or_default();
+    let mut parts = version.split('.');
+    let major = parts.next().and_then(|s| s.parse::<u32>().ok());
+    let minor = parts.next().and_then(|s| s.parse::<u32>().ok());
+    let patch = parts.next().unwrap_or_default();
+    major == Some(1)
+        && matches!(minor, Some(92..=104))
+        && patch.as_bytes().first().is_some_and(u8::is_ascii_digit)
+}
+
 /// Notches in the same direction closer than this (ms) move one row each.
 const TOGETHER: f64 = 5.0;
 /// After a longer pause (ms) a notch starts the ramp again.
@@ -83,9 +117,10 @@ const FAST_CAP: f64 = 36.0;
 
 /// The rows each notch moves, with the state the reference keeps between notches.
 #[derive(Debug, Clone)]
-pub(super) struct Curve {
+struct Curve {
     base: f64,
     accel: bool,
+    high_rate: bool,
     /// When the last notch was read, and whether it was up.
     last: Option<(Instant, bool)>,
     mult: f64,
@@ -93,10 +128,11 @@ pub(super) struct Curve {
 }
 
 impl Curve {
-    pub fn new(base: f64, accel: bool) -> Curve {
+    fn new(base: f64, accel: bool, high_rate: bool) -> Curve {
         Curve {
             base,
             accel,
+            high_rate,
             last: None,
             mult: base,
             frac: 0.0,
@@ -110,6 +146,11 @@ impl Curve {
             (gap, was_up == up)
         });
         self.last = Some((now, up));
+        // eio's wheelFlood branch applies even with acceleration off.
+        if self.high_rate {
+            let scale = if gap > 40.0 { 3.0 } else { 1.0 };
+            return ((self.base * scale).floor() as usize).max(1);
+        }
         if same && gap < TOGETHER {
             return 1;
         }
@@ -136,22 +177,32 @@ impl Curve {
 #[derive(Debug, Clone)]
 pub(super) struct Wheel {
     variable: Option<String>,
-    accel: bool,
     curve: Curve,
 }
 
 impl Default for Wheel {
     fn default() -> Wheel {
-        Wheel::new(None, true)
+        Wheel::new(None, true, false)
     }
 }
 
 impl Wheel {
-    pub fn new(variable: Option<String>, accel: bool) -> Wheel {
+    pub fn here(variable: Option<String>, accel: bool) -> Wheel {
+        let high_rate = high_rate(|name| std::env::var(name).ok());
+        if jetbrains() {
+            return Wheel {
+                variable,
+                curve: Curve::new(2.0, accel, high_rate),
+            };
+        }
+        Wheel::new(variable, accel, high_rate)
+    }
+
+    fn new(variable: Option<String>, accel: bool, high_rate: bool) -> Wheel {
+        let auto = default_speed(high_rate);
         Wheel {
-            curve: Curve::new(speed(variable.as_deref()), accel),
+            curve: Curve::new(speed(variable.as_deref(), auto), accel, high_rate),
             variable,
-            accel,
         }
     }
 
@@ -165,8 +216,7 @@ impl Wheel {
 
     /// Sets the variable for the rest of the Session; the curve starts again.
     pub fn set_variable(&mut self, variable: Option<String>) {
-        self.curve = Curve::new(speed(variable.as_deref()), self.accel);
-        self.variable = variable;
+        *self = Self::new(variable, self.curve.accel, self.curve.high_rate);
     }
 }
 
@@ -289,7 +339,9 @@ pub(super) fn terminal(var: impl Fn(&str) -> Option<String>, os: &str) -> String
         other => other,
     };
     let mut parts = vec![name, platform.to_owned()];
-    if windows_terminal {
+    if high_rate(var) {
+        parts.push("high-rate wheel events".to_owned());
+    } else if windows_terminal {
         parts.push("Windows Terminal".to_owned());
     }
     parts.join(" · ")
@@ -306,17 +358,19 @@ fn devin(askpass: &str) -> bool {
             .any(|folder| path.contains(folder))
 }
 
-/// The speeds the dialog offers: those of the reference's decay curve, 1 to 10.
-const STOPS: [f64; 10] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
+/// Only terminals with high-rate wheel events offer the first three stops.
+const STOPS: &[f64] = &[
+    0.25, 0.5, 0.75, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0,
+];
 
 /// The stop nearest `speed`, as the dialog opens at it (`R` in chunk-8zjhzam1.js).
-fn stop(speed: f64) -> f64 {
+fn stop(speed: f64, minimum: f64) -> f64 {
     let rounded = if speed < 1.0 {
         (speed / 0.25).round() * 0.25
     } else {
         speed.round()
     };
-    rounded.clamp(STOPS[0], STOPS[STOPS.len() - 1])
+    rounded.clamp(minimum, STOPS[STOPS.len() - 1])
 }
 
 /// A speed as JavaScript writes the number.
@@ -340,6 +394,8 @@ const KEYS: &str = "  ←/→ to adjust · r to reset to auto · Enter to save �
 /// The /scroll-speed dialog.
 #[derive(Debug, Clone)]
 pub(super) struct Dialog {
+    stops: &'static [f64],
+    auto: f64,
     /// The speed shown, one of the stops.
     value: f64,
     /// Whether the Session's variable is set, so that Enter saves the value.
@@ -364,8 +420,15 @@ pub(super) enum Decision {
 
 impl Dialog {
     pub fn open(wheel: &Wheel, terminal: String, ruler: bool) -> Dialog {
+        let stops = if wheel.curve.high_rate {
+            STOPS
+        } else {
+            &STOPS[3..]
+        };
         Dialog {
-            value: stop(speed(wheel.variable())),
+            stops,
+            auto: default_speed(wheel.curve.high_rate),
+            value: stop(wheel.curve.base, stops[0]),
             explicit: wheel.variable().is_some(),
             opened: wheel.variable().map(str::to_owned),
             terminal,
@@ -374,15 +437,15 @@ impl Dialog {
     }
 
     pub fn key(&mut self, key: Key) -> Option<Decision> {
-        let at = STOPS.iter().position(|stop| *stop == self.value);
-        let last = STOPS.len() - 1;
+        let at = self.stops.iter().position(|stop| *stop == self.value);
+        let last = self.stops.len() - 1;
         let to = match key {
             Key::Left => at.map_or(0, |at| at.saturating_sub(1)),
             Key::Right => at.map_or(0, |at| (at + 1).min(last)),
             Key::Home => 0,
             Key::End => last,
             Key::Char('r') => {
-                self.value = stop(AUTO);
+                self.value = self.auto;
                 self.explicit = false;
                 return Some(Decision::Live(None));
             }
@@ -395,10 +458,10 @@ impl Dialog {
             }
             _ => return None,
         };
-        if STOPS[to] == self.value {
+        if self.stops[to] == self.value {
             return None;
         }
-        self.value = STOPS[to];
+        self.value = self.stops[to];
         self.explicit = true;
         Some(Decision::Live(Some(number(self.value))))
     }
@@ -413,7 +476,7 @@ impl Dialog {
             ),
             None => format!(
                 "Scroll speed reset to auto ({} per notch) · removed from {path}",
-                lines(AUTO)
+                lines(self.auto)
             ),
         }
     }
@@ -449,14 +512,14 @@ impl Dialog {
     /// The speed's row, and under it its track and the stops' labels when they fit in `room`
     /// columns and the screen is 22 rows or taller (chunk-8de4fs3x.js `gTn`).
     fn slider(&self, room: usize, height: usize) -> Vec<String> {
-        let at = STOPS.iter().position(|stop| *stop == self.value);
+        let at = self.stops.iter().position(|stop| *stop == self.value);
         let reading = format!("{} per notch", lines(self.value));
         let note = if self.explicit {
-            format!("auto is {}", number(AUTO))
+            format!("auto is {}", number(self.auto))
         } else {
             "auto".into()
         };
-        let labels: Vec<String> = STOPS.iter().map(|stop| number(*stop)).collect();
+        let labels: Vec<String> = self.stops.iter().map(|stop| number(*stop)).collect();
         let cells: Vec<usize> = labels
             .iter()
             .map(|label| super::wrap::cells(label))

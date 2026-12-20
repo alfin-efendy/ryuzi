@@ -546,6 +546,75 @@ fn one_wheel_notch_moves_the_transcript_three_rows() {
     }
 }
 
+/// Source only (chunk-h49vmghb.js, fSe and UUs, chunk-7efwbsvy.js, eio).
+/// VS Code 1.92 through 1.104 sends extra reports. Only the first after a pause
+/// moves three times the base. The dialog offers quarter-line stops.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn terminal_wheel_vscode_flood() {
+    let f = common::fixture(WHEEL);
+    let (capture, _) = wheel_launch(
+        &[numbered_lines("msg_tall", 200)],
+        &[
+            ("TERM_PROGRAM", "vscode".into()),
+            ("TERM_PROGRAM_VERSION", "1.104.2".into()),
+            ("RYUZI_SCROLL_SPEED", "2".into()),
+        ],
+        SEEDED,
+        |steps| {
+            baseline(steps, f["notch"]["prompt"].str());
+            steps.push(quick(raw("burst", &notch(&f, true).repeat(3))));
+            steps.push(wait_for("up", "Jump to bottom"));
+            open_dialog(steps, "open");
+            steps.push(quick(keys("reset-key", &["r"])));
+            steps.push(wait_for("reset", "1 line per notch (auto)"));
+            steps.push(quick(keys("left-key", &["Left"])));
+            steps.push(wait_for("left", "0.75 lines per notch"));
+            steps.push(quick(keys("cancel", &["Esc"])));
+            steps.push(wait_for("closed", "Scroll speed unchanged"));
+        },
+    );
+    assert_eq!(
+        top(capture.screen("baseline")) - top(capture.screen("up")),
+        6 + 2 + 2
+    );
+    assert!(row(capture.screen("open"), 31).contains("auto is 1"));
+    assert!(row(capture.screen("reset"), 31).contains("1 line per notch (auto)"));
+    assert!(row(capture.screen("left"), 31).contains("0.75 lines per notch"));
+}
+
+/// Source only (chunk-h49vmghb.js fSe and chunk-apeq4vjx.js scroll-speed).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn terminal_wheel_jetbrains_uses_two_and_omits_scroll_speed() {
+    let f = common::fixture(WHEEL);
+    let (capture, _) = wheel_launch(
+        &[numbered_lines("msg_tall", 200)],
+        &[
+            ("TERMINAL_EMULATOR", "JetBrains-JediTerm".into()),
+            ("RYUZI_SCROLL_SPEED", "5".into()),
+        ],
+        SEEDED,
+        |steps| {
+            baseline(steps, f["notch"]["prompt"].str());
+            steps.push(quick(raw("notch", &notch(&f, true))));
+            steps.push(wait_for("up", "Jump to bottom"));
+            // New notices stay below a held viewport. Return before running the command.
+            steps.push(quick(raw("back", &notch(&f, false))));
+            steps.push(wait_gone("bottom", "Jump to bottom"));
+            steps.push(quick(text("type", "/scroll-speed")));
+            steps.push(wait_for("menu", "/scroll-speed"));
+            steps.push(quick(keys("run", &["Enter"])));
+            steps.push(wait_for("unknown", "Unknown command: /scroll-speed"));
+        },
+    );
+    assert_eq!(
+        top(capture.screen("baseline")) - top(capture.screen("up")),
+        2
+    );
+    assert!(!row(capture.screen("menu"), 35).contains("Adjust mouse wheel"));
+}
+
 /// The speed a recorded variable gives, as this test reads the recordings: a positive number
 /// capped at 20, else 3.
 fn recorded_base(variable: &Json) -> f64 {
@@ -601,20 +670,7 @@ fn decay_curve(base: f64, times: &[i64], dirs: &[i64]) -> i64 {
 fn wheel_speed_follows_the_variable_and_the_acceleration_setting() {
     let f = common::fixture(WHEEL);
     let series = &f["series"];
-    let names = [
-        "absent",
-        "absent-off",
-        "env1",
-        "env5",
-        "env0",
-        "envabc",
-        "env30",
-    ];
-    for variant in series["variants"]
-        .array()
-        .iter()
-        .filter(|v| names.contains(&v["name"].str()))
-    {
+    for variant in series["variants"].array() {
         let name = variant["name"].str();
         let accel =
             variant["settings"].get("wheelScrollAccelerationEnabled") != Some(&Json::Bool(false));
@@ -751,6 +807,10 @@ fn scroll_speed_saves_the_speed_the_arrows_set() {
         assert_eq!(row(capture.screen(label), 37), rows["37"].str(), "{label}");
     }
     wheel_rows(&capture, "open", &dialog["open"], &settings);
+    assert_eq!(
+        capture.screen("open")["cursor"]["visible"],
+        dialog["cursor"]["visible"]
+    );
     for label in ["right1", "right2", "feel", "feel2", "reopen", "escape"] {
         wheel_rows(&capture, label, &save[label], &settings);
     }
@@ -897,7 +957,7 @@ fn the_scroll_test_stands_above_the_dialog_in_a_short_session() {
         wheel_rows(&capture, label, &ruler[label]["rows"], &settings);
     }
 
-    for count in ["3", "4"] {
+    for count in ["3", "4", "5", "6", "7"] {
         let launch = &f["turns"]["launches"][count];
         let turns: i64 = count.parse().unwrap();
         let scripts: Vec<String> = (1..=turns)

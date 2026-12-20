@@ -429,10 +429,19 @@ impl Catalog {
 
     /// Offers the commands of the classic renderer, or of the fullscreen one.
     pub fn set_classic(&mut self, classic: bool) {
+        self.set_terminal(classic, false);
+    }
+
+    /// The fullscreen wheel command is disabled in JetBrains terminals as well
+    /// (chunk-apeq4vjx.js, scroll-speed).
+    pub fn set_terminal(&mut self, classic: bool, jetbrains: bool) {
         self.commands = self
             .all
             .iter()
             .filter(|command| !(classic && command.fullscreen_only))
+            .filter(|command| {
+                !(jetbrains && command.fullscreen_only && command.name == "scroll-speed")
+            })
             .cloned()
             .collect();
     }

@@ -1922,7 +1922,7 @@ impl Shell<'_> {
         self.conversation.title_from_rename = terminal_settings.title_from_rename;
         // A value in a settings file's env wins over the shell's, as the reference applies those
         // values over its environment (fixtures/terminal/wheel-scroll-120x40.json, persisted).
-        self.conversation.wheel = Wheel::new(
+        self.conversation.wheel = Wheel::here(
             settings::settings_variable(&self.workspace, wheel::VARIABLE)
                 .or_else(|| std::env::var(wheel::VARIABLE).ok()),
             terminal_settings.wheel_acceleration,
