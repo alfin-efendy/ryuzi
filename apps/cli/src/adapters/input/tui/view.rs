@@ -1263,7 +1263,8 @@ impl Frame<'_> {
             put(row, text, above_roles[skipped + row]);
         }
         if let (true, Some(last)) = (scroll > 0, end.checked_sub(1)) {
-            if let Some(&prompt) = prompts.iter().rev().find(|&&at| at < skipped) {
+            // Pin the prompt even when its only row was clipped at row zero.
+            if let Some(&prompt) = prompts.iter().rev().find(|&&at| at <= skipped) {
                 put(
                     0,
                     &overlay("", 0, &above[prompt], width),
@@ -2752,6 +2753,41 @@ pub(super) mod tests {
         assert_eq!(nine[0], "");
         assert_eq!(nine[2], "e1");
         assert_eq!(nine[18], "e9");
+    }
+
+    #[test]
+    fn paging_pins_the_prompt_even_when_it_lands_exactly_on_row_zero() {
+        // scroll-hint-cells-120x40.json, pgup-2: the third page puts the prompt
+        // itself at the top. A numbered reply makes both visible boundaries explicit.
+        let transcript = [
+            Entry::Submitted {
+                line: "Show the tall reply.".into(),
+                result: Vec::new(),
+            },
+            Entry::Rows((1..=84).map(|n| format!("line {n}")).collect()),
+        ];
+        let mut frame = Frame {
+            transcript: &transcript,
+            draft: DraftView::new(&draft(""), 120),
+            ..Default::default()
+        };
+        assert_eq!(frame.scroll_bounds(120, 40), Some((35, 57)));
+        for (scroll, first, last) in [(17, 35, 67), (34, 18, 50), (51, 1, 33)] {
+            frame.scroll = scroll;
+            let rows = drawn(&frame, 120, 40).0;
+            assert_eq!(rows[0], "❯ Show the tall reply.");
+            assert_eq!(rows[2], format!("line {first}"));
+            assert_eq!(rows[34], format!("line {last:<42}{SCROLLED}"));
+        }
+        frame.scroll = usize::MAX;
+        let rows = drawn(&frame, 120, 40).0;
+        assert_eq!(rows[0], "");
+        assert_eq!(rows[6], "❯ Show the tall reply.");
+        assert_eq!(rows[8], "line 1");
+        frame.scroll = 0;
+        let rows = drawn(&frame, 120, 40).0;
+        assert_eq!(rows[0], "line 50");
+        assert_eq!(rows[34], "line 84");
     }
 
     #[test]
