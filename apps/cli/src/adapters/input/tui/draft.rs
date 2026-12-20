@@ -13,6 +13,8 @@ use std::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
+use crate::domain::action::Image;
+
 /// One drawn row of the draft: the characters `start..end` of its text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Row {
@@ -28,6 +30,17 @@ pub struct Draft {
     // Only spans inserted by the paste handler stand for text. A literal copy of the
     // same marker, even in a repeated paste expanded in place, never acquires its value.
     pastes: Vec<Paste>,
+    /// The images pasted into the draft, in the order pasted. A chip of one in the text sends it.
+    images: Vec<PastedImage>,
+}
+
+/// An image the image paste key put in the draft: the number its chip `[Image #N]` shows, the
+/// image, and the path it is stored at, which the request names after the images.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PastedImage {
+    pub number: usize,
+    pub image: Arc<Image>,
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,6 +164,7 @@ impl Draft {
     pub fn clear(&mut self) {
         self.text.clear();
         self.pastes.clear();
+        self.images.clear();
         self.cursor = 0;
     }
 
@@ -174,8 +188,45 @@ impl Draft {
         );
     }
 
+    /// Inserts the chip of `image` at the cursor, after a space when `spaced`, and moves the
+    /// cursor after it (fixtures/terminal/image-paste-120x40.json).
+    pub fn insert_image(&mut self, image: PastedImage, spaced: bool) {
+        let chip = image_chip(image.number);
+        self.insert(&match spaced {
+            true => format!(" {chip}"),
+            false => chip,
+        });
+        self.images.push(image);
+    }
+
+    /// The pasted images whose chips the text holds, in the order of their chips, each once.
+    pub fn sent_images(&self) -> Vec<&PastedImage> {
+        let mut sent: Vec<&PastedImage> = Vec::new();
+        let mut at = 0;
+        while at < self.text.len() {
+            let length = placeholder_length(&self.text[at..]);
+            let number = length.and_then(|length| image_number(&self.text[at..at + length]));
+            match (length, number) {
+                (Some(length), Some(number)) => {
+                    let image = self.images.iter().find(|image| image.number == number);
+                    if let Some(image) = image.filter(|image| !sent.contains(image)) {
+                        sent.push(image);
+                    }
+                    at += length;
+                }
+                _ => at += 1,
+            }
+        }
+        sent
+    }
+
     pub fn pastes(&self) -> impl Iterator<Item = (usize, &str)> {
         self.pastes.iter().map(|p| (p.number, p.text.as_ref()))
+    }
+
+    /// The character ranges of the paste placeholders.
+    pub fn paste_spans(&self) -> Vec<(usize, usize)> {
+        self.pastes.iter().map(|p| (p.start, p.end)).collect()
     }
 
     pub fn expand_repeat(&mut self, last: usize, text: &str) -> bool {
@@ -226,6 +277,7 @@ impl Draft {
     fn append(&mut self, other: &Draft) {
         let offset = self.text.len();
         self.text.extend(&other.text);
+        self.images.extend(other.images.iter().cloned());
         self.cursor = self.text.len();
         self.pastes
             .extend(other.pastes.iter().cloned().map(|mut p| {
@@ -299,6 +351,7 @@ impl Draft {
     /// Replaces the text with `text`, the cursor at its end or at its start.
     pub fn set(&mut self, text: &str, at_end: bool) {
         self.pastes.clear();
+        self.images.clear();
         self.text = text.chars().collect();
         self.cursor = if at_end { self.text.len() } else { 0 };
     }
@@ -387,16 +440,38 @@ impl Draft {
         (placeholder_length(&self.text[start..]) == Some(end - start)).then_some(start)
     }
 
-    /// To the start of the grapheme before the cursor.
+    /// The end of the placeholder the character index `at` is inside of, if any: after its
+    /// start and before its end.
+    fn placeholder_around(&self, at: usize) -> Option<usize> {
+        self.text[..at]
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| **c == '[')
+            .find_map(|(start, _)| {
+                let end = start + placeholder_length(&self.text[start..])?;
+                (end > at).then_some(end)
+            })
+    }
+
+    /// To the start of the grapheme before the cursor, or of the placeholder that ends there
+    /// (fixtures/terminal/image-paste-120x40.json, explore and keys2).
     pub fn left(&mut self) {
+        if let Some(start) = self.placeholder_ending_at(self.cursor) {
+            self.cursor = start;
+            return;
+        }
         let before: String = self.text[..self.cursor].iter().collect();
         if let Some(last) = before.graphemes(true).next_back() {
             self.cursor -= last.chars().count();
         }
     }
 
-    /// To the end of the grapheme after the cursor.
+    /// To the end of the grapheme after the cursor, or of the placeholder that starts there.
     pub fn right(&mut self) {
+        if let Some(length) = placeholder_length(&self.text[self.cursor..]) {
+            self.cursor += length;
+            return;
+        }
         let after = graphemes(&self.text, self.cursor, self.text.len());
         self.cursor = after.first().map_or(self.text.len(), |(_, to, _)| *to);
     }
@@ -411,15 +486,13 @@ impl Draft {
         }
     }
 
-    /// To the end of the word after the cursor.
+    /// To the end of the first word that ends after the cursor, or to the end of the draft. A
+    /// word is a run of alphanumeric characters, so `_` and other punctuation end it
+    /// (chunk-vd2jpngb.js forwardWord and wordsOf,
+    /// fixtures/terminal/composer-keys-queued-classic-120x40.json keysEdit).
     pub fn word_right(&mut self) {
-        let length = self.text.len();
-        while self.cursor < length && self.text[self.cursor].is_whitespace() {
-            self.cursor += 1;
-        }
-        while self.cursor < length && !self.text[self.cursor].is_whitespace() {
-            self.cursor += 1;
-        }
+        let after: String = self.text[self.cursor..].iter().collect();
+        self.cursor += after[..next_word_end(&after)].chars().count();
     }
 
     /// To the row above at the same cell column, or that row's end when it is shorter. Returns
@@ -431,6 +504,7 @@ impl Draft {
             return false;
         }
         self.cursor = column_in(&self.text, &rows, row - 1, column);
+        self.cursor = self.placeholder_around(self.cursor).unwrap_or(self.cursor);
         true
     }
 
@@ -442,7 +516,10 @@ impl Draft {
         if row + 1 == rows.len() {
             return false;
         }
+        // Landing inside a placeholder, the cursor goes to its end
+        // (fixtures/terminal/image-paste-120x40.json, keys2).
         self.cursor = column_in(&self.text, &rows, row + 1, column);
+        self.cursor = self.placeholder_around(self.cursor).unwrap_or(self.cursor);
         true
     }
 
@@ -557,8 +634,23 @@ pub(super) fn previous_word_start(text: &str) -> usize {
     0
 }
 
-/// The parts of a paste placeholder around its numbers.
+/// Byte offset of the end of the first word in `text`, or its length when it holds none.
+fn next_word_end(text: &str) -> usize {
+    let mut in_word = false;
+    for (start, cluster) in text.grapheme_indices(true) {
+        let word = cluster.chars().any(char::is_alphanumeric);
+        if in_word && !word {
+            return start;
+        }
+        in_word |= word;
+    }
+    text.len()
+}
+
+/// The parts of a paste placeholder around its numbers, and the start of an image's chip,
+/// which the same keys treat as one unit (chunk-vd2jpngb.js `en`).
 const PLACEHOLDER_START: &str = "[Pasted text #";
+const IMAGE_START: &str = "[Image #";
 const PLACEHOLDER_BREAKS: &str = " +";
 const PLACEHOLDER_LINES: &str = " lines";
 const PLACEHOLDER_END: char = ']';
@@ -575,7 +667,21 @@ pub fn placeholder(number: usize, breaks: usize) -> String {
     }
 }
 
-/// The length of the paste [`placeholder`] `text` starts with.
+/// The chip of the `number`th pasted image: '[Image #N]'.
+pub fn image_chip(number: usize) -> String {
+    format!("{IMAGE_START}{number}{PLACEHOLDER_END}")
+}
+
+/// The number of the image chip `text` is.
+fn image_number(text: &[char]) -> Option<usize> {
+    let text: String = text.iter().collect();
+    text.strip_prefix(IMAGE_START)?
+        .strip_suffix(PLACEHOLDER_END)?
+        .parse()
+        .ok()
+}
+
+/// The length of the paste [`placeholder`] or image chip `text` starts with.
 fn placeholder_length(text: &[char]) -> Option<usize> {
     let digits = |from: usize| {
         text[from..]
@@ -587,8 +693,11 @@ fn placeholder_length(text: &[char]) -> Option<usize> {
         let word: Vec<char> = word.chars().collect();
         text.get(from..from + word.len()) == Some(&word[..])
     };
-    let mut at = PLACEHOLDER_START.chars().count();
-    if !starts(0, PLACEHOLDER_START) || digits(at) == 0 {
+    let start = [PLACEHOLDER_START, IMAGE_START]
+        .into_iter()
+        .find(|start| starts(0, start))?;
+    let mut at = start.chars().count();
+    if digits(at) == 0 {
         return None;
     }
     at += digits(at);
@@ -786,6 +895,68 @@ mod tests {
         assert_eq!(draft.text(), "[Pasted text #x");
     }
 
+    /// fixtures/terminal/image-paste-120x40.json, explore: Left over a chip's end goes to its
+    /// start, Backspace before a chip takes the space, and Delete at its start the whole chip.
+    #[test]
+    fn an_image_chip_is_crossed_and_deleted_whole() {
+        let mut draft = typed("[Image #1] [Image #2] [Image #3]");
+        draft.left();
+        assert_eq!(draft.cursor(), 22);
+        draft.left();
+        assert_eq!(draft.cursor(), 21);
+        draft.right();
+        assert_eq!(draft.cursor(), 22);
+        draft.backspace();
+        assert_eq!(
+            (draft.text().as_str(), draft.cursor()),
+            ("[Image #1] [Image #2][Image #3]", 21)
+        );
+        draft.delete();
+        assert_eq!(
+            (draft.text().as_str(), draft.cursor()),
+            ("[Image #1] [Image #2]", 21)
+        );
+    }
+
+    /// fixtures/terminal/image-paste-120x40.json, keys2: Backspace at a chip's end takes it
+    /// whole, and Right at its start crosses it.
+    #[test]
+    fn backspace_and_right_take_a_chip_whole() {
+        let mut draft = typed("[Image #1] [Image #2]");
+        draft.backspace();
+        assert_eq!((draft.text().as_str(), draft.cursor()), ("[Image #1] ", 11));
+        draft.backspace();
+        assert_eq!((draft.text().as_str(), draft.cursor()), ("[Image #1]", 10));
+        draft.home(116);
+        draft.right();
+        assert_eq!(draft.cursor(), 10);
+        draft.left();
+        assert_eq!(draft.cursor(), 0);
+        draft.delete();
+        assert_eq!(draft.text(), "");
+    }
+
+    /// fixtures/terminal/image-paste-120x40.json, keys2: Down that lands inside a chip puts the
+    /// cursor at its end.
+    #[test]
+    fn down_into_a_chip_lands_at_its_end() {
+        let mut draft = typed("abcdefghijkl\n[Image #3]");
+        draft.up(116);
+        assert_eq!(draft.cursor(), 10);
+        for _ in 0..5 {
+            draft.left();
+        }
+        draft.down(116);
+        assert_eq!(draft.cursor(), 23);
+        draft.delete();
+        assert_eq!(draft.text(), "abcdefghijkl\n[Image #3]");
+        draft.backspace();
+        assert_eq!(
+            (draft.text().as_str(), draft.cursor()),
+            ("abcdefghijkl\n", 13)
+        );
+    }
+
     #[test]
     fn home_at_a_rows_start_goes_to_the_start_of_the_row_above() {
         // fixtures/terminal/composer-keys-queued-120x40.json, keys-first-row.
@@ -939,5 +1110,17 @@ mod tests {
         draft.word_right();
         draft.backspace();
         assert_eq!(draft.text(), "ell world");
+    }
+
+    #[test]
+    fn meta_f_ends_words_at_punctuation() {
+        let mut draft = typed("AFT_FIRST DRAFT_SECOND ..");
+        draft.home(116);
+        let mut ends = Vec::new();
+        for _ in 0..5 {
+            draft.word_right();
+            ends.push(draft.cursor);
+        }
+        assert_eq!(ends, [3, 9, 15, 22, 25]);
     }
 }

@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/58
 type: story
 title: "The /powerup list teaches available features and remembers progress"
-status: ready-for-agent
+status: done
 blocked_by: [24]
 covers: [R73]
 areas: [screen/powerup]

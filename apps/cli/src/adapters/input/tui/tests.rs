@@ -74,6 +74,7 @@ mod menu_recordings;
 mod model_picker;
 mod panel;
 mod permission_recordings;
+mod powerup;
 mod project_mcp;
 mod question_recordings;
 mod session_recordings;
@@ -473,6 +474,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         composer: Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None),
         conversation,
         export: None,
+        cancellation: Default::default(),
         skills: None,
         housekeeping: None,
         queue: Default::default(),
@@ -485,6 +487,11 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         boot,
         status: None,
         status_line: None,
+        reader: None,
+        caret: super::reader::Caret::Drawn,
+        subagent_line: None,
+        images: Default::default(),
+        spelling: super::spelling::Spelling::new(&Default::default()),
     }
 }
 
@@ -1759,6 +1766,7 @@ fn reopened_launch_shows_the_option_then_the_last_available_prompt_model_then_se
         (None, None, route, Some("last")),
         (None, None, Some("anthropic::removed"), None),
         (None, None, Some("missing::last"), None),
+        (None, None, Some("opencode-free::last"), None),
     ] {
         let provider = Recording::new("anthropic", "Anthropic", &["flag", "saved", "last"], None);
         let mut chat = chat(&[provider.shared()]);
@@ -9029,9 +9037,15 @@ fn question_ctrl_c() {
         for _ in 0..focus {
             shell.key(Key::Down);
         }
-        assert!(shell.key(Key::CtrlC).is_empty());
+        let before = shell.screen();
+        for _ in 0..2 {
+            assert!(shell.key(Key::CtrlC).is_empty());
+            assert_eq!(shell.screen(), before);
+            assert!(shell.conversation.turn_running());
+        }
+        shell.key(Key::Esc);
         assert!(!shell.conversation.modal());
-        assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+        assert!(shell.key(Key::CtrlC).is_empty());
     }
 }
 
@@ -9110,19 +9124,49 @@ fn accounts_interrupt_goes_back_and_arms_exit() {
 }
 
 #[test]
-fn interrupt_panels_and_expire_the_exit_window() {
-    for command in [
-        "/cost",
-        "/status",
-        "/login",
-        "/login openai default",
-        "/model",
-        "/help",
-        "/plugins",
-        "/rewind",
-        "/permissions",
-        "/export",
+fn dialog_cancellation_restores_the_guide_or_dismisses_only_the_panel() {
+    for (command, hint) in [
+        ("/cost", "close"),
+        ("/status", "close"),
+        ("/model", "close"),
+        ("/help", "close"),
+        ("/plugins", "close"),
+        ("/rewind", "cancel"),
+        ("/permissions", "close"),
+        ("/export", "cancel"),
     ] {
+        let mut boot = Boot::default();
+        let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
+        let mut shell = shell(&mut boot, conversation);
+        shell.enter(command);
+        let before = shell.screen();
+        let at = Instant::now();
+        let press = |shell: &mut Shell, gap| {
+            let read = at + Duration::from_millis(gap);
+            assert!(shell
+                .input(Input::Key(Key::CtrlC), read, WIDTH, HEIGHT)
+                .is_empty());
+        };
+        press(&mut shell, 0);
+        let armed = format!("  Press Ctrl-C again to {hint}");
+        assert!(shell.screen().contains(&armed), "{command}");
+        assert!(!shell.composer.exit_armed(at));
+        shell.tick(at + Duration::from_millis(800));
+        assert_eq!(shell.screen(), before, "{command}");
+        press(&mut shell, 801);
+        assert!(shell.screen().contains(&armed), "{command}");
+        press(&mut shell, 1600);
+        assert!(
+            !shell.conversation.modal() && shell.export.is_none(),
+            "{command}"
+        );
+        assert!(shell.key(Key::CtrlC).is_empty(), "{command}");
+    }
+}
+
+#[test]
+fn interrupt_panels_and_expire_the_exit_window() {
+    for command in ["/login", "/login openai default"] {
         for delay in [799, 801] {
             let mut boot = Boot::default();
             let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
@@ -9149,6 +9193,56 @@ fn interrupt_panels_and_expire_the_exit_window() {
             assert_eq!(effects == [Effect::Exit], delay < 800, "{command}");
         }
     }
+}
+
+/// As in turn-keys-120x40.json, digits read before a permission prompt belong to the draft.
+#[test]
+fn screen_reader_keeps_early_digits_out_of_the_answer() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
+    shell.reader = Some(shell::Reader::new(
+        reader::Settings::read(true, |_| None).unwrap(),
+    ));
+    shell.enter("Ping it.");
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    shell.key(Key::Char('1'));
+    assert_eq!(shell.composer.draft().text(), "1");
+    shell.conversation.show_waiting_prompt();
+    shell.conversation.drawn();
+    shell.key(Key::Enter);
+    assert!(shell.conversation.asking());
+    shell.key(Key::Esc);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(record.ran().is_empty());
+}
+
+#[test]
+fn screen_reader_waits_for_the_flat_prompt_before_taking_answers() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    let settings = reader::Settings::read(true, |_| Some("600000".into())).unwrap();
+    shell.reader = Some(shell::Reader::new(settings));
+    let writer = reader::Writer::new(settings, Instant::now(), (WIDTH, HEIGHT));
+    let mut drawing: Drawing = Drawing {
+        screen: Screen::Reader(Box::new(writer)),
+        message: None,
+        shown: None,
+        printed: 0,
+    };
+    shell
+        .publish_prompt(|shell| {
+            shell.draw_with(
+                &mut drawing,
+                || Ok((WIDTH, HEIGHT)),
+                |_, _, _| unreachable!(),
+            )?;
+            Ok(Some(1))
+        })
+        .unwrap();
+    assert!(
+        shell.conversation.undrawn_prompt(),
+        "the first frame is still held"
+    );
 }
 
 /// fixtures/authorization/turn-keys-120x40.json, k-early-1 and k-early-paste. Polling
@@ -12916,6 +13010,12 @@ fn waiting_usage_needs_a_frame() {
         assert!(shell.conversation.undrawn_prompt());
         let rows = shell.screen();
         assert!(rows.iter().any(|r| r == "  ←/→ to switch · Esc to close"));
+        if key == Key::CtrlC {
+            shell.key(key);
+            assert!(shell
+                .screen()
+                .contains(&"  Press Ctrl-C again to close".into()));
+        }
         shell.key(key);
         assert!(!shell.conversation.modal());
     }
@@ -13397,6 +13497,42 @@ fn an_edit_that_changes_nothing_and_multi_edit_fail_without_a_prompt() {
     assert_eq!(record.file(path).as_deref(), Some("same line\n"));
 }
 
+/// The error of a tool this build lacks joins the rows of a successful Write before it, as it
+/// joins a failed Edit's above, with no blank row between them.
+#[test]
+#[cfg(windows)]
+fn multi_edit_after_a_write_joins_its_rows() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\new.txt";
+    let multi = tool_call(
+        "multi",
+        "MultiEdit",
+        serde_json::json!({"file_path": path, "edits": [{"old_string": "new line", "new_string": "multi line"}]}),
+    );
+    let turns = vec![
+        vec![write_call("write", path, "new line\n")],
+        vec![multi],
+        text("Edits done."),
+    ];
+    let mut policy = Policy::default();
+    policy.mode = permission::Mode::AcceptEdits;
+    let (mut shell, _) = tool_shell_in(&mut boot, turns, policy, None, read_places(), Vec::new());
+    shell.prompt("Write a new file.");
+    let screen = shell.screen();
+    assert_eq!(
+        screen[8..=13],
+        [
+            "● Write(new.txt)",
+            "  ⎿ \u{a0}Wrote 1 line to new.txt",
+            "      1 new line",
+            "  ⎿ \u{a0}Error: No such tool available: MultiEdit",
+            "",
+            "● Edits done.",
+        ],
+        "{screen:#?}"
+    );
+}
+
 /// An Edit of a file that does not exist fails before any prompt and draws 'File not found'
 /// under its row (static reading of the comparator's bundle, chunk-2b7sfn90.js; no fixture
 /// measures the row).
@@ -13608,7 +13744,7 @@ fn entry_rows(shell: &Shell, row: &str) -> Vec<String> {
         .transcript
         .iter()
         .find_map(|entry| match entry {
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows)
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. }
                 if rows.first().is_some_and(|first| first == row) =>
             {
                 Some(rows.clone())

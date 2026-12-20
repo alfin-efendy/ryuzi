@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/45
 type: story
 title: "Vim operators edit motions and visual selections"
-status: ready-for-agent
+status: done
 blocked_by: [44]
 covers: [R50]
 areas: [composer/vim-mode]

@@ -919,6 +919,7 @@ fn protect_record(record: &mut Record, mask: &CredentialMask) {
                             protect_input(Some(field), value, mask);
                         }
                     }
+                    Content::Image(_) => {}
                 }
                 true
             })

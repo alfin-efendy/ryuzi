@@ -39,7 +39,7 @@ impl Conversation {
     ) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
             Panel::Background(panel) => Some(panel.rows(width)),
-            Panel::BackgroundExit(dialog) => Some(dialog.rows(width, &self.footer_shells)),
+            Panel::BackgroundExit(dialog) => Some(dialog.rows(width)),
             Panel::Offer(offer) => Some(offer.rows(width)),
             Panel::Status {
                 picker: Some(picker),
@@ -68,6 +68,7 @@ impl Conversation {
             Panel::Rewind(picker) => Some(picker.rows(&self.points, width)),
             Panel::Memory(browser) => Some(browser.rows(&self.memory.files, width, height)),
             Panel::Help(panel) => Some(panel.rows(width, height)),
+            Panel::Powerup(panel) => Some(panel.rows(width)),
             Panel::Plugins(panel) => Some(panel.rows(width, height)),
             Panel::Hooks(panel) => Some(panel.rows(width, height)),
             Panel::Mcp(panel) => Some(panel.rows(width, height)),
@@ -162,6 +163,38 @@ impl Conversation {
             Panel::Help(panel) => Some(panel.inverse()),
             _ => None,
         }
+    }
+
+    pub fn powerup_open(&self) -> bool {
+        matches!(self.panel, Some(Panel::Powerup(_)))
+    }
+
+    pub fn show_powerup(&mut self) {
+        let mut models = Vec::new();
+        if let Some(active) = self.chat.active() {
+            let catalog = self
+                .chat
+                .catalogs()
+                .iter()
+                .find(|(id, _)| id == &active.provider);
+            let ids = catalog
+                .into_iter()
+                .flat_map(|(_, catalog)| catalog.models.iter().flatten().chain(&catalog.default));
+            for id in ids.chain([&active.id]) {
+                if !id.is_empty()
+                    && !id.contains('@')
+                    && !id.chars().any(char::is_control)
+                    && self.credential_mask().redact(id) == *id
+                    && !models.contains(id)
+                {
+                    models.push(id.clone());
+                }
+            }
+        }
+        self.panel = Some(Panel::Powerup(super::super::powerup::Panel::new(
+            self.powerup_start,
+            models,
+        )));
     }
 
     pub fn show_help(&mut self, panel: super::super::help::Panel) {
@@ -640,13 +673,6 @@ fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
     rows.push(format!("  {} 1. Yes, switch to {}", marker(0), target.id));
     rows.push(format!("  {} 2. No, go back", marker(1)));
     rows.push(String::new());
-    rows.push(
-        match panel.cancel {
-            Some((Key::CtrlC, _)) => "  Press Ctrl-C again to cancel",
-            Some(_) => "  Press Ctrl-D again to cancel",
-            None => "  Enter to confirm · Esc to cancel",
-        }
-        .to_owned(),
-    );
+    rows.push("  Enter to confirm · Esc to cancel".into());
     rows
 }

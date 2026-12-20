@@ -1,0 +1,500 @@
+{
+  "case": "queue-chords-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "d0e09d28-1cc2-4a9b-8d13-61030ad0792b",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost",
+  "comparator": "Reference 2.1.337",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Reference build 2.1.337, SHA-256 prefix 22c67de30d21ccd5, offline loopback mock, seeded trusted workspace. Fullscreen. Rows and cursor cells are zero-based.",
+    "Except idle, submit Say hello. with Enter and wait for esc to interrupt. The mock holds First reply. for 14000 ms. For two, submit Queued text with Enter and wait for Queued · first.",
+    "Except empty, type Draft text and wait for it to appear. Press Ctrl+X Ctrl+S for now, Ctrl+X Enter otherwise. Capture after 1500 ms and again after the final reply (First reply. for empty, Second reply. otherwise).",
+    "Keep conversation, queue and composer rows. Omit header and transient effort notice. Mask spinner, elapsed time and clock. The title instruction, system reminder and environment use placeholders. No paths appear in these rows."
+  ],
+  "variants": [
+    {
+      "variant": "one",
+      "steps": [
+        {
+          "label": "after",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "❯ Draft text",
+            "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "34": "{spinner} {verb}…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● First reply.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Draft text",
+            "14": "● Second reply.",
+            "16": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "<session>\nSay hello.\n</session>\n\n{titleInstruction}"
+                ]
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "<session>\nDraft text\n</session>\n\n{titleInstruction}"
+                ]
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              },
+              {
+                "role": "assistant",
+                "text": [
+                  "First reply."
+                ]
+              },
+              {
+                "role": "user",
+                "text": [
+                  "Draft text"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "variant": "two",
+      "steps": [
+        {
+          "label": "after",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "❯ Queued text",
+            "10": "❯ Draft text",
+            "11": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "34": "{spinner} {verb}…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● First reply.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Queued text",
+            "14": "❯ Draft text",
+            "16": "● Second reply.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "<session>\nSay hello.\n</session>\n\n{titleInstruction}"
+                ]
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "<session>\nQueued text\n</session>\n\n{titleInstruction}"
+                ]
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              },
+              {
+                "role": "assistant",
+                "text": [
+                  "First reply."
+                ]
+              },
+              {
+                "role": "user",
+                "text": [
+                  "Queued text\n",
+                  "Draft text"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "variant": "empty",
+      "steps": [
+        {
+          "label": "after",
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "{spinner} {verb}…",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● First reply.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "<session>\nSay hello.\n</session>\n\n{titleInstruction}"
+                ]
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "variant": "now",
+      "steps": [
+        {
+          "label": "after",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "❯ Draft text",
+            "10": "● Second reply.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "❯ Draft text",
+            "10": "● Second reply.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "<session>\nSay hello.\n</session>\n\n{titleInstruction}"
+                ]
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "<session>\nDraft text\n</session>\n\n{titleInstruction}"
+                ]
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello.\n",
+                  "Draft text"
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "variant": "idle",
+      "steps": [
+        {
+          "label": "after",
+          "rows": {
+            "6": "❯ Draft text",
+            "8": "● Second reply.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Draft text",
+            "8": "● Second reply.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "<session>\nDraft text\n</session>\n\n{titleInstruction}"
+                ]
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Draft text"
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

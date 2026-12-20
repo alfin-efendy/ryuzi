@@ -48,7 +48,14 @@ use rquickjs::{
 use super::grammars;
 
 /// Ryuzi's wrapper around the published scripts.
-const BRIDGE: &str = include_str!("bridge.js");
+const BRIDGE: &str = concat!(
+    include_str!("bridge.js"),
+    "(",
+    include_str!("registry/patterns.js"),
+    ",",
+    include_str!("registry/work.js"),
+    ")"
+);
 
 /// How long one call may run and how much memory it may add to its engine.
 #[derive(Clone, Copy, Debug)]
@@ -141,6 +148,8 @@ pub(crate) enum Tokens {
 /// Why a call returned its text plain.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Reason {
+    /// No grammar is available. No call threw and no work was charged.
+    Skipped,
     /// A script threw, a grammar was asked for that Ryuzi does not carry, or the scope tree did
     /// not read back as the text.
     Error(String),
@@ -157,6 +166,29 @@ pub(crate) enum Bound {
 thread_local! {
     // Each shell draws on its own thread; its engine starts on the first call made there.
     static SHELL: RefCell<Tokenizer> = RefCell::new(Tokenizer::new(BOUNDS, grammars::script));
+    // Keep compiled modes separate from the upstream span checks.
+    static BOUNDED: RefCell<Tokenizer> = RefCell::new(Tokenizer {
+        reference: true,
+        ..Tokenizer::new(BOUNDS, grammars::script)
+    });
+}
+
+#[derive(Debug)]
+pub(crate) struct Charged {
+    pub(crate) tokens: Tokens,
+    pub(crate) spent: usize,
+}
+
+pub(super) fn bounded(text: &str, canonical: &str, registrations: &[&str]) -> Charged {
+    BOUNDED.with_borrow_mut(|tokenizer| tokenizer.measured(text, canonical, registrations))
+}
+
+pub(super) fn line_cost(text: &str, canonical: &str, registrations: &[&str]) -> usize {
+    BOUNDED.with_borrow_mut(|tokenizer| {
+        tokenizer
+            .call(registrations, |engine| engine.line_cost(text, canonical))
+            .unwrap_or_default()
+    })
 }
 
 /// Highlights `text` with the grammar `canonical`, after loading each grammar of
@@ -169,6 +201,12 @@ pub(crate) fn tokenize(text: &str, canonical: &str, registrations: &[&str]) -> T
 #[cfg(test)]
 pub(crate) fn starts() -> usize {
     SHELL.with_borrow(|tokenizer| tokenizer.starts)
+}
+
+/// The engines of [`bounded`] calls the shell's thread has started.
+#[cfg(test)]
+pub(crate) fn bounded_starts() -> usize {
+    BOUNDED.with_borrow(|tokenizer| tokenizer.starts)
 }
 
 /// The scripts the shell's thread has loaded, in order: `core` for each engine's core, and each
@@ -320,6 +358,7 @@ impl Clock {
 
 /// The shell's tokenizer: its bounds, the scripts it can load, and its engine once one started.
 struct Tokenizer {
+    reference: bool,
     bounds: Bounds,
     scripts: fn(&str) -> Option<&'static str>,
     meter: Rc<Meter>,
@@ -334,6 +373,7 @@ struct Tokenizer {
 impl Tokenizer {
     fn new(bounds: Bounds, scripts: fn(&str) -> Option<&'static str>) -> Self {
         Tokenizer {
+            reference: false,
             bounds,
             scripts,
             meter: Rc::new(Meter::new()),
@@ -347,13 +387,55 @@ impl Tokenizer {
     }
 
     fn tokenize(&mut self, text: &str, canonical: &str, registrations: &[&str]) -> Tokens {
+        self.measured(text, canonical, registrations).tokens
+    }
+
+    fn measured(&mut self, text: &str, canonical: &str, registrations: &[&str]) -> Charged {
         let plain = |reason| Tokens::Plain {
             text: text.to_owned(),
             reason,
         };
+        let reference = self.reference;
+        let mut spent = 0;
+        let result = self.call(registrations, |engine| {
+            let json = engine.tokenize(text, canonical, reference)?;
+            let result: serde_json::Value =
+                serde_json::from_str(&json).map_err(|error| error.to_string())?;
+            spent = result["spent"].as_u64().ok_or("missing work charge")? as usize;
+            if let Some(error) = result["error"].as_str() {
+                return Err(error.to_owned());
+            }
+            let tree = Node::read(&result["tree"]).ok_or("the scope tree could not be read")?;
+            let back: String = tree.leaves().into_iter().map(|(leaf, _)| leaf).collect();
+            if back != text {
+                return Err("the scope tree lost text".into());
+            }
+            Ok(Tokens::Tree(tree))
+        });
+        Charged {
+            tokens: result.unwrap_or_else(plain),
+            spent,
+        }
+    }
+
+    fn call<T>(
+        &mut self,
+        registrations: &[&str],
+        action: impl FnOnce(&Engine) -> Result<T, String>,
+    ) -> Result<T, Reason> {
+        if let Some(name) = registrations
+            .iter()
+            .find(|name| (self.scripts)(name).is_none())
+        {
+            return Err(if self.reference {
+                Reason::Skipped
+            } else {
+                Reason::Error(format!("Ryuzi has no grammar named {name}"))
+            });
+        }
         self.clock.arm(Instant::now() + self.bounds.time);
         self.meter.arm(self.bounds.memory);
-        let result = self.run(text, canonical, registrations);
+        let result = self.prepare(registrations).and_then(action);
         let timed_out = self.clock.disarm();
         let refused = self.meter.disarm();
         if timed_out || refused {
@@ -363,23 +445,13 @@ impl Tokenizer {
             } else {
                 Bound::Memory
             };
-            return plain(Reason::Exhausted(bound));
+            return Err(Reason::Exhausted(bound));
         }
-        match result {
-            Ok(tree) => Tokens::Tree(tree),
-            Err(error) => plain(Reason::Error(error)),
-        }
+        result.map_err(Reason::Error)
     }
 
-    /// Starts the engine if none runs, loads the grammars of `registrations` it lacks, and
-    /// reads back the scope tree.
-    fn run(&mut self, text: &str, canonical: &str, registrations: &[&str]) -> Result<Node, String> {
-        if let Some(name) = registrations
-            .iter()
-            .find(|name| (self.scripts)(name).is_none())
-        {
-            return Err(format!("Ryuzi has no grammar named {name}"));
-        }
+    /// Starts the engine if none runs and loads the grammars of `registrations` it lacks.
+    fn prepare(&mut self, registrations: &[&str]) -> Result<&Engine, String> {
         if self.engine.is_none() {
             self.engine = Some(Engine::start(&self.meter, &self.clock)?);
             #[cfg(test)]
@@ -396,22 +468,12 @@ impl Tokenizer {
                 .any(|known| known.as_str() == *name)
             {
                 let script = (self.scripts)(name).expect("checked before the call");
-                engine.register(name, script)?;
+                engine.register(name, script, self.reference)?;
                 #[cfg(test)]
                 self.loads.push((*name).to_owned());
             }
         }
-        let json = engine.tokenize(text, canonical)?;
-        let tree = serde_json::from_str(&json)
-            .ok()
-            .as_ref()
-            .and_then(Node::read)
-            .ok_or("the scope tree could not be read")?;
-        let back: String = tree.leaves().into_iter().map(|(leaf, _)| leaf).collect();
-        if back != text {
-            return Err("the scope tree lost text".into());
-        }
-        Ok(tree)
+        Ok(engine)
     }
 
     /// Evaluates `source` as a script in the engine, started if it has not been, and returns its
@@ -484,7 +546,7 @@ impl Engine {
     }
 
     /// Evaluates the grammar `name`'s script and registers its definition under `name`.
-    fn register(&mut self, name: &str, script: &str) -> Result<(), String> {
+    fn register(&mut self, name: &str, script: &str, reference: bool) -> Result<(), String> {
         self.context.with(|ctx| {
             let registered = || -> rquickjs::Result<()> {
                 let file = format!("highlight.js/es/languages/{name}.min.js");
@@ -492,7 +554,7 @@ impl Engine {
                 let bridge = self.bridge.clone().restore(&ctx)?;
                 bridge
                     .get::<_, Function>("register")?
-                    .call::<_, ()>((name, definition))
+                    .call::<_, ()>((name, definition, reference))
             };
             registered().catch(&ctx).map_err(|error| error.to_string())
         })?;
@@ -500,14 +562,29 @@ impl Engine {
         Ok(())
     }
 
-    /// The JSON of `text`'s scope tree under the grammar `canonical`.
-    fn tokenize(&self, text: &str, canonical: &str) -> Result<String, String> {
+    fn line_cost(&self, text: &str, canonical: &str) -> Result<usize, String> {
+        self.context.with(|ctx| {
+            let cost = || -> rquickjs::Result<f64> {
+                let bridge = self.bridge.clone().restore(&ctx)?;
+                bridge
+                    .get::<_, Function>("lineCost")?
+                    .call((canonical, text))
+            };
+            cost()
+                .catch(&ctx)
+                .map(|n| n as usize)
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    /// The JSON of `text`'s scope tree or error and the work charged.
+    fn tokenize(&self, text: &str, canonical: &str, reference: bool) -> Result<String, String> {
         self.context.with(|ctx| {
             let tokenized = || -> rquickjs::Result<String> {
                 let bridge = self.bridge.clone().restore(&ctx)?;
                 bridge
                     .get::<_, Function>("tokenize")?
-                    .call((text, canonical))
+                    .call((text, canonical, reference))
             };
             tokenized().catch(&ctx).map_err(|error| error.to_string())
         })
@@ -516,7 +593,7 @@ impl Engine {
 
 /// Evaluates `source` as the module `name` and returns its default export. With no loader in
 /// the runtime, an import fails.
-fn module_default<'js>(
+pub(super) fn module_default<'js>(
     ctx: &Ctx<'js>,
     name: impl Into<Vec<u8>>,
     source: &str,

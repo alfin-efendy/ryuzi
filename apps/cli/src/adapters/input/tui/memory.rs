@@ -184,6 +184,10 @@ pub(super) struct Browser {
 }
 
 impl Browser {
+    pub(super) fn on_list(&self) -> bool {
+        self.offset.is_none()
+    }
+
     fn lines(&self, file: &Source, width: usize) -> Ref<'_, [String]> {
         let width = width.saturating_sub(2).max(1);
         if self.layout.borrow().0 != width {
