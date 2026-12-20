@@ -247,6 +247,10 @@ impl Protected<Dpapi> {
         credential: &Credential,
         stop: &Interrupt,
     ) -> Result<Credential, String> {
+        if provider == super::opencode::OpenCodeGo::ID {
+            return super::opencode::device::current(self, &Default::default(), credential, stop)
+                .map_err(|error| error.message().into());
+        }
         self.load_plan(provider, credential, stop, None)
             .map(|(key, _)| key)
             .map_err(GrantError::message)
@@ -387,6 +391,12 @@ fn entry_by_id<'a>(data: &'a Value, id: &str) -> Result<Option<&'a Value>, Store
 
 impl<P: Protect> Protected<P> {
     fn read(&self, provider: &str) -> Result<Option<Value>, StoreError> {
+        #[cfg(feature = "testing")]
+        assert!(
+            std::env::var_os("RYUZI_TEST_FREE_MODELS").is_none()
+                && std::env::var_os("RYUZI_TEST_GO_MODELS").is_none(),
+            "the terminal proof must not consult saved credentials"
+        );
         let Some(path) = &self.file else {
             return Ok(None);
         };
@@ -425,7 +435,10 @@ impl<P: Protect> Protected<P> {
                     method: match a["method"].as_str() {
                         Some("oauth") if provider == "openai" => "oauth",
                         Some("plan")
-                            if matches!(provider, "openai" | "anthropic" | "antigravity") =>
+                            if matches!(
+                                provider,
+                                "openai" | "anthropic" | "antigravity" | "opencode-go"
+                            ) =>
                         {
                             "plan"
                         }
@@ -447,8 +460,10 @@ impl<P: Protect> Protected<P> {
                 format!("the {provider} key {why}"),
             )
         };
-        let plan =
-            matches!(provider, "openai" | "anthropic" | "antigravity") && entry["method"] == "plan";
+        let plan = matches!(
+            provider,
+            "openai" | "anthropic" | "antigravity" | "opencode-go"
+        ) && entry["method"] == "plan";
         let oauth = plan || (provider == "openai" && entry["method"] == "oauth");
         if !oauth && entry["method"] != API_KEY {
             return Err(fail("has an unknown method"));
@@ -499,8 +514,10 @@ impl<P: Protect> Protected<P> {
         let data;
         let bytes = if let Some(auth) = &key.authorization {
             if key.is_plan() {
-                if !matches!(provider, "anthropic" | "openai" | "antigravity")
-                    || auth["plan_provider"] != provider
+                if !matches!(
+                    provider,
+                    "anthropic" | "openai" | "antigravity" | "opencode-go"
+                ) || auth["plan_provider"] != provider
                 {
                     return Err(invalid());
                 }
@@ -615,6 +632,36 @@ impl<P: Protect> Protected<P> {
         stop: &Interrupt,
         refresh: impl FnOnce(&Value) -> Result<Value, GrantError>,
     ) -> Result<Credential, GrantError> {
+        let due = |auth: &Value| {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|error| error.to_string())?
+                .as_secs();
+            // On a Codex 401 a concurrent rotation wins even if its expiry is close.
+            Ok(
+                if provider == "openai" && auth["plan_provider"] == "openai" {
+                    rejected.map_or_else(
+                        || super::enrollment::codex_due(auth, now),
+                        |key| auth["access_token"] == key.secret(),
+                    )
+                } else {
+                    rejected.is_some_and(|key| auth["access_token"] == key.secret())
+                        || auth["expires_at"].as_u64().unwrap_or(0) <= now + 60
+                },
+            )
+        };
+        self.oauth_key_if(provider, credential, stop, due, refresh)
+    }
+
+    /// Decide whether to renew only after rereading the pinned account under its lock.
+    pub(super) fn oauth_key_if(
+        &self,
+        provider: &str,
+        credential: &Credential,
+        stop: &Interrupt,
+        due: impl FnOnce(&Value) -> Result<bool, GrantError>,
+        refresh: impl FnOnce(&Value) -> Result<Value, GrantError>,
+    ) -> Result<Credential, GrantError> {
         let id = credential
             .account_id
             .as_deref()
@@ -673,21 +720,7 @@ impl<P: Protect> Protected<P> {
         {
             return Err("The subscription account changed. Select it again.".into());
         }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_secs();
-        // On a Codex 401 a concurrent rotation wins even if its expiry is close.
-        let due = if codex {
-            rejected.map_or_else(
-                || super::enrollment::codex_due(auth, now),
-                |key| auth["access_token"] == key.secret(),
-            )
-        } else {
-            rejected.is_some_and(|key| auth["access_token"] == key.secret())
-                || auth["expires_at"].as_u64().unwrap_or(0) <= now + 60
-        };
-        if !due {
+        if !due(auth)? {
             let token = auth["access_token"]
                 .as_str()
                 .ok_or("Missing OAuth authorization.")?
@@ -845,24 +878,34 @@ impl<P: Protect> Protected<P> {
             change,
             Change::Remove | Change::Delete(_) | Change::DeleteSelected(..)
         );
-        if matches!(change, Change::Remove) && !path.exists() {
-            if let Some(cache) = self.catalog_cache() {
-                cache.remove(provider, None);
-            }
-            return Ok(false);
-        }
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|e| Self::failed(path, e))?;
-        }
         let mut result = Ok(false);
-        let mut removed_codex = None;
-        profile::update_object(path, |saved| {
-            result = self.mutate(provider, saved, change, &mut removed_codex);
-        })
-        .map_err(|e| StoreError(e.to_string()))?;
+        let mut removed = None;
+        if !matches!(change, Change::Remove) || path.exists() {
+            if let Some(dir) = path.parent() {
+                fs::create_dir_all(dir).map_err(|e| Self::failed(path, e))?;
+            }
+            profile::update_object(path, |saved| {
+                result = self.mutate(provider, saved, change, &mut removed);
+            })
+            .map_err(|e| StoreError(e.to_string()))?;
+        }
         if deleting && result.is_ok() {
+            // Only the row actually removed under the lock can identify the old revision.
+            if provider == super::opencode::OpenCodeGo::ID {
+                if let Some(row) = removed.as_ref().filter(|row| row["method"] == "plan") {
+                    if let (Some(id), Some(revision)) =
+                        (row["id"].as_str(), row["revision"].as_str())
+                    {
+                        super::plan::forget_go_revision(id, revision);
+                    }
+                }
+            }
             if let Some(cache) = self.catalog_cache() {
-                cache.remove(provider, removed_codex.as_deref());
+                let codex = removed
+                    .as_ref()
+                    .filter(|row| provider == "openai" && row["method"] == "plan")
+                    .and_then(|row| row["id"].as_str());
+                cache.remove(provider, codex);
             }
         }
         result
@@ -873,7 +916,7 @@ impl<P: Protect> Protected<P> {
         provider: &str,
         saved: &mut Map<String, Value>,
         change: Change<'_>,
-        removed_codex: &mut Option<String>,
+        removed: &mut Option<Value>,
     ) -> Result<bool, StoreError> {
         let (mut rows, mut default) = match saved.get(provider) {
             None => (vec![], Value::Null),
@@ -993,10 +1036,7 @@ impl<P: Protect> Protected<P> {
                 if Some(i) == active {
                     default = Value::Null;
                 }
-                let removed = rows.remove(i);
-                if provider == "openai" && removed["method"] == "plan" {
-                    *removed_codex = removed["id"].as_str().map(str::to_owned);
-                }
+                *removed = Some(rows.remove(i));
             }
         }
         if rows.is_empty() {
@@ -1542,6 +1582,7 @@ pub mod tests {
     #[test]
     fn plan_accounts_keep_their_own_provider() {
         for (provider, other) in [
+            ("opencode-go", "openai"),
             ("anthropic", "openai"),
             ("openai", "anthropic"),
             ("antigravity", "openai"),
@@ -1834,6 +1875,32 @@ pub mod tests {
         raw.replace_range(start..end, KEY);
         fs::write(&file, &raw).unwrap();
         assert!(store.load("anthropic").is_err());
+    }
+
+    #[test]
+    fn go_key_protection_failure_preserves_existing_accounts() {
+        let scratch = Scratch::new("go-protection-refused");
+        let file = scratch.0.join(FILE);
+        let mut store = Protected::at(Some(file.clone()), Scrambling);
+        for label in ["home", "work"] {
+            let key = Credential::api_key(format!("test-go-key-{label}"));
+            store
+                .change("opencode-go", Change::Add(label, &key, false))
+                .unwrap();
+        }
+        let before = fs::read(&file).unwrap();
+        let mut refusing = Protected::at(Some(file.clone()), Refusing);
+        let secret = "test-go-key-rejected-by-protector-0001";
+        let key = Credential::api_key(secret);
+        for change in [
+            Change::Add("new", &key, false),
+            Change::Add("work", &key, true),
+        ] {
+            let error = refusing.change("opencode-go", change).unwrap_err();
+            assert_eq!(error.0, "the protector refused");
+            assert_eq!(fs::read(&file).unwrap(), before);
+            assert!(holds_no_part_of(&String::from_utf8_lossy(&before), secret));
+        }
     }
 
     #[test]

@@ -1,10 +1,11 @@
-//! Subscription usage. Only Protected::plan_key supplies the ephemeral access credential.
+//! Subscription usage with a plan grant or a saved OpenCode Go personal key.
 //! No discovery, refresh or retry here, especially after a potentially successful POST.
 use super::{
     anthropic::identity as claude,
     history,
     http::{self, Endpoint},
     openai::identity::{self as openai, CONSUME, CREDITS},
+    opencode::identity as opencode,
     profile,
 };
 use crate::application::{
@@ -32,6 +33,13 @@ const CHANGED: &str = "Missing or changed reset credit. Refresh usage and confir
 const UNAVAILABLE: &str = "Subscription usage unavailable.";
 
 fn now() -> u64 {
+    #[cfg(feature = "testing")]
+    if let Some(now) = std::env::var("RYUZI_TEST_PLAN_NOW")
+        .ok()
+        .and_then(|s| s.parse().ok())
+    {
+        return now;
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -46,12 +54,28 @@ fn digest(fields: Value) -> String {
 }
 
 fn scope(provider: &str, key: &Credential) -> Option<String> {
+    if provider == "opencode-go" && super::opencode::device::reconnect(key) {
+        return None;
+    }
     let account = key.account_id.as_deref().filter(|v| !v.is_empty())?;
     let revision = key.revision.as_deref().filter(|v| !v.is_empty())?;
-    Some(format!(
-        "plan-{}.json",
-        digest(json!([provider, account, revision]))
-    ))
+    Some(cache_file(provider, account, revision))
+}
+
+fn cache_file(provider: &str, account: &str, revision: &str) -> String {
+    format!("plan-{}.json", digest(json!([provider, account, revision])))
+}
+
+pub(super) fn forget_go(key: &Credential) {
+    if let (Some(id), Some(revision)) = (key.account_id.as_deref(), key.revision.as_deref()) {
+        forget_go_revision(id, revision);
+    }
+}
+
+pub(super) fn forget_go_revision(account: &str, revision: &str) {
+    if let Some(root) = profile::data_dir() {
+        let _ = fs::remove_file(root.join(cache_file("opencode-go", account, revision)));
+    }
 }
 
 /// Header observations share the usage cache. Cache failures never fail a reply.
@@ -385,6 +409,7 @@ struct Client {
     path: PathBuf,
     bearer: String,
     codex: bool,
+    // ChatGPT account ID or the validated organization of an OpenCode grant.
     account: Option<String>,
 }
 
@@ -400,6 +425,7 @@ pub(super) fn codex_test_usage(base: &str, key: &Credential) {
 impl Client {
     fn new(provider: &str, key: &Credential, root: PathBuf) -> Result<Self, String> {
         let origin = match provider {
+            "opencode-go" => &opencode::go_usage_origin(),
             "openai" => openai::PLAN_BASE,
             "anthropic" => claude::DEFAULT_BASE_URL,
             "antigravity" => super::antigravity::identity::BASE_URL,
@@ -408,17 +434,18 @@ impl Client {
         if key.secret().is_empty() || !key.secret().bytes().all(|b| b.is_ascii_graphic()) {
             return Err("Missing subscription access.".into());
         }
+        let account = match (provider, key.authorization.as_deref()) {
+            ("opencode-go", Some(grant)) => Some(super::opencode::device::binding(grant)?),
+            ("openai", Some(grant)) => grant["chatgpt_account_id"].as_str(),
+            _ => None,
+        };
         Ok(Self {
             interrupt: Interrupt::default(),
             endpoint: Endpoint::parse(origin).unwrap(),
             path: root.join(scope(provider, key).ok_or("Missing account revision.")?),
             bearer: format!("Bearer {}", key.secret()),
             codex: provider == "openai",
-            account: key
-                .authorization
-                .as_deref()
-                .and_then(|grant| grant["chatgpt_account_id"].as_str())
-                .map(str::to_owned),
+            account: account.map(str::to_owned),
         })
     }
 
@@ -447,6 +474,10 @@ impl Client {
             http::discovery(&self.endpoint, path, &headers, None, Some(&self.interrupt)).ok()?
         };
         let status = response.status;
+        Some((status, Self::response_json(response)?))
+    }
+
+    fn response_json(response: http::Response) -> Option<Value> {
         let mut bytes = Vec::new();
         response
             .body()
@@ -460,7 +491,7 @@ impl Client {
         if !data.is_object() {
             return None;
         }
-        Some((status, data))
+        Some(data)
     }
 
     fn request(&self, path: &str, body: Option<Value>) -> Option<Value> {
@@ -582,7 +613,51 @@ impl Client {
 
     fn quota(&self, account: AccountUsage) -> Result<AccountUsage, String> {
         let _guard = self.lock()?;
+        if account.provider == "opencode-go" {
+            return self.go_usage(account);
+        }
         self.refresh(account, true)
+    }
+
+    fn go_usage(&self, account: AccountUsage) -> Result<AccountUsage, String> {
+        let (path, headers) = opencode::go_usage_request(&self.bearer, self.account.as_deref());
+        let Ok(response) =
+            http::discovery(&self.endpoint, path, &headers, None, Some(&self.interrupt))
+        else {
+            return Err(self.stale(UNAVAILABLE.into())?);
+        };
+        let status = response.status;
+        if matches!(status, 401 | 403) {
+            // A refusal must replace even the reading already on screen.
+            let mut cleared = Ok(());
+            if let Err(error) = fs::remove_file(&self.path) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    cleared = self.save(&json!({}));
+                }
+            }
+            let mut reason =
+                super::opencode::go_refusal(response, false, self.account.is_some()).message;
+            if let Err(error) = cleared {
+                reason += &format!(" {error}");
+            }
+            return Ok(account.refused(reason));
+        }
+        if status == 429 {
+            self.stale(UNAVAILABLE.into())?;
+            let reason =
+                super::opencode::go_refusal(response, false, self.account.is_some()).message;
+            let row = usage::load(&self.path).unwrap_or_default();
+            return Ok(account.with_row(&row).refused(reason));
+        }
+        let data = Self::response_json(response).unwrap_or_default();
+        let Some(row) = usage::parse_go(&data).filter(|_| status == 200) else {
+            return Err(self.stale(UNAVAILABLE.into())?);
+        };
+        if self.interrupt.is_set() {
+            return Err("Cancelled.".into());
+        }
+        self.save(&row)?;
+        Ok(account.with_row(&row))
     }
 
     fn stale(&self, error: String) -> Result<String, String> {
@@ -718,6 +793,30 @@ impl Client {
         };
         Ok(format!("{message}{report}"))
     }
+}
+
+/// OpenCode's wait: `retry-after-ms`, else `Retry-After` in seconds or as an HTTP date. A finite
+/// number is rounded up and kept between zero and JavaScript's largest exact integer
+/// (OpenCode 2.5.1 `packages/ai/src/route/executor.ts` L56–69).
+pub(super) fn go_wait(response: &http::Response) -> Option<u64> {
+    let millis = |text: &str, scale: f64| {
+        let number = text.trim().parse::<f64>().ok().filter(|n| n.is_finite())?;
+        Some((number * scale).ceil().clamp(0.0, 9_007_199_254_740_991.0) as u64)
+    };
+    if let Some(ms) = response
+        .header("retry-after-ms")
+        .and_then(|s| millis(s, 1.0))
+    {
+        return Some(ms);
+    }
+    let after = response.header("retry-after")?;
+    if let Some(ms) = millis(after, 1000.0) {
+        return Some(ms);
+    }
+    let date =
+        time::OffsetDateTime::parse(after, &time::format_description::well_known::Rfc2822).ok()?;
+    let until: u64 = date.unix_timestamp().try_into().ok()?;
+    until.saturating_sub(now()).checked_mul(1000)
 }
 
 fn count(data: &Value) -> Option<u64> {

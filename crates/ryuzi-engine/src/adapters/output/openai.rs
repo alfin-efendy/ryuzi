@@ -446,6 +446,46 @@ fn request_body(
     streaming: Streaming,
     effort: Option<&str>,
 ) -> String {
+    chat_body(
+        request,
+        follow_up,
+        streaming,
+        Some(effort.unwrap_or("none")),
+        None,
+    )
+    .to_string()
+}
+
+pub(super) fn go_chat_body(
+    request: &Request,
+    model: &super::catalog::go::Model,
+    effort: Option<&str>,
+    follow_up: Option<&str>,
+) -> Result<Value, TurnError> {
+    let field = model.reasoning_field.as_deref();
+    if matches!(field, Some("role" | "content" | "refusal" | "tool_calls")) {
+        return Err(TurnError::Invalid(
+            "Invalid OpenCode Go reasoning field.".into(),
+        ));
+    }
+    let mut body = chat_body(request, follow_up, Streaming::On, effort, Some(model));
+    if let Some(max) = model.limits.max_output_tokens {
+        body[model
+            .max_tokens_field
+            .as_deref()
+            .unwrap_or("max_completion_tokens")] = json!(max);
+    }
+    Ok(body)
+}
+
+fn chat_body(
+    request: &Request,
+    follow_up: Option<&str>,
+    streaming: Streaming,
+    effort: Option<&str>,
+    go: Option<&super::catalog::go::Model>,
+) -> Value {
+    let reasoning_field = go.and_then(|model| model.reasoning_field.as_deref());
     let context = &request.context;
     let mut messages: Vec<Value> = context
         .system
@@ -480,14 +520,22 @@ fn request_body(
                 }
             }
             Message::Assistant(text) => {
-                messages.push(json!({"role": "assistant", "content": text}))
+                let mut message = json!({"role": "assistant", "content": text});
+                if let Some(field) = reasoning_field {
+                    message[field] = json!("");
+                }
+                messages.push(message);
             }
             Message::AssistantBlocks(blocks) => {
                 let mut text = String::new();
+                let mut reasoning = String::new();
                 let mut calls = Vec::new();
                 for block in blocks {
                     match block {
                         Content::Text(part) => text.push_str(part),
+                        Content::Thinking { thinking, .. } if go.is_some() => {
+                            reasoning.push_str(thinking)
+                        }
                         Content::ToolUse(call) => calls.push(json!({
                             "id": call.id,
                             "type": "function",
@@ -499,13 +547,17 @@ fn request_body(
                         _ => {}
                     }
                 }
-                if !calls.is_empty() {
+                if !calls.is_empty() || !text.is_empty() || !reasoning.is_empty() {
                     let content = (!text.is_empty()).then_some(text);
-                    messages.push(
-                        json!({"role": "assistant", "content": content, "tool_calls": calls}),
-                    );
-                } else if !text.is_empty() {
-                    messages.push(json!({"role": "assistant", "content": text}));
+                    let mut message = json!({"role": "assistant", "content": content});
+                    if !calls.is_empty() {
+                        message["tool_calls"] = Value::Array(calls);
+                    }
+                    if reasoning_field.is_some() || !reasoning.is_empty() {
+                        message[reasoning_field.unwrap_or("reasoning_content")] =
+                            Value::String(reasoning);
+                    }
+                    messages.push(message);
                 }
             }
             Message::UserBlocks(blocks) => {
@@ -551,10 +603,14 @@ fn request_body(
     let mut body = json!({
         "model": request.model,
         "messages": messages,
-        "reasoning_effort": effort.unwrap_or("none"),
-        "stream": streaming == Streaming::On,
     });
-    if streaming == Streaming::On {
+    if let Some(effort) = effort {
+        body["reasoning_effort"] = json!(effort);
+    }
+    body["stream"] = json!(streaming == Streaming::On);
+    if streaming == Streaming::On
+        && go.is_none_or(|model| model.api_capabilities["stream_usage"] != false)
+    {
         body["stream_options"] = json!({"include_usage": true});
     }
     if !request.tools.is_empty() {
@@ -569,7 +625,20 @@ fn request_body(
             })
         }).collect::<Vec<_>>());
     }
-    body.to_string()
+    body
+}
+
+pub(super) fn go_chat_reply(
+    stream: super::opencode::GoStream<'_>,
+    reasoning_field: Option<&str>,
+    delta: &mut dyn FnMut(Delta),
+    event: &mut dyn FnMut(Event),
+) -> Result<Reply, TurnError> {
+    let request = stream.request;
+    let mut state = Stream::new(stream.sent, &request.model, &request.tools, None);
+    state.reasoning_field = reasoning_field;
+    stream.read(|data| state.apply(data, delta, event))?;
+    state.finish(&request.model)
 }
 
 /// Images and reminders follow the entire batch of role: tool messages so each call can be paired.
@@ -593,6 +662,7 @@ fn stop_reason(finish_reason: &str) -> &str {
 
 /// A reply being assembled from its chunks.
 struct Stream<'a> {
+    reasoning_field: Option<&'a str>,
     sent: Instant,
     first_event: Option<Instant>,
     first_text: Option<Instant>,
@@ -626,6 +696,7 @@ struct PendingCall {
 impl<'a> Stream<'a> {
     fn new(sent: Instant, model: &str, tools: &'a [ToolSpec], request_id: Option<String>) -> Self {
         Self {
+            reasoning_field: None,
             sent,
             first_event: None,
             first_text: None,
@@ -699,8 +770,10 @@ impl<'a> Stream<'a> {
             }
             self.started = true;
             let assistant = &choice[assistant_field];
-            if let Some(text) = ["reasoning_content", "reasoning"]
+            if let Some(text) = self
+                .reasoning_field
                 .into_iter()
+                .chain(["reasoning_content", "reasoning"])
                 .find_map(|name| assistant[name].as_str().filter(|text| !text.is_empty()))
             {
                 self.push_text(text, true, now, delta, event);

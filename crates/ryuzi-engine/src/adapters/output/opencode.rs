@@ -1,5 +1,11 @@
-//! A keyless Zen request always uses Ryuzi's own identity and the public free catalog.
+//! OpenCode Go accounts are separate from keyless Zen and its public free catalog.
+pub mod device;
+mod go;
 pub(super) mod identity;
+pub(super) use go::{refusal as go_refusal, GoStream};
+
+#[cfg(test)]
+mod go_tests;
 
 #[cfg(test)]
 pub(super) use identity::FREE_USER_AGENT;
@@ -238,6 +244,102 @@ pub(super) fn free_answer(
         super::openai::responses::Access::Zen,
         "",
     )
+}
+
+/// A Go credential establishes local access only. Never offer arbitrary
+/// Model IDs or delegate paid requests to the public Free adapter.
+pub struct OpenCodeGo {
+    effort: catalog::Effort,
+    identity: identity::GoIdentity,
+    store: super::credentials::Protected,
+}
+
+impl OpenCodeGo {
+    pub const ID: &'static str = "opencode-go";
+
+    pub fn new(effort: catalog::Effort) -> Self {
+        Self {
+            effort,
+            identity: identity::GoIdentity::new(),
+            store: super::credentials::Protected::open(),
+        }
+    }
+
+    pub fn for_print(effort: catalog::Effort, key: &Credential) -> Result<Self, String> {
+        let models = effort.discover_go_for(key, &Interrupt::default())?;
+        effort.refresh_go_for(key, models);
+        Ok(Self::new(effort))
+    }
+}
+
+impl Provider for OpenCodeGo {
+    fn id(&self) -> &str {
+        Self::ID
+    }
+
+    // Only the producing Model can replay its signatures or encrypted reasoning.
+    fn reasoning_scope(&self, model: &str) -> String {
+        format!("{}::{model}", Self::ID)
+    }
+
+    fn name(&self) -> &str {
+        "OpenCode Go"
+    }
+
+    fn unread(&self) -> Option<&[String]> {
+        Some(&[])
+    }
+
+    fn connect(&self, key: &Credential) -> Result<Catalog, String> {
+        if device::reconnect(key) {
+            return Err(device::RECONNECT.into());
+        }
+        Ok(Catalog {
+            models: Some(self.effort.go_ids(key)),
+            default: None,
+        })
+    }
+
+    fn model_limits(&self, model: &str, _: &Credential) -> crate::domain::turn::ModelLimits {
+        self.effort
+            .go_model(model)
+            .map(|m| m.limits)
+            .unwrap_or_default()
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        key: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        stop: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        if device::reconnect(key) {
+            return Err(TurnError::Invalid(
+                device::RenewalError::Reconnect.message().into(),
+            ));
+        }
+        let fresh;
+        let key = if key.is_plan() {
+            fresh =
+                device::current(&self.store, &self.effort, key, stop).map_err(
+                    |error| match error {
+                        device::RenewalError::Interrupted => TurnError::Interrupted,
+                        // A failed renewal of a saved grant belongs to this Turn.
+                        // The shell drops prompts only for invalid local settings.
+                        other if key.account_label.is_some() => {
+                            TurnError::Failed(other.message().into())
+                        }
+                        other => TurnError::Invalid(other.message().into()),
+                    },
+                )?;
+            &fresh
+        } else {
+            key
+        };
+        self.send(request, key, delta, event, stop)
+    }
 }
 
 pub struct OpenCode;

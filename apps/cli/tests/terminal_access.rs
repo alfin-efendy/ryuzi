@@ -18,8 +18,8 @@ use std::path::Path;
 use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
-    assert_rows, assert_screen, forward, keys, paste, row, sleep, text, tree, wait_exit, wait_for,
-    Capture, Probe, Step, LOGO, PRODUCT, VERSION,
+    assert_rows, assert_screen, exit_by_ctrl_c_twice, forward, keys, paste, row, sleep, text, tree,
+    wait_exit, wait_for, Capture, Probe, Step, LOGO, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -276,8 +276,10 @@ fn a_key_that_cannot_be_saved_is_reported_whole() {
             ("ANTHROPIC_BASE_URL", mock.base_url()),
             ("ANTHROPIC_MODEL", MODEL.to_owned()),
         ];
+        // At 80x24 the four wrapped store warnings scroll the version off screen.
+        let header = format!("{} {MODEL} · API Usage Billing", LOGO[1]);
         let steps = [
-            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            wait_for("composer", &header),
             text("login", "/login anthropic"),
             sleep("typed", 300),
             keys("login-enter", &["Enter"]),
@@ -328,16 +330,14 @@ fn a_key_that_cannot_be_saved_is_reported_whole() {
         // Every character is on screen; where the rows break depends on the probe's path.
         let unspaced = |text: &str| text.split_whitespace().collect::<String>();
         assert_eq!(unspaced(&shown), unspaced(&expected), "{context}");
-        let header = row(capture.screen("composer"), 2);
-        assert_eq!(
-            header,
-            format!("{} {MODEL} · API Usage Billing", LOGO[1]),
-            "{context}"
-        );
         if size == SIZE {
+            assert_shows(capture.screen("composer"), &format!("{PRODUCT} v{VERSION}"));
+            assert_rows(capture.screen("composer"), &[(2, header.clone())], &context);
             assert_rows(screen, &[(2, header)], &context);
         } else {
-            // The header scrolls as the path in the three launch notices wraps.
+            // Check every notice before the login result scrolls the first one away.
+            let rows = capture.screen("composer")["rows"].strings();
+            assert!(rows.contains(&header), "{context}");
             let mut notices = Vec::new();
             let mut at = 0;
             while at < rows.len() {
@@ -353,15 +353,16 @@ fn a_key_that_cannot_be_saved_is_reported_whole() {
                     at += 1;
                 }
             }
-            let expected_notices: Vec<String> = ["Anthropic", "OpenAI", "Antigravity"]
-                .iter()
-                .map(|name| {
-                    format!(
-                        "Couldn't read your saved {name} key: {}: {why}",
-                        file.display()
-                    )
-                })
-                .collect();
+            let expected_notices: Vec<String> =
+                ["Anthropic", "OpenAI", "Antigravity", "OpenCode Go"]
+                    .iter()
+                    .map(|name| {
+                        format!(
+                            "Couldn't read your saved {name} key: {}: {why}",
+                            file.display()
+                        )
+                    })
+                    .collect();
             assert_eq!(notices.len(), expected_notices.len(), "{context}");
             for (shown, expected) in notices.iter().zip(&expected_notices) {
                 assert_eq!(unspaced(shown), unspaced(expected), "{context}");
@@ -735,9 +736,138 @@ fn a_bare_logout_disconnects_the_active_provider_and_keeps_the_session() {
     probe.assert_no_provider_request();
 }
 
+/// The two keys go only to the masked form. A loopback Turn on the existing
+/// Model gives the journal and export real content to check (ADR 0054).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn go_keys_are_masked_reopened_and_removed_individually() {
+    const HOME: &str = "test-go-key-personal-invented-home0001";
+    const WORK: &str = "test-go-key-business-invented-work0002";
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Local test reply.");
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.into()),
+        ("OPENCODE_API_KEY", "test-go-key-environment".into()),
+        ("RYUZI_LIVE_OPENCODE_GO_KEY", "test-go-key-live-only".into()),
+    ];
+    let launch = |mut steps: Vec<Step>| {
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+        assert_eq!(capture.exit_code(), 0);
+        for key in [HOME, WORK] {
+            assert_no_key_on_screen(&capture, key);
+            for part in parts(key) {
+                assert!(!String::from_utf8_lossy(capture.output_after("command")).contains(part));
+            }
+            for dir in [&probe.profile, &probe.home, &probe.temp, &workspace] {
+                assert_no_key_in(dir, key);
+            }
+        }
+        capture
+    };
+    let accounts = || {
+        let output = probe.run_piped_with(&["auth", "accounts", "opencode-go"], &workspace, &extra);
+        assert!(output.status.success());
+        assert!(output.stderr.is_empty());
+        let rows = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(rows.lines().count(), 1);
+        assert!(rows.starts_with("* home  opencode-go  api_key  "));
+    };
+    let first = launch(vec![
+        wait_for("composer", MODEL),
+        text("command", "/connect"),
+        keys("open", &["Enter"]),
+        wait_for("providers", "OpenCode Go · Not signed in · 0 saved"),
+        text("go", "5"),
+        wait_for("methods", "OpenCode account"),
+        keys("personal", &["Down", "Enter"]),
+        wait_for("label", "Name this account"),
+        text("home", "home"),
+        keys("enter", &["Enter"]),
+        wait_for("key", "OpenCode Go key for home"),
+        paste("paste", HOME),
+        wait_for("masked", &"•".repeat(HOME.len())),
+        keys("save", &["Enter"]),
+        wait_for("picker", "OpenCode Go · home"),
+        keys("close", &["Esc"]),
+        text("list", "/login opencode-go"),
+        keys("accounts", &["Enter"]),
+        wait_for("default", "home · API key · ✔ In use here · User default"),
+        keys("add", &["Up", "Enter"]),
+        wait_for("add-methods", "OpenCode account"),
+        keys("add-personal", &["Down", "Enter"]),
+        wait_for("another", "Name this account"),
+        text("work", "work"),
+        keys("next", &["Enter"]),
+        wait_for("second", "OpenCode Go key for work"),
+        paste("paste-work", WORK),
+        keys("save-work", &["Enter"]),
+        wait_for("using-work", "OpenCode Go · work"),
+        keys("close-picker", &["Esc"]),
+        text("prompt", "Keep this history."),
+        keys("send", &["Enter"]),
+        wait_for("reply", "Local test reply."),
+        text("export", "/export saved.txt"),
+        keys("write", &["Enter"]),
+        wait_for("exported", "Conversation exported to"),
+    ]);
+    assert_shows(
+        first.screen("providers"),
+        "OpenCode Free · Public catalog · 0 saved",
+    );
+    assert_eq!(mock.finish().len(), 1);
+    assert!(fs::read_to_string(workspace.join("saved.txt"))
+        .unwrap()
+        .contains("Local test reply."));
+    assert!(tree(&probe.profile.join("projects"))
+        .iter()
+        .any(|path| path.ends_with(".jsonl")));
+    let status = probe.run_piped_with(&["auth", "status", "--text"], &workspace, &extra);
+    assert!(status.stderr.is_empty());
+    let status = String::from_utf8(status.stdout).unwrap();
+    assert!(status.contains("OpenCode Go API key: /login managed key"));
+    for key in [HOME, WORK] {
+        assert!(parts(key).iter().all(|part| !status.contains(part)));
+    }
+    launch(vec![
+        wait_for("composer", MODEL),
+        text("command", "/login opencode-go"),
+        keys("open", &["Enter"]),
+        wait_for("reopened", "home · API key · ✔ In use here · User default"),
+        keys("work", &["Down"]),
+        text("delete", "d"),
+        wait_for("confirm", "Remove saved sign-in for work?"),
+        keys("remove", &["Down", "Enter"]),
+        wait_for("removed", "Removed saved sign-in for work."),
+        keys("back", &["Esc", "Esc"]),
+    ]);
+    accounts();
+    launch(vec![
+        wait_for("composer", MODEL),
+        text("command", "/login opencode-go work"),
+        keys("open", &["Enter"]),
+        wait_for("key", "Paste your OpenCode Go (work) API key"),
+        paste("paste", WORK),
+        keys("save", &["Enter"]),
+        wait_for("picker", "OpenCode Go · work"),
+        keys("close", &["Esc"]),
+        text("logout", "/logout opencode-go work"),
+        keys("disconnect", &["Enter"]),
+        wait_for("deleted", "Disconnected opencode-go account work locally."),
+        text("check", "/login opencode-go"),
+        keys("list", &["Enter"]),
+        wait_for("remaining", "home · API key · User default"),
+        keys("back", &["Esc", "Esc"]),
+    ]);
+    accounts();
+    probe.assert_no_provider_request();
+}
+
 /// Entry 5: bare `/login` lists the Providers in the pattern of the comparator's method menu,
-/// one numbered row per Provider of the build (Anthropic, then OpenAI since the OpenAI Provider, then
-/// Antigravity) with its state (DECISIONS.md section 1), replacing the composer and its
+/// one numbered row per Provider of the build with its state, replacing the composer and its
 /// footer; Down moves the focus; Esc closes it with 'Login interrupted'. Nothing is saved or
 /// sent.
 #[test]
@@ -764,30 +894,31 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
     ];
     let capture = probe.launch(&workspace, SIZE, &steps);
     // The comparator's login menu (fixtures/access/login-menu-cancel-120x40.json) lists three
-    // account methods. ADR 0061 lists four Providers, still anchored at row 39.
+    // account methods. ADRs 0061 and 0084 give five Providers, still anchored at row 39.
     let menu = |focus: usize| {
         let option = |index: usize, name: &str, state: &str| {
             let marker = if index == focus { '❯' } else { ' ' };
             format!("  {marker} {}. {name} · {state} · 0 saved", index + 1)
         };
         vec![
-            (27, "▔".repeat(SIZE.0)),
-            (28, "  Login".into()),
-            (29, String::new()),
+            (26, "▔".repeat(SIZE.0)),
+            (27, "  Login".into()),
+            (28, String::new()),
             (
-                30,
+                29,
                 "  Ryuzi adds access to one provider at a time. A key you enter is saved for this \
                  Windows account only."
                     .into(),
             ),
-            (31, String::new()),
-            (32, "  Select a provider:".into()),
-            (33, String::new()),
+            (30, String::new()),
+            (31, "  Select a provider:".into()),
+            (32, String::new()),
             // Probe supplies an approved environment key, as in login-menu-cancel.
-            (34, option(0, "Anthropic", "Environment key · API key")),
-            (35, option(1, "OpenAI", "Not signed in")),
-            (36, option(2, "Antigravity", "Not signed in")),
-            (37, option(3, "OpenCode Free", "Public catalog")),
+            (33, option(0, "Anthropic", "Environment key · API key")),
+            (34, option(1, "OpenAI", "Not signed in")),
+            (35, option(2, "Antigravity", "Not signed in")),
+            (36, option(3, "OpenCode Free", "Public catalog")),
+            (37, option(4, "OpenCode Go", "Not signed in")),
             (38, String::new()),
             (39, "  Esc to cancel".into()),
         ]

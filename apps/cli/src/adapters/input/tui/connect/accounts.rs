@@ -354,6 +354,7 @@ impl Panel {
                         ("anthropic", _) => "Claude subscription",
                         ("openai", "plan") => "Codex subscription",
                         ("antigravity", _) => "Antigravity subscription",
+                        ("opencode-go", _) => "OpenCode account",
                         _ => "Browser sign-in",
                     };
                     let mut label = format!("{} · {kind}", account.label);

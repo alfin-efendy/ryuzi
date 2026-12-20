@@ -75,6 +75,7 @@ fn auth_status_without_a_credential_reports_each_provider_logged_out() {
             entry("anthropic", "Anthropic", None),
             entry("openai", "OpenAI", None),
             entry("antigravity", "Antigravity", None),
+            entry("opencode-go", "OpenCode Go", None),
         ],
     );
     assert_eq!(text(&output.stdout), expected);
@@ -95,6 +96,7 @@ fn auth_status_with_an_environment_key_names_its_source_and_never_the_key() {
             entry("anthropic", "Anthropic", Some("ANTHROPIC_API_KEY")),
             entry("openai", "OpenAI", None),
             entry("antigravity", "Antigravity", None),
+            entry("opencode-go", "OpenCode Go", None),
         ],
     );
     assert_eq!(text(&output.stdout), expected);
@@ -115,6 +117,7 @@ fn auth_status_reports_the_openai_providers_environment_key() {
             entry("anthropic", "Anthropic", None),
             entry("openai", "OpenAI", Some("OPENAI_API_KEY")),
             entry("antigravity", "Antigravity", None),
+            entry("opencode-go", "OpenCode Go", None),
         ],
     );
     assert_eq!(text(&output.stdout), expected);
@@ -131,10 +134,64 @@ fn auth_status_reports_the_openai_providers_environment_key() {
             entry("anthropic", "Anthropic", Some("ANTHROPIC_API_KEY")),
             entry("openai", "OpenAI", Some("OPENAI_API_KEY")),
             entry("antigravity", "Antigravity", None),
+            entry("opencode-go", "OpenCode Go", None),
         ],
     );
     assert_eq!(text(&output.stdout), expected);
     assert_eq!(output.status.code(), Some(0));
+}
+
+#[test]
+fn go_key_requires_ryuzi_access_even_with_environment_and_foreign_profile() {
+    let output = run_seeded(
+        &["auth", "status"],
+        &[
+            ("OPENCODE_API_KEY", "test-go-key-environment"),
+            ("RYUZI_LIVE_OPENCODE_GO_KEY", "test-go-key-live-only"),
+        ],
+        |_| {
+            vec![(
+                "home/.local/share/opencode/auth.json",
+                r#"{"opencode-go":{"type":"api","key":"test-go-key-foreign"}}"#.into(),
+            )]
+        },
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stderr.is_empty());
+    let status = text(&output.stdout);
+    assert!(status.contains(&entry("opencode-go", "OpenCode Go", None)));
+    assert!(!status.contains("test-go-key"));
+}
+
+#[cfg(windows)]
+#[test]
+fn go_key_account_commands_reopen_only_the_saved_label() {
+    use std::io::Write;
+    let dirs = FreshDirs::new();
+    let mut setup = dirs
+        .command(&["auth", "setup"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    setup
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"opencode-go\nwork\ntest-go-key-for-work\n")
+        .unwrap();
+    let saved = setup.wait_with_output().unwrap();
+    assert!(saved.status.success());
+    assert!(saved.stderr.is_empty());
+    let listed = dirs
+        .command(&["auth", "accounts", "opencode-go"])
+        .output()
+        .unwrap();
+    assert!(listed.status.success());
+    assert_eq!(listed.stdout, saved.stdout);
+    assert!(text(&listed.stdout).starts_with("* work  opencode-go  api_key  "));
+    assert!(!text(&listed.stdout).contains("test-go-key"));
 }
 
 #[test]

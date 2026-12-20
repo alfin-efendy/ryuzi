@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/33
 type: story
 title: "List Go Models and resolve their advertised APIs"
-status: ready-for-agent
+status: done
 blocked_by: [32]
 covers: [R59]
 areas: [access/go-catalog]

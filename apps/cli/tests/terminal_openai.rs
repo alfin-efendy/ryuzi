@@ -605,15 +605,16 @@ fn a_saved_openai_key_is_reported_and_removed_by_the_auth_commands() {
     let status = Json::parse(&stdout);
     assert!(status["loggedIn"].bool());
     // The comparator reports one account (fixtures/access/auth-status-env-key.json); Ryuzi
-    // reports one entry per Provider of the build, Anthropic, OpenAI and Antigravity, each with
-    // the comparator's per-account fields and the saved key's source.
+    // reports one entry per Provider of the build, Anthropic, OpenAI, Antigravity and OpenCode
+    // Go, each with the comparator's per-account fields and the saved key's source.
     assert_eq!(
         status["providers"].to_text(),
         "[{\"id\":\"anthropic\",\"name\":\"Anthropic\",\"loggedIn\":false,\"authMethod\":\"none\",\
          \"loginExpiresAt\":null},{\"id\":\"openai\",\"name\":\"OpenAI\",\"loggedIn\":true,\
          \"authMethod\":\"api_key\",\"loginExpiresAt\":null,\"apiKeySource\":\"/login managed \
          key\"},{\"id\":\"antigravity\",\"name\":\"Antigravity\",\"loggedIn\":false,\
-         \"authMethod\":\"none\",\"loginExpiresAt\":null}]"
+         \"authMethod\":\"none\",\"loginExpiresAt\":null},{\"id\":\"opencode-go\",\"name\":\
+         \"OpenCode Go\",\"loggedIn\":false,\"authMethod\":\"none\",\"loginExpiresAt\":null}]"
     );
     assert_eq!((stderr.as_str(), code), ("", Some(0)));
     let managed = "OpenAI API key: /login managed key\n";

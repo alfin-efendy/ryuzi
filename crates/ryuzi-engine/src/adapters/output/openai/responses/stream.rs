@@ -53,6 +53,8 @@ pub(super) struct Stream<'a> {
     requested_model: &'a str,
     gateway: &'static str,
     require_completion: bool,
+    /// A stateless host carries reasoning forward encrypted (Codex and OpenCode Go).
+    keep_encrypted: bool,
     tools: &'a [ToolSpec],
     model: String,
     response_id: String,
@@ -72,13 +74,26 @@ impl<'a> Stream<'a> {
         request_id: Option<String>,
         access: Access<'_>,
     ) -> Self {
+        let codex = matches!(access, Access::Codex(..));
+        Self::for_gateway(sent, request, request_id, access.gateway(), codex, codex)
+    }
+
+    pub(super) fn for_gateway(
+        sent: Instant,
+        request: &'a Request,
+        request_id: Option<String>,
+        gateway: &'static str,
+        require_completion: bool,
+        keep_encrypted: bool,
+    ) -> Self {
         Self {
             sent,
             first_event: None,
             first_text: None,
             requested_model: &request.model,
-            gateway: access.gateway(),
-            require_completion: matches!(access, Access::Codex(..)),
+            gateway,
+            require_completion,
+            keep_encrypted,
             tools: &request.tools,
             model: request.model.clone(),
             response_id: String::new(),
@@ -249,7 +264,7 @@ impl<'a> Stream<'a> {
         match item["type"].as_str() {
             Some("function_call") if complete => self.call_item(index, item, true, sinks)?,
             Some("message" | "reasoning") => {
-                if self.require_completion && item["type"] == "reasoning" {
+                if self.keep_encrypted && item["type"] == "reasoning" {
                     if let Some(encrypted) =
                         item["encrypted_content"].as_str().filter(|s| !s.is_empty())
                     {

@@ -7,6 +7,7 @@ use super::super::model_picker::{Decision, Model, Picker, NOT_LOADED};
 use super::super::{Composer, ModelSources};
 use super::{Conversation, Entry, Interrupt, ModelRef, Panel, PromptFrame, Switch, SwitchReason};
 use crate::adapters::output::catalog::cache::{safe_id, Listing};
+use crate::adapters::output::opencode::{self, OpenCodeGo};
 use crate::adapters::output::{catalog, credentials::Protected};
 use crate::application::chat::{Catalog, Chat, Source};
 
@@ -15,9 +16,11 @@ pub(super) struct State {
     configured: Vec<String>,
     pub(super) listed: BTreeMap<String, Vec<String>>,
     pub(super) pending: Option<Decision>,
-    failed: HashSet<String>,
+    failed: BTreeMap<String, Failure>,
     // A disk hit still needs a refresh, even if Esc stopped the first attempt.
     cached: HashSet<String>,
+    // A disk hit cannot grant access to a Console Model.
+    go_preview: Vec<catalog::go::Model>,
     reload: Option<Reload>,
     pub(super) post: Option<String>,
     pub(super) picked_default: Option<bool>,
@@ -38,10 +41,17 @@ impl Conversation {
     }
 }
 
+enum Failure {
+    Unavailable,
+    NoGrant,
+    SsoRequired,
+}
+
+type Discovery = Result<Listing, Failure>;
+
 struct Reload {
-    providers: Vec<String>,
     stop: Interrupt,
-    results: std::sync::mpsc::Receiver<Vec<(String, Option<Listing>)>>,
+    pending: Vec<(String, std::sync::mpsc::Receiver<Discovery>)>,
 }
 
 impl Drop for Reload {
@@ -212,7 +222,7 @@ impl Conversation {
             let extra = configured
                 .iter()
                 .chain(current)
-                .filter(|m| m.provider == *p)
+                .filter(|m| m.provider == *p && p != OpenCodeGo::ID)
                 .map(|m| m.id.as_str());
             let ids = catalog
                 .models
@@ -230,7 +240,14 @@ impl Conversation {
                 if current.is_some_and(|m| m.provider == *p && m.id == id) {
                     active = Some(models.len());
                 }
-                let levels = if matches!(p.as_str(), "anthropic" | "openai") {
+                let preview = self
+                    .picker
+                    .go_preview
+                    .iter()
+                    .find(|m| p == OpenCodeGo::ID && m.id == id);
+                let levels = if let Some(row) = preview {
+                    row.effort.clone()
+                } else if matches!(p.as_str(), "anthropic" | "openai" | OpenCodeGo::ID) {
                     self.effort.levels(p, id).choices
                 } else {
                     Vec::new()
@@ -242,10 +259,19 @@ impl Conversation {
                 let default = level.clone().filter(|_| {
                     self.effort.saved(p, id).is_none() && self.effort.selected(p, id).is_none()
                 });
+                let label = if p == OpenCodeGo::ID {
+                    self.effort
+                        .go_model(id)
+                        .as_ref()
+                        .or(preview)
+                        .map(|row| self.credential_mask().redact(&row.name))
+                } else {
+                    None
+                };
                 let row = Model {
                     heading: heading.clone(),
                     selector: Some(selector),
-                    label: id.into(),
+                    label: label.unwrap_or_else(|| id.into()),
                     current: carried.cloned().or(level),
                     default,
                     levels,
@@ -279,14 +305,16 @@ impl Conversation {
                 }
                 models.push(row);
             }
-            let failed = self.picker.failed.contains(p);
-            if failed || models.len() == start {
-                let state = if failed {
-                    "Catalog unavailable · r to retry"
-                } else if self.picker.listed.contains_key(p) {
-                    "No eligible models listed."
-                } else {
-                    NOT_LOADED
+            let failed = self.picker.failed.get(p);
+            if failed.is_some() || models.len() == start {
+                let state = match failed {
+                    Some(Failure::NoGrant) => {
+                        "OpenCode Go grant unavailable · r to retry or /connect"
+                    }
+                    Some(Failure::SsoRequired) => opencode::device::SSO,
+                    Some(Failure::Unavailable) => "Catalog unavailable · r to retry",
+                    None if self.picker.listed.contains_key(p) => "No eligible models listed.",
+                    None => NOT_LOADED,
                 };
                 models.push(Model {
                     heading,
@@ -294,6 +322,13 @@ impl Conversation {
                     ..Default::default()
                 });
             }
+        }
+        if !self.chat.has_access(OpenCodeGo::ID) && self.go_reconnect_required() {
+            models.push(Model {
+                heading: format!("OpenCode Go · {}", account(&self.chat, OpenCodeGo::ID)),
+                label: opencode::device::RECONNECT.into(),
+                ..Default::default()
+            });
         }
         if models.is_empty() {
             models.push(Model {
@@ -327,22 +362,54 @@ impl Conversation {
         let codex =
             provider == "openai" && (account.is_some() || self.effort.active_codex().is_some());
         self.effort.refresh(provider, BTreeMap::new());
-        if codex || !self.chat.catalogs().iter().any(|(p, _)| p == provider) {
+        if provider == OpenCodeGo::ID {
+            self.picker.go_preview.clear();
+            if !self.chat.has_access(provider) {
+                self.effort.refresh_go(Vec::new());
+            }
+        }
+        if provider == OpenCodeGo::ID
+            || codex
+            || !self.chat.catalogs().iter().any(|(p, _)| p == provider)
+        {
             self.picker.listed.remove(provider);
             self.picker.cached.remove(provider);
             self.picker.failed.remove(provider);
-            if let Some(options) = account.and_then(|id| self.effort.activate_codex(id)) {
+            if let Some(options) = account
+                .filter(|_| codex)
+                .and_then(|id| self.effort.activate_codex(id))
+            {
                 self.picker.listed.insert(provider.to_owned(), options);
             }
         }
     }
 
-    fn apply_listing(&mut self, provider: String, listing: Listing) {
+    pub(super) fn remember_listing(&mut self, provider: String, listing: Listing) {
+        self.picker.failed.remove(&provider);
+        self.picker.cached.remove(&provider);
+        if let Some(cache) = self.sign_in_store().catalog_cache() {
+            cache.save(&provider, &listing, self.credential_mask());
+        }
+        self.apply_listing(provider, listing, false);
+    }
+
+    fn apply_listing(&mut self, provider: String, listing: Listing, cached: bool) {
         let Listing {
             options,
             effort,
             codex_account,
+            go,
         } = listing;
+        if let Some((key, rows)) = go {
+            if cached && key.is_plan() {
+                self.picker.go_preview = rows;
+            } else {
+                self.picker.go_preview.clear();
+                self.chat
+                    .update_listing(&provider, rows.iter().map(|m| m.id.clone()).collect());
+                self.effort.refresh_go_for(&key, rows);
+            }
+        }
         if provider == "antigravity" {
             self.chat.update_listing(
                 &provider,
@@ -361,20 +428,20 @@ impl Conversation {
     }
 
     fn reload_catalogs(&mut self, on_open: bool) {
-        // Recording Providers have no network adapter. Only a scripted listing
-        // can drive the worker in shell unit tests.
-        #[cfg(test)]
-        if self.picker.scripted.is_none() {
-            self.open_models(None);
-            return;
-        }
         let jobs: Vec<_> = self
             .chat
             .catalogs()
             .iter()
             .filter(|(p, _)| {
+                #[cfg(test)]
+                // Only scripted Providers and the Go loopback have a test transport.
+                if self.picker.scripted.is_none()
+                    && (p != OpenCodeGo::ID || self.effort.go_port().is_none())
+                {
+                    return false;
+                }
                 !on_open
-                    || (!self.picker.failed.contains(p)
+                    || (!self.picker.failed.contains_key(p)
                         && (!self.picker.listed.contains_key(p) || self.picker.cached.contains(p)))
             })
             .map(|(p, _)| {
@@ -391,12 +458,10 @@ impl Conversation {
             .collect();
         if on_open {
             if let Some(cache) = self.sign_in_store().catalog_cache() {
-                for (p, selected, codex) in &jobs {
-                    if matches!(selected, Ok(Some(_))) {
-                        if let Some(listing) =
-                            cache.read(p, codex.as_deref(), self.credential_mask())
-                        {
-                            self.apply_listing(p.clone(), listing);
+                for (p, selected, _) in &jobs {
+                    if let Ok(Some(key)) = selected {
+                        if let Some(listing) = cache.read(p, key, self.credential_mask()) {
+                            self.apply_listing(p.clone(), listing, true);
                             self.picker.cached.insert(p.clone());
                         }
                     }
@@ -410,19 +475,16 @@ impl Conversation {
         let Some(Panel::ModelPicker(panel)) = &mut self.panel else {
             return;
         };
-        let (tx, results) = std::sync::mpsc::channel();
         let stop = Interrupt::default();
-        self.picker.reload = Some(Reload {
-            providers: jobs.iter().map(|(p, _, _)| p.clone()).collect(),
-            stop: stop.clone(),
-            results,
-        });
-        panel.loading = true;
+        let mut pending = Vec::with_capacity(jobs.len());
         #[cfg(test)]
         let scripted = self.picker.scripted;
-        std::thread::spawn(move || {
-            let mut batch = Vec::new();
-            for (provider, selected, codex_account) in jobs {
+        for (provider, selected, codex_account) in jobs {
+            let (tx, result) = std::sync::mpsc::channel();
+            pending.push((provider.clone(), result));
+            let stop = stop.clone();
+            let catalogs = self.effort.clone();
+            std::thread::spawn(move || {
                 if stop.is_set() {
                     return;
                 }
@@ -431,10 +493,26 @@ impl Conversation {
                     let listing = list(&provider, &stop).map(|options| Listing {
                         codex_account,
                         options,
-                        effort: BTreeMap::new(),
+                        ..Listing::default()
                     });
-                    batch.push((provider, listing));
-                    continue;
+                    let _ = tx.send(listing.ok_or(Failure::Unavailable));
+                    return;
+                }
+                if provider == OpenCodeGo::ID {
+                    let listing = selected
+                        .ok()
+                        .flatten()
+                        .ok_or(Failure::Unavailable)
+                        .and_then(|key| match catalogs.discover_go_for(&key, &stop) {
+                            Ok(rows) => Ok(Listing::go(key, rows)),
+                            Err(error) if error == opencode::device::NO_GO => Err(Failure::NoGrant),
+                            Err(error) if error == opencode::device::SSO => {
+                                Err(Failure::SsoRequired)
+                            }
+                            Err(_) => Err(Failure::Unavailable),
+                        });
+                    let _ = tx.send(listing);
+                    return;
                 }
                 let mut effort = BTreeMap::new();
                 let listing =
@@ -452,39 +530,79 @@ impl Conversation {
                                 codex_account,
                                 options,
                                 effort,
+                                ..Listing::default()
                             }
                         });
-                batch.push((provider, listing));
-            }
-            let _ = tx.send(batch);
-        });
+                let _ = tx.send(listing.ok_or(Failure::Unavailable));
+            });
+        }
+        self.picker.reload = Some(Reload { stop, pending });
+        panel.loading = true;
     }
 
     pub(super) fn poll_catalogs(&mut self) -> bool {
-        let Some(worker) = &self.picker.reload else {
+        let Some(reload) = &mut self.picker.reload else {
             return false;
         };
         if !matches!(self.panel, Some(Panel::ModelPicker(_))) {
             self.picker.reload = None;
             return false;
         }
-        let batch = match worker.results.try_recv() {
-            Ok(batch) => batch,
-            Err(super::TryRecvError::Empty) => return false,
-            Err(_) => worker.providers.iter().map(|p| (p.clone(), None)).collect(),
-        };
-        self.picker.reload = None;
-        for (provider, listing) in batch {
-            let Some(listing) = listing else {
-                self.picker.failed.insert(provider);
-                continue;
+        let mut ready = Vec::new();
+        reload.pending.retain(|(provider, result)| {
+            let listing = match result.try_recv() {
+                Ok(listing) => listing,
+                Err(super::TryRecvError::Empty) => return true,
+                Err(super::TryRecvError::Disconnected) => Err(Failure::Unavailable),
             };
-            self.picker.failed.remove(&provider);
-            self.picker.cached.remove(&provider);
-            if let Some(cache) = self.sign_in_store().catalog_cache() {
-                cache.save(&provider, &listing, self.credential_mask());
+            ready.push((provider.clone(), listing));
+            false
+        });
+        if ready.is_empty() {
+            return false;
+        }
+        if reload.pending.is_empty() {
+            self.picker.reload = None;
+        }
+        for (provider, listing) in ready {
+            let listing = match listing {
+                Ok(listing) => listing,
+                Err(failure) => {
+                    if provider == OpenCodeGo::ID {
+                        self.effort.refresh_go(Vec::new());
+                        self.chat.update_listing(&provider, Vec::new());
+                        self.picker.listed.remove(&provider);
+                        self.picker.go_preview.clear();
+                        if self
+                            .chat
+                            .catalog_credential(&provider)
+                            .ok()
+                            .flatten()
+                            .is_some_and(|key| key.is_plan())
+                        {
+                            if let Some(cache) = self.sign_in_store().catalog_cache() {
+                                cache.remove(&provider, None);
+                            }
+                        }
+                        self.check_go_access();
+                    }
+                    self.picker.failed.insert(provider, failure);
+                    continue;
+                }
+            };
+            if let Some((key, _)) = &listing.go {
+                if self
+                    .chat
+                    .catalog_credential(&provider)
+                    .ok()
+                    .flatten()
+                    .as_ref()
+                    != Some(key)
+                {
+                    continue;
+                }
             }
-            self.apply_listing(provider, listing);
+            self.remember_listing(provider, listing);
         }
         self.effort.switch(self.chat.active());
         let Some(Panel::ModelPicker(old)) = self.panel.take() else {

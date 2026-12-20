@@ -60,6 +60,17 @@ const QUIET_MS: u64 = 150;
 #[derive(Clone)]
 pub struct Step(String);
 
+/// After taking the snapshot, let the driver stop further input and go to the exit steps.
+pub fn checkpoint(step: Step) -> Step {
+    let body = step.0.trim_end().strip_suffix('}').unwrap();
+    Step(format!(r#"{body}, "onStop": {}}}"#, quote(EXIT_PAIR)))
+}
+
+pub struct Control<'a> {
+    pub inherit: Option<(&'a str, &'a str)>,
+    pub proceed: &'a mut dyn FnMut(&Json) -> bool,
+}
+
 /// Waits until `text` is visible, then lets the output settle.
 pub fn wait_for(label: &str, text: &str) -> Step {
     wait_for_within(label, text, 20_000)
@@ -666,7 +677,32 @@ impl Probe {
             size,
             steps,
             (extra, &[]),
-            Some(&mut observe),
+            Some(Control {
+                inherit: None,
+                proceed: &mut |record| {
+                    observe(record);
+                    true
+                },
+            }),
+        )
+    }
+
+    pub fn launch_controlled(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+        extra: &[(&'static str, String)],
+        control: Control<'_>,
+    ) -> Capture {
+        self.run_with(
+            (env!("CARGO_BIN_EXE_ryuzi"), args),
+            cwd,
+            size,
+            steps,
+            (extra, &[]),
+            Some(control),
         )
     }
 
@@ -834,7 +870,7 @@ impl Probe {
         size: (usize, usize),
         steps: &[Step],
         (extra, unset): (&[(&'static str, String)], &[&str]),
-        observe: Option<&mut dyn FnMut(&Json)>,
+        control: Option<Control<'_>>,
     ) -> Capture {
         static RUNS: AtomicUsize = AtomicUsize::new(0);
         let path = |dir: &Path| dir.to_string_lossy().into_owned();
@@ -851,9 +887,11 @@ impl Probe {
             .collect();
         let args: Vec<String> = args.iter().map(|arg| quote(arg)).collect();
         let steps: Vec<&str> = steps.iter().map(|step| step.0.as_str()).collect();
+        let inherit = control.as_ref().and_then(|control| control.inherit);
+        let names = inherit.map_or_else(String::new, |(name, _)| format!(", {}", quote(name)));
         let scenario = format!(
             r#"{{"executable": {executable}, "args": [{args}], "cwd": {cwd},
-"inheritEnv": ["SystemRoot", "windir", "SystemDrive", "ComSpec", "PATHEXT", "OS"],
+"inheritEnv": ["SystemRoot", "windir", "SystemDrive", "ComSpec", "PATHEXT", "OS"{names}],
 "env": {{{env}}}, "size": {{"columns": {columns}, "rows": {rows}}}, "scrollback": 5000,
 "replies": "none", "settle": {{"quietMs": {QUIET_MS}}}, "fastAfterExit": true,
 "steps": [{steps}]}}"#,
@@ -876,13 +914,30 @@ impl Probe {
         let tool = conpty_capture();
         let tool_ms = looked_up.elapsed().as_millis();
         let launched = Instant::now();
-        let mut child = Command::new(tool)
+        let mut command = Command::new(tool);
+        command.env_remove("RYUZI_LIVE_OPENCODE_GO_KEY");
+        if let Some((name, value)) = inherit {
+            command.env(name, value);
+        }
+        if control.is_some() {
+            command.stdin(Stdio::piped());
+        }
+        let mut child = command
             .arg(&scenario_path)
             .arg(&out)
             .spawn()
             .expect("run conpty-capture");
-        if let Some(observe) = observe {
-            follow_steps(&mut child, &out.join("steps.jsonl"), observe);
+        if let Some(control) = control {
+            let mut input = child.stdin.take().unwrap();
+            follow_steps(&mut child, &out.join("steps.jsonl"), &mut |record| {
+                use std::io::Write;
+                let proceed = (control.proceed)(record);
+                if record["action"].get("onStop").is_some()
+                    && record["outcome"].get("matched") != Some(&Json::Bool(false))
+                {
+                    writeln!(input, "{}", if proceed { "continue" } else { "stop" }).unwrap();
+                }
+            });
         }
         let status = child.wait().expect("wait for conpty-capture");
         if let Some(dir) = env::var_os("HARNESS_TIMING_DIR") {
@@ -1591,6 +1646,7 @@ fn conpty_capture() -> &'static Path {
         let target = package.join("target");
         let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let status = Command::new(cargo)
+            .env_remove("RYUZI_LIVE_OPENCODE_GO_KEY")
             .args(["build", "--release", "--locked", "--manifest-path"])
             .arg(package.join("Cargo.toml"))
             .arg("--target-dir")

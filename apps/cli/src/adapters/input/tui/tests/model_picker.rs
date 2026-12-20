@@ -5,6 +5,307 @@ use serde_json::{json, Value};
 
 mod combo_builder;
 
+#[test]
+fn go_catalog_waits_for_explicit_discovery_after_sign_in() {
+    use crate::adapters::output::opencode::OpenCodeGo;
+    let effort = Effort::default();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    effort.go_loopback(listener.local_addr().unwrap().port());
+    let store = Memory::default().with(OpenCodeGo::ID, Credential::api_key("test-go-key-0001"));
+    let mut chat = Chat::new(
+        vec![Arc::new(OpenCodeGo::new(effort.clone()))],
+        Box::new(store),
+    );
+    chat.login(OpenCodeGo::ID).unwrap();
+    let (conversation, _) = talk(chat);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation.with_effort(effort));
+    shell.conversation.open_models(Some(OpenCodeGo::ID));
+    let screen = shell.screen().join("\n");
+    assert!(
+        screen.contains("Catalog not loaded") && !screen.contains("Reloading"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn go_cache_restores_the_name_exact_selector_and_advertised_effort_before_refresh() {
+    use crate::adapters::output::opencode::OpenCodeGo;
+    use std::io::{BufRead, BufReader, Write};
+
+    let scratch = Scratch::new("go-cache");
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    let worker = thread::spawn(move || {
+        let (mut socket, _) = server.accept().unwrap();
+        let lines = BufReader::new(&socket).lines().map(Result::unwrap);
+        for _ in lines.take_while(|s| !s.is_empty()) {}
+        let body = json!({"object":"list","data":[{"id":"m/x::1","name":"Go Example",
+            "capabilities":{"reasoning":{"effort":["adaptive","high"]}}}]})
+        .to_string();
+        write!(
+            socket,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+    });
+    for restart in [false, true] {
+        let effort = Effort::default();
+        effort.go_loopback(port);
+        let store = Memory::default().with(OpenCodeGo::ID, Credential::api_key("test-go-key-0001"));
+        let mut chat = Chat::new(
+            vec![Arc::new(OpenCodeGo::new(effort.clone()))],
+            Box::new(store),
+        );
+        chat.login(OpenCodeGo::ID).unwrap();
+        let (mut conversation, saves) = talk(chat);
+        conversation.use_sign_in_file(scratch.0.join(credentials::FILE));
+        let mut boot = Boot::default();
+        let mut shell = shell(&mut boot, conversation.with_effort(effort));
+        open(&mut shell);
+        if !restart {
+            shell.wait(|s| s.screen().join("\n").contains("1. Go Example"));
+            continue;
+        }
+        let screen = shell.screen().join("\n");
+        assert!(
+            screen.contains("1. Go Example") && screen.contains("Reloading"),
+            "{screen}"
+        );
+        shell.key(Key::Right);
+        assert!(shell.screen().join("\n").contains("adaptive effort"));
+        shell.key(Key::Enter);
+        assert_eq!(saved(&saves), ["opencode-go::m/x::1"]);
+    }
+    worker.join().unwrap();
+}
+
+#[test]
+fn go_catalog_discovery_and_reload_show_names_and_select_exact_ids() {
+    use crate::adapters::output::opencode::OpenCodeGo;
+    use std::io::{BufRead, BufReader, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let effort = Effort::default();
+    effort.go_loopback(server.local_addr().unwrap().port());
+    let worker = thread::spawn(move || {
+        for data in [
+            json!([{"id":"old","name":"Earlier"}]),
+            json!([
+                {"id":"z/2::exact","name":"Current"},{"id":"a"},
+                {"id":"gemini-4-argon","name":"Gemini 4 Argon","recommended_api":"interactions",
+                 "api":{"generate-content":{},"interactions":{}}},
+                {"id":"interactions-only","name":"Interactions only","api":{"interactions":{}}}
+            ]),
+            json!([]),
+        ] {
+            let (mut socket, _) = server.accept().unwrap();
+            let mut request = BufReader::new(&socket).lines().map(Result::unwrap);
+            assert_eq!(
+                request.next().unwrap(),
+                "GET /inference/go/v1/models HTTP/1.1"
+            );
+            for header in request.take_while(|s| !s.is_empty()) {
+                assert!(
+                    matches!(
+                        header.split_once(':').unwrap().0,
+                        "User-Agent" | "Host" | "Connection" | "Accept"
+                    ),
+                    "{header}"
+                );
+            }
+            let body = json!({"object":"list","data":data}).to_string();
+            let size = body.len();
+            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {size}\r\n\r\n{body}").unwrap();
+        }
+    });
+    let store = Memory::default().with(OpenCodeGo::ID, Credential::api_key("test-go-key-0001"));
+    let mut chat = Chat::new(
+        vec![Arc::new(OpenCodeGo::new(effort.clone()))],
+        Box::new(store),
+    );
+    chat.login(OpenCodeGo::ID).unwrap();
+    let (conversation, saves) = talk(chat);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation.with_effort(effort));
+    open(&mut shell);
+    shell.wait(|s| s.screen().join("\n").contains("1. Earlier"));
+    shell.key(Key::Char('r'));
+    shell.wait(|s| s.screen().join("\n").contains("1. Current"));
+    let screen = shell.screen().join("\n");
+    assert!(!screen.contains("Earlier") && screen.contains("2. a"));
+    assert!(
+        screen.contains("3. Gemini 4 Argon") && !screen.contains("Interactions only"),
+        "{screen}"
+    );
+    shell.key(Key::Char('1'));
+    assert_eq!(saved(&saves), ["opencode-go::z/2::exact"]);
+    open(&mut shell);
+    shell.key(Key::Char('r'));
+    shell.wait(|s| s.screen().join("\n").contains("Catalog unavailable"));
+    worker.join().unwrap();
+}
+
+#[test]
+fn go_device_reload_revokes_stale_ids_and_explains_a_missing_grant() {
+    use crate::adapters::output::opencode::OpenCodeGo;
+    use std::io::{BufRead, BufReader, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let effort = Effort::default();
+    effort.go_loopback(server.local_addr().unwrap().port());
+    let worker = thread::spawn(move || {
+        for (path, status, data) in [
+            ("/zen/go/v1/usage", 200, json!({})),
+            (
+                "/console/api/v2/config",
+                200,
+                json!({"providers":{"opencode-go":{"models":{"denied":{"disabled":true}}}}}),
+            ),
+            (
+                "/inference/go/v1/models",
+                200,
+                json!({"object":"list","data":[{"id":"denied"},{"id":"allowed"}]}),
+            ),
+            (
+                "/zen/go/v1/usage",
+                403,
+                json!({"message":"private@example.invalid"}),
+            ),
+        ] {
+            let (mut socket, _) = server.accept().unwrap();
+            let mut reader = BufReader::new(&socket);
+            let mut head = String::new();
+            while !head.ends_with("\r\n\r\n") {
+                assert_ne!(reader.read_line(&mut head).unwrap(), 0);
+            }
+            assert!(head.starts_with(&format!("GET {path} HTTP/1.1")));
+            let body = data.to_string();
+            write!(socket,"HTTP/1.1 {status} reply\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        }
+    });
+    let mut key = Credential::oauth(
+        json!({"plan_provider":"opencode-go","access_token":"test-go-access",
+        "refresh_token":"test-go-refresh","client_id":"opencode-cli","org_id":"test-org",
+        "server":"https://opencode.ai/console","expires_at":u64::MAX}),
+        Some("test-account".into()),
+    )
+    .unwrap();
+    key.revision = Some("test-revision".into());
+    let store = Memory::default().with(OpenCodeGo::ID, key);
+    let mut chat = Chat::new(
+        vec![Arc::new(OpenCodeGo::new(effort.clone()))],
+        Box::new(store),
+    );
+    chat.login(OpenCodeGo::ID).unwrap();
+    let (conversation, _) = talk(chat);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation.with_effort(effort));
+    open(&mut shell);
+    shell.wait(|s| s.screen().join("\n").contains("1. allowed"));
+    assert!(!shell.screen().join("\n").contains("denied"));
+    shell.key(Key::Char('r'));
+    shell.wait(|s| s.screen().join("\n").contains("unavailable"));
+    let screen = shell.screen().join("\n");
+    assert!(!screen.contains("1. allowed") && !screen.contains("private@example.invalid"));
+    assert!(screen.contains("OpenCode Go grant unavailable"), "{screen}");
+    worker.join().unwrap();
+}
+
+#[test]
+fn go_device_reload_reports_a_failed_catalog_as_the_catalog() {
+    use crate::adapters::output::opencode::OpenCodeGo;
+    use std::io::{BufRead, BufReader, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let effort = Effort::default();
+    effort.go_loopback(server.local_addr().unwrap().port());
+    let config = json!({"providers":{"opencode-go":{"models":{"allowed":{}}}}});
+    let worker = thread::spawn(move || {
+        for (path, status, data) in [
+            ("/zen/go/v1/usage", 200, json!({})),
+            ("/console/api/v2/config", 200, config.clone()),
+            (
+                "/inference/go/v1/models",
+                200,
+                json!({"object":"list","data":[{"id":"allowed"}]}),
+            ),
+            ("/zen/go/v1/usage", 200, json!({})),
+            ("/console/api/v2/config", 200, config),
+            ("/inference/go/v1/models", 503, json!({})),
+        ] {
+            let (mut socket, _) = server.accept().unwrap();
+            let mut reader = BufReader::new(&socket);
+            let mut head = String::new();
+            while !head.ends_with("\r\n\r\n") {
+                assert_ne!(reader.read_line(&mut head).unwrap(), 0);
+            }
+            assert!(head.starts_with(&format!("GET {path} HTTP/1.1")));
+            let body = data.to_string();
+            write!(socket,"HTTP/1.1 {status} reply\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        }
+    });
+    let mut key = Credential::oauth(
+        json!({"plan_provider":"opencode-go","access_token":"test-go-access",
+        "refresh_token":"test-go-refresh","client_id":"opencode-cli","org_id":"test-org",
+        "server":"https://opencode.ai/console","expires_at":u64::MAX}),
+        Some("test-account".into()),
+    )
+    .unwrap();
+    key.revision = Some("test-revision".into());
+    let store = Memory::default().with(OpenCodeGo::ID, key);
+    let mut chat = Chat::new(
+        vec![Arc::new(OpenCodeGo::new(effort.clone()))],
+        Box::new(store),
+    );
+    chat.login(OpenCodeGo::ID).unwrap();
+    let (conversation, _) = talk(chat);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation.with_effort(effort));
+    open(&mut shell);
+    shell.wait(|s| s.screen().join("\n").contains("1. allowed"));
+    shell.key(Key::Char('r'));
+    shell.wait(|s| s.screen().join("\n").contains("unavailable"));
+    let screen = shell.screen().join("\n");
+    assert!(
+        screen.contains("Catalog unavailable") && !screen.contains("grant"),
+        "{screen}"
+    );
+    worker.join().unwrap();
+}
+
+#[test]
+fn go_catalog_reload_keeps_free_active_for_an_identical_id() {
+    let free = Recording::new(
+        "opencode-free",
+        "OpenCode Free",
+        &["shared"],
+        Some("shared"),
+    )
+    .shared();
+    let go = Recording::new("opencode-go", "OpenCode Go", &["shared"], None).shared();
+    let store = Memory::default().with("opencode-go", Credential::api_key("test-go-key-0001"));
+    let mut chat = Chat::new(vec![go], Box::new(store));
+    chat.register_public(free);
+    chat.login("opencode-go").unwrap();
+    let (mut conversation, saves) = talk(chat);
+    conversation.script_catalogs(|p, _| Some(vec![format!("{p}::shared")]));
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    open(&mut shell);
+    shell.key(Key::Char('r'));
+    shell.wait(|s| !s.screen().join("\n").contains("Reloading"));
+    let rows = shell.screen().join("\n");
+    assert!(
+        rows.contains("OpenCode Free") && rows.contains("OpenCode Go"),
+        "{rows}"
+    );
+    assert!(
+        rows.contains("1. shared ✔") && rows.contains("2. shared"),
+        "{rows}"
+    );
+    shell.key(Key::Char('2'));
+    assert_eq!(saved(&saves), ["opencode-go::shared"]);
+}
+
 const IDS: [&str; 5] = ["example-model-primary", "two", "three", "four", "five"];
 
 fn picker(boot: &mut Boot) -> (Shell<'_>, Arc<Recording>, Saved) {
@@ -326,6 +627,70 @@ fn opencode_free_reload_offers_models_without_selecting_one() {
 }
 
 #[test]
+fn picker_shows_a_ready_catalog_while_the_first_provider_is_blocked() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static RELEASE: AtomicBool = AtomicBool::new(false);
+    let mut boot = Boot::default();
+    let mut chat = chat(&[anthropic().shared(), openai().shared()]);
+    chat.login("anthropic").unwrap();
+    chat.login("openai").unwrap();
+    let (mut conversation, _) = talk(chat);
+    conversation.script_catalogs(|provider, stop| {
+        if provider == "anthropic" {
+            while !RELEASE.load(Ordering::Relaxed) && !stop.is_set() {
+                thread::sleep(Duration::from_millis(1));
+            }
+            return Some(vec!["anthropic::slow".into()]);
+        }
+        Some(vec!["openai::ready".into()])
+    });
+    let mut shell = shell(&mut boot, conversation);
+    open(&mut shell);
+    shell.wait(|s| s.screen().join("\n").contains(". ready"));
+    let partial = shell.screen().join("\n");
+    assert!(partial.contains("Reloading catalogs…") && !partial.contains(". slow"));
+    RELEASE.store(true, Ordering::Relaxed);
+    shell.wait(|s| !s.screen().join("\n").contains("Reloading"));
+    let rows = shell.screen().join("\n");
+    assert!(rows.find(". slow").unwrap() < rows.find(". ready").unwrap());
+}
+
+#[test]
+fn picker_shows_a_failure_while_the_last_provider_is_blocked() {
+    let mut boot = Boot::default();
+    let mut chat = chat(&[anthropic().shared(), openai().shared()]);
+    chat.login("anthropic").unwrap();
+    chat.login("openai").unwrap();
+    let (conversation, _) = talk(chat);
+    let mut shell = shell(&mut boot, conversation);
+    open(&mut shell);
+    shell.conversation.script_catalogs(|provider, stop| {
+        if provider == "anthropic" {
+            return None;
+        }
+        while !stop.is_set() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        Some(vec!["openai::late".into()])
+    });
+    shell.key(Key::Char('r'));
+    shell.wait(|s| s.screen().join("\n").contains("Catalog unavailable"));
+    assert!(shell.screen().join("\n").contains("Reloading catalogs…"));
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.modal());
+    shell
+        .conversation
+        .script_catalogs(|p, _| Some(vec![format!("{p}::fresh")]));
+    open(&mut shell);
+    shell.wait(|s| !s.screen().join("\n").contains("Reloading"));
+    let rows = shell.screen().join("\n");
+    assert!(
+        rows.contains(". fresh") && !rows.contains(". late"),
+        "{rows}"
+    );
+}
+
+#[test]
 fn partial_reload_and_cancel_preserve_last_good_rows() {
     let mut boot = Boot::default();
     let first = anthropic().shared();
@@ -339,6 +704,7 @@ fn partial_reload_and_cancel_preserve_last_good_rows() {
     open(&mut shell);
     shell.key(Key::Char('r'));
     shell.wait(|s| s.screen().iter().any(|r| r.contains(". fresh")));
+    shell.wait(|s| !s.screen().join("\n").contains("Reloading"));
     let before = shell.conversation.panel(WIDTH).unwrap();
     assert_eq!(
         before

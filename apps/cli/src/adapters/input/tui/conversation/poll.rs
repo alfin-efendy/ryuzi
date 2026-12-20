@@ -46,6 +46,15 @@ impl Conversation {
         self.refresh_background(now);
         let mut took = self.poll_user_shell(now, transcript);
         took |= self.poll_catalogs();
+        if self.chat.provider_billing("opencode-go")
+            == crate::application::chat::Billing::OpenCodeGo
+            && !self.warned_billing.contains(&accounts::GO_WARNING)
+            && self.effort.show_go_warning()
+        {
+            self.warned_billing.push(accounts::GO_WARNING);
+            transcript.push(Entry::Notice(accounts::GO_WARNING.into()));
+            took = true;
+        }
         if let Some(Panel::Powerup(panel)) = &mut self.panel {
             panel.advance(now);
         }
@@ -513,6 +522,7 @@ impl Conversation {
                 transcript.push(worked(self));
             }
             Err(error) => {
+                self.check_go_access();
                 let (status, kind) = match &error {
                     TurnError::Answered(a) | TurnError::Overloaded(a) => {
                         (Some(a.status), a.kind.clone())

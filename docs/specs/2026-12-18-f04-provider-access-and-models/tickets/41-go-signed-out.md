@@ -2,8 +2,8 @@
 id: f04-provider-access-and-models/41
 type: story
 title: "Ask for a new OpenCode login after revocation"
-status: ready-for-agent
-blocked_by: [36, 40]
+status: done
+blocked_by: [36, 44]
 covers: [R67]
 areas: [access/go-signed-out]
 size: S
@@ -32,6 +32,7 @@ Consumes (exists at this ticket's base):
 - `local Go grant removal and revision invalidation` (from 36)
 - `safe Go authentication, entitlement and limit answers retaining HTTP status` (from 40)
 - `current Go access token and organization or a typed renewal failure` (from 35)
+- `Go stream with the signed-in account's access token and organization` (from 44)
 Produces (exact):
 - `Go account resolution that stops on OpencodeConsole.SignedOut` as specified in R67.
 

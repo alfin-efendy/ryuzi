@@ -298,6 +298,10 @@ pub trait Provider: Send + Sync {
     }
     /// The ID that `<provider-id>::<model-id>` names.
     fn id(&self) -> &str;
+    /// The first part of a reasoning origin. Providers can restrict replay to a Model.
+    fn reasoning_scope(&self, _model: &str) -> String {
+        self.id().into()
+    }
     /// The name the shell shows.
     fn name(&self) -> &str;
     /// Logs in with `credential` and reads the Provider's catalog.
@@ -395,6 +399,7 @@ pub enum Billing {
     Claude,
     Codex,
     Antigravity,
+    OpenCodeGo,
     Public,
     Mixed,
 }
@@ -465,6 +470,8 @@ impl Credential {
             Billing::Claude
         } else if provider == "antigravity" {
             Billing::Antigravity
+        } else if provider == "opencode-go" {
+            Billing::OpenCodeGo
         } else if self.is_plan() {
             Billing::Codex
         } else {
@@ -672,9 +679,9 @@ pub struct Outgoing {
     pub request: Request,
 }
 
-fn reasoning_origin(provider: &dyn Provider, key: &Credential) -> [String; 2] {
+fn reasoning_origin(provider: &dyn Provider, key: &Credential, model: &str) -> [String; 2] {
     [
-        provider.id().into(),
+        provider.reasoning_scope(model),
         key.account_id.clone().unwrap_or_default(),
     ]
 }
@@ -706,7 +713,7 @@ fn dispatch(
     event: &mut dyn FnMut(Event),
     interrupt: &Interrupt,
 ) -> Result<Reply, TurnError> {
-    let origin = reasoning_origin(provider, key);
+    let origin = reasoning_origin(provider, key, &request.model);
     retain_reasoning(&mut request.messages, |source| source == &origin);
     let limits = provider.model_limits(&request.model, key);
     let mut reply = match provider.stream(request, key, delta, event, interrupt) {
@@ -740,7 +747,7 @@ impl Outgoing {
     fn helper_turn(&self, role: &'static str) -> Option<Arc<RequestTurn>> {
         self.turn
             .as_ref()
-            .map(|parent| Arc::new(RequestTurn::helper(format!("{}:{role}", parent.session_id))))
+            .map(|parent| Arc::new(RequestTurn::child(&parent.session_id, role)))
     }
 
     fn responder(&self) -> Option<(&dyn Provider, &Credential, &str)> {
@@ -772,7 +779,7 @@ impl Outgoing {
                     .as_ref()
                     .map_or("", |turn| turn.session_id.as_str());
                 let turn = agent.turn.get_or_init(|| {
-                    Arc::new(RequestTurn::helper(format!("{parent}:agent:{}", agent.id)))
+                    Arc::new(RequestTurn::child(parent, &format!("agent:{}", agent.id)))
                 });
                 Some(turn.clone())
             }
@@ -1483,12 +1490,17 @@ impl Chat {
             reason: error.0,
         })?;
         self.selected_accounts.retain(|(p, _, _)| p != provider);
-        self.subscriptions.retain(|(p, _)| p != provider);
         self.environment.retain(|(id, _, _)| id != provider);
         self.defaults.retain(|(p, _)| p != provider);
+        self.lose_access(provider);
+        Ok(())
+    }
+
+    /// Revocation keeps the account pinned for local logout. Do not pick a different default.
+    pub fn lose_access(&mut self, provider: &str) {
+        self.subscriptions.retain(|(p, _)| p != provider);
         self.access.retain(|(id, _)| id != provider);
         self.session.lose(provider);
-        Ok(())
     }
 
     /// The approved environment source remains visible even with a saved Session choice.

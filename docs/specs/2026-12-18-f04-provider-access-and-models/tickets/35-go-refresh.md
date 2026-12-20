@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/35
 type: story
 title: "Renew the OpenCode Go account before expiry"
-status: ready-for-agent
+status: done
 blocked_by: [34]
 covers: [R65]
 areas: [access/go-refresh]

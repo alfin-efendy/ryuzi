@@ -71,6 +71,10 @@ fn answered(answer: &Answer) -> String {
     let Answer {
         status, message, ..
     } = answer;
+    // Go supplies its own safe diagnosis, shared with the usage command.
+    if answer.gateway.as_deref() == Some("OpenCode Go") && matches!(status, 401 | 403 | 429) {
+        return message.clone();
+    }
     match status {
         401 => INVALID_KEY.to_owned(),
         403 if message.is_empty() => {

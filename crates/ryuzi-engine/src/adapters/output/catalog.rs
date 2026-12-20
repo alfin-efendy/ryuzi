@@ -1,6 +1,9 @@
 //! Provider model listings and isolated connection and inference checks.
 
 pub mod cache;
+pub mod go;
+#[cfg(feature = "testing")]
+pub mod terminal;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -245,6 +248,11 @@ pub struct Effort(Arc<Mutex<EffortState>>);
 
 #[derive(Default)]
 struct EffortState {
+    go: Vec<go::Model>,
+    go_scope: Option<go::Scope>,
+    skip_go_warning: bool,
+    #[cfg(any(test, feature = "testing"))]
+    go_port: Option<u16>,
     settings: BTreeMap<String, Levels>,
     listed: BTreeMap<String, Levels>,
     codex: BTreeMap<String, CodexCatalog>,
@@ -269,6 +277,11 @@ pub fn codex_account(key: &Credential) -> Option<&str> {
 }
 
 impl Effort {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn go_loopback(&self, port: u16) {
+        self.0.lock().unwrap().go_port = Some(port);
+    }
+
     pub fn user() -> Self {
         super::settings::user_settings_file()
             .and_then(|file| std::fs::read(file).ok())
@@ -278,6 +291,7 @@ impl Effort {
     }
 
     pub fn from_settings(settings: &Value) -> Self {
+        let skip_go_warning = settings["skipOpenCodeGoUsageWarning"] == true;
         let entries = || settings["modelSettings"].as_object().into_iter().flatten();
         let mut settings: BTreeMap<_, _> = entries()
             .filter(|(key, _)| key.contains("::"))
@@ -300,6 +314,7 @@ impl Effort {
         }
         Self(Arc::new(Mutex::new(EffortState {
             settings,
+            skip_go_warning,
             ..Default::default()
         })))
     }
@@ -353,6 +368,15 @@ impl Effort {
     fn lookup(state: &EffortState, provider: &str, model: &str, account: Option<&str>) -> Levels {
         let key = format!("{provider}::{model}");
         let mut settings = state.settings.get(&key).cloned().unwrap_or_default();
+        if provider == "opencode-go" {
+            let row = state.go.iter().find(|row| row.id == model);
+            return Levels {
+                choices: row.map(|m| m.effort.clone()).unwrap_or_default(),
+                max_output_tokens: row.and_then(|m| m.limits.max_output_tokens),
+                saved: settings.saved,
+                ..Levels::default()
+            };
+        }
         let listing = match (provider, account) {
             ("openai", Some(id)) => state.codex.get(id).and_then(|c| c.entries.get(model)),
             _ => state.listed.get(&key),
@@ -889,6 +913,10 @@ fn report(
 
 /// Fresh Zen model IDs and the exact wire format declared for each free model.
 pub fn free_models() -> Result<Vec<(String, String)>, String> {
+    #[cfg(feature = "testing")]
+    if let Ok(rows) = env::var("RYUZI_TEST_FREE_MODELS") {
+        return serde_json::from_str(&rows).map_err(|_| "Invalid terminal Free catalog.".into());
+    }
     let provider = Provider::Zen;
     let endpoint = provider.endpoint(&env_value)?;
     let credential = Credential::api_key(opencode::PUBLIC_KEY);
@@ -897,6 +925,14 @@ pub fn free_models() -> Result<Vec<(String, String)>, String> {
         .into_iter()
         .map(|(id, format)| (id, format.name().to_owned()))
         .collect())
+}
+
+/// Only the integration-test build can supply a terminal proof profile.
+pub fn terminal_store(_effort: &Effort) -> Option<super::credentials::Memory> {
+    #[cfg(feature = "testing")]
+    return terminal::store(_effort);
+    #[cfg(not(feature = "testing"))]
+    None
 }
 
 #[derive(Default)]
@@ -1109,7 +1145,7 @@ impl<'a> Client<'a> {
             if !cursors.insert(cursor.to_owned()) {
                 return Err("Model listing repeated its page cursor.".into());
             }
-            path = format!("{base}?after_id={}", encode_query(cursor));
+            path = format!("{base}?after_id={}", encode_component(cursor));
         }
         let models = models
             .into_iter()
@@ -1194,7 +1230,8 @@ pub fn interactive(
     dispatch(provider, &credential, operation, stop, effort, &env_value)
 }
 
-fn encode_query(value: &str) -> String {
+/// Encode one path segment or query value, leaving only unreserved bytes.
+pub(super) fn encode_component(value: &str) -> String {
     let mut encoded = String::new();
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
@@ -1464,7 +1501,7 @@ pub(super) fn zen_refusal(json: &Value) -> Option<&'static str> {
     })
 }
 
-fn read_json(reply: Response) -> Result<Value, String> {
+pub(super) fn read_json(reply: Response) -> Result<Value, String> {
     read_json_limited(reply, MAX_LISTING_BYTES)
 }
 
@@ -1852,7 +1889,18 @@ pub(super) mod tests {
                 }
                 let mut bytes = vec![0; length];
                 reader.read_exact(&mut bytes).unwrap();
-                let body = if bytes.is_empty() { Value::Null } else { serde_json::from_slice(&bytes).unwrap() };
+                let body = if bytes.is_empty() {
+                    Value::Null
+                } else if head.to_ascii_lowercase().contains("content-encoding: gzip\r\n") {
+                    serde_json::from_reader(flate2::read::GzDecoder::new(&bytes[..])).unwrap()
+                } else {
+                    serde_json::from_slice(&bytes).unwrap()
+                };
+                if status == "reset" {
+                    // Close with a TCP reset before sending any response bytes.
+                    socket2::SockRef::from(reader.get_ref()).set_linger(Some(Duration::ZERO)).unwrap();
+                    return WireRequest { line, head, body };
+                }
                 write!(
                     reader.get_mut(),
                     "HTTP/1.1 {status}\r\nContent-Type: {media_type}\r\nContent-Length: {}\r\n\r\n{reply}",

@@ -14,7 +14,7 @@ use adapters::output::antigravity::Antigravity;
 use adapters::output::assembly as assembly_files;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
-use adapters::output::opencode::OpenCode;
+use adapters::output::opencode::{OpenCode, OpenCodeGo};
 use adapters::output::plugins::{Added, Installed};
 use adapters::output::profile::{self, print_trust, GlobalState};
 use adapters::output::tools::Local;
@@ -23,7 +23,9 @@ use adapters::output::{
     settings, temporary,
 };
 use application::assembly;
-use application::chat::{BareLogout, Chat, Credential, CredentialStore, LogoutError, Provider};
+use application::chat::{
+    BareLogout, Billing, Chat, Credential, CredentialStore, LogoutError, Provider,
+};
 use application::client::ClientCapabilities;
 use application::model::{ModelSources, Origin};
 use application::retry::Interrupt;
@@ -162,13 +164,16 @@ fn main() -> ExitCode {
                 let mut antigravity = Antigravity::new();
                 antigravity.effort = effort.clone();
                 let providers: Vec<Arc<dyn Provider>> =
-                    vec![anthropic, openai, Arc::new(antigravity)];
+                    vec![anthropic, openai, Arc::new(antigravity), Arc::new(OpenCodeGo::new(effort.clone()))];
                 // The engine builds the shell's Chat before the launch dialogs, with no key applied
                 // and no sign-in run: the shell applies the keys the user approves and signs in.
-                let store = enrollment::Revoking::new(Protected::open());
+                let store: Box<dyn CredentialStore> = match adapters::output::catalog::terminal_store(&effort) {
+                    Some(memory) => Box::new(memory),
+                    None => Box::new(enrollment::Revoking::new(Protected::open())),
+                };
                 let chat = assembly::chat(
                     providers,
-                    Box::new(store),
+                    store,
                     Anthropic::fetch_model(|name| env::var(name).ok()),
                 );
                 let models = tui::Models {
@@ -445,6 +450,12 @@ fn main() -> ExitCode {
                             chat.is_combo(),
                         ) {
                             cli::report(warning);
+                        }
+                        // A print run is a Session in which the OpenCode account is active.
+                        if chat.billing_kinds().contains(&Billing::OpenCodeGo)
+                            && effort.show_go_warning()
+                        {
+                            cli::report(adapters::input::accounts::GO_WARNING);
                         }
                         if let Some(level) = &options.limits.effort {
                             // An Anthropic Model without effort gets no effort member and the run
@@ -726,8 +737,8 @@ fn environment_key(
     })
 }
 
-/// The chat `auth status` and `auth logout` read: the build's Providers, Anthropic then OpenAI,
-/// over the saved credentials, each with its environment key used without asking, as the
+/// The chat `auth status` and `auth logout` read: the build's Providers over the saved
+/// credentials, with Anthropic and OpenAI environment keys used without asking, as the
 /// comparator's `auth status` reports its key (fixtures/access/auth-status-env-key.json) and as
 /// print mode uses the OpenAI key. Nothing is sent.
 pub(crate) fn access_chat() -> Chat {
@@ -741,7 +752,12 @@ pub(crate) fn access_chat() -> Chat {
         ),
         environment_key(OpenAi::PROVIDER, "OPENAI_API_KEY", openai.credential()),
     ];
-    let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai, Arc::new(Antigravity::new())];
+    let providers: Vec<Arc<dyn Provider>> = vec![
+        anthropic,
+        openai,
+        Arc::new(Antigravity::new()),
+        Arc::new(OpenCodeGo::new(Default::default())),
+    ];
     // Logging out of a Claude or ChatGPT subscription account revokes it first.
     let store = enrollment::Revoking::new(Protected::open());
     let mut chat = Chat::new(providers, Box::new(store));
@@ -803,6 +819,7 @@ fn headless_access(
     if let Some(credential) = key(Anthropic::PROVIDER)? {
         store = store.with(Anthropic::PROVIDER, credential);
     }
+    let effort = anthropic.effort.clone();
     let mut providers: Vec<Arc<dyn Provider>> = vec![anthropic];
     if let Some(credential) = key(OpenAi::PROVIDER)? {
         store = store.with(OpenAi::PROVIDER, credential);
@@ -815,6 +832,10 @@ fn headless_access(
         providers.push(antigravity);
     } else if requested == Some("combo") {
         providers.push(antigravity);
+    }
+    if let Some(credential) = key(OpenCodeGo::ID)? {
+        providers.push(Arc::new(OpenCodeGo::for_print(effort, &credential)?));
+        store = store.with(OpenCodeGo::ID, credential);
     }
     if matches!(requested, Some(OpenCode::ID | "combo")) {
         if account.is_some() {

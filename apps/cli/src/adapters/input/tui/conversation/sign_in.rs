@@ -91,6 +91,7 @@ fn browser(view: &mut Conversation) {
             "openai".into(),
             "work".into(),
             Credential::oauth(grant, None).unwrap(),
+            None,
         ))
     });
     view.queue_completed_operation();
@@ -378,6 +379,314 @@ mod account_actions {
 
     fn rows(view: &Conversation) -> String {
         view.panel(120).unwrap().join("\n")
+    }
+
+    fn go_accounts(name: &str) -> (Scratch, Conversation) {
+        use crate::adapters::output::recording::Recording;
+
+        let scratch = Scratch::new(name);
+        let file = scratch.0.join(FILE);
+        let mut store = Protected::at(Some(file.clone()), Scrambling);
+        for (label, secret) in [("home", "test-go-key-home"), ("work", "test-go-key-work")] {
+            store
+                .change(
+                    "opencode-go",
+                    Change::Add(label, &Credential::api_key(secret), false),
+                )
+                .unwrap();
+        }
+        let work = store.named("opencode-go", "work").unwrap();
+        let go = Recording::new("opencode-go", "OpenCode Go", &["sample"], Some("sample")).shared();
+        let mut chat = Chat::new(vec![go], Box::new(store));
+        chat.login("opencode-go").unwrap();
+        chat.select_account("opencode-go", "work", work).unwrap();
+        chat.restore(vec![Message::User("Earlier".into())]);
+        let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
+        view.use_sign_in_file(file);
+        (scratch, view)
+    }
+
+    #[test]
+    fn go_device_account_precedes_personal_key() {
+        let (_scratch, mut view) = go_accounts("go-device-methods");
+        view.login("opencode-go", "/login opencode-go".into(), &mut vec![]);
+        keys(&mut view, &[Key::Up, Key::Enter]);
+        let methods = rows(&view);
+        assert!(
+            methods.contains("❯ OpenCode account\n    OpenCode Go API key"),
+            "{methods}"
+        );
+    }
+
+    #[test]
+    fn go_device_warns_once_on_activation_even_without_a_prompt() {
+        for disabled in [false, true] {
+            let (_scratch, mut view) = go_accounts("go-activation");
+            view.effort =
+                Effort::from_settings(&serde_json::json!({"skipOpenCodeGoUsageWarning": disabled}));
+            let mut log = vec![];
+            view.poll(Instant::now(), &mut log, &mut Default::default(), false);
+            assert!(log.is_empty());
+            let key = Credential::oauth(
+                serde_json::json!({
+                    "plan_provider":"opencode-go","access_token":"test-go-access"
+                }),
+                Some("saved".into()),
+            )
+            .unwrap();
+            for _ in 0..2 {
+                view.chat
+                    .select_account("opencode-go", "device", key.clone())
+                    .unwrap();
+                view.poll(Instant::now(), &mut log, &mut Default::default(), false);
+            }
+            assert_eq!(log.len(), usize::from(!disabled));
+            if !disabled {
+                assert!(
+                    matches!(&log[0], Entry::Notice(text) if text.contains("Extra Usage") && text.contains("restrict"))
+                );
+            }
+            log.clear();
+            view.reset_session();
+            view.poll(Instant::now(), &mut log, &mut Default::default(), false);
+            assert_eq!(log.len(), usize::from(!disabled), "new Session");
+        }
+    }
+
+    #[test]
+    fn go_device_escape_during_poll_leaves_saved_accounts_intact() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        use std::net::TcpListener;
+
+        let (scratch, mut view) = go_accounts("go-device-cancel");
+        let file = scratch.0.join(FILE);
+        let before = std::fs::read(&file).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        view.effort
+            .go_loopback(listener.local_addr().unwrap().port());
+        let mut log = vec![];
+        view.login("opencode-go", "/connect".into(), &mut log);
+        keys(&mut view, &[Key::Up, Key::Enter, Key::Enter]);
+        view.paste("third");
+        press(&mut view, Key::Enter, &mut log);
+        assert!(rows(&view).contains("Waiting for approval"));
+        let (send, requests) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            for path in ["code", "token"] {
+                let (socket, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(socket);
+                let mut head = String::new();
+                while !head.ends_with("\r\n\r\n") {
+                    assert_ne!(reader.read_line(&mut head).unwrap(), 0);
+                }
+                assert!(head.starts_with(&format!("POST /console/auth/device/{path} ")));
+                let size = head
+                    .lines()
+                    .find_map(|s| s.strip_prefix("Content-Length: "))
+                    .unwrap();
+                reader
+                    .read_exact(&mut vec![0; size.parse().unwrap()])
+                    .unwrap();
+                send.send(reader.into_inner()).unwrap();
+            }
+            listener
+        });
+        let receive = || requests.recv_timeout(Duration::from_secs(10)).unwrap();
+        let mut code = receive();
+        let body = r#"{"device_code":"test-private","user_code":"TEST-PENDING","verification_uri_complete":"activate","expires_in":60,"interval":1}"#;
+        write!(
+            code,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        drop(code);
+        let mut poll = receive();
+        view.poll(Instant::now(), &mut log, &mut Default::default(), false);
+        assert!(rows(&view).contains("TEST-PENDING"));
+        assert!(!rows(&view).contains("test-private"));
+        press(&mut view, Key::Esc, &mut log);
+        let late =
+            r#"{"access_token":"test-access","refresh_token":"test-refresh","expires_in":3600}"#;
+        let _ = write!(
+            poll,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{late}",
+            late.len()
+        );
+        drop(poll);
+        view.interrupted.pop().unwrap().join().unwrap();
+        view.poll_operation(&mut log);
+        let listener = worker.join().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert!(rows(&view).contains("Name this account") && !rows(&view).contains("TEST-PENDING"));
+        assert!(log.is_empty());
+        assert_eq!(std::fs::read(file).unwrap(), before);
+        assert_eq!(view.chat.selected_label("opencode-go"), Some("work"));
+    }
+
+    #[test]
+    fn go_key_blank_and_cancel_keep_both_accounts_and_the_session_choice() {
+        let (scratch, mut view) = go_accounts("go-key-cancel");
+        let file = scratch.0.join(FILE);
+        let before = std::fs::read(&file).unwrap();
+        view.login("opencode-go", "/login opencode-go".into(), &mut vec![]);
+        keys(&mut view, &[Key::Up, Key::Enter, Key::Down, Key::Enter]);
+        view.paste("third");
+        keys(&mut view, &[Key::Enter]);
+        view.paste("   ");
+        keys(&mut view, &[Key::Enter]);
+        assert!(rows(&view).contains("OpenCode Go key for third"));
+        view.paste("test-go-key-cancelled");
+        assert!(!rows(&view).contains("cancelled"));
+        keys(&mut view, &[Key::Esc, Key::Esc, Key::Esc]);
+        assert!(rows(&view).contains("OpenCode Go accounts"));
+        assert_eq!(std::fs::read(file).unwrap(), before);
+        assert_eq!(view.chat.selected_label("opencode-go"), Some("work"));
+    }
+
+    #[test]
+    fn go_logout_discards_the_catalog_only_when_the_session_account_goes() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let (_scratch, mut view) = go_accounts("go-logout-catalog");
+        let provider = "opencode-go";
+        let grant = Credential::oauth(
+            serde_json::json!({"plan_provider":provider,"access_token":"test-go-access","org_id":"test-org"}),
+            None,
+        ).unwrap();
+        let mut store = view.sign_in_store();
+        store
+            .change(provider, Change::Add("work", &grant, true))
+            .unwrap();
+        let work = store.named(provider, "work").unwrap();
+        view.chat
+            .select_account(provider, "work", work.clone())
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        view.effort
+            .go_loopback(listener.local_addr().unwrap().port());
+        let worker = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut lines = BufReader::new(&socket).lines().map(Result::unwrap);
+            assert_eq!(
+                lines.next().unwrap(),
+                "GET /inference/go/v1/models HTTP/1.1"
+            );
+            for _ in lines.take_while(|s| !s.is_empty()) {}
+            let body = r#"{"object":"list","data":[{"id":"sample","name":"Allowed model"}]}"#;
+            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        });
+        let models = view.effort.discover_go(&Interrupt::default()).unwrap();
+        worker.join().unwrap();
+        view.effort.refresh_go_for(&work, models);
+        let listed = vec![format!("{provider}::sample")];
+        view.picker.listed.insert(provider.into(), listed.clone());
+
+        view.logout(
+            "opencode-go home",
+            "/logout opencode-go home".into(),
+            &mut vec![],
+        );
+        assert_eq!(view.chat.active().unwrap().id, "sample");
+        assert_eq!(view.chat.selected_label(provider), Some("work"));
+        assert_eq!(
+            view.effort.go_model("sample").unwrap().name,
+            "Allowed model"
+        );
+        assert_eq!(view.picker.listed.get(provider), Some(&listed));
+        view.logout(provider, "/logout opencode-go".into(), &mut vec![]);
+        assert!(view.chat.active().is_none());
+        assert!(!view.chat.has_access(provider));
+        assert_eq!(view.chat.history(), &[Message::User("Earlier".into())]);
+        assert!(view.effort.go_model("sample").is_none());
+        assert!(!view.picker.listed.contains_key(provider));
+    }
+
+    #[test]
+    fn go_key_removal_clears_the_dependent_model_without_substituting_the_default() {
+        for target in ["panel", "opencode-go", "opencode-go work"] {
+            let (_scratch, mut view) = go_accounts("go-key-removal");
+            assert_eq!(view.chat.active().unwrap().provider, "opencode-go");
+            if target == "panel" {
+                view.login("opencode-go", "/login opencode-go".into(), &mut vec![]);
+                keys(
+                    &mut view,
+                    &[Key::Down, Key::Char('d'), Key::Down, Key::Enter],
+                );
+                assert!(rows(&view).contains("No account in use for OpenCode Go"));
+                keys(&mut view, &[Key::Esc, Key::Esc]);
+            } else {
+                view.logout(target, format!("/logout {target}"), &mut vec![]);
+            }
+            assert!(!view.chat.has_access("opencode-go"), "{target}");
+            assert!(view.chat.active().is_none());
+            assert_eq!(view.chat.history(), &[Message::User("Earlier".into())]);
+            assert!(view.chat.submit("Next").is_err());
+            let store = view.sign_in_store();
+            assert!(store.named("opencode-go", "work").is_err());
+            assert_eq!(
+                store.load("opencode-go").unwrap().unwrap().secret(),
+                "test-go-key-home"
+            );
+        }
+    }
+
+    #[test]
+    fn go_key_logout_with_nothing_in_use_spares_the_saved_default() {
+        let (_scratch, mut view) = go_accounts("go-key-repeat-logout");
+        for _ in 0..2 {
+            view.logout("opencode-go", "/logout opencode-go".into(), &mut vec![]);
+        }
+        assert!(!view.chat.has_access("opencode-go"));
+        assert!(view.sign_in_store().named("opencode-go", "home").is_ok());
+    }
+
+    #[test]
+    fn go_logout_with_nothing_in_use_spares_a_signed_out_default() {
+        let (_scratch, mut view) = go_accounts("go-signed-out-repeat-logout");
+        // The saved default needs a new sign-in, but this Session never used it.
+        let blocked = Credential::oauth(
+            serde_json::json!({"plan_provider":"opencode-go","access_token":"test-go-access","org_id":"test-org","reconnect_required":true}),
+            None,
+        )
+        .unwrap();
+        let mut store = view.sign_in_store();
+        store
+            .change("opencode-go", Change::Add("home", &blocked, true))
+            .unwrap();
+        let mut log = vec![];
+        for _ in 0..2 {
+            log.clear();
+            view.logout("opencode-go", "/logout opencode-go".into(), &mut log);
+        }
+        assert_eq!(
+            receipt(&log),
+            "No account in use for OpenCode Go in this Session."
+        );
+        assert!(!view.chat.has_access("opencode-go"));
+        let home = store.named("opencode-go", "home").unwrap();
+        assert_eq!(home.authorization, blocked.authorization);
+    }
+
+    #[test]
+    fn go_key_logout_of_another_account_keeps_the_session_choice() {
+        let (_scratch, mut view) = go_accounts("go-key-other-account");
+        view.logout(
+            "opencode-go home",
+            "/logout opencode-go home".into(),
+            &mut vec![],
+        );
+        let store = view.sign_in_store();
+        assert!(store.named("opencode-go", "home").is_err());
+        assert!(store.load("opencode-go").unwrap().is_none());
+        assert_eq!(view.chat.active().unwrap().provider, "opencode-go");
+        assert_eq!(view.chat.selected_label("opencode-go"), Some("work"));
+        assert_eq!(view.chat.history(), &[Message::User("Earlier".into())]);
     }
 
     #[test]

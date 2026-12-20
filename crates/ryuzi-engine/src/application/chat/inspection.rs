@@ -49,7 +49,11 @@ impl Chat {
             Some(_) => {
                 let helper = self.history_request(self.session.context_model()?)?;
                 let mut messages = helper.request.messages;
-                let origin = super::reasoning_origin(&*helper.provider, &helper.credential);
+                let origin = super::reasoning_origin(
+                    &*helper.provider,
+                    &helper.credential,
+                    &helper.request.model,
+                );
                 super::retain_reasoning(&mut messages, |source| source == &origin);
                 (Some((helper.provider, helper.credential)), messages)
             }

@@ -1,9 +1,9 @@
 ---
 id: f04-provider-access-and-models/37
 type: story
-title: "Stream Go Chat Completions, Responses and Messages"
-status: ready-for-agent
-blocked_by: [35]
+title: "Stream Go Chat Completions, Responses and Messages with a personal key"
+status: done
+blocked_by: [33]
 covers: [R60]
 areas: [access/go-stream]
 size: M
@@ -15,41 +15,42 @@ tracker_url: ""
 pr: ""
 ---
 
-# 37: Stream Go Chat Completions, Responses and Messages
+# 37: Stream Go Chat Completions, Responses and Messages with a personal key
 
 ## Outcome
 
-Demo path: Submit a synthetic Turn on each OpenAI and Anthropic Go route, using either access method.
+Demo path: Submit a synthetic Turn on each OpenAI and Anthropic Go route with a personal key.
 
 ## Why
 
-The three existing stream formats need Go endpoints, headers and billing isolation. Spec: f04-provider-access-and-models R60 (ADR 0084).
+The three existing stream formats need Go endpoints, headers and billing isolation. Spec: f04-provider-access-and-models R60 (ADR 0084). The signed-in account's access to the same routes is ticket 44 (split on 2026-12-20 so the key and account work run in parallel).
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
 - The engine Provider port, streaming codecs and history consent check (existing).
-- `current Go access token and organization or a typed renewal failure` (from 35)
+- `opencode-go personal key account` (from 32)
+- `Go catalog in source order with exact ID, selected API, limits, capabilities, family and prices` (from 33)
 Produces (exact):
 - `Go stream with scoped request headers, reply events and structured HTTP failures` as specified in R60.
 
 ## Acceptance criteria
 
-- [ ] AC1 POST beneath `https://opencode.ai/inference/go`. Chat uses `/openai/v1/chat/completions`, messages, streaming and usage. Responses uses `/openai/v1/responses`, input, streaming, no storage and encrypted reasoning inclusion. Both send only Bearer with the key or current access token. Verify: decode loopback bodies and check exact IDs, token fields, tools, deltas and final usage.
-- [ ] AC2 Messages uses `/anthropic/v1/messages`, `messages`, `max_tokens`, streaming and R60's version and beta headers. Send `x-api-key` for a personal key and Bearer alone for an account. Verify: capture Claude, Qwen and an explicit Messages override, including a tool reply.
-- [ ] AC3 Use Go's identity module and R60's JSON, gzip, Ryuzi identity, project, Session, parent and affinity headers. Forward only matching configured org headers for device access. Verify: compare parent and child goldens, ensure no Free aliases or fingerprint, no refresh token and no credentials on redirects.
-- [ ] AC4 Missing grants, rejected history transfer and mismatched org headers send nothing. After consent only a new prompt can release history. Verify: record destinations, cancellation and prompt count. Check that a refusal retains status, typed reason and wait for R61 without leaking credentials.
-- [ ] AC5 The R60 ledger row names this route proof and the remaining Google work under 39. Verify: regenerate the index and run `make docs-check`.
+- [ ] AC1 POST beneath `https://opencode.ai/inference/go`. Chat uses `/openai/v1/chat/completions`, messages, streaming and usage. Responses uses `/openai/v1/responses`, input, streaming, no storage and encrypted reasoning inclusion. Both send only Bearer with the key. Verify: decode loopback bodies and check exact IDs, token fields, tools, deltas and final usage.
+- [ ] AC2 Messages uses `/anthropic/v1/messages`, `messages`, `max_tokens`, streaming and R60's version and beta headers. Send `x-api-key` with the personal key. Verify: capture Claude, Qwen and an explicit Messages override, including a tool reply.
+- [ ] AC3 Use Go's identity module and R60's JSON, gzip, Ryuzi identity, project, Session, parent and affinity headers. Verify: compare parent and child goldens, ensure no Free aliases or fingerprint and no credentials on redirects.
+- [ ] AC4 A missing key and a rejected history transfer send nothing. After consent only a new prompt can release history. Verify: record destinations, cancellation and prompt count. Check that a refusal retains status, typed reason and wait for R61 without leaking credentials.
+- [ ] AC5 The R60 ledger row names this route proof and leaves GenerateContent to 38, account access to 44 and Interactions to 39. Verify: regenerate the index and run `make docs-check`.
 
 ## Test seam
 
-Offline. AS3 loopback POST and streaming fixtures for both methods. Run the wire identity guard. Leave R60 open for Google.
+Offline. AS3 loopback POST and streaming fixtures with a personal key. Run the wire identity guard. Leave R60 open for Google.
 
 ## Scope
 
 Owns: access/go-stream.
 Touches shared: Go dispatch and existing codec bindings.
-Out of scope: Google protocols, refusal wording and live spending.
+Out of scope: Google protocols, the signed-in account (44), refusal wording and live spending.
 
 ## Hints (may be stale)
 

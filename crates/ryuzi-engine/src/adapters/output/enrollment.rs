@@ -857,6 +857,7 @@ fn revoke_with(cfg: &Registration, path: &str, token: &str, hint: &str) -> Resul
 
 pub enum SignInUpdate {
     Address(String),
+    Device { link: String, code: String },
     Invalid(&'static str),
 }
 

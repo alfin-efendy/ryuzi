@@ -72,6 +72,14 @@ impl Endpoint {
         })
     }
 
+    /// The same server without the base path.
+    pub(super) fn origin(&self) -> Self {
+        Self {
+            path: String::new(),
+            ..self.clone()
+        }
+    }
+
     /// The request target for a path below the base path.
     pub fn target(&self, path: &str) -> String {
         format!("{}{path}", self.path)
@@ -79,6 +87,15 @@ impl Endpoint {
 
     /// Switches the subscription TLS handshake on, in place.
     pub fn use_subscription_tls(&mut self) {
+        #[cfg(feature = "testing")]
+        if self.host == "opencode.ai" {
+            if let Ok(port) = env::var("RYUZI_TEST_FREE_PORT") {
+                self.host = "127.0.0.1".into();
+                self.port = port.parse().expect("test loopback port");
+                self.scheme = Scheme::Http;
+                return;
+            }
+        }
         self.subscription_tls = true;
     }
 
@@ -1172,6 +1189,17 @@ pub(super) fn post_with_timeout(
     timeout: Duration,
     stop: Option<&Interrupt>,
 ) -> Result<Response, Failure> {
+    request_with_timeout(endpoint, path, headers, Some(body), timeout, stop)
+}
+
+pub(super) fn request_with_timeout(
+    endpoint: &Endpoint,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    timeout: Duration,
+    stop: Option<&Interrupt>,
+) -> Result<Response, Failure> {
     let cancel = Cancel::with_interrupt(stop.cloned().unwrap_or_default());
     let clock = PageClock::new(Instant::now() + timeout, timeout, cancel);
     let proxy = proxy_for(endpoint, |name| env::var(name).ok()).map_err(Failure::Connect)?;
@@ -1179,7 +1207,7 @@ pub(super) fn post_with_timeout(
         endpoint,
         &endpoint.target(path),
         headers,
-        Some(body),
+        body,
         proxy.as_ref(),
         None,
         |peer| {

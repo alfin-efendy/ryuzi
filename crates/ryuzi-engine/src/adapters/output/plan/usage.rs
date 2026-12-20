@@ -62,6 +62,31 @@ fn window(v: &Value) -> Value {
     json!({"used":used,"reset":reset})
 }
 
+const GO_WINDOWS: [(&str, &str); 3] = [
+    ("rolling", "OpenCode Go 5 hour"),
+    ("weekly", "OpenCode Go weekly"),
+    ("monthly", "OpenCode Go monthly"),
+];
+
+pub(super) fn parse_go(data: &Value) -> Option<Value> {
+    let mut row = json!({"at": now(), "go": {}});
+    for (key, _) in GO_WINDOWS {
+        let meter = &data["usage"][key];
+        let limited = match meter["status"].as_str()? {
+            "ok" => false,
+            "rate-limited" => true,
+            _ => return None,
+        };
+        let used = meter["percent"]
+            .as_f64()
+            .filter(|p| (0.0..=100.0).contains(p))?;
+        let date = OffsetDateTime::parse(meter["resetsAt"].as_str()?, &Rfc3339).ok()?;
+        let reset = timestamp(&json!(date.unix_timestamp()))?;
+        row["go"][key] = json!({"used": used, "reset": reset, "limited": limited});
+    }
+    Some(row)
+}
+
 #[derive(Clone, Default)]
 pub struct AccountUsage {
     pub provider: String,
@@ -83,7 +108,7 @@ enum ReadState {
     Loading,
     #[default]
     Ready,
-    Failed,
+    Failed(Option<String>),
 }
 
 #[derive(Clone)]
@@ -92,10 +117,12 @@ struct UsageWindow {
     used: f64,
     reset: Option<u64>,
     slot: Slot,
+    limited: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Slot {
+    Go,
     Session,
     Weekly,
     Detail,
@@ -130,7 +157,12 @@ impl AccountUsage {
     }
 
     pub fn header(&self) -> String {
-        let mut header = format!("{} subscription · {}", self.provider, self.label);
+        let provider = if self.provider == "opencode-go" {
+            "OpenCode Go"
+        } else {
+            &self.provider
+        };
+        let mut header = format!("{provider} subscription · {}", self.label);
         if let Some(plan) = &self.plan {
             header += &format!(" · {plan}");
         }
@@ -143,9 +175,19 @@ impl AccountUsage {
     }
 
     pub fn failed(&mut self) {
-        self.state = ReadState::Failed;
+        self.state = ReadState::Failed(None);
         self.choices.clear();
         self.stale = true;
+    }
+
+    pub fn is_failed(&self) -> bool {
+        matches!(self.state, ReadState::Failed(_))
+    }
+
+    pub fn refused(mut self, reason: String) -> Self {
+        self.failed();
+        self.state = ReadState::Failed(Some(reason));
+        self
     }
 
     fn push(&mut self, name: String, window: &Value, slot: Slot) {
@@ -157,14 +199,21 @@ impl AccountUsage {
                 name,
                 used,
                 reset: timestamp(&window["reset"]),
+                limited: window["limited"] == true,
                 slot,
             });
         }
     }
 
     pub fn with_row(mut self, row: &Value) -> Self {
-        self.plan = label(&row["plan"]).map(str::to_owned);
         self.stale = !fresh(row);
+        if self.provider == "opencode-go" {
+            for (key, name) in GO_WINDOWS {
+                self.push(name.into(), &row["go"][key], Slot::Go);
+            }
+            return self;
+        }
+        self.plan = label(&row["plan"]).map(str::to_owned);
         self.exhausted = row["exhausted"] == true;
         self.credit_count = row["credit_count"].as_u64().unwrap_or_default();
         self.extra_usage = row["extra_usage"] == true;
@@ -226,7 +275,7 @@ impl AccountUsage {
 
     /// Status-line windows use percentages to one decimal and Unix seconds (gBo).
     pub(in crate::adapters::output) fn status_limits(&self) -> Option<Value> {
-        if !self.active || matches!(self.state, ReadState::Failed) {
+        if !self.active || self.is_failed() {
             return None;
         }
         let mut limits = json!({});
@@ -234,7 +283,7 @@ impl AccountUsage {
             let key = match window.slot {
                 Slot::Session => "five_hour",
                 Slot::Weekly => "seven_day",
-                Slot::Detail | Slot::Group => continue,
+                Slot::Go | Slot::Detail | Slot::Group => continue,
             };
             if let Some(reset) = window.reset.filter(|t| *t > now()) {
                 limits[key] = json!({
@@ -257,11 +306,13 @@ impl AccountUsage {
             .iter()
             .filter_map(|w| {
                 let name = match w.slot {
+                    Slot::Go if self.stale => return None,
+                    Slot::Go => w.name.as_str(),
                     Slot::Session => names[0],
                     Slot::Weekly => names[1],
                     Slot::Detail | Slot::Group => return None,
                 };
-                if matches!(self.state, ReadState::Failed) || w.reset.is_some_and(|t| t <= now()) {
+                if self.is_failed() || w.reset.is_some_and(|t| t <= now()) {
                     return None;
                 }
                 let left = (100. - w.used) / 100.;
@@ -303,18 +354,22 @@ pub fn render_account_usage(account: &AccountUsage, include_choices: bool) -> Ve
         .filter(|w| account.provider != "antigravity" || w.slot == Slot::Group)
         .peekable();
     if windows.peek().is_none() && account.balance.is_none() {
-        match account.state {
+        match &account.state {
             ReadState::Loading => {
                 lines.push("loading…".into());
                 return lines;
             }
-            ReadState::Failed => {
+            ReadState::Failed(reason) => {
                 lines.push("unavailable".into());
+                lines.extend(reason.iter().cloned());
                 return lines;
             }
             ReadState::Ready => lines.push("usage unknown".into()),
         }
     } else if account.stale {
+        if let ReadState::Failed(Some(reason)) = &account.state {
+            lines.push(reason.clone());
+        }
         lines.push("Last usage (stale)".into());
     }
     for window in windows {
@@ -323,6 +378,9 @@ pub fn render_account_usage(account: &AccountUsage, include_choices: bool) -> Ve
             line += &format!(" · resets {}", date(window.reset));
         }
         lines.push(line);
+        if window.limited {
+            lines.push("Limit reached.".into());
+        }
     }
     if account.exhausted {
         lines.push("Limit reached.".into());

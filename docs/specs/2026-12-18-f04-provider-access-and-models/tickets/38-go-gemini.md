@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/38
 type: story
 title: "Stream Go GenerateContent for a Google Model"
-status: ready-for-agent
+status: done
 blocked_by: [37]
 covers: [R60]
 areas: [access/go-gemini]
@@ -36,7 +36,7 @@ Produces (exact):
 
 ## Acceptance criteria
 
-- [ ] AC1 POST to `https://opencode.ai/inference/go/google/v1beta/models/<id>:streamGenerateContent?alt=sse` with the exact ID as one safe segment. Send `x-goog-api-key` with the key or current access token, no Bearer. Verify: capture both credentials separately and assert the common R60 headers, compression and no ID path escape.
+- [ ] AC1 POST to `https://opencode.ai/inference/go/google/v1beta/models/<id>:streamGenerateContent?alt=sse` with the exact ID as one safe segment. Send `x-goog-api-key` with the personal key, no Bearer. Verify: capture the key and assert the common R60 headers, compression and no ID path escape.
 - [ ] AC2 Encode `contents`, optional `systemInstruction` and `generationConfig` and advertised tools. Map text chunks, function calls and results, completion and usage to the engine. Verify: replay a multi-event SSE reply and capture the tool continuation.
 - [ ] AC3 Cancellation interrupts reading. A truncated stream or HTTP failure never becomes a completed Turn or switches API. Verify: disconnect the stub mid-event and compare terminal events, error status and request count.
 - [ ] AC4 Until ticket 39 lands, R60's selection treats `interactions` as unsupported. A Model whose `recommended_api` is `interactions` and that also declares `generate-content` streams through GenerateContent. A Model that declares only `interactions` is not offered in `/model` and `--model` rejects it before any request. Verify: a catalog fixture with both shapes (the first copied from `gemini-4-argon` in the 2026-12-20 Go list) and the request capture.
@@ -50,7 +50,7 @@ Offline. AS3 loopback JSON and SSE fixtures. Closes R60 for the four routes Ryuz
 
 Owns: access/go-gemini.
 Touches shared: Go dispatcher and Google transport.
-Out of scope: Google Interactions and live proof.
+Out of scope: Google Interactions, the signed-in account (44) and live proof.
 
 ## Hints (may be stale)
 

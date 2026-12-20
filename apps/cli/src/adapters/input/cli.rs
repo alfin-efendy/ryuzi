@@ -1592,8 +1592,28 @@ fn auth_logout(rest: &[&str]) -> Invocation {
 /// Provider with access (auth-status-text.json, without the proxy line: Ryuzi's client uses no
 /// proxy). Status 1 when no Provider has access. A key is never printed.
 pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (String, u8) {
+    use crate::adapters::output::opencode::{device, OpenCodeGo};
     let store = crate::adapters::output::credentials::Protected::open();
     let accounts = |id: &str| store.accounts(id).unwrap_or_default();
+    // A saved sign-in can require reconnection even when a different account is usable.
+    let mut access = access.to_vec();
+    let mut blocked = Vec::new();
+    if let Some(go) = access.iter_mut().find(|a| a.id == OpenCodeGo::ID) {
+        for row in accounts(&go.id) {
+            if row.method == "plan"
+                && store
+                    .by_id(&go.id, &row.id)
+                    .is_ok_and(|key| device::reconnect(&key))
+            {
+                if row.default {
+                    go.source = Err(crate::application::chat::StoreError(
+                        device::RECONNECT.into(),
+                    ));
+                }
+                blocked.push(row.id);
+            }
+        }
+    }
     let source = |access: &Access| match &access.source {
         Ok(Some(Source::Environment(variable))) => Some(variable.clone()),
         Ok(Some(Source::Saved)) => Some("/login managed key".to_owned()),
@@ -1604,7 +1624,7 @@ pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (Str
     let status = if logged_in { 0 } else { 1 };
     if text {
         let mut lines = String::new();
-        for access in access {
+        for access in &access {
             match (&access.source, source(access)) {
                 (Ok(Some(Source::OAuth("oauth", _))), _) if access.id == "openai" => {
                     lines.push_str("OpenAI: ChatGPT plan (OAuth)\n")
@@ -1622,8 +1642,13 @@ pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (Str
             if rows.len() > 1 || rows.first().is_some_and(|r| !r.default) {
                 for row in rows {
                     let selected = if row.default { "*" } else { " " };
+                    let notice = if access.id == OpenCodeGo::ID && blocked.contains(&row.id) {
+                        format!(" · {}", device::RECONNECT)
+                    } else {
+                        String::new()
+                    };
                     lines.push_str(&format!(
-                        "  {selected} {} {} ({})\n",
+                        "  {selected} {} {} ({}){notice}\n",
                         access.name, row.label, row.method
                     ));
                 }
@@ -1647,10 +1672,17 @@ pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (Str
             entry.insert("loginExpiresAt".into(), Value::Null);
             let rows = accounts(&access.id);
             if rows.len() > 1 || rows.first().is_some_and(|r| !r.default) {
-                entry.insert("accounts".into(),Value::Array(rows.into_iter().map(|row|json!({
-                    "id":row.id,"label":row.label,"default":row.default,"authMethod":row.method,
-                    "source":"saved"
-                })).collect()));
+                let accounts = rows.into_iter().map(|row| {
+                    let mut item = json!({
+                        "id":row.id,"label":row.label,"default":row.default,"authMethod":row.method,
+                        "source":"saved"
+                    });
+                    if access.id == OpenCodeGo::ID && blocked.contains(&row.id) {
+                        item["error"] = json!(device::RECONNECT);
+                    }
+                    item
+                }).collect();
+                entry.insert("accounts".into(), Value::Array(accounts));
             }
             if let Ok(Some(Source::OAuth(method, expiry))) = &access.source {
                 entry.insert("authMethod".into(), json!(method));

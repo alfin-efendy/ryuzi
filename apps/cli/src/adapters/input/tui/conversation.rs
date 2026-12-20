@@ -48,7 +48,7 @@ use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::input::{accounts, combos, debug, failure, selection};
 use crate::adapters::output::assembly::Disk;
-use crate::adapters::output::catalog::{codex_account, Effort};
+use crate::adapters::output::catalog::{codex_account, go::Model as GoModel, Effort};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
 use crate::adapters::output::settings::{transcript::Preferences, ModelEdit};
@@ -183,6 +183,9 @@ pub struct Conversation {
     pub(super) sign_in_browser: Option<(Sender<String>, Option<u16>)>,
     redemption: Option<thread::JoinHandle<()>>,
     warned_billing: Vec<&'static str>,
+    /// The OpenCode Go sign-in this Session had no access with at launch or lost to a
+    /// revocation. Without access, no other saved default counts as in use.
+    go_lost: Option<Credential>,
     usage: SessionUsage,
     /// A refused batch stays editable until Up takes it back.
     pub(super) queue_paused: bool,
@@ -296,7 +299,7 @@ enum OperationResult {
         skills: usize,
         all: bool,
     },
-    Login(String, String, Credential),
+    Login(String, String, Credential, Option<Vec<GoModel>>),
 }
 
 fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder) {
@@ -1159,6 +1162,7 @@ enum Panel {
         drawn: PromptFrame,
         choice: Option<account_panel::Choice>,
         just_saved: bool,
+        go_models: Option<Vec<GoModel>>,
         line: String,
         provider: String,
         label: String,
@@ -1449,7 +1453,7 @@ impl Conversation {
                     }
                 }
                 if let Some(Panel::Connect(panel)) = &mut self.panel {
-                    panel.browser_failed();
+                    panel.browser_failed(error);
                     self.operation = None;
                     return;
                 }
@@ -1514,12 +1518,12 @@ impl Conversation {
                 transcript.push(Entry::Summary(summary));
                 result.join("\n")
             }
-            Ok(OperationResult::Login(provider, label, key)) => {
+            Ok(OperationResult::Login(provider, label, key, go_models)) => {
                 let line = self.operation.take().unwrap().line;
                 if matches!(self.panel, Some(Panel::Connect(_))) {
                     self.panel = None;
                 }
-                self.complete_sign_in(&provider, &label, key, line, transcript);
+                self.complete_sign_in(&provider, &label, key, go_models, line, transcript);
                 return;
             }
         };
@@ -1685,6 +1689,7 @@ impl Conversation {
             drawn: PromptFrame::Pending,
             choice,
             just_saved: false,
+            go_models: None,
             line: line.into(),
             provider: provider.into(),
             label: label.into(),
@@ -1705,6 +1710,7 @@ impl Conversation {
         save: Save,
         turns: Turns,
     ) -> Conversation {
+        let go_lost = Self::launch_go_account(&chat);
         Conversation {
             chat,
             memory: Default::default(),
@@ -1717,6 +1723,7 @@ impl Conversation {
             sign_in_browser: None,
             redemption: None,
             warned_billing: Vec::new(),
+            go_lost,
             usage: SessionUsage::new(),
             queue_paused: false,
             running: None,
@@ -2019,6 +2026,8 @@ impl Conversation {
     }
 
     pub fn reset_session(&mut self) {
+        self.warned_billing
+            .retain(|warning| *warning != accounts::GO_WARNING);
         self.footer.clear();
         self.session_name = None;
         self.session_color = None;
@@ -2966,8 +2975,11 @@ mod tests {
     #[test]
     fn plan_usage_skips_api_keys_and_orders_accounts_by_label() {
         let api = account("key", "api_key");
-        assert!(subscriptions(vec![api.clone()]).is_empty());
-        let accounts = subscriptions(vec![account("work", "plan"), api, account("Home", "plan")]);
+        assert!(subscriptions("openai", vec![api.clone()]).is_empty());
+        let accounts = subscriptions(
+            "openai",
+            vec![account("work", "plan"), api, account("Home", "plan")],
+        );
         assert_eq!(accounts.len(), 2);
         assert_eq!(accounts[0].label, "Home");
         assert_eq!(accounts[1].label, "work");

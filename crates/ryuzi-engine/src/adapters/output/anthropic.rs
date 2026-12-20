@@ -18,6 +18,53 @@ pub use client::Anthropic;
 pub(super) use plan_headers::answered;
 pub use request::tool_result_json;
 
+use crate::application::chat::{Delta, Request};
+use crate::domain::turn::{Event, Reply, TurnError};
+use serde_json::{json, Value};
+
+pub(super) fn go_body(
+    request: &Request,
+    max: Option<u64>,
+    effort: Option<&str>,
+    follow_up: Option<&str>,
+) -> Value {
+    let mut body = json!({
+        "model":request.model,
+        "messages":request::wire_messages(&request.messages, &request.context, follow_up),
+        "max_tokens":max.unwrap_or(32_000),
+        "stream":true,
+    });
+    if !request.context.system.is_empty() {
+        body["system"] = Value::Array(
+            request
+                .context
+                .system
+                .iter()
+                .map(|block| json!({"type":"text","text":block.text}))
+                .collect(),
+        );
+    }
+    if !request.tools.is_empty() {
+        body["tools"] = Value::Array(request::tool_definitions(&request.tools));
+    }
+    if let Some(effort) = effort {
+        body["output_config"] = json!({"effort":effort});
+    }
+    body
+}
+
+pub(super) fn go_reply(
+    stream: super::opencode::GoStream<'_>,
+    delta: &mut dyn FnMut(Delta),
+    event: &mut dyn FnMut(Event),
+) -> Result<Reply, TurnError> {
+    let request = stream.request;
+    let mut state = stream::Stream::new(stream.sent, &request.model, None);
+    state.tools.clone_from(&request.tools);
+    stream.read(|data| state.apply(data, delta, event))?;
+    state.finish(&request.model)
+}
+
 #[cfg(test)]
 pub(super) use crate::comparator::USER_AGENT as PLAN_USER_AGENT;
 

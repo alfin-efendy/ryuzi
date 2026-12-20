@@ -1,6 +1,56 @@
 use super::*;
+use crate::adapters::output::opencode::{device, OpenCodeGo};
 
 impl Conversation {
+    /// The OpenCode Go sign-in a launch without Go access would use.
+    pub(super) fn launch_go_account(chat: &Chat) -> Option<Credential> {
+        let provider = OpenCodeGo::ID;
+        if chat.name(provider).is_none() || chat.has_access(provider) {
+            return None;
+        }
+        chat.credential(provider).ok().flatten().map(|(key, _)| key)
+    }
+
+    /// A Session pins its credential, but a worker may have since blocked that revision.
+    pub(super) fn go_reconnect_required(&self) -> bool {
+        let provider = OpenCodeGo::ID;
+        if self.chat.name(provider).is_none() {
+            return false;
+        }
+        let Ok(Some((key, _))) = self.chat.credential(provider) else {
+            return false;
+        };
+        // After a logout, a saved default never selected in its place is not in use.
+        if !self.chat.has_access(provider)
+            && !self.go_lost.as_ref().is_some_and(|lost| {
+                lost.account_id == key.account_id && lost.revision == key.revision
+            })
+        {
+            return false;
+        }
+        device::reconnect(&key)
+            || (key.is_plan()
+                && key.account_id.as_deref().is_some_and(|id| {
+                    self.sign_in_store().by_id(provider, id).is_ok_and(|saved| {
+                        saved.revision == key.revision && device::reconnect(&saved)
+                    })
+                }))
+    }
+
+    pub(super) fn check_go_access(&mut self) {
+        if self.chat.has_access(OpenCodeGo::ID) && self.go_reconnect_required() {
+            self.go_lost = self
+                .chat
+                .credential(OpenCodeGo::ID)
+                .ok()
+                .flatten()
+                .map(|(key, _)| key);
+            self.chat.lose_access(OpenCodeGo::ID);
+            self.switch_catalog(OpenCodeGo::ID, None);
+            self.settle();
+        }
+    }
+
     /// The Provider list for the panel: each Provider's state, saved count and account labels,
     /// never a secret (DECISIONS.md section 1).
     pub(super) fn connect_providers(&self) -> Vec<connect::Provider> {
@@ -10,6 +60,8 @@ impl Conversation {
         if self.chat.name("opencode-free").is_none() {
             providers.push(("opencode-free".into(), "OpenCode Free".into()));
         }
+        // Keep Free's numbered shortcut both before and after public registration.
+        providers.sort_by_key(|(id, _)| id == OpenCodeGo::ID);
         providers
             .into_iter()
             .map(|(id, name)| {
@@ -81,6 +133,36 @@ impl Conversation {
                 auth,
                 line,
             } => {
+                if provider == OpenCodeGo::ID && auth == "device" {
+                    let Some(Panel::Connect(panel)) = &mut self.panel else {
+                        return;
+                    };
+                    let Some(worker) = panel.start_sign_in(self.effort.show_go_warning()) else {
+                        return;
+                    };
+                    let effort = self.effort.clone();
+                    self.start_operation(
+                        line,
+                        "Waiting for approval · Esc cancels".into(),
+                        move |stop| {
+                            let (key, models) = crate::adapters::output::opencode::device::login(
+                                &effort,
+                                &stop,
+                                |link, code| {
+                                    if worker
+                                        .updates
+                                        .send(enrollment::SignInUpdate::Device { link, code })
+                                        .is_err()
+                                    {
+                                        stop.set();
+                                    }
+                                },
+                            )?;
+                            Ok(OperationResult::Login(provider, label, key, Some(models)))
+                        },
+                    );
+                    return;
+                }
                 let route = format!("{provider} {label} {auth}");
                 self.login(&route, line, transcript);
             }
@@ -95,6 +177,7 @@ impl Conversation {
                     &provider,
                     &label,
                     Credential::api_key(secret),
+                    None,
                     line,
                     transcript,
                 );
@@ -165,19 +248,21 @@ impl Conversation {
         provider: &str,
         label: &str,
         key: Credential,
+        go_models: Option<Vec<GoModel>>,
         line: String,
         transcript: &mut Vec<Entry>,
     ) {
         let result = match self.save_sign_in(provider, label, &key) {
             Err(reason) => reason,
             Ok(key) if self.chat.history().is_empty() => {
-                self.finish_sign_in(provider, label, key, true)
+                self.finish_sign_in(provider, label, key, go_models, true)
             }
             Ok(key) => {
                 self.panel = Some(Panel::Account {
                     drawn: PromptFrame::Pending,
                     choice: None,
                     just_saved: true,
+                    go_models,
                     line,
                     provider: provider.into(),
                     label: label.into(),
@@ -198,11 +283,22 @@ impl Conversation {
         provider: &str,
         label: &str,
         key: Credential,
+        go_models: Option<Vec<GoModel>>,
         accepted: bool,
     ) -> String {
         let saved = format!("Saved {provider} account {label}.");
         if !accepted {
             return format!("{saved} Account unchanged.");
+        }
+        if let Some(models) = &go_models {
+            if !self
+                .sign_in_store()
+                .named(provider, label)
+                .is_ok_and(|current| current == key)
+            {
+                return "Saved accounts changed. Choose an account again.".into();
+            }
+            self.effort.refresh_go_for(&key, models.clone());
         }
         if let Err(error) = self.chat.select_account(provider, label, key.clone()) {
             let mut reason = match error {
@@ -238,6 +334,10 @@ impl Conversation {
             self.effort.clear();
         }
         self.settle();
+        if let Some(models) = go_models {
+            let listing = crate::adapters::output::catalog::cache::Listing::go(key, models);
+            self.remember_listing(provider.to_owned(), listing);
+        }
         self.open_models(Some(provider));
         format!("{saved} Using it for this Session.")
     }
@@ -270,6 +370,7 @@ impl Conversation {
             &provider,
             &label,
             Credential::api_key(key),
+            None,
             line,
             transcript,
         );
@@ -411,6 +512,7 @@ impl Conversation {
                     p,
                     label,
                     Credential::oauth(data, None).map_err(|e| e.0)?,
+                    None,
                 ))
             });
             return;
@@ -466,7 +568,7 @@ impl Conversation {
     pub fn logout(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
         if let Some((p, label)) = provider.split_once(' ') {
             let label = label.trim();
-            let mut store = Protected::open();
+            let mut store = self.sign_in_store();
             let result = store
                 .accounts(p)
                 .map_err(|e| e.0)
@@ -477,7 +579,9 @@ impl Conversation {
                         if p == "openai" {
                             self.effort.forget_codex(&id);
                         }
-                        if self.chat.account_removed(p, &id) || p != "openai" {
+                        if self.chat.account_removed(p, &id)
+                            || !matches!(p, "openai" | OpenCodeGo::ID)
+                        {
                             self.switch_catalog(p, None);
                         }
                     }
@@ -487,6 +591,18 @@ impl Conversation {
                 })
                 .unwrap_or_else(|e| vec![e]);
             transcript.push(Entry::Submitted { line, result });
+            return;
+        }
+        // A second logout must not remove a saved default that was never
+        // selected in place of the disconnected Session account.
+        if provider == OpenCodeGo::ID
+            && !self.chat.has_access(provider)
+            && !self.go_reconnect_required()
+        {
+            transcript.push(Entry::Submitted {
+                line,
+                result: vec!["No account in use for OpenCode Go in this Session.".into()],
+            });
             return;
         }
         let removed = if provider.is_empty() {
@@ -537,7 +653,10 @@ impl Conversation {
         let Some(model) = self.chat.active() else {
             return Vec::new();
         };
-        if !matches!(model.provider.as_str(), "anthropic" | "openai") {
+        if !matches!(
+            model.provider.as_str(),
+            "anthropic" | "openai" | OpenCodeGo::ID
+        ) {
             return Vec::new();
         }
         self.effort.levels(&model.provider, &model.id).choices
@@ -569,7 +688,9 @@ impl Conversation {
             Some(model) => {
                 let (provider, id) = (&model.provider, &model.id);
                 let choices = self.effort.levels(provider, id).choices;
-                if !matches!(provider.as_str(), "anthropic" | "openai") || choices.is_empty() {
+                if !matches!(provider.as_str(), "anthropic" | "openai" | OpenCodeGo::ID)
+                    || choices.is_empty()
+                {
                     format!("Effort not supported for {id}")
                 } else if level.is_empty() {
                     let current = self.effort.selected(provider, id);

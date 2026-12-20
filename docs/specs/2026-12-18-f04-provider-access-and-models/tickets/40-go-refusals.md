@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/40
 type: story
 title: "Explain Go authentication, entitlement and limit refusals"
-status: ready-for-agent
+status: done
 blocked_by: [37]
 covers: [R61]
 areas: [access/go-refusals]
@@ -35,7 +35,7 @@ Produces (exact):
 
 ## Acceptance criteria
 
-- [ ] AC1 A key 401 directs the user to `/connect`. A device 401 identifies refused authentication. Only a 403 `error.type` of `EntitlementError` with the subscription-required reason says “OpenCode Go subscription required.” Verify: replay these and a different 403 through the shell and print mode.
+- [ ] AC1 A key 401 directs the user to `/connect`. A signed-in account's 401 is ticket 44. Only a 403 `error.type` of `EntitlementError` with the subscription-required reason says “OpenCode Go subscription required.” Verify: replay these and a different 403 through the shell and print mode.
 - [ ] AC2 HTTP 429 reports the limit, known `GoUsageLimitError` window and available wait or reset. Prefer `retry-after-ms` over `Retry-After` seconds or HTTP date. Verify: check conflicting, missing and invalid values under a fixed clock and ensure no invented delay.
 - [ ] AC3 Untrusted error text cannot echo key fragments, tokens or headers. A refusal alone never switches billing, clears a saved key or dispatches to Free. Verify: supply synthetic secret echoes, inspect output and journal and count destinations.
 - [ ] AC4 The R61 ledger row names the proof and any outstanding live check. Verify: regenerate the index and run `make docs-check`.

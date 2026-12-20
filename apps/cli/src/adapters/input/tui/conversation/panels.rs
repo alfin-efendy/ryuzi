@@ -307,6 +307,9 @@ impl Conversation {
         if let Some(error) = &self.launch_error {
             warnings.push(error.clone());
         }
+        if self.go_reconnect_required() {
+            warnings.push(crate::adapters::output::opencode::device::RECONNECT.into());
+        }
         if active.is_none() && self.chat.model_id().is_none() {
             warnings.push("No model selected · Run /model to choose one".into());
         }
@@ -366,7 +369,8 @@ impl Conversation {
         let store = Protected::open();
         let mut plans = Vec::new();
         for (provider, _) in chat.providers() {
-            let accounts = accounts::subscriptions(store.accounts(&provider).unwrap_or_default());
+            let accounts =
+                accounts::subscriptions(&provider, store.accounts(&provider).unwrap_or_default());
             if accounts.is_empty() {
                 continue;
             }
@@ -380,7 +384,7 @@ impl Conversation {
                 let saved = store
                     .by_id(&provider, &account.id)
                     .ok()
-                    .filter(Credential::is_plan);
+                    .filter(|key| accounts::has_usage(&provider, key.method()));
                 let usage = AccountUsage::new(
                     &provider,
                     &account.label,
@@ -479,6 +483,7 @@ pub(super) fn status_account_kind(provider: &str, credential: &Credential) -> &'
             "anthropic" => "Claude subscription",
             "openai" => "Codex subscription",
             "antigravity" => "Antigravity subscription",
+            "opencode-go" => "OpenCode account",
             _ => "Subscription",
         };
     }

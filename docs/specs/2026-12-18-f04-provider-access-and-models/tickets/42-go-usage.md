@@ -1,9 +1,9 @@
 ---
 id: f04-provider-access-and-models/42
 type: story
-title: "Show three Go usage windows for each account"
-status: ready-for-agent
-blocked_by: [41]
+title: "Show three Go usage windows for a signed-in account"
+status: done
+blocked_by: [41, 45]
 covers: [R62]
 areas: [access/go-usage]
 size: M
@@ -15,30 +15,31 @@ tracker_url: ""
 pr: ""
 ---
 
-# 42: Show three Go usage windows for each account
+# 42: Show three Go usage windows for a signed-in account
 
 ## Outcome
 
-Demo path: Compare `/usage` with `ryuzi usage opencode-go --account LABEL` for a key and a signed-in account.
+Demo path: Compare `/usage` with `ryuzi usage opencode-go --account LABEL` for a signed-in account beside a key.
 
 ## Why
 
-Existing subscription views skip API keys. Both Go methods need the same meters. Spec: f04-provider-access-and-models R62 (ADR 0084).
+Ticket 45 shows the meters for a personal key (split on 2026-12-20). A signed-in account needs the renewed token, its organization and the signed-out stop. Spec: f04-provider-access-and-models R62 (ADR 0084).
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
 - The shared AccountUsage renderer, revision cache and CLI filters (existing).
 - `Go account resolution that stops on OpencodeConsole.SignedOut` (from 41)
+- `three Go usage windows for a personal key in the Usage tab, text and JSON` (from 45)
 Produces (exact):
 - `three Go usage windows in the Usage tab, text and JSON` as specified in R62.
 
 ## Acceptance criteria
 
-- [ ] AC1 Personal keys use `GET https://opencode.ai/inference/go/v1/usage` with Bearer alone. Device access uses `GET https://opencode.ai/zen/go/v1/usage` with the renewed Bearer and `x-opencode-org-id`. Verify: record one request per selected account with JSON Accept, no history, no endpoint probing and no request for unrelated API keys.
-- [ ] AC2 Render rolling (5 hours), weekly and monthly in order using R62 names, percentages and reset dates. Show `Limit reached.` for each rate-limited window even below 100%. Verify: compare both text surfaces for zero, fractional usage and two simultaneous limits, with no redemption controls.
-- [ ] AC3 Keep the existing JSON fields and precision, including `active`, used and remaining percentages and UTC reset. Verify: compare filtered JSON with the fixture and check that stale or expired windows and secrets are absent.
-- [ ] AC4 Saved readings appear while the tab refreshes off the drawing thread. Failed or malformed reads give revision-scoped stale data or unavailable. A signed-in 403 clears its reading and reports absence or explicit entitlement failure. Verify: delay the reply, switch accounts, remove a grant and test malformed dates and percentages outside 0–100.
+- [ ] AC1 Device access uses `GET https://opencode.ai/zen/go/v1/usage` with the renewed Bearer and `x-opencode-org-id`. Verify: record one request per selected signed-in account with JSON Accept, no history and no endpoint probing, while a key account still sends 45's request.
+- [ ] AC2 A signed-in account's three windows render in both text surfaces and serialize in JSON exactly as 45's do for a key. Verify: run 45's fixtures through a signed-in account.
+- [ ] AC3 A signed-out account (R67) shows no reading and sends no usage request. Verify: mark the revision signed out and count requests.
+- [ ] AC4 A signed-in 403 clears its reading and reports absence or explicit entitlement failure. Verify: switch accounts, remove a grant and replay a 403 with and without `EntitlementError`.
 - [ ] AC5 The R62 ledger row names the proof and any outstanding live check. Verify: regenerate the index and run `make docs-check`.
 
 ## Test seam
