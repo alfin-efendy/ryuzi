@@ -281,7 +281,9 @@ fn exit_hint_expiry_is_drawn_at_its_deadline() {
         shell.key(Key::CtrlC);
         shell.input(ctrl_c.clone(), at, WIDTH, HEIGHT);
         let hint = guide_row(&mut shell);
-        shell.composer.expire(at + window - Duration::from_millis(1));
+        shell
+            .composer
+            .expire(at + window - Duration::from_millis(1));
         assert_eq!(guide_row(&mut shell), hint, "{name}");
         shell.composer.expire(at + window);
         assert_ne!(guide_row(&mut shell), hint, "{name}");
@@ -314,7 +316,9 @@ fn exit_hint_expiry_is_drawn_at_its_deadline() {
     .unwrap();
     let frames = &earlier["expected"]["exit-fullscreen"]["frames"];
     let sample = frames["single-expired"]["atMs"].as_u64().unwrap()
-        - earlier["expected"]["exit-fullscreen"]["inputs"][4][1].as_u64().unwrap();
+        - earlier["expected"]["exit-fullscreen"]["inputs"][4][1]
+            .as_u64()
+            .unwrap();
     assert_eq!(sample, 1332);
     assert!(frames["single-expired"]["exitHint"].as_bool().unwrap());
     for (_, case) in fixture["cases"].as_object().unwrap() {
