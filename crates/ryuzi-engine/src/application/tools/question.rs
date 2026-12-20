@@ -143,18 +143,28 @@ pub fn format_answer(item: &Item, values: &[String]) -> String {
 
 /// What makes `preview` no HTML fragment (chunk-8a0csnnw.js, `Re`).
 fn not_html(preview: &str) -> Option<&'static str> {
-    let matches = |pattern: &str| regex::Regex::new(pattern).unwrap().is_match(preview);
-    if matches(r"(?i)<\s*(html|body|!doctype)\b") {
+    use regex::Regex;
+    use std::sync::LazyLock;
+
+    // Re uses ASCII case folding and word boundaries. Its whitespace includes
+    // the BOM and excludes NEL, as in reserved.
+    static DOCUMENT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"<[\s\u{feff}--\u{85}]*(?i-u:(html|body|!doctype)\b)").unwrap()
+    });
+    static SCRIPT_OR_STYLE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"<[\s\u{feff}--\u{85}]*(?i-u:(script|style)\b)").unwrap());
+    static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[a-zA-Z][^>]*>").unwrap());
+    if DOCUMENT.is_match(preview) {
         Some(
             "preview must be an HTML fragment, not a full document (no <html>, <body>, or \
              <!DOCTYPE>)",
         )
-    } else if matches(r"(?i)<\s*(script|style)\b") {
+    } else if SCRIPT_OR_STYLE.is_match(preview) {
         Some(
             "preview must not contain <script> or <style> tags. Use inline styles via the style \
              attribute if needed.",
         )
-    } else if !matches(r"(?i)<[a-z][^>]*>") {
+    } else if !TAG.is_match(preview) {
         Some(
             r#"preview must contain HTML (previewFormat is set to "html"). Wrap content in a tag like <div> or <pre>."#,
         )
@@ -757,6 +767,24 @@ mod tests {
             "options": [{"label": "A", "description": "a", "preview": 1},
                 {"label": "B", "description": "b"}]}]);
         assert_eq!(parse(&call(wrong), Format::Markdown), Err(None));
+    }
+
+    // Source-only, chunk-8a0csnnw.js Re uses JavaScript's non-Unicode /i
+    // for tag names, word boundaries and whitespace.
+    #[test]
+    fn preview_html_tag_checks_follow_javascript_character_classes() {
+        for (preview, reason) in [
+            ("<K>", "preview must contain HTML"),
+            ("<bodyé>", "preview must be an HTML fragment"),
+            (
+                "<\u{feff}STYLE>",
+                "preview must not contain <script> or <style>",
+            ),
+        ] {
+            let input = call(layout(preview, "<b>Grid</b>"));
+            let issue = parse(&input, Format::Html).unwrap_err().unwrap();
+            assert!(issue.contains(reason), "{issue}");
+        }
     }
 
     #[test]

@@ -4,8 +4,8 @@
 mod common;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, inverse_cells, keys, raw, row, sleep, text, wait_for, Probe, LOGO,
-    PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, inverse_cells, keys, raw, row, sleep, text, wait_for, wait_gone, Probe,
+    LOGO, PRODUCT, VERSION,
 };
 use serde_json::Value;
 use std::fs;
@@ -128,7 +128,8 @@ fn preview(name: &str) {
     let ws = probe.dir(r"home\ws");
     probe.seed_profile(&[&ws]);
     let root = probe.dir("mock");
-    let mut args = Vec::new();
+    // The stock mock answers "ok" when the html case sends a third request.
+    let mut args = vec!["--reply".to_owned(), "ok".to_owned()];
     for (i, reply) in case["scriptedReplies"]
         .as_array()
         .unwrap()
@@ -161,7 +162,7 @@ fn preview(name: &str) {
     }
     let launch = &case["observed"]["launches"][0];
     let recorded = launch["steps"].as_array().unwrap();
-    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    let mut steps = vec![wait_for("start", &format!("{PRODUCT} v{VERSION}"))];
     for (before, step) in recorded.iter().zip(&recorded[1..]) {
         let label = step["label"].as_str().unwrap();
         for (i, input) in step["input"].as_array().unwrap().iter().enumerate() {
@@ -171,27 +172,33 @@ fn preview(name: &str) {
                 None => keys(&id, &[input["keys"][0].as_str().unwrap()]),
             });
         }
-        // Wait for what the step draws anew: a reply's text, else the dialog's hint (up to the
-        // editor's name), else its last new row. A step that draws nothing new waits a moment.
-        let old: Vec<&str> = before["rows"].array_strs();
-        let new: Vec<&str> = step["rows"]
-            .array_strs()
-            .into_iter()
+        let old = before["rows"].array_strs();
+        let rows = step["rows"].array_strs();
+        // In html the launch notice is still visible at p-down and gone by p-n.
+        let notice = "◐ medium · /effort";
+        if old.iter().any(|r| r.ends_with(notice)) && !rows.iter().any(|r| r.ends_with(notice)) {
+            steps.push(wait_gone(&format!("{label}-notice"), notice));
+        }
+        // Prefer the new reply, dialog hint or typed text. Unchanged screens
+        // after submission still show the last reply.
+        let new: Vec<&str> = rows
+            .iter()
+            .copied()
             .filter(|r| !r.trim().is_empty() && !old.contains(r) && !is_timing_row(r))
             .collect();
         let target = new
             .iter()
-            .find(|r| r.ends_with("-DONE"))
+            .find(|r| r.ends_with("-DONE") || **r == "● ok")
             .or_else(|| new.iter().find(|r| r.starts_with("Enter to select")))
+            .or_else(|| new.iter().find(|r| r.starts_with("❯\u{a0}")))
             .or(new.last())
-            .map(|r| match r.find("ctrl+g to edit in") {
-                Some(at) => r[at..].trim_end_matches(" · Esc to cancel").to_owned(),
-                None => r.trim().to_owned(),
-            });
-        steps.push(match target {
-            Some(target) => wait_for(label, &target.replace("Claude", PRODUCT)),
-            None => sleep(label, 300),
-        });
+            .or_else(|| rows.iter().rfind(|row| row.starts_with("● ")))
+            .unwrap();
+        let target = match target.find("ctrl+g to edit in") {
+            Some(at) => target[at..].trim_end_matches(" · Esc to cancel"),
+            None => target.trim(),
+        };
+        steps.push(wait_for(label, &target.replace("Claude", PRODUCT)));
     }
     steps.extend(exit_by_ctrl_c_twice());
     let argv: Vec<&str> = launch["argv"].array_strs();
@@ -203,11 +210,16 @@ fn preview(name: &str) {
         probe: &probe,
         ws: &ws,
     };
-    for step in &recorded[1..] {
+    for step in recorded {
         let label = step["label"].as_str().unwrap();
         let screen = cap.screen(label);
         let rows = step["rows"].as_array().unwrap();
         assert_step_rows(&ctx, label, screen, rows, &mut None);
+        assert_eq!(
+            screen["cursor"]["visible"].bool(),
+            step["cursor"]["visible"].as_bool().unwrap(),
+            "{name} {label} terminal cursor"
+        );
         let drawn: Vec<(usize, usize)> = step["styles"]
             .as_array()
             .unwrap()
@@ -235,7 +247,15 @@ fn preview(name: &str) {
         .iter()
         .find(|t| t["name"] == "AskUserQuestion")
         .unwrap();
-    let schema = &case["observed"]["definitions"]["AskUserQuestion"]["input_schema"];
+    let recorded_tool = &case["observed"]["definitions"]["AskUserQuestion"];
+    let schema = &recorded_tool["input_schema"];
+    let description = tool["description"].as_str().unwrap();
+    // ADRs 0025 and 0079 permit Ryuzi wording. Verify the format-specific facts
+    // on the actual request, including the fallback for an invalid variable.
+    let facts = recorded_tool["descriptionFacts"].array_strs();
+    let html = facts.last().unwrap().starts_with("HTML");
+    assert_eq!(description.contains("HTML fragment"), html, "{name}");
+    assert_eq!(description.contains("Markdown"), !html, "{name}");
     assert_eq!(
         definition(tool["input_schema"].clone()),
         definition(schema.clone()),
@@ -279,6 +299,12 @@ fn question_preview_markdown() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn question_preview_invalid() {
     preview("invalid");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_preview_html() {
+    preview("html");
 }
 
 #[test]

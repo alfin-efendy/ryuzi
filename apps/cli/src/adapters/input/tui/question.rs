@@ -38,6 +38,33 @@ struct State {
 /// gap 4).
 const LIST: usize = 34;
 
+// chunk-3ng23a62.js, A_s, and chunk-7efwbsvy.js, qWt and gje. Only a full
+// preview can be included in the answer. JavaScript measures length in UTF-16.
+enum Preview<'a> {
+    Missing,
+    Withheld,
+    Full(&'a str),
+}
+
+impl<'a> Preview<'a> {
+    fn of(text: &'a str) -> Self {
+        if text.encode_utf16().nth(2000).is_some() {
+            Self::Withheld
+        } else if text.trim().is_empty() {
+            Self::Missing
+        } else {
+            Self::Full(text)
+        }
+    }
+
+    fn full(self) -> Option<&'a str> {
+        match self {
+            Self::Full(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
 pub(super) struct Dialog {
     items: Vec<Item>,
     states: Vec<State>,
@@ -90,9 +117,14 @@ impl Dialog {
     /// Whether question `index` takes the preview layout: a single choice with an option
     /// preview (chunk-7efwbsvy.js, `Hde`).
     fn previewed(&self, index: usize) -> bool {
-        self.items
-            .get(index)
-            .is_some_and(|item| !item.multi_select && item.previews.iter().any(Option::is_some))
+        self.items.get(index).is_some_and(|item| {
+            !item.multi_select
+                && item
+                    .previews
+                    .iter()
+                    .flatten()
+                    .any(|text| !matches!(Preview::of(text), Preview::Missing))
+        })
     }
 
     /// What the dialog adds to the answers of the questions in the preview layout: the chosen
@@ -104,8 +136,11 @@ impl Dialog {
                 let (item, state) = (&self.items[i], &self.states[i]);
                 let preview = state
                     .single
-                    .and_then(|o| item.previews.get(o).cloned().flatten());
-                let notes = Some(state.notes.clone()).filter(|notes| !notes.trim().is_empty());
+                    .and_then(|o| item.previews.get(o)?.as_deref())
+                    .and_then(|text| Preview::of(text).full())
+                    .map(str::to_owned);
+                let notes = state.notes.trim();
+                let notes = (!notes.is_empty()).then(|| notes.to_owned());
                 (preview.is_some() || notes.is_some())
                     .then(|| (item.question.clone(), question::Note { preview, notes }))
             })
@@ -414,19 +449,19 @@ impl Dialog {
         }
         if focus == count {
             match key {
-                Key::Up => state.focus = count - 1,
+                Key::Up | Key::CtrlP => state.focus = count - 1,
                 Key::Enter => return self.finish(Answer::Chat(self.all_answers()), transcript),
                 _ => {}
             }
             return false;
         }
         match key {
-            Key::Up if focus > 0 => {
+            Key::Up | Key::CtrlP if focus > 0 => {
                 state.focus -= 1;
                 state.moved = true;
             }
-            Key::Down if focus + 1 == count => state.focus = count,
-            Key::Down => {
+            Key::Down | Key::CtrlN if focus + 1 == count => state.focus = count,
+            Key::Down | Key::CtrlN => {
                 state.focus += 1;
                 state.moved = true;
             }
@@ -564,9 +599,14 @@ impl Dialog {
         let item = &self.items[self.page];
         let focus = self.states[self.page].focus.min(item.options.len() - 1);
         let room = width.saturating_sub(LIST);
-        let lines = match item.previews.get(focus).cloned().flatten() {
-            Some(text) => markdown::preview(&text),
-            None => vec!["No preview available".to_owned()],
+        let preview = item.previews.get(focus).and_then(Option::as_deref);
+        let lines = match preview.map_or(Preview::Missing, Preview::of) {
+            Preview::Full(text) => markdown::preview(text),
+            Preview::Withheld => vec![
+                "(can't show the full preview · compare the labels and descriptions instead)"
+                    .to_owned(),
+            ],
+            Preview::Missing => vec!["No preview available".to_owned()],
         };
         let lines: Vec<String> = lines
             .into_iter()
@@ -579,7 +619,8 @@ impl Dialog {
             .collect();
         let widest = (self.items.iter())
             .flat_map(|item| item.previews.iter().flatten())
-            .flat_map(|text| markdown::preview(text))
+            .filter_map(|text| Preview::of(text).full())
+            .flat_map(markdown::preview)
             .chain(lines.iter().cloned())
             .map(|line| wrap::cells(&line))
             .fold(40, usize::max);
@@ -1272,6 +1313,83 @@ mod tests {
             rx.recv().unwrap(),
             Answer::Selected(vec![("Which color?".into(), vec![long])])
         );
+    }
+
+    // Source-only edges of the recorded flow, chunk-7efwbsvy.js (Pde, _F) and
+    // chunk-3ng23a62.js (A_s).
+    fn preview_dialog(preview: String) -> (Dialog, mpsc::Receiver<Answer>) {
+        let mut item = sample_items().remove(0);
+        item.previews = vec![Some(preview), Some("## Blue".into())];
+        let (tx, rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&[item], tx);
+        dialog.drawn = true;
+        (dialog, rx)
+    }
+
+    #[test]
+    fn preview_navigation_accepts_ctrl_n_and_ctrl_p() {
+        let (mut dialog, _rx) = preview_dialog("## Red".into());
+        for (key, focus) in [
+            (Key::CtrlN, "❯ 2. Blue"),
+            (Key::CtrlN, "❯ Chat about this"),
+            (Key::CtrlP, "❯ 2. Blue"),
+            (Key::CtrlP, "❯ 1. Red"),
+        ] {
+            assert!(!dialog.key(key, (120, 40), &mut Vec::new()));
+            assert!(
+                dialog.rows(120, None).iter().any(|r| r.starts_with(focus)),
+                "{focus}"
+            );
+        }
+    }
+
+    #[test]
+    fn preview_submission_trims_only_the_ends_of_the_note() {
+        let (mut dialog, rx) = preview_dialog("## Red".into());
+        assert!(!dialog.key(Key::Down, (120, 40), &mut Vec::new()));
+        for c in "n  use  blue  ".chars() {
+            assert!(!dialog.key(Key::Char(c), (120, 40), &mut Vec::new()));
+        }
+        assert!(dialog.key(Key::Enter, (120, 40), &mut Vec::new()));
+        let Answer::Annotated(_, notes) = rx.recv().unwrap() else {
+            panic!("missing notes")
+        };
+        assert_eq!(notes[0].1.notes.as_deref(), Some("use  blue"));
+    }
+
+    #[test]
+    fn preview_blank_content_is_unavailable() {
+        let (mut dialog, rx) = preview_dialog("  ".into());
+        assert!(dialog
+            .rows(120, None)
+            .iter()
+            .any(|r| r.contains("No preview available")));
+        assert!(dialog.key(Key::Enter, (120, 40), &mut Vec::new()));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["Red".into()])])
+        );
+    }
+
+    #[test]
+    fn preview_larger_than_2000_utf16_units_is_withheld() {
+        let limit = "🟢".repeat(1000);
+        let (mut dialog, rx) = preview_dialog(format!("{limit}x"));
+        assert!(dialog
+            .rows(120, None)
+            .iter()
+            .any(|r| r.contains("can't show the full preview")));
+        assert!(dialog.key(Key::Enter, (120, 40), &mut Vec::new()));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["Red".into()])])
+        );
+        let (mut dialog, rx) = preview_dialog(limit.clone());
+        assert!(dialog.key(Key::Enter, (120, 40), &mut Vec::new()));
+        let Answer::Annotated(_, notes) = rx.recv().unwrap() else {
+            panic!("preview at the limit was withheld")
+        };
+        assert_eq!(notes[0].1.preview.as_ref(), Some(&limit));
     }
 
     /// tests/fixtures/terminal/question-preview-format-120x40.json: the dialog's rows and drawn

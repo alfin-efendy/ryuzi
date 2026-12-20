@@ -18,7 +18,7 @@
   "Rows omit trailing spaces and empty trailing rows. Clock and spinner words vary. Cursor is the terminal cursor. Styles include the inverse cell of the drawn cursor.",
   "Result and AskUserQuestion schema are from request 2. Descriptions are represented by length and facts. Answers and annotations are from toolUseResult in the session journal, absent on rejection."
  ],
- "coverage": "The four format runs use the F08 preview inputs. In html, the remaining keystrokes reach the composer after rejection, causing a third request. html-markdown stops at rejection. html-tags uses valid fragments. revisit edits a note and selects a plain option. No classic or narrow recording. No source-only case included.",
+ "coverage": "The four format runs use the F08 preview inputs. In html, the remaining keystrokes reach the composer after rejection, causing a third request. html-markdown stops at rejection. html-tags uses valid fragments. revisit edits a note and selects a plain option. No classic or narrow recording. Source-only checks use chunk-7efwbsvy.js Pde for Ctrl+N and Ctrl+P, _F for trimming notes and omitting unavailable previews, and qWt with chunk-3ng23a62.js A_s for blank previews and the 2000 UTF-16 unit limit. Other source-only checks use chunk-8a0csnnw.js Re for HTML tag restrictions and mapToolResultToToolResultBlockParam for notes alone and skipped questions.",
  "cases": [
   {
    "name": "unset",
