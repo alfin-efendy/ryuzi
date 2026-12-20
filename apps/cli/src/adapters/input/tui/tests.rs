@@ -4460,9 +4460,7 @@ impl Effects for MemoryEffects {
         Ok(crate::application::tools::ShellRun {
             output: match command {
                 "cat rejection.txt" => REJECTION.into(),
-                "cat missing.txt" => "cat: missing.txt: No such file or directory
-"
-                .into(),
+                "cat missing.txt" => "cat: missing.txt: No such file or directory\n".into(),
                 _ => String::new(),
             },
             code: Some(match command {

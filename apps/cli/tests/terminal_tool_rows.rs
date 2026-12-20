@@ -227,9 +227,7 @@ fn grouped_steps(mock: &MockProvider, prompts: &[Prompt]) -> Vec<Step> {
             wait_for(&format!("{tag}-active-2"), p.title),
             post(&format!("{tag}-release"), &tick(6)),
             // The completion row comes a moment after the reply.
-            wait_for(&format!("{tag}-done"), &format!("● {}
-
-✻ ", p.done)),
+            wait_for(&format!("{tag}-done"), &format!("● {}\n\n✻ ", p.done)),
             keys(&format!("{tag}-open"), &["Ctrl+O"]),
             wait_for(&format!("{tag}-detail"), p.detail),
             keys(&format!("{tag}-close"), &["Ctrl+O"]),
