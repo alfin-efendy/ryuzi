@@ -83,12 +83,14 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 3 | 55 Choose how to carry the syntax highlighter and its grammars | spike | 18 | M | medium | decision |
 | 3 | 57 The effort indicator returns after a key notice expires | story | 03 | S | medium | review |
 | 3 | 60 Repeating the stop chord stops running background work | story | 03 | S | medium | review |
+| 3 | 65 Draw Edit result lines and changed words even with highlighting off | story | 18 | M | medium | review |
 | 4 | 05 The keybindings file rebinds, unbinds and chords actions | story | 03, 04 | M | medium | review |
 | 4 | 24 Verbose output and the detailed transcript show full results and reply times | story | 04 | M | low | review |
 | 4 | 26 Keys scroll the fullscreen transcript and preserve partial rows | story | 04 | M | medium | review |
 | 4 | 30 The status line runs its command and draws its output | story | 11 | M | medium | review |
 | 4 | 32 The footer shows the mode row, the badges and its items | story | 04 | M | low | review |
 | 4 | 44 Vim motions and finds move through the draft | story | 11 | M | medium | review |
+| 4 | 61 Run the published highlighter on demand within time and memory bounds | task | 55 | M | high | review |
 | 5 | 25 The /focus command toggles focus view | story | 03, 24 | S | low | review |
 | 5 | 27 The mouse selects and copies text in the fullscreen renderer | story | 03, 26 | M | medium | review |
 | 5 | 31 subagentStatusLine draws a line for each background agent | story | 30 | M | medium | review |
@@ -98,11 +100,16 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 5 | 50 The mouse wheel follows the selected speed and acceleration | story | 26 | M | medium | review |
 | 5 | 51 The /statusline command delegates setup from the shell prompt | story | 30 | S | medium | review |
 | 5 | 58 The /powerup list teaches available features and remembers progress | story | 24 | M | medium | review |
+| 5 | 62 Resolve reference aliases and register grammars on first use | task | 61 | M | medium | review |
 | 6 | 46 Vim operators select inner and surrounding text objects | story | 45 | M | medium | review |
 | 6 | 59 Banner and step offers open the lesson tour after onboarding | story | 24, 58 | S | medium | review |
+| 6 | 63 Apply the reference grammar rules and measure work per call | task | 62 | M | medium | review |
 | 7 | 47 Vim puts saved text back and repeats or undoes a change | story | 07, 46 | M | medium | review |
+| 7 | 64 Draw fenced reply blocks in the recorded colours | story | 63 | M | medium | review |
+| 7 | 66 Colour context and additions in Edit results by theme and colour level | story | 63, 65 | M | medium | review |
+| 8 | 67 Stop highlighting at the message and diff limits | story | 64, 66 | M | medium | review |
 
-7 waves; at most 25 tickets to build at the same time.
+8 waves; at most 25 tickets to build at the same time.
 
 ## Coverage
 
@@ -111,7 +118,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R1 | 19 |
 | R2 | 17 |
 | R3 | 18 |
-| R4 | 18, 55 (spike) |
+| R4 | 18, 55 (spike), 61, 62, 63, 64, 65, 66, 67 |
 | R5 | 20 |
 | R6 | 15 |
 | R7 | 15 |
@@ -187,7 +194,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 ## Risks and gates
 
 - The tickets whose first criterion records the reference (every ticket with an `unmeasured` row) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
-- The Plan names risk and gate per ticket. Spike 55 needs the owner or delegated orchestrator to choose a highlighting engine after 18 records the styles.
+- The Plan names risk and gate per ticket. The orchestrator answered spike 55 in [ADR 0084](../../../adr/0084-run-highlight-js-in-quickjs.md) after 18 recorded the styles. Review the host isolation and per-call bounds in 61 before building on the runtime.
 - 03 and 04 split R57: 03 builds the action table with the default keys of the Global, Chat, Autocomplete, HistorySearch, Attachments and Task contexts, and 04 adds the other contexts. 05, 06, 07, 11, 12, 13 and 25 wait for 03, because each binds a key through the table. 24, 26 and 32 wait for 04, because the Transcript and Footer contexts hold their keys.
 - The tickets of the screen and the composer all change the one frame and the one key handler. The Vim edits share a command state and run in order. The keyboard work in 26 can land before either mouse recording.
 - 03 states the effect of an action whose subject is another family's as a call to that family's code. Where that code does not exist yet, the action does nothing and the ledger row of R57 keeps the gap.
