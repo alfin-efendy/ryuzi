@@ -301,6 +301,31 @@ fn equal_ids_filter_session_and_digit() {
 }
 
 #[test]
+fn opencode_free_reload_offers_models_without_selecting_one() {
+    let sources = ModelSources {
+        option: None,
+        environment: None,
+        settings: [None, None, None],
+    };
+    let (save, saves) = saving(None);
+    let mut conversation = launched(chat(&[]), sources, None, None, save);
+    conversation.script_catalogs(|p, _| {
+        (p == "opencode-free").then(|| vec!["opencode-free::sample".into()])
+    });
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    open(&mut shell);
+    let rows = shell.screen().join("\n");
+    assert!(rows.contains("OpenCode Free · Public"), "{rows}");
+    shell.key(Key::Char('r'));
+    shell.wait(|s| s.screen().iter().any(|r| r.contains(". sample")));
+    assert_eq!(shell.conversation.model_label(), None);
+    assert!(saved(&saves).is_empty());
+    shell.key(Key::Char('1'));
+    assert_eq!(saved(&saves), ["opencode-free::sample"]);
+}
+
+#[test]
 fn partial_reload_and_cancel_preserve_last_good_rows() {
     let mut boot = Boot::default();
     let first = anthropic().shared();

@@ -9,7 +9,7 @@ use super::{
     Conversation, Entry, Interrupt, Levels, ModelRef, Panel, PromptFrame, Switch, SwitchReason,
 };
 use crate::adapters::output::{catalog, credentials::Protected};
-use crate::application::chat::{Chat, Source};
+use crate::application::chat::{Catalog, Chat, Source};
 
 #[derive(Default)]
 pub(super) struct State {
@@ -99,20 +99,23 @@ fn alias(id: &str) -> Option<&str> {
     matches!(family, "opus" | "fable" | "sonnet" | "haiku").then_some(family)
 }
 
+// Public access leaves the single-account profile's aliases and effort keys intact.
+fn sole_anthropic_catalog(chat: &Chat) -> Option<&Catalog> {
+    let mut accounts = chat.catalogs().iter().filter(|(p, _)| p != "opencode-free");
+    let (provider, catalog) = accounts.next()?;
+    (provider == "anthropic" && accounts.next().is_none()).then_some(catalog)
+}
+
 fn compatible(chat: &Chat, family: &str) -> Option<String> {
-    let [(p, catalog)] = chat.catalogs() else {
-        return None;
-    };
-    if p != "anthropic" || catalog.default.is_none() {
-        return None;
-    }
+    let catalog = sole_anthropic_catalog(chat)?;
+    catalog.default.as_ref()?;
     let ids = catalog.models.as_ref()?;
     if ids.iter().any(|id| id == family) {
         return None;
     }
     let mut matches = ids.iter().filter(|id| alias(id) == Some(family));
     let id = matches.next()?;
-    matches.next().is_none().then(|| format!("{p}::{id}"))
+    matches.next().is_none().then(|| format!("anthropic::{id}"))
 }
 
 impl Conversation {
@@ -129,8 +132,8 @@ impl Conversation {
     }
 
     pub(super) fn effort_key(&self, model: &ModelRef) -> String {
-        if self.chat.catalogs().len() == 1
-            && model.provider == "anthropic"
+        if model.provider == "anthropic"
+            && sole_anthropic_catalog(&self.chat).is_some()
             && model.id.starts_with("claude-")
             && !model.id.contains("::")
         {
@@ -504,7 +507,9 @@ impl Conversation {
             }
             Some(Decision::Choose { selector, .. }) => {
                 let selector = if selector.is_empty() {
-                    let Some(id) = self.chat.catalogs()[0].1.default.as_ref() else {
+                    let Some(id) =
+                        sole_anthropic_catalog(&self.chat).and_then(|c| c.default.as_ref())
+                    else {
                         return;
                     };
                     format!("anthropic::{id}")
