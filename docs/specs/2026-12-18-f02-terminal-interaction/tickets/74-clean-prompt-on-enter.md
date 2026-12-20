@@ -28,7 +28,7 @@ A marker on screen cannot prevent a hidden character from changing the submitted
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The three display variants and deferred comparisons in `hidden-characters-120x40.json` (from 43).
+- The three recorded display variants and deferred comparisons (from 43).
 - Existing paste placeholders, draft cursor, submission handler and mock Provider.
 
 Produces:
@@ -40,7 +40,7 @@ Produces:
 - [ ] AC2 Match `chunk-sgwgm3b0.js` `ub` and `ef` for zero-width characters, bidi controls, tags, selectors and other removals. For U+200B test Latin text, Khmer, Thai, Lao and Myanmar, plus an ASCII digit on either side of a qualifying script and digits alone (`Ya`, `Vd`, `Ua`). Verify: compare AC1 and table-test retained and removed neighbours, including joiners and emoji, with counts by class.
 - [ ] AC3 Apply `chunk-19h2agpx.js` `Xpt` and `Fc` on Enter to the draft and its referenced pasted text. Match the resulting placeholder, cleaned content, cursor and removal count. Verify: test a changed paste line count and compare AC1 with the final mock request. The pre-Enter draft retains the input after ordinary paste normalisation (`chunk-7efwbsvy.js` `NC`).
 - [ ] AC4 After removal, follow `DFn` for non-prompt mode, empty text, bidi removal, leading `/` or `!` and the `hG` matches. Keep review cases editable without sending. Ordinary cleaned text proceeds on that Enter. Verify: compare the first and second submissions, including an edit before confirmation and no request for an empty result. Test the guard branches separately.
-- [ ] AC5 Show `wYt`’s singular or plural notice for `cleaned`, `review` or `empty` as selected at `prompt-invisible-removed`. Verify: replay AC1 and restore the omitted notice, prompt echo and request comparisons from 43 for unset, 1 and 0. Preserve the no-break space and four spaces from the tab. No display marker enters the request.
+- [ ] AC5 Show `wYt`’s singular or plural notice for `cleaned`, `review` or `empty` as selected at `prompt-invisible-removed`. Verify: replay AC1 and restore the omitted notice, prompt echo and request comparisons from `hidden-characters-120x40.json` (43) for unset, 1 and 0. Preserve the no-break space and four spaces from the tab. No display marker enters the request.
 - [ ] AC6 Name the comparisons and remaining gaps in R78. Update the exclusions in 43’s fixture coverage without changing its observations. Verify: regenerate the index and run `make docs-check`.
 
 ## Test seam

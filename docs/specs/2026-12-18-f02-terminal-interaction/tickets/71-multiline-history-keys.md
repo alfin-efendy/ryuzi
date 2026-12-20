@@ -28,7 +28,7 @@ The empty draft in the footer recording cannot distinguish movement within the d
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The empty-draft controls `footer_arrows` and `footer_history` (from 32).
+- The empty-draft arrow and history controls (from 32).
 - The composer key handler after the deletion changes (from 69).
 
 Produces:
@@ -42,7 +42,7 @@ Produces:
 
 ## Test seam
 
-Run the composer and footer replays. Check draft offsets with the composer tests, including the column reached across a shorter row.
+Run the composer replays and the `footer_arrows` and `footer_history` controls. Check draft offsets with the composer tests, including the column reached across a shorter row.
 
 Use the stock harness for AS2 on conhost at 120x40 (ADR 0001). Save build 2.1.337, evidence id, inputs and steps under `tests/fixtures/terminal/`. Build unreachable cases from source and name the reason and symbols in `coverage`. If the recording contradicts this ticket, follow it and report the difference. Stop for a decision only if source and recording disagree, two behaviours remain possible or an ADR must change.
 

@@ -32,7 +32,7 @@ Consumes (exists at this ticket's base):
 - The stash and restore hint comparison (from 07) and the existing Chat action table.
 
 Produces:
-- No later ticket needs a new interface.
+- The composer key handler with paste-back on Ctrl+Y and separate stop chord dispatch. Ticket 71 extends the same handler.
 
 ## Acceptance criteria
 

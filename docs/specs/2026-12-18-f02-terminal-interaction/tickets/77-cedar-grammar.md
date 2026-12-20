@@ -57,7 +57,7 @@ Out of scope: changing highlight.js, shipping the reference bundle, new runtime 
 
 ## Hints (may be stale)
 
-See `highlight/registry/tests.rs`, `registry/limits.rs`, `registry/checks.js` and `registry/work.js` under the terminal adapter. The allowance currently adds a place for the missing Cedar grammar.
+See `tests.rs`, `limits.rs`, `checks.js` and `work.js` under `apps/cli/src/adapters/input/tui/highlight/registry/`. The allowance currently adds a place for the missing Cedar grammar.
 
 ## Open questions
 
