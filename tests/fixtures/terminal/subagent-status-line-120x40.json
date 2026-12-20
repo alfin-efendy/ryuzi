@@ -102,8 +102,9 @@
     "hooks": "disableAllHooks: no invocation and no deprecation notice (chunk-7efwbsvy.js VMe, Sm).",
     "D17": "The reference shows 'subagentStatusLine is deprecated in favor of mods and will stop working in a future release' at startup (chunk-7efwbsvy.js D9t, chunk-de30x3em.js Hko). Ryuzi omits it.",
     "chunk-7efwbsvy.js Xht": "name (agentNameRegistry) and effort are absent for these unnamed Tasks without an effort. Plugin sources, CLAUDE_PLUGIN_ROOT and CLAUDE_PLUGIN_DATA are not exercised.",
-    "chunk-7efwbsvy.js VMe": "An untrusted workspace skips the command (TY); the harness only starts trusted workspaces, so this is source-only.",
+    "chunk-7efwbsvy.js VMe": "An untrusted workspace skips the command (TY); the harness only starts trusted workspaces, so this is source-only. A settings command that uses a plugin directory variable without an owning plugin is also skipped (source-only).",
     "chunk-7efwbsvy.js GMe": "The first call comes 300 ms (qHo) after the Task set or the width changes, then every 5000 ms (Zht); a call never overlaps the previous one. Stale decorations are dropped on each result. Width changes and a Task set falling to none are source-only.",
+    "chunk-7efwbsvy.js Mg": "Empty content hides the matching row. The command still receives the Task (KMe). No recording covers empty content.",
     "chunk-7efwbsvy.js axe": "Content is drawn through the ANSI text component; no content with escape sequences was recorded.",
     "chunk-s8tbmrxs.js DXr": "tokenSamples holds the token count at 5000 ms marks from startTime + 300 ms, at most 16, then the current count; a mark less than 2500 ms old is replaced by it."
   },

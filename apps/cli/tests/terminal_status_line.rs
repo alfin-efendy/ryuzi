@@ -508,11 +508,13 @@ fn subagent_status_line_rows_follow_each_task() {
         let args = ["--model", "claude-opus-5-5"];
         let cap = probe.launch_with(&args, &ws, (120, 40), &steps, &env);
         assert_eq!(cap.exit_code(), 0, "{case}");
-        // D17: no deprecation notice at startup.
-        assert!(
-            !(0..40).any(|i| row(cap.screen("composer"), i).contains("deprecated")),
-            "{case}"
-        );
+        // D17 excludes the recorded notice at startup and while the panel is open.
+        for screen in ["composer", "two", "one"] {
+            assert!(
+                !(0..40).any(|i| row(cap.screen(screen), i).contains("deprecated")),
+                "{case} {screen}"
+            );
+        }
         // Both rows from the first call: the last valid line per id, the long one cut to 114
         // cells.
         let two = snapshot(case, "two");
@@ -563,27 +565,21 @@ fn subagent_status_line_rows_follow_each_task() {
         let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
         let first = &calls[0];
         assert_eq!(keys(first), keys(&recorded[0]["stdin"]));
-        assert_eq!(first["columns"], 114);
+        assert_eq!(first["columns"], recorded[0]["stdin"]["columns"]);
         assert_eq!(Path::new(first["cwd"].as_str().unwrap()), ws);
         assert!(first["prompt_id"].is_string());
         assert!(first["transcript_path"]
             .as_str()
             .unwrap()
             .ends_with(&format!("{}.jsonl", first["session_id"].as_str().unwrap())));
-        // Each Task member by id, against the recording's members of the same Task.
-        let by_label = |call: &Value, label: &str| -> Value {
-            call["tasks"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|t| t["label"] == label)
-                .cloned()
-                .unwrap()
-        };
-        for (label, reference) in [("Alpha task", 0), ("Beta task", 1)] {
-            let ours = by_label(first, label);
+        // The fixture masks ids in launch order. Map them once and follow each id across calls.
+        assert_ne!(first["tasks"][0]["id"], first["tasks"][1]["id"]);
+        let last_recorded = &recorded.last().unwrap()["stdin"]["tasks"];
+        for reference in 0..2 {
+            let ours = &first["tasks"][reference];
             let theirs = &recorded[0]["stdin"]["tasks"][reference];
-            assert_eq!(keys(&ours), keys(theirs), "{label}");
+            let label = &theirs["label"];
+            assert_eq!(keys(ours), keys(theirs), "{label}");
             for k in [
                 "type",
                 "agentType",
@@ -598,9 +594,34 @@ fn subagent_status_line_rows_follow_each_task() {
                 assert_eq!(ours[k], theirs[k], "{label} {k}");
             }
             assert_eq!(Path::new(ours["cwd"].as_str().unwrap()), ws);
-            assert!(ours["id"].is_string());
+            let id = ours["id"].as_str().unwrap().strip_prefix('a').unwrap();
+            assert_eq!(id.len(), 16);
+            assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
             let start = ours["startTime"].as_i64().unwrap();
             assert!((times[0] - start).abs() < 60_000, "{start} {}", times[0]);
+            let ended = last_recorded
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["id"] == theirs["id"])
+                .unwrap();
+            for call in &calls {
+                let task = call["tasks"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|t| t["id"] == ours["id"])
+                    .unwrap();
+                assert_eq!(task["label"], *label);
+                assert_eq!(task["startTime"], start);
+                let expected = if task["status"] == "completed" {
+                    ended
+                } else {
+                    theirs
+                };
+                assert_eq!(task["status"], expected["status"]);
+                assert_eq!(task["tokenCount"], expected["tokenCount"]);
+            }
         }
         assert!(calls
             .iter()
@@ -621,16 +642,110 @@ fn subagent_status_line_rows_follow_each_task() {
             .any(|c| statuses(c) == ["completed", "running"]));
         let last = calls.last().unwrap();
         assert_eq!(statuses(last), ["completed", "completed"]);
-        let theirs = &recorded[recorded.len() - 1]["stdin"]["tasks"][0];
-        assert_eq!(
-            by_label(last, "Alpha task")["tokenCount"],
-            theirs["tokenCount"]
-        );
         // The clock: every 5 s after the first call (the command reads the time once started).
         assert!(times.len() >= 3, "{times:?}");
         for gap in times.windows(2).map(|w| w[1] - w[0]) {
             assert!((3_500..=9_000).contains(&gap), "{times:?}");
         }
+    }
+}
+
+fn agent_panel(command: &str, steps: Vec<Step>) -> (Probe, Capture) {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(
+        &json!({"subagentStatusLine":{"type":"command","command":"bash sub.sh"}}).to_string(),
+    );
+    fs::write(ws.join("sub.sh"), command).unwrap();
+    let mock = agents_mock(&probe.dir("mock"));
+    let mut run = vec![
+        wait_for("composer", "manual mode on"),
+        text("prompt", "Run two agents."),
+        keys("send", &["Enter"]),
+        wait_for_within("two", "DECO-1 Beta task", 30_000),
+    ];
+    run.extend(steps);
+    run.extend(exit_by_ctrl_c_twice());
+    let env = [("ANTHROPIC_BASE_URL", mock.base_url())];
+    let cap = probe.launch_with(&["--model", "claude-opus-5-5"], &ws, (120, 40), &run, &env);
+    assert_eq!(cap.exit_code(), 0);
+    (probe, cap)
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn subagent_status_line_empty_content_hides_only_that_row_until_refresh() {
+    let command = SUB_SH.replace(
+        "case $label in Beta*)",
+        "case $label in Alpha*) text='' ;; Beta*)",
+    );
+    let (_probe, cap) = agent_panel(
+        &format!("{command}if ((n > 1)); then exit 3; fi\n"),
+        vec![
+            wait_for_within("fallback", "general-purpose  Alpha task", 10_000),
+            wait_gone("cleared", "◯ DECO-"),
+        ],
+    );
+    let two = agent_rows(cap.screen("two"));
+    assert_eq!(two.len(), 1, "{two:?}");
+    assert!(two[0].starts_with("  ◯ DECO-1 Beta task"));
+    assert_eq!(agent_rows(cap.screen("cleared")).len(), 2);
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn subagent_status_line_stopping_the_focused_agent_ends_its_running_status() {
+    let (probe, cap) = agent_panel(
+        SUB_SH,
+        vec![
+            keys("focus", &["Down", "Down"]),
+            wait_for("focused", "❯ ◯ DECO-1 Alpha task"),
+            text("stop", "x"),
+            wait_gone("removed", "◯ DECO-1 Alpha task"),
+            wait_for_within("next", "DECO-2 Beta task", 10_000),
+        ],
+    );
+    let focused = subagent_recorded()["expected"]["cases"]["focus"]["snapshots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["after"] == "focused")
+        .unwrap()["rows"]["38"]
+        .as_str()
+        .unwrap()
+        .replace("DECO-2", "DECO-1");
+    assert_eq!(agent_rows(cap.screen("focused"))[0], focused);
+    assert_eq!(agent_rows(cap.screen("next")).len(), 1);
+    let calls = fs::read_to_string(probe.dir("ws").join("calls")).unwrap();
+    let calls: Vec<Value> = calls
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    let stopped = &calls[0]["tasks"][0]["id"];
+    assert_eq!(calls[0]["tasks"][0]["label"], "Alpha task");
+    for task in calls[1]["tasks"].as_array().unwrap() {
+        if task["id"] == *stopped {
+            assert_eq!(task["status"], "killed");
+        }
+    }
+}
+
+#[test]
+fn subagent_status_line_skips_commands_requiring_a_plugin_directory() {
+    use ryuzi_engine::adapters::output::hooks::subagent_status_line;
+    use ryuzi_engine::application::retry::Interrupt;
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    for name in [
+        "RYUZI_PLUGIN_ROOT",
+        "RYUZI_PLUGIN_DATA",
+        "CLAUDE_PLUGIN_ROOT",
+        "CLAUDE_PLUGIN_DATA",
+    ] {
+        let command = format!("touch ran; echo \"${{{name}}}\"");
+        subagent_status_line(&command, &ws, &json!({"tasks":[]}), &Interrupt::default());
+        assert!(!ws.join("ran").exists(), "{name}");
     }
 }
 

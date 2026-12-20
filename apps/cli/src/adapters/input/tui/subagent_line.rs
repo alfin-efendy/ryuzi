@@ -187,7 +187,7 @@ impl SubagentLine {
         }
         let tasks = shell.conversation.agent_tasks();
         let now = epoch_ms();
-        for task in &tasks {
+        for task in tasks {
             self.readings
                 .entry(task.id.clone())
                 .or_insert_with(|| Readings::new(task))
@@ -197,7 +197,7 @@ impl SubagentLine {
             .retain(|id, _| tasks.iter().any(|task| &task.id == id));
         let columns = width.saturating_sub(MARGIN);
         if self.due(Instant::now(), tasks.len(), columns) {
-            self.running = self.start(shell, &tasks, columns, now);
+            self.running = self.start(shell, tasks, columns, now);
         }
     }
 
@@ -272,7 +272,7 @@ fn epoch_ms() -> i64 {
 
 /// Each line of the output that is a JSON object with a string `id` and a string `content`; the
 /// last one of an id wins. Blank lines, other JSON and anything else are skipped (`Xht`).
-pub(super) fn parse(output: &str) -> HashMap<String, String> {
+fn parse(output: &str) -> HashMap<String, String> {
     let mut found = HashMap::new();
     for line in output.split('\n').filter(|line| !line.trim().is_empty()) {
         let Ok(value) = serde_json::from_str::<Value>(line) else {

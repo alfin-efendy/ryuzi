@@ -913,6 +913,18 @@ pub fn subagent_status_line(
     input: &Value,
     stop: &Interrupt,
 ) -> Option<String> {
+    // Settings commands have no owning plugin to supply these paths (VMe, ADR 0046).
+    if [
+        "${RYUZI_PLUGIN_ROOT}",
+        "${RYUZI_PLUGIN_DATA}",
+        "${CLAUDE_PLUGIN_ROOT}",
+        "${CLAUDE_PLUGIN_DATA}",
+    ]
+    .iter()
+    .any(|name| command.contains(name))
+    {
+        return None;
+    }
     let bash = tools::find_bash(|key| env::var(key).ok())?;
     let handler = Handler {
         matcher: Matcher::Every,

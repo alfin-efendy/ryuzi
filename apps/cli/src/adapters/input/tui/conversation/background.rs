@@ -192,11 +192,10 @@ pub(super) struct Agents {
     events: Receiver<(String, Event)>,
     pub(super) asking: Option<String>,
     pub(super) deferred: Option<Panel>,
-    /// Every agent launched since the Session began, for `subagentStatusLine`: its start in
-    /// milliseconds since the Unix epoch, its Model and that Model's context window.
-    known: Vec<(tools::Background, u64, String, Option<u64>)>,
+    /// Command input survives the removal of a row without retaining a copy of its prompt.
+    known: Vec<AgentTask>,
     /// What `subagentStatusLine` printed for a row, by Task id.
-    pub(super) decorations: HashMap<String, String>,
+    decorations: HashMap<String, String>,
 }
 
 impl Default for Agents {
@@ -218,6 +217,19 @@ impl Default for Agents {
             known: Vec::new(),
             decorations: HashMap::new(),
         }
+    }
+}
+
+impl AgentTask {
+    fn ended(&mut self, agent: Option<&tools::agent::Launched>) {
+        self.status = match agent.and_then(|a| a.end.as_ref()) {
+            Some(Ok(report)) => {
+                self.tokens = report.tokens;
+                "completed"
+            }
+            Some(Err(_)) => "failed",
+            None => "killed",
+        };
     }
 }
 
@@ -246,6 +258,9 @@ impl Agents {
             .is_some_and(Result::is_err)
         {
             self.failed_elapsed.insert(task.task.id.clone(), elapsed);
+        }
+        if let Some(known) = self.known.iter_mut().find(|t| t.id == task.task.id) {
+            known.ended(task.launched.as_ref());
         }
         self.finished.push(task);
     }
@@ -280,6 +295,13 @@ impl Agents {
                     || self.failed_elapsed.contains_key(&task.task.id)
             }))
             .chain(&self.stopped)
+            // Empty content hides a row from both drawing and selection (Mg).
+            .filter(|task| {
+                !self
+                    .decorations
+                    .get(&task.task.id)
+                    .is_some_and(String::is_empty)
+            })
     }
 
     pub(super) fn footer(
@@ -402,48 +424,8 @@ fn decoration(content: &str, room: usize) -> String {
 
 impl Conversation {
     /// The background agents `subagentStatusLine` reads, in launch order.
-    pub(in super::super) fn agent_tasks(&self) -> Vec<AgentTask> {
-        let agents = &self.agents;
-        agents
-            .known
-            .iter()
-            .filter_map(|(launched, start, model, window)| {
-                let id = &launched.task.id;
-                fn find<'a>(
-                    list: &'a [tools::Background],
-                    id: &str,
-                ) -> Option<&'a tools::Background> {
-                    list.iter().find(|t| t.task.id == id)
-                }
-                // An agent that ended keeps its row until its notification: running till then.
-                let (task, status) = if let Some(task) = find(&agents.stopped, id) {
-                    (task, "killed")
-                } else if let Some(task) = find(&agents.finished, id) {
-                    let status = match task.launched.as_ref()?.end {
-                        Some(Ok(_)) => "completed",
-                        _ => "failed",
-                    };
-                    (task, status)
-                } else {
-                    (find(&agents.active, id).unwrap_or(launched), "running")
-                };
-                let agent = task.launched.as_ref()?;
-                let tokens = match &agent.end {
-                    Some(Ok(report)) => report.tokens,
-                    _ => 0,
-                };
-                Some(AgentTask {
-                    id: id.clone(),
-                    kind: agent.kind.clone(),
-                    status,
-                    description: task.shell.description.clone(),
-                    start: *start,
-                    model: Some(model.clone()),
-                    context_window: *window,
-                    tokens,
-                })
-            })
-            .collect()
+    pub(in super::super) fn agent_tasks(&self) -> &[AgentTask] {
+        &self.agents.known
     }
 
     /// What `subagentStatusLine` printed for each row, by Task id.
@@ -470,6 +452,9 @@ impl Conversation {
         };
         for agent in self.agents.active.drain(..) {
             if let Some(task) = actions.agents.stop(&agent.task.id) {
+                if let Some(known) = self.agents.known.iter_mut().find(|t| t.id == task.task.id) {
+                    known.status = "killed";
+                }
                 self.agents.stopped.push(task);
             }
         }
@@ -525,6 +510,7 @@ impl Conversation {
                 if let Some(id) = agents.selected().map(|task| task.task.id.clone()) {
                     if agents.failed_elapsed.remove(&id).is_some() {
                         agents.finished.retain(|task| task.task.id != id);
+                        agents.known.retain(|task| task.id != id);
                     } else if let Some((shared, _)) = &self.actions {
                         if let Ok(mut actions) = shared.try_lock() {
                             actions.agents.stop(&id);
@@ -601,12 +587,18 @@ impl Conversation {
             let start = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64);
-            self.agents.known.push((
-                task.clone(),
-                start,
-                outgoing.model().id,
-                self.chat.context_window(),
-            ));
+            if let Some(agent) = &task.launched {
+                self.agents.known.push(AgentTask {
+                    id: id.clone(),
+                    kind: agent.kind.clone(),
+                    status: "running",
+                    description: task.shell.description.clone(),
+                    start,
+                    model: Some(outgoing.model().id),
+                    context_window: self.chat.context_window(),
+                    tokens: 0,
+                });
+            }
             self.agents.active.push(task);
             let parent = Arc::downgrade(shared);
             let send = self.agents.send.clone();
@@ -754,6 +746,16 @@ impl Conversation {
                     .active
                     .retain(|task| actions.agents.active().any(|a| a.task.id == task.task.id));
                 changed = count != self.agents.active.len();
+                if changed {
+                    // A stop removes a Task without queuing a notification.
+                    for task in &mut self.agents.known {
+                        if task.status == "running"
+                            && !self.agents.active.iter().any(|a| a.task.id == task.id)
+                        {
+                            task.ended(actions.pending_agent(&task.id));
+                        }
+                    }
+                }
             }
         }
         if changed {
