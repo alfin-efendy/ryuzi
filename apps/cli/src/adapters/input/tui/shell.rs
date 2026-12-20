@@ -218,6 +218,10 @@ impl Shell<'_> {
         let Some(mut input) = self.bind(input, now) else {
             return Vec::new();
         };
+        if self.composer.searching() && self.export.is_none() && !self.conversation.modal() {
+            self.composer.search_input(input, now);
+            return Vec::new();
+        }
         let panel = self.export.is_some() || self.conversation.panel_open();
         if input == Input::Key(Key::CtrlC) {
             if let Some(offer) = self.conversation.fullscreen_offer() {
@@ -533,7 +537,9 @@ impl Shell<'_> {
     /// keys (no panel, export dialog or detailed transcript stands in its place).
     fn focused_contexts(&self) -> Vec<Context> {
         let mut focused = vec![Context::Global];
-        if self.export.is_none() && !self.conversation.modal() {
+        if self.export.is_none() && !self.conversation.modal() && self.composer.searching() {
+            focused.push(Context::HistorySearch);
+        } else if self.export.is_none() && !self.conversation.modal() {
             focused.push(Context::Chat);
             if self.composer.list_open() {
                 focused.push(Context::Autocomplete);
@@ -612,6 +618,40 @@ impl Shell<'_> {
             "history:next" | "autocomplete:next" => Key::Down,
             "autocomplete:accept" => Key::Tab,
             "task:background" => Key::CtrlB,
+            // The history search, while the composer has the keys
+            // (fixtures/terminal/composer-history-search-keys-120x40.json). Esc and Tab, both
+            // `historySearch:accept`, keep their own handlers: Esc leaves the draft as it was
+            // and Tab uses the selected prompt. Enter uses it too and sends nothing.
+            "history:search" if self.export.is_none() && !self.conversation.modal() => {
+                self.composer.open_search();
+                return Ran::Done;
+            }
+            "historySearch:next" => {
+                self.composer.search_older();
+                return Ran::Done;
+            }
+            "historySearch:cycleScope" => {
+                self.composer.search_scope();
+                return Ran::Done;
+            }
+            "historySearch:cancel" => {
+                self.composer.search_cancel();
+                return Ran::Done;
+            }
+            "historySearch:execute" => {
+                self.composer.search_accept(now);
+                return Ran::Done;
+            }
+            // fixtures/terminal/composer-stash-replacement-120x40.json and
+            // composer-undo-steps-120x40.json.
+            "chat:stash" => {
+                self.composer.stash(now);
+                return Ran::Done;
+            }
+            "chat:undo" => {
+                self.composer.undo(now);
+                return Ran::Done;
+            }
             // The picker /model opens (fixtures/terminal/composer-model-key-120x40.json).
             "chat:modelPicker" => {
                 if self.queue.is_empty()
@@ -1813,6 +1853,16 @@ impl Shell<'_> {
                 self.conversation.panel_cursor(width, height),
                 self.conversation.panel_inverse(width),
             ),
+        };
+        // The history search takes the place of the draft and its footer
+        // (fixtures/terminal/composer-history-search-120x40.json).
+        let search = match (&panel, self.composer.search_rows(width, Instant::now())) {
+            (None, Some((rows, cursor))) => Some((rows, cursor)),
+            _ => None,
+        };
+        let (panel, panel_cursor, panel_inverse) = match search {
+            Some((rows, cursor)) => (Some(rows), Some(cursor), None),
+            None => (panel, panel_cursor, panel_inverse),
         };
         let list = self.list_start.and_then(|start| {
             Some((

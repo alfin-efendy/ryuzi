@@ -152,18 +152,18 @@ impl Composer {
     /// The notice on the right: above the draft in the fullscreen renderer, at the end of the
     /// footer row in the classic one.
     pub fn notice(&self) -> Option<String> {
-        if let Some((_, text)) = &self.key_notice {
-            return Some(text.clone());
-        }
-        if self.esc.is_some() {
-            return Some("esc again to clear".into());
-        }
-        if self.bypass_notice.is_some() {
-            return Some("Bypass permissions mode was disabled by settings".into());
-        }
-        self.editor_hint
-            .map(|_| format!("ctrl+g to edit in {}", editor_name()))
-            .or_else(|| self.effort_notice.as_ref().map(|(_, text)| text.clone()))
+        let notice = if let Some((_, text)) = &self.key_notice {
+            Some(text.clone())
+        } else if self.esc.is_some() {
+            Some("esc again to clear".into())
+        } else if self.bypass_notice.is_some() {
+            Some("Bypass permissions mode was disabled by settings".into())
+        } else {
+            self.editor_hint
+                .map(|_| format!("ctrl+g to edit in {}", editor_name()))
+                .or_else(|| self.effort_notice.as_ref().map(|(_, text)| text.clone()))
+        };
+        self.with_stash_mark(notice)
     }
 
     /// Reads `key`, read at `at`, against the bindings of the `focused` contexts, with the chord

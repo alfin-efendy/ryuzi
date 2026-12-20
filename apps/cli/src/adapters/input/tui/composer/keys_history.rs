@@ -13,6 +13,8 @@ impl Composer {
         let lines = self.draft.lines();
         let before = self.draft.text();
         let held = std::mem::take(&mut self.typing) && matches!(input, Input::Key(Key::Char(_)));
+        let recall = matches!(input, Input::Key(Key::Up | Key::Down));
+        self.undo_owed.get_or_insert_with(|| self.draft.clone());
         let replacement = self.replaced_prompt.take();
         let (effects, refresh) = match (input, replacement) {
             (Input::Key(Key::Enter), Some(old)) => {
@@ -45,6 +47,21 @@ impl Composer {
                 (Vec::new(), true)
             }
         };
+        // A change is one undo step once the write it was typed in ends; recalling the history
+        // keeps none. A submit forgets the steps and brings the stashed draft back.
+        if !(refresh && held) {
+            let owed = self.undo_owed.take();
+            if let Some(owed) = owed.filter(|owed| !recall && owed.text() != self.draft.text()) {
+                self.keep_undo(owed, now);
+            }
+        }
+        if effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Submit(_)))
+        {
+            self.forget_undo();
+            self.restore_stash(now);
+        }
         if refresh && held {
             self.owed.get_or_insert(before);
         } else if refresh {
@@ -64,6 +81,7 @@ impl Composer {
                 Effect::History(text) if self.history.last() == Some(text) => false,
                 Effect::History(text) => {
                     self.history.push(text.clone());
+                    self.history_at.push(now);
                     true
                 }
                 _ => true,
