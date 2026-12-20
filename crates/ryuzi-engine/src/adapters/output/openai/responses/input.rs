@@ -36,8 +36,9 @@ pub(in crate::adapters::output) fn go_body(
     request: &Request,
     max: Option<u64>,
     effort: Option<&str>,
+    follow_up: Option<&str>,
 ) -> Result<Value, TurnError> {
-    let mut body = payload(request, None, true, Format::Go, None)?;
+    let mut body = payload(request, follow_up, true, Format::Go, None)?;
     body["include"] = json!(["reasoning.encrypted_content"]);
     if let Some(max) = max {
         body["max_output_tokens"] = json!(max);

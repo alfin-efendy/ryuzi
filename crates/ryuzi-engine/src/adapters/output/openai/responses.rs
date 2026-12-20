@@ -38,7 +38,8 @@ pub(in crate::adapters::output) fn go_reply(
     delta: &mut dyn FnMut(Delta),
     event: &mut dyn FnMut(Event),
 ) -> Result<Reply, TurnError> {
-    let mut state = Stream::for_gateway(stream.sent, stream.request, None, "OpenCode Go", true);
+    let mut state =
+        Stream::for_gateway(stream.sent, stream.request, None, "OpenCode Go", false, true);
     let mut sinks = Sinks { delta, event };
     stream.read(|data| state.apply(data, &mut sinks))?;
     state.finish(&mut sinks)

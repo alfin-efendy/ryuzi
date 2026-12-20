@@ -460,6 +460,7 @@ pub(super) fn go_chat_body(
     request: &Request,
     model: &super::catalog::go::Model,
     effort: Option<&str>,
+    follow_up: Option<&str>,
 ) -> Result<Value, TurnError> {
     let field = model.reasoning_field.as_deref();
     if matches!(field, Some("role" | "content" | "refusal" | "tool_calls")) {
@@ -467,7 +468,7 @@ pub(super) fn go_chat_body(
             "Invalid OpenCode Go reasoning field.".into(),
         ));
     }
-    let mut body = chat_body(request, None, Streaming::On, effort, Some(model));
+    let mut body = chat_body(request, follow_up, Streaming::On, effort, Some(model));
     if let Some(max) = model.limits.max_output_tokens {
         body[model
             .max_tokens_field

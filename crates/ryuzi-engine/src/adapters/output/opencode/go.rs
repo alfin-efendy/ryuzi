@@ -1,11 +1,19 @@
-//! One paid request on the catalog route. Only the codecs are shared with other Providers.
-use super::super::{anthropic, catalog::go::Api, http, openai, plan, sse};
+//! A paid request on the catalog route, and ADR 0039's follow-up. Only the codecs are shared with
+//! other Providers.
+use super::super::{
+    anthropic,
+    catalog::go::{Api, Model},
+    http, openai, plan, sse,
+};
 use super::{identity, OpenCodeGo};
 use crate::application::{
     chat::{Credential, Delta, Request},
     retry::Interrupt,
 };
-use crate::domain::turn::{Answer, Event, Limit, Reply, TurnError};
+use crate::domain::{
+    action::Content,
+    turn::{Answer, Event, Limit, Reply, TurnError},
+};
 use flate2::{write::GzEncoder, Compression};
 use serde_json::Value;
 use std::{io::Read, net::Shutdown, time::Instant};
@@ -48,11 +56,51 @@ impl OpenCodeGo {
         } else {
             request
         };
+        let call = Call {
+            request,
+            key,
+            model: &model,
+            effort,
+        };
+        let reply = self.exchange(&call, None, delta, event, interrupt)?;
+        // ADR 0039: a reply with no visible output is followed up once, as on every other route.
+        if reply
+            .content
+            .iter()
+            .any(|block| matches!(block, Content::ToolUse(_)))
+        {
+            return Ok(reply);
+        }
+        let Some(follow_up) = reply.follow_up() else {
+            return Ok(reply);
+        };
+        event(Event::FollowUp(follow_up));
+        let next = self.exchange(&call, Some(follow_up), delta, event, interrupt)?;
+        Ok(reply.followed_by(next))
+    }
+
+    fn exchange(
+        &self,
+        call: &Call<'_>,
+        follow_up: Option<&str>,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        if interrupt.is_set() {
+            return Err(TurnError::Interrupted);
+        }
+        let Call {
+            request,
+            key,
+            model,
+            effort,
+        } = *call;
         let max = model.limits.max_output_tokens;
         let body = match model.api {
-            Api::ChatCompletions => openai::go_chat_body(request, &model, effort)?,
-            Api::Responses => openai::responses::go_body(request, max, effort)?,
-            Api::Messages => anthropic::go_body(request, max, effort),
+            Api::ChatCompletions => openai::go_chat_body(request, model, effort, follow_up)?,
+            Api::Responses => openai::responses::go_body(request, max, effort, follow_up)?,
+            Api::Messages => anthropic::go_body(request, max, effort, follow_up),
             Api::GenerateContent => {
                 return Err(TurnError::Invalid(
                     "OpenCode Go inference is unavailable in this build.".into(),
@@ -126,6 +174,14 @@ impl OpenCodeGo {
             result
         }
     }
+}
+
+/// What every request of a Turn's exchange shares, its follow-up included.
+struct Call<'a> {
+    request: &'a Request,
+    key: &'a Credential,
+    model: &'a Model,
+    effort: Option<&'a str>,
 }
 
 pub(in crate::adapters::output) struct GoStream<'a> {

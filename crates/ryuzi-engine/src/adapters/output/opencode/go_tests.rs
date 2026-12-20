@@ -598,3 +598,85 @@ fn refusal_is_final_and_retains_only_safe_status_reason_and_wait() {
             .starts_with("POST /inference/go/openai/v1/responses "));
     }
 }
+
+#[test]
+fn a_reply_without_visible_output_is_followed_up_once_on_each_route() {
+    const EMPTY_CHAT: &str =
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+    const EMPTY_RESPONSES: &str =
+        "data: {\"type\":\"response.completed\",\"response\":{\"output\":[]}}\n\n";
+    const EMPTY_MESSAGES: &str = "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":2}}}\n\n\
+        data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":0}}\n\n\
+        data: {\"type\":\"message_stop\"}\n\n";
+    for (entry, empty, full, path) in [
+        (json!({"id":"m"}), EMPTY_CHAT, CHAT, "openai/v1/chat/completions"),
+        (
+            json!({"id":"r","recommended_api":"responses"}),
+            EMPTY_RESPONSES,
+            RESPONSES,
+            "openai/v1/responses",
+        ),
+        (
+            json!({"id":"claude"}),
+            EMPTY_MESSAGES,
+            MESSAGES,
+            "anthropic/v1/messages",
+        ),
+    ] {
+        let id = entry["id"].as_str().unwrap().to_owned();
+        let (go, worker) = provider(json!([entry]), vec![sse(empty), sse(full)]);
+        let mut follow_ups = Vec::new();
+        let reply = go
+            .stream(
+                &Request {
+                    messages: vec![Message::User("Hi".into())],
+                    ..request(&id)
+                },
+                &key(),
+                &mut |_| {},
+                &mut |event| {
+                    if let Event::FollowUp(text) = event {
+                        follow_ups.push(text)
+                    }
+                },
+                &Interrupt::default(),
+            )
+            .unwrap();
+        assert_eq!((reply.text.as_str(), reply.requests), ("Go!", 2), "{path}");
+        assert_eq!(follow_ups.len(), 1, "{path}");
+        let sent = serde_json::to_string(&crate::domain::turn::reminder(follow_ups[0])).unwrap();
+        let sent = &sent[1..sent.len() - 1];
+        let requests = worker.join().unwrap();
+        assert_eq!(requests.len(), 3, "{path}");
+        for (wire, follows) in [(&requests[1], false), (&requests[2], true)] {
+            assert_eq!(wire.line, format!("POST /inference/go/{path} HTTP/1.1\r\n"));
+            assert_eq!(wire.body.to_string().contains(sent), follows, "{path}");
+        }
+    }
+}
+
+#[test]
+fn responses_cut_at_the_output_cap_keeps_the_text_and_its_stop_reason() {
+    let incomplete = r#"data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"Go"}
+
+data: {"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"},"output":[],"usage":{"input_tokens":17,"output_tokens":3}}}
+
+"#;
+    let (go, worker) = provider(
+        json!([{"id":"r","recommended_api":"responses"}]),
+        vec![sse(incomplete)],
+    );
+    let reply = go
+        .stream(
+            &request("r"),
+            &key(),
+            &mut |_| {},
+            &mut |_| {},
+            &Interrupt::default(),
+        )
+        .unwrap();
+    assert_eq!(reply.text, "Go");
+    assert_eq!(reply.stop_reason.as_deref(), Some("max_tokens"));
+    assert_eq!(reply.requests, 1);
+    assert_eq!(worker.join().unwrap().len(), 2);
+}

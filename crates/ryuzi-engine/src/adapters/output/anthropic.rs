@@ -22,10 +22,15 @@ use crate::application::chat::{Delta, Request};
 use crate::domain::turn::{Event, Reply, TurnError};
 use serde_json::{json, Value};
 
-pub(super) fn go_body(request: &Request, max: Option<u64>, effort: Option<&str>) -> Value {
+pub(super) fn go_body(
+    request: &Request,
+    max: Option<u64>,
+    effort: Option<&str>,
+    follow_up: Option<&str>,
+) -> Value {
     let mut body = json!({
         "model":request.model,
-        "messages":request::wire_messages(&request.messages, &request.context, None),
+        "messages":request::wire_messages(&request.messages, &request.context, follow_up),
         "max_tokens":max.unwrap_or(32_000),
         "stream":true,
     });
