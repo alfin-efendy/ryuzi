@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/44
 type: story
 title: "Stream Go requests with a signed-in OpenCode account"
-status: ready-for-agent
+status: done
 blocked_by: [35, 38, 40]
 covers: [R60, R61]
 areas: [access/go-account-stream]
