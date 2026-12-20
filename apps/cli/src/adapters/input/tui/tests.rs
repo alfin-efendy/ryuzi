@@ -13405,6 +13405,61 @@ fn an_edit_of_an_unread_file_asks_with_its_diff() {
     assert_eq!(record.file(path).as_deref(), Some("unread line\n"));
 }
 
+/// An Edit result's rows draw a line past 2,000 UTF-16 units as the comparator's Edit renderer
+/// cuts it (chunk-8330a729.js `dEt` and `G$t`): its first 2,000 units and ' … [+N chars]', under
+/// a rejected update and under a made one.
+#[test]
+#[cfg(windows)]
+fn an_edit_results_long_line_is_cut_with_its_marker() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\existing.txt";
+    let long = "x".repeat(2003);
+    let turns = vec![
+        vec![edit_call("toolu_f02_067001", path, "old line", &long, None)],
+        vec![edit_call("toolu_f02_067002", path, "old line", &long, None)],
+        text("Edited."),
+    ];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    shell.enter("Edit it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    shell.enter("Edit it again.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let rows = |result: &str| {
+        vec![
+            "● Update(existing.txt)".to_owned(),
+            format!("  ⎿ \u{a0}{result}"),
+            "      1 -old line".to_owned(),
+            format!("      1 +{} … [+3 chars]", "x".repeat(2000)),
+        ]
+    };
+    let drawn: Vec<Vec<String>> = shell
+        .transcript
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. }
+                if rows
+                    .first()
+                    .is_some_and(|first| first == "● Update(existing.txt)") =>
+            {
+                Some(rows.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        drawn,
+        [
+            rows("Rejected update to existing.txt"),
+            rows("Added 1 line, removed 1 line")
+        ]
+    );
+    assert_eq!(record.file(path), Some(format!("{long}\n")));
+}
+
 /// The error is measured in authorization/notebook-edit-write-tools-print.json, call 1.
 /// The comparator's interactive row was not measured.
 #[test]
