@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/72
 type: task
 title: "Wait for the compared terminal rows under load"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: []
 areas: [tests/terminal-waits]

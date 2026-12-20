@@ -1905,6 +1905,11 @@ fn new_write_answers() {
                 "CREATE_ANSWER" if name == "nwa-no" || name == "nwa-esc" => {
                     steps.push(wait_for(label, "Rejected write to create.txt"));
                 }
+                "CREATE_ANSWER" if name == "nwa-choice1" => {
+                    // The reply can arrive before the running Turn gives up the footer.
+                    steps.push(wait_for("create-reply", "CREATE_DONE"));
+                    steps.push(wait_for(label, common::shell::DEFAULT_FOOTER));
+                }
                 "CREATE_ANSWER" => {
                     steps.push(wait_for(label, "CREATE_DONE"));
                 }

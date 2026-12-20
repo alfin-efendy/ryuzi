@@ -120,10 +120,7 @@ pub(super) struct Active {
 
 impl Drop for Active {
     fn drop(&mut self) {
-        self.cancel.escape(false, true);
-        self.cancel.cancel();
-        self.cancel.interrupt.set();
-        self.cancel.hooks.set();
+        self.cancel.stop();
     }
 }
 

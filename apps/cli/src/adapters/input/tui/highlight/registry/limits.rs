@@ -1,6 +1,6 @@
 //! Source-derived checks for Registry in chunk-zy0nrb0r.js (2.1.337).
 use super::*;
-use runtime::Reason;
+use runtime::{Charged, Reason};
 
 // Inspect the actual factories before highlight.js compiles their modes. Several replacements
 // change backtracking without changing the matched string (notably Python and Markdown).
@@ -145,6 +145,16 @@ fn grammar_ceilings_count_utf16_units() {
     }
 }
 
+/// Cedar is none of the charged grammars (Registry `E`): a run past 4,000 units costs it no work,
+/// and its text is refused only past the default ceiling of 50,000 UTF-16 units.
+#[test]
+fn cedar_takes_the_default_ceiling_and_no_run_charge() {
+    tree("cedar", &"a".repeat(4001));
+    let input = "a\n".repeat(24_999) + "😀";
+    tree("cedar", &input);
+    assert_eq!(thrown("cedar", &(input + "a"), "HighlightLimitError"), 0);
+}
+
 #[test]
 fn fast_path_and_reachable_grammars() {
     check("reach");
@@ -206,9 +216,41 @@ fn tree_allowance_caps_sublanguage_choices() {
     check("width");
 }
 
+/// xe.core registers Cedar when the core starts, so a guess among all loaded grammars, the body
+/// of an http block, tries it: `permit` is Cedar's keyword. Loading Rust adds one more guess,
+/// charged a tree (16), its text (6) and its finish (6), and one more choice to the allowance
+/// (V), whose cap counts Cedar once among the loaded grammars: a body whose Rust guess nests
+/// past 32 levels spends all of 4,096 + length × (24 + 3 × loaded).
 #[test]
-fn tree_allowance_counts_the_startup_cedar_grammar() {
-    check("http");
+fn the_http_guess_tries_cedar_and_the_allowance_counts_it_once() {
+    let request = "GET / HTTP/1.1\n\npermit";
+    let guessed = |result: &Charged| {
+        let Tokens::Tree(tree) = &result.tokens else {
+            panic!("{:?}", result.tokens)
+        };
+        assert!(
+            tree.leaves()
+                .contains(&("permit", vec!["language:cedar", "keyword"])),
+            "{tree:?}"
+        );
+        result.spent
+    };
+    let before = guessed(&bounded("http", request));
+    tree("rust", "x");
+    assert_eq!(guessed(&bounded("http", request)), before + 16 + 6 + 6);
+
+    let deep = format!("GET / HTTP/1.1\n\n{}{}", "/*".repeat(33), "*/".repeat(33));
+    let units = deep.len();
+    // cedar, http and rust.
+    assert_eq!(
+        thrown("http", &deep, "HighlightBoundError"),
+        4096 + units * (24 + 3 * 3)
+    );
+    tree("go", "x");
+    assert_eq!(
+        thrown("http", &deep, "HighlightBoundError"),
+        4096 + units * (24 + 3 * 4)
+    );
 }
 
 #[test]
@@ -233,10 +275,11 @@ fn tree_height_and_line_break_charges() {
     assert_eq!(tree("rust", ""), 16);
 }
 
+/// `1c` is a grammar neither Ryuzi nor the reference carries (ADR 0085): the call is skipped.
 #[test]
 fn unavailable_grammar_and_script_exception_are_distinct() {
     assert!(
-        matches!(bounded("cedar","x").tokens, Tokens::Plain { text, reason: Reason::Skipped } if text=="x")
+        matches!(bounded("1c","x").tokens, Tokens::Plain { text, reason: Reason::Skipped } if text=="x")
     );
     thrown("lsl", "lsl", "too many captures");
 }

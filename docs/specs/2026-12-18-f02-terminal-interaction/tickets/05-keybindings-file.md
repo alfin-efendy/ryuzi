@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/05
 type: story
 title: "The keybindings file rebinds, unbinds and chords actions"
-status: ready-for-agent
+status: done
 blocked_by: [03, 04]
 covers: [R58]
 areas: [input/keybindings-file]

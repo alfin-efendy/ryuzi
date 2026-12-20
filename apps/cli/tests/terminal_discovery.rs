@@ -26,8 +26,8 @@ use std::process::Command;
 use common::json::{quote, Json};
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    assert_drawn_cursor, assert_rows, ending_at, forward, keys, keys_apart, row, sleep, text, tree,
-    wait_exit, wait_for, Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
+    assert_drawn_cursor, assert_rows, drawn_rows, ending_at, forward, keys, keys_apart, row, sleep,
+    text, tree, wait_exit, wait_for, Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
 };
 
 /// The description column of Ryuzi's own commands: 4, the 16 cells of '/auto-mode-setup', 3.
@@ -1812,8 +1812,10 @@ fn the_mention_list_in_git_workspaces() {
         keys("app down", &["Down"; 3]),
         keys("app tab", &["Tab"]),
         keys("app cleared", &["Backspace"; 8]),
-        text("src", "@src"),
-        keys("src down", &["Down"]),
+        text("src query", "@src"),
+        wait_for("src", "+ src\\"),
+        keys("src select", &["Down"]),
+        wait_for("src down", "❯ + src\\"),
         keys("src tab", &["Tab"]),
         keys("src esc", &["Esc"]),
         keys("exit", &["Ctrl+C", "Ctrl+C"]),
@@ -2407,44 +2409,6 @@ fn menu_keys(size: (usize, usize)) {
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
-    let steps = [
-        composer(),
-        text("he", "/he"),
-        keys("he down", &["Down"]),
-        keys("he tab", &["Tab"]),
-        cleared("tab cleared", 7),
-        text("again", "/he"),
-        keys("up", &["Up"]),
-        keys("up down", &["Down"]),
-        keys("up again", &["Up"]),
-        keys("up twice", &["Up"]),
-        cleared("he cleared", 3),
-        text("slash", "/"),
-        keys("page down", &["PageDown"]),
-        keys("page down again", &["PageDown"]),
-        keys("page up", &["PageUp"]),
-        keys("down", &["Down"]),
-        keys("page up again", &["PageUp"]),
-        keys("esc", &["Esc"]),
-        keys("esc again", &["Esc"]),
-        sleep("later", 2500),
-        text("reopened", "he"),
-        keys("h", &["Backspace"]),
-        keys("lone slash", &["Backspace"]),
-        keys("emptied", &["Backspace"]),
-        text("hello", "hello"),
-        keys("home", &["Home"]),
-        text("no match", "/"),
-        keys("unslashed", &["Backspace"]),
-        cleared("hello cleared", 5),
-        text("mid slash", "hello /"),
-        text("sim", "sim"),
-        keys("sim tab", &["Tab"]),
-        keys("exit", &["Ctrl+C", "Ctrl+C"]),
-        wait_exit("exited"),
-    ];
-    let capture = probe.launch(&workspace, size, &steps);
-    let context = |step: &str| format!("menu keys {width}x{height} {step}");
     let he = |selected| {
         window(
             &blocks(&built_in(&HE), selected, COLUMN, width),
@@ -2456,67 +2420,104 @@ fn menu_keys(size: (usize, usize)) {
         rows.extend(composer_rows(size, text));
         rows
     };
+    let closed = |text: &str| with_draft(blank(bottom - 4..=bottom), text);
+    let all = built_in(&every_built_in());
+    let unfiltered = |selected| window(&blocks(&all, selected, COLUMN, width), selected, bottom);
+    let armed = vec![(bottom, ending_at(ESC_HINT, width - 2))];
+    // '/h' lists /help, /hooks and /theme first, as the fixture's rows do.
+    let h = entries(&["/help", "/hooks", "/theme"], Some(0), COLUMN);
+    let none = vec![(bottom, "  No commands match \"/hello\"".to_string())];
+    let script: Vec<(Step, Option<Checked>)> = vec![
+        (composer(), None),
+        (text("he", "/he"), Some((with_draft(he(Some(0)), "/he"), 5))),
+        (keys("he down", &["Down"]), Some((he(Some(1)), 5))),
+        (keys("he tab", &["Tab"]), Some((closed("/theme"), 9))),
+        (cleared("tab cleared", 7), None),
+        (text("again", "/he"), Some((he(Some(0)), 5))),
+        (keys("up", &["Up"]), Some((he(Some(7)), 5))),
+        (keys("up down", &["Down"]), Some((he(Some(0)), 5))),
+        (keys("up again", &["Up"]), Some((he(Some(7)), 5))),
+        (keys("up twice", &["Up"]), Some((he(Some(6)), 5))),
+        (cleared("he cleared", 3), None),
+        (
+            text("slash", "/"),
+            Some((with_draft(unfiltered(Some(0)), "/"), 3)),
+        ),
+        (
+            keys("page down", &["PageDown"]),
+            Some((unfiltered(Some(0)), 3)),
+        ),
+        (
+            keys("page down again", &["PageDown"]),
+            Some((unfiltered(Some(0)), 3)),
+        ),
+        (keys("page up", &["PageUp"]), Some((unfiltered(Some(0)), 3))),
+        (keys("down", &["Down"]), Some((unfiltered(Some(1)), 3))),
+        (
+            keys("page up again", &["PageUp"]),
+            Some((unfiltered(Some(1)), 3)),
+        ),
+        (keys("esc", &["Esc"]), Some((closed("/"), 3))),
+        (
+            keys("esc again", &["Esc"]),
+            Some((with_draft(armed, "/"), 3)),
+        ),
+        // The hint's end is what this step reads, so its rows are not waited for.
+        (sleep("later", 2500), None),
+        (
+            text("reopened", "he"),
+            Some((with_draft(he(Some(0)), "/he"), 5)),
+        ),
+        (keys("h", &["Backspace"]), Some((from(bottom - 4, &h), 4))),
+        (
+            keys("lone slash", &["Backspace"]),
+            Some((with_draft(unfiltered(Some(0)), "/"), 3)),
+        ),
+        (keys("emptied", &["Backspace"]), Some((closed(""), 2))),
+        (text("hello", "hello"), Some((closed("hello"), 7))),
+        (keys("home", &["Home"]), Some((closed("hello"), 2))),
+        (text("no match", "/"), Some((with_draft(none, "/hello"), 3))),
+        (
+            keys("unslashed", &["Backspace"]),
+            Some((closed("hello"), 2)),
+        ),
+        (cleared("hello cleared", 5), None),
+        (text("mid slash", "hello /"), Some((closed("hello /"), 9))),
+        (text("sim", "sim"), Some((closed("hello /sim"), 12))),
+        (keys("sim tab", &["Tab"]), Some((closed("hello /sim"), 12))),
+        (keys("exit", &["Ctrl+C", "Ctrl+C"]), None),
+        (wait_exit("exited"), None),
+    ];
+    let capture = probe.launch(&workspace, size, &waiting(&script, height));
+    let context = |step: &str| format!("menu keys {width}x{height} {step}");
     let check = |step: &str, rows: &[(usize, String)], column: usize| {
         assert_rows(capture.screen(step), rows, &context(step));
         assert_drawn_cursor(capture.screen(step), draft, column, &context(step));
     };
-    check("he", &with_draft(he(Some(0)), "/he"), 5);
-    check("he down", &he(Some(1)), 5);
-    check(
-        "he tab",
-        &with_draft(blank(bottom - 4..=bottom), "/theme"),
-        9,
-    );
-    check("again", &he(Some(0)), 5);
-    check("up", &he(Some(7)), 5);
-    check("up down", &he(Some(0)), 5);
-    check("up again", &he(Some(7)), 5);
-    check("up twice", &he(Some(6)), 5);
-    let all = built_in(&every_built_in());
-    let unfiltered = |selected| window(&blocks(&all, selected, COLUMN, width), selected, bottom);
-    check("slash", &with_draft(unfiltered(Some(0)), "/"), 3);
-    for step in ["page down", "page down again", "page up"] {
-        check(step, &unfiltered(Some(0)), 3);
+    for (step, checked) in &script {
+        if let Some((rows, column)) = checked {
+            check(&step.label(), rows, *column);
+        }
     }
-    check("down", &unfiltered(Some(1)), 3);
-    check("page up again", &unfiltered(Some(1)), 3);
-    check("esc", &with_draft(blank(bottom - 4..=bottom), "/"), 3);
-    let armed = vec![(bottom, ending_at(ESC_HINT, width - 2))];
-    check("esc again", &with_draft(armed, "/"), 3);
-    check("later", &with_draft(blank(bottom - 4..=bottom), "/"), 3);
-    check("reopened", &with_draft(he(Some(0)), "/he"), 5);
-    // '/h' lists /help, /hooks and /theme first, as the fixture's rows do.
-    let h = entries(&["/help", "/hooks", "/theme"], Some(0), COLUMN);
-    check("h", &from(bottom - 4, &h), 4);
-    check("lone slash", &with_draft(unfiltered(Some(0)), "/"), 3);
-    check("emptied", &with_draft(blank(bottom - 4..=bottom), ""), 2);
-    check("hello", &with_draft(blank(bottom - 4..=bottom), "hello"), 7);
-    check("home", &with_draft(blank(bottom - 4..=bottom), "hello"), 2);
-    let none = vec![(bottom, "  No commands match \"/hello\"".to_string())];
-    check("no match", &with_draft(none, "/hello"), 3);
-    check(
-        "unslashed",
-        &with_draft(blank(bottom - 4..=bottom), "hello"),
-        2,
-    );
-    check(
-        "mid slash",
-        &with_draft(blank(bottom - 4..=bottom), "hello /"),
-        9,
-    );
-    check(
-        "sim",
-        &with_draft(blank(bottom - 4..=bottom), "hello /sim"),
-        12,
-    );
-    check(
-        "sim tab",
-        &with_draft(blank(bottom - 4..=bottom), "hello /sim"),
-        12,
-    );
+    check("later", &closed("/"), 3);
     assert_eq!(capture.exit_code(), 0, "{}", context("exit"));
     assert_profile(&probe, &[], &context("files"));
     probe.assert_no_provider_request();
+}
+
+/// The rows a step's check reads and the drawn cursor's column on the draft row.
+type Checked = (Vec<(usize, String)>, usize);
+
+/// The steps of `script` on a screen `height` rows tall: each checked step waits for the rows its
+/// check reads ([`drawn_rows`]), as a visible prompt alone does not show that the list settled.
+fn waiting(script: &[(Step, Option<Checked>)], height: usize) -> Vec<Step> {
+    script
+        .iter()
+        .flat_map(|(step, checked)| match checked {
+            Some((rows, _)) => drawn_rows(step.clone(), rows, height).to_vec(),
+            None => vec![step.clone()],
+        })
+        .collect()
 }
 
 /// fixtures/discovery/mention-keys-{size}.json, launch 3, without the built-in agent rows (M6)
@@ -2528,109 +2529,131 @@ fn mention_keys(size: (usize, usize)) {
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
     keys_workspace(&workspace);
-    let steps = [
-        composer(),
-        text("alp", "@alp"),
-        keys("alp down", &["Down"]),
-        keys("alp tab", &["Tab"]),
-        cleared("c1", 9),
-        text("alp2", "@alp"),
-        keys("alp2 down", &["Down", "Down"]),
-        keys("alp2 tab", &["Tab"]),
-        cleared("c2", 11),
-        text("alp3", "@alp"),
-        keys("alp3 down", &["Down"]),
-        keys("alp3 enter", &["Enter"]),
-        cleared("c3", 9),
-        text("alp4", "@alp"),
-        keys("alp4 down", &["Down", "Down"]),
-        keys("alp4 enter", &["Enter"]),
-        cleared("c4", 11),
-        text("alp5", "@alp"),
-        keys("alp5 tab", &["Tab"]),
-        cleared("c5", 9),
-        text("alp6", "@alp"),
-        keys("alp6 up", &["Up"]),
-        keys("alp6 up2", &["Up"]),
-        keys("alp6 down", &["Down"]),
-        keys("alp6 down2", &["Down"]),
-        cleared("c6", 4),
-        text("read", "look at @READ"),
-        keys("left", &["Left"]),
-        keys("left2", &["Left"]),
-        keys("read esc", &["Esc"]),
-        text("x", "X"),
-        cleared("c7", 14),
-        text("no", "look at @no"),
-        keys("n", &["Backspace"]),
-        keys("at", &["Backspace"]),
-        keys("look at", &["Backspace"]),
-        cleared("c8", 8),
-        text("please", "look at  please"),
-        keys_apart("lefts", &["Left"; 7], 30),
-        text("mid read", "@READ"),
-        keys("mid down", &["Down"]),
-        keys("mid enter", &["Enter"]),
-        cleared("c9", 26),
-        text("read again", "@READ"),
-        keys("exit", &["Ctrl+C", "Ctrl+C"]),
-        wait_exit("exited"),
-    ];
-    let capture = probe.launch(&workspace, size, &steps);
-    let context = |step: &str| format!("mention keys {width}x{height} {step}");
     let with_draft = |mut rows: Vec<(usize, String)>, text: &str| {
         rows.extend(composer_rows(size, text));
         rows
     };
-    let check = |step: &str, rows: &[(usize, String)], column: usize| {
-        assert_rows(capture.screen(step), rows, &context(step));
-        assert_drawn_cursor(capture.screen(step), draft, column, &context(step));
-    };
     let alp = ["alpine\\", "alpha.txt", "alpine\\one.txt"];
-    let closed = || blank(bottom - 4..=bottom);
-    for step in ["alp", "alp2", "alp3", "alp4", "alp5", "alp6"] {
-        check(step, &with_draft(list(bottom, &alp, None), "@alp"), 6);
-    }
-    check("alp down", &list(bottom, &alp, Some(0)), 6);
-    // A folder goes in with one space after it, as the drawn cursor shows.
-    check("alp tab", &with_draft(closed(), "@alpine\\"), 11);
-    check("alp2 down", &list(bottom, &alp, Some(1)), 6);
-    check("alp2 tab", &with_draft(closed(), "@alpha.txt"), 13);
-    check("alp3 enter", &with_draft(closed(), "@alpine\\"), 11);
-    check("alp4 enter", &with_draft(closed(), "@alpha.txt"), 13);
-    check("alp5 tab", &with_draft(closed(), "@alpine\\"), 11);
-    check("alp6 up", &list(bottom, &alp, Some(2)), 6);
-    check("alp6 up2", &list(bottom, &alp, Some(1)), 6);
-    check("alp6 down", &list(bottom, &alp, Some(2)), 6);
-    check("alp6 down2", &list(bottom, &alp, Some(0)), 6);
+    let listed = |selected| list(bottom, &alp, selected);
+    let typed = || Some((with_draft(listed(None), "@alp"), 6));
+    let closed = |text: &str| with_draft(blank(bottom - 4..=bottom), text);
     let readme = list(bottom, &["README.md"], None);
-    check("read", &with_draft(readme.clone(), "look at @READ"), 15);
-    check("left", &readme, 14);
-    check("left2", &readme, 13);
-    check("read esc", &with_draft(closed(), "look at @READ"), 13);
-    check("x", &with_draft(closed(), "look at @REXAD"), 14);
     let no = list(bottom, &["notes.txt", "alpine\\one.txt"], None);
-    check("no", &with_draft(no, "look at @no"), 13);
-    // notes.txt leads '@n'; the comparator's built-in agent rows below it are masked.
+    let top = ["alpha.txt", "alpine\\", "docs\\", "notes.txt", "README.md"];
+    // A folder goes in with one space after it, as the drawn cursor shows.
+    let script: Vec<(Step, Option<Checked>)> = vec![
+        (composer(), None),
+        (text("alp", "@alp"), typed()),
+        (keys("alp down", &["Down"]), Some((listed(Some(0)), 6))),
+        (keys("alp tab", &["Tab"]), Some((closed("@alpine\\"), 11))),
+        (cleared("c1", 9), None),
+        (text("alp2", "@alp"), typed()),
+        (
+            keys("alp2 down", &["Down", "Down"]),
+            Some((listed(Some(1)), 6)),
+        ),
+        (keys("alp2 tab", &["Tab"]), Some((closed("@alpha.txt"), 13))),
+        (cleared("c2", 11), None),
+        (text("alp3", "@alp"), typed()),
+        (keys("alp3 down", &["Down"]), None),
+        (
+            keys("alp3 enter", &["Enter"]),
+            Some((closed("@alpine\\"), 11)),
+        ),
+        (cleared("c3", 9), None),
+        (text("alp4", "@alp"), typed()),
+        (keys("alp4 down", &["Down", "Down"]), None),
+        (
+            keys("alp4 enter", &["Enter"]),
+            Some((closed("@alpha.txt"), 13)),
+        ),
+        (cleared("c4", 11), None),
+        (text("alp5", "@alp"), typed()),
+        (keys("alp5 tab", &["Tab"]), Some((closed("@alpine\\"), 11))),
+        (cleared("c5", 9), None),
+        (text("alp6", "@alp"), typed()),
+        (keys("alp6 up", &["Up"]), Some((listed(Some(2)), 6))),
+        (keys("alp6 up2", &["Up"]), Some((listed(Some(1)), 6))),
+        (keys("alp6 down", &["Down"]), Some((listed(Some(2)), 6))),
+        (keys("alp6 down2", &["Down"]), Some((listed(Some(0)), 6))),
+        (cleared("c6", 4), None),
+        (
+            text("read", "look at @READ"),
+            Some((with_draft(readme.clone(), "look at @READ"), 15)),
+        ),
+        (keys("left", &["Left"]), Some((readme.clone(), 14))),
+        (keys("left2", &["Left"]), Some((readme.clone(), 13))),
+        (
+            keys("read esc", &["Esc"]),
+            Some((closed("look at @READ"), 13)),
+        ),
+        (text("x", "X"), Some((closed("look at @REXAD"), 14))),
+        (cleared("c7", 14), None),
+        (
+            text("no", "look at @no"),
+            Some((with_draft(no, "look at @no"), 13)),
+        ),
+        // Both queries list notes.txt. Wait for the new draft first, then the unmasked row.
+        (
+            keys("n draft", &["Backspace"]),
+            Some((composer_rows(size, "look at @n"), 12)),
+        ),
+        (wait_for("n", "\n    + notes.txt\n"), None),
+        (
+            keys("at", &["Backspace"]),
+            Some((with_draft(list(bottom, &top, None), "look at @"), 11)),
+        ),
+        (
+            keys("look at", &["Backspace"]),
+            Some((closed("look at"), 10)),
+        ),
+        (cleared("c8", 8), None),
+        (
+            text("please", "look at  please"),
+            Some((closed("look at  please"), 17)),
+        ),
+        (
+            keys_apart("lefts", &["Left"; 7], 30),
+            Some((closed("look at  please"), 10)),
+        ),
+        (
+            text("mid read", "@READ"),
+            Some((with_draft(readme.clone(), "look at @READ please"), 15)),
+        ),
+        (
+            keys("mid down", &["Down"]),
+            Some((list(bottom, &["README.md"], Some(0)), 15)),
+        ),
+        (
+            keys("mid enter", &["Enter"]),
+            Some((closed("look at @README.md  please"), 21)),
+        ),
+        (cleared("c9", 26), None),
+        (
+            text("read again", "@READ"),
+            Some((with_draft(readme.clone(), "@READ"), 7)),
+        ),
+        (keys("exit", &["Ctrl+C", "Ctrl+C"]), None),
+        (wait_exit("exited"), None),
+    ];
+    let capture = probe.launch(&workspace, size, &waiting(&script, height));
+    let context = |step: &str| format!("mention keys {width}x{height} {step}");
+    for (step, checked) in &script {
+        if let Some((rows, column)) = checked {
+            let step = step.label();
+            assert_rows(capture.screen(&step), rows, &context(&step));
+            assert_drawn_cursor(capture.screen(&step), draft, *column, &context(&step));
+        }
+    }
+    assert!(
+        capture.wait_text("n").contains("    + notes.txt"),
+        "the @n wait must include the unmasked mention row"
+    );
+    assert_drawn_cursor(capture.screen("n"), draft, 12, &context("n"));
     let first = (bottom - 4..=bottom)
         .map(|index| row(capture.screen("n"), index))
         .find(|text| !text.is_empty());
     assert_eq!(first, Some(mention(false, "notes.txt")), "{}", context("n"));
-    assert_drawn_cursor(capture.screen("n"), draft, 12, &context("n"));
-    let top = ["alpha.txt", "alpine\\", "docs\\", "notes.txt", "README.md"];
-    check("at", &with_draft(list(bottom, &top, None), "look at @"), 11);
-    check("look at", &with_draft(closed(), "look at"), 10);
-    check("please", &with_draft(closed(), "look at  please"), 17);
-    check("lefts", &with_draft(closed(), "look at  please"), 10);
-    check(
-        "mid read",
-        &with_draft(readme.clone(), "look at @READ please"),
-        15,
-    );
-    check("mid down", &list(bottom, &["README.md"], Some(0)), 15);
-    let inserted = "look at @README.md  please";
-    check("mid enter", &with_draft(closed(), inserted), 21);
-    check("read again", &with_draft(readme, "@READ"), 7);
     assert_eq!(capture.exit_code(), 0, "{}", context("exit"));
     assert_profile(&probe, &[], &context("files"));
     probe.assert_no_provider_request();
@@ -2804,56 +2827,74 @@ fn narrow(size: (usize, usize), column: usize) {
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
     keys_workspace(&workspace);
-    let steps = [
-        composer(),
-        text("open", "/"),
-        keys("up", &["Up"]),
-        keys("down", &["Down"]),
-        keys("esc", &["Esc"]),
-        cleared("c1", 1),
-        text("he", "/he"),
-        keys("tab", &["Tab"]),
-        cleared("c2", 6),
-        text("at", "@"),
-        keys("at walk", &["Down"; 6]),
-        keys("at esc", &["Esc"]),
-        cleared("c3", 1),
-        text("alp", "@alp"),
-        keys("alp walk", &["Down"; 5]),
-        keys("alp tab", &["Tab"]),
-        keys("exit", &["Ctrl+C", "Ctrl+C"]),
-        wait_exit("exited"),
-    ];
-    let capture = probe.launch(&workspace, size, &steps);
-    let context = |step: &str| format!("narrow {width}x{height} {step}");
-    let check = |step: &str, rows: &[(usize, String)], text: &str, cursor: usize| {
-        let mut rows = rows.to_vec();
+    let with_draft = |mut rows: Vec<(usize, String)>, text: &str, cursor: usize| {
         rows.extend(composer_rows(size, text));
-        assert_rows(capture.screen(step), &rows, &context(step));
-        assert_drawn_cursor(capture.screen(step), draft, cursor, &context(step));
+        Some((rows, cursor))
     };
     let all = built_in(&every_built_in());
     let last = all.len() - 1;
     let unfiltered = |selected| window(&blocks(&all, selected, column, width), selected, bottom);
-    check("open", &unfiltered(Some(0)), "/", 3);
-    check("up", &unfiltered(Some(last)), "/", 3);
-    check("down", &unfiltered(Some(0)), "/", 3);
-    check("esc", &blank(bottom - 4..=bottom), "/", 3);
     let he = window(
         &blocks(&built_in(&HE), Some(0), column, width),
         Some(0),
         bottom,
     );
-    check("he", &he, "/he", 5);
-    check("tab", &blank(bottom - 4..=bottom), "/help  [command]", 8);
+    let closed = || blank(bottom - 4..=bottom);
     let top = ["alpha.txt", "alpine\\", "docs\\", "notes.txt", "README.md"];
-    check("at", &list(bottom, &top, None), "@", 3);
-    check("at walk", &list(bottom, &top, Some(0)), "@", 3);
-    check("at esc", &blank(bottom - 4..=bottom), "@", 3);
     let alp = ["alpine\\", "alpha.txt", "alpine\\one.txt"];
-    check("alp", &list(bottom, &alp, None), "@alp", 6);
-    check("alp walk", &list(bottom, &alp, Some(1)), "@alp", 6);
-    check("alp tab", &blank(bottom - 4..=bottom), "@alpha.txt", 13);
+    let script: Vec<(Step, Option<Checked>)> = vec![
+        (composer(), None),
+        (text("open", "/"), with_draft(unfiltered(Some(0)), "/", 3)),
+        (
+            keys("up", &["Up"]),
+            with_draft(unfiltered(Some(last)), "/", 3),
+        ),
+        (
+            keys("down", &["Down"]),
+            with_draft(unfiltered(Some(0)), "/", 3),
+        ),
+        (keys("esc", &["Esc"]), with_draft(closed(), "/", 3)),
+        (cleared("c1", 1), None),
+        (text("he", "/he"), with_draft(he, "/he", 5)),
+        (
+            keys("tab", &["Tab"]),
+            with_draft(closed(), "/help  [command]", 8),
+        ),
+        (cleared("c2", 6), None),
+        (
+            text("at", "@"),
+            with_draft(list(bottom, &top, None), "@", 3),
+        ),
+        (
+            keys("at walk", &["Down"; 6]),
+            with_draft(list(bottom, &top, Some(0)), "@", 3),
+        ),
+        (keys("at esc", &["Esc"]), with_draft(closed(), "@", 3)),
+        (cleared("c3", 1), None),
+        (
+            text("alp", "@alp"),
+            with_draft(list(bottom, &alp, None), "@alp", 6),
+        ),
+        (
+            keys("alp walk", &["Down"; 5]),
+            with_draft(list(bottom, &alp, Some(1)), "@alp", 6),
+        ),
+        (
+            keys("alp tab", &["Tab"]),
+            with_draft(closed(), "@alpha.txt", 13),
+        ),
+        (keys("exit", &["Ctrl+C", "Ctrl+C"]), None),
+        (wait_exit("exited"), None),
+    ];
+    let capture = probe.launch(&workspace, size, &waiting(&script, height));
+    let context = |step: &str| format!("narrow {width}x{height} {step}");
+    for (step, checked) in &script {
+        if let Some((rows, cursor)) = checked {
+            let step = step.label();
+            assert_rows(capture.screen(&step), rows, &context(&step));
+            assert_drawn_cursor(capture.screen(&step), draft, *cursor, &context(&step));
+        }
+    }
     assert_eq!(capture.exit_code(), 0, "{}", context("exit"));
     probe.assert_no_provider_request();
 }
@@ -2871,8 +2912,26 @@ fn the_mention_list_in_git_at_80x24() {
     commit_all(&probe, &workspace, "Add probe workspace");
     fs::write(workspace.join("docs/guide.md"), "# Guide\n\nMore.\n").unwrap();
     commit_all(&probe, &workspace, "Extend the guide");
-    let mut steps = vec![composer(), text("at", "@")];
-    steps.extend(walk("at", 8));
+    let every = [
+        ".git\\",
+        ".gitignore",
+        "docs\\",
+        "notes.txt",
+        "README.md",
+        "secret.log",
+        "src\\",
+        ".git\\",
+    ];
+    let mut steps = vec![
+        composer(),
+        text("at query", "@"),
+        wait_for("at", "+ .git\\"),
+    ];
+    for (i, path) in every.iter().enumerate() {
+        let label = format!("at {}", i + 1);
+        steps.push(keys(&format!("down {label}"), &["Down"]));
+        steps.push(wait_for(&label, &mention(true, path)));
+    }
     steps.extend([
         keys("at esc", &["Esc"]),
         cleared("c1", 1),
@@ -2896,16 +2955,6 @@ fn the_mention_list_in_git_at_80x24() {
     at.extend(composer_rows((80, 24), "@"));
     assert_rows(capture.screen("at"), &at, "git 80x24 @");
     assert_drawn_cursor(capture.screen("at"), 21, 3, "git 80x24 @");
-    let every = [
-        ".git\\",
-        ".gitignore",
-        "docs\\",
-        "notes.txt",
-        "README.md",
-        "secret.log",
-        "src\\",
-        ".git\\",
-    ];
     let every: Vec<String> = every.iter().map(|path| format!("+ {path}")).collect();
     assert_eq!(walked(&capture, "at", 8, 19), every, "git 80x24 walk");
     let mut closed = blank(15..=19);
@@ -3890,7 +3939,8 @@ fn nested_and_indented_front_matter_in_the_menu() {
     let mut steps = vec![composer()];
     for step in &commands {
         let label = step["label"].str();
-        steps.push(replayed(step));
+        steps.push(text(&format!("{label} query"), step["input"]["text"].str()));
+        steps.push(wait_for(label, &format!("❯ {}", step["selected"].str())));
         steps.push(cleared(&format!("{label} cleared"), 12));
     }
     steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
@@ -3990,12 +4040,19 @@ fn folder_suggestions_from_the_mention_list() {
         for (index, workspace) in [(0, &first), (1, &second)] {
             let launch = &fixture["launches"][index];
             let fixture_steps = launch["steps"].array();
+            // A step's changed rows but the two tied files'.
+            let expected = |step: &Json| {
+                changed(step, (rows - 9, rows - 3), columns, |text| {
+                    (!text.contains("{tiedFile")).then(|| text.to_owned())
+                })
+            };
             let mut steps = vec![composer()];
             for step in fixture_steps {
                 if step["input"].get("afterDraft").is_some() {
                     steps.push(cleared(&format!("{} cleared", step["label"].str()), 24));
                 }
-                steps.push(replayed(step));
+                // The list can settle after the draft, so each step waits for its rows.
+                steps.extend(drawn_rows(replayed(step), &expected(step), rows));
             }
             steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
             let capture = probe.launch(workspace, size, &steps);
@@ -4004,9 +4061,7 @@ fn folder_suggestions_from_the_mention_list() {
                 let label = step["label"].str();
                 let context = format!("{name} {label}");
                 let screen = capture.screen(label);
-                let expected = changed(step, (rows - 9, rows - 3), columns, |text| {
-                    (!text.contains("{tiedFile")).then(|| text.to_owned())
-                });
+                let expected = expected(step);
                 assert_rows(screen, &expected, &context);
                 // The two files the query matches equally well, in either order.
                 let Json::Object(changes) = &step["rowsChanged"] else {

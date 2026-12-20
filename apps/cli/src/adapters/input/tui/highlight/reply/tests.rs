@@ -461,3 +461,217 @@ fn a_block_goes_to_the_engine_once_for_each_grammar_and_text() {
     // The last of these is the whole block, already kept.
     assert_eq!(engine_calls(), calls + lines.len());
 }
+
+/// A Rust block of exactly `units` UTF-16 units whose comments nest past 32 deep in its first
+/// line: its scope tree runs out of its allowance (Registry `I`), so the block is drawn plain and
+/// charged the whole allowance, 4,096 and 24 for each unit (Registry `V`). Its lines stay within
+/// 256 units, which Registry `dPa` charges nothing.
+fn too_deep(units: usize) -> String {
+    let line = format!("{}\n", "/*".repeat(100));
+    let mut text = line.repeat(units / line.len());
+    while text.len() < units {
+        text.push(if text.ends_with('x') { '\n' } else { 'x' });
+    }
+    text
+}
+
+/// The dim row Message `mr` writes before the first block a spent allowance leaves plain.
+fn notice_row() -> Row {
+    NOTICE
+        .chars()
+        .map(|c| (c, Some(Style::new().add_modifier(Modifier::DIM))))
+        .collect()
+}
+
+/// A highlighter that colours every character and charges `spent`, and counts its calls.
+fn charging(
+    spent: usize,
+    calls: &mut usize,
+) -> impl FnOnce(Fence, &str, &str, Option<&str>, Level) -> Block + '_ {
+    move |fence, text, _, _, _| {
+        *calls += 1;
+        Block {
+            fence,
+            label: None,
+            rows: text
+                .split('\n')
+                .map(|line| line.chars().map(|c| (c, fg(12))).collect())
+                .collect(),
+            spent,
+        }
+    }
+}
+
+/// The rows of `text` with no style.
+fn plain_rows(text: &str) -> Vec<Row> {
+    text.split('\n')
+        .map(|line| line.chars().map(|c| (c, None)).collect())
+        .collect()
+}
+
+/// Message `mr` starts each message with Registry `$Sc`, 4,096 + 50,000 × 24 units of work, the
+/// allowance of the longest text a grammar takes. A block charged all of it leaves none: the next
+/// labelled block is drawn plain after the dim notice, its label first when it has one, and later
+/// blocks plain without it. A block one unit shorter leaves 24 units, and the next block is still
+/// highlighted.
+#[test]
+fn a_message_spends_its_allowance_block_by_block() {
+    assert_eq!(MESSAGE_WORK, 1_204_096);
+    let dark = Some("dark");
+    let mut message = Message::new(false);
+    let first = message.block(Fence(0), &too_deep(50_000), "rust", dark, ON);
+    assert_eq!(first.spent, 4_096 + 50_000 * 24);
+    assert!(unstyled(&first));
+    let next = message.block(Fence(1), RUST, "rust,ignore", dark, ON);
+    assert_eq!(next.label.as_deref(), Some("rust,ignore"));
+    let mut expected = vec![notice_row()];
+    expected.extend(plain_rows(RUST));
+    assert_eq!(next.rows, expected);
+    assert_eq!(next.spent, 0);
+    let later = message.block(Fence(2), GO, "go", dark, ON);
+    assert_eq!(later.rows, plain_rows(GO));
+
+    let mut message = Message::new(false);
+    let first = message.block(Fence(0), &too_deep(49_999), "rust", dark, ON);
+    assert_eq!(first.spent, 4_096 + 49_999 * 24);
+    let second = message.block(Fence(1), RUST, "rust", dark, ON);
+    assert_eq!(second, reply_block(Fence(1), RUST, "rust", dark, ON));
+    let third = message.block(Fence(2), RUST, "rust", dark, ON);
+    assert_eq!(third.rows[0], notice_row());
+    assert_eq!(third.rows[1..], plain_rows(RUST));
+}
+
+/// Message `mr` keeps each fence's result for the message: the same fence again is neither
+/// highlighted nor charged again. A block whose language is `plaintext` bypasses the allowance:
+/// it is never charged, never takes the notice, also once the allowance is spent, and leaves the
+/// notice to the next block that would be highlighted. At zero or below nothing more is
+/// highlighted.
+#[test]
+fn a_fence_is_highlighted_once_and_plain_text_bypasses_the_allowance() {
+    let dark = Some("dark");
+    let mut calls = 0;
+    let mut message = Message::new(false);
+    let half = MESSAGE_WORK as usize / 2;
+    let first = message.block_with(Fence(0), "a", "rust", dark, ON, charging(half, &mut calls));
+    let again = message.block_with(Fence(0), "a", "rust", dark, ON, charging(half, &mut calls));
+    assert_eq!((again, calls), (first, 1));
+    let text = message.block_with(Fence(1), "t", "text", dark, ON, charging(1, &mut calls));
+    assert_eq!((text.rows, calls), (plain_rows("t"), 1));
+    let rest = MESSAGE_WORK as usize - half;
+    let last = message.block_with(Fence(2), "b", "go", dark, ON, charging(rest, &mut calls));
+    assert_eq!((last.rows[0][0].1, calls), (fg(12), 2));
+    let text = message.block_with(Fence(3), "t", "txt", dark, ON, charging(1, &mut calls));
+    assert_eq!((text.rows, calls), (plain_rows("t"), 2));
+    let stopped = message.block_with(Fence(4), "c", "rust", dark, ON, charging(1, &mut calls));
+    assert_eq!(stopped.rows, [notice_row(), plain_rows("c").remove(0)]);
+    let again = message.block_with(Fence(4), "c", "rust", dark, ON, charging(1, &mut calls));
+    assert_eq!(again, stopped);
+    let after = message.block_with(Fence(5), "d", "rust", dark, ON, charging(1, &mut calls));
+    assert_eq!((after.rows, calls), (plain_rows("d"), 2));
+}
+
+/// The notice is shown only with colour (`He.level>0`): a block that finds the allowance spent at
+/// colour level zero is plain without it, and no later block shows it.
+#[test]
+fn no_notice_without_colour() {
+    let dark = Some("dark");
+    let mut calls = 0;
+    let mut message = Message::new(false);
+    let spent = MESSAGE_WORK as usize;
+    message.block_with(Fence(0), "a", "rust", dark, ON, charging(spent, &mut calls));
+    let none = Level::None;
+    let stopped = message.block_with(Fence(1), "b", "rust", dark, none, charging(1, &mut calls));
+    assert_eq!(stopped.rows, plain_rows("b"));
+    let later = message.block_with(Fence(2), "c", "rust", dark, ON, charging(1, &mut calls));
+    assert_eq!(later.rows, plain_rows("c"));
+    assert_eq!(calls, 1);
+}
+
+/// Each message starts with the whole allowance: a block the last message left plain is
+/// highlighted in the next.
+#[test]
+fn the_next_message_starts_with_the_whole_allowance() {
+    let dark = Some("dark");
+    let mut calls = 0;
+    let spent = MESSAGE_WORK as usize;
+    let mut message = Message::new(false);
+    message.block_with(Fence(0), "a", "rust", dark, ON, charging(spent, &mut calls));
+    let stopped = message.block_with(Fence(1), "b", "rust", dark, ON, charging(1, &mut calls));
+    assert_eq!(stopped.rows[0], notice_row());
+    let mut next = Message::new(false);
+    let block = next.block_with(Fence(1), "b", "rust", dark, ON, charging(1, &mut calls));
+    assert_eq!((block.rows[0][0].1, calls), (fg(12), 2));
+}
+
+/// The cache keeps a block's result and its work (chunk-tayyysaj.js `fTn`): the same grammar
+/// and text again reach no engine, but are charged the work again, for a second fence of the
+/// message and in the next message, as a frame drawn again makes.
+#[test]
+fn work_saved_by_the_cache_is_charged_again() {
+    let dark = Some("dark");
+    let deep = too_deep(25_000);
+    let calls = engine_calls();
+    for _ in 0..2 {
+        let mut message = Message::new(false);
+        let first = message.block(Fence(0), &deep, "rust", dark, ON);
+        let second = message.block(Fence(1), &deep, "rust", dark, ON);
+        assert_eq!((first.spent, second.spent), (604_096, 604_096));
+        let third = message.block(Fence(2), RUST, "rust", dark, ON);
+        assert_eq!(third.rows[0], notice_row());
+    }
+    assert_eq!(engine_calls(), calls + 1);
+}
+
+/// Message `bf` while a screen reader reads a streamed message (`Qe()` and `streamed`): a block
+/// reaches the highlighter only when its text starts with a line end, ends with white space,
+/// holds "css`" or a control character other than a tab or a line end (`Dr`), or its grammar is
+/// css, less, scss or stylus (`Br`); any other is plain and charges nothing. The allowance and the
+/// notice come first, as Message `mr` wraps that highlighter.
+#[test]
+fn a_streamed_message_highlights_only_the_blocks_its_gates_pass() {
+    let dark = Some("dark");
+    let cases = [
+        ("fn a() {}", "rust", false),
+        ("a\tb", "rust", false),
+        ("a\nb", "rust", false),
+        ("\nfn a() {}", "rust", true),
+        ("fn a() {} ", "rust", true),
+        ("fn a() {}\u{a0}", "rust", true),
+        ("fn a() {}\u{feff}", "rust", true),
+        ("let s = css`a`;", "javascript", true),
+        ("a\u{1}b", "rust", true),
+        ("a\rb", "rust", true),
+        ("a\u{7f}b", "rust", true),
+        ("a\u{9f}b", "rust", true),
+        ("a {}", "css", true),
+        ("a {}", "less", true),
+        ("a {}", "scss", true),
+        ("a {}", "styl", true),
+    ];
+    for (at, (text, label, passed)) in cases.into_iter().enumerate() {
+        let mut calls = 0;
+        let mut message = Message::new(true);
+        let block = message.block_with(Fence(at), text, label, dark, ON, charging(1, &mut calls));
+        assert_eq!(calls, usize::from(passed), "{text:?} {label}");
+        if !passed {
+            assert_eq!(block.rows, plain_rows(text), "{text:?}");
+        }
+        let mut calls = 0;
+        let mut whole = Message::new(false);
+        whole.block_with(Fence(at), text, label, dark, ON, charging(1, &mut calls));
+        assert_eq!(calls, 1, "{text:?} {label}");
+    }
+    let mut calls = 0;
+    let mut message = Message::new(true);
+    let spent = MESSAGE_WORK as usize;
+    message.block_with(
+        Fence(0),
+        "a {}",
+        "css",
+        dark,
+        ON,
+        charging(spent, &mut calls),
+    );
+    let stopped = message.block_with(Fence(1), "fn", "rust", dark, ON, charging(1, &mut calls));
+    assert_eq!(stopped.rows, [notice_row(), plain_rows("fn").remove(0)]);
+}
