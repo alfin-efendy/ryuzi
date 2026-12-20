@@ -79,6 +79,7 @@ fn console<T>(listener: &TcpListener, task: &thread::ScopedJoinHandle<'_, T>) ->
             "/console/auth/device/token" => json!({"access_token":PRIVATE[1],"refresh_token":PRIVATE[2],"expires_in":3600,"org_id":PRIVATE[4]}),
             "/console/api/user" => json!({"id":PRIVATE[5],"email":PRIVATE[3]}),
             "/console/api/orgs" => json!([{"id":PRIVATE[4],"name":"Workspace"}]),
+            "/zen/go/v1/usage" => json!({}),
             "/console/api/v2/config" => json!({"providers":{"opencode-go":{"models":{"alias":{"modelID":"m1"}}}}}),
             "/inference/go/v1/models" => json!({"object":"list","data":[{"id":"alias","name":"Wrong model"},{"id":"m1","name":"Allowed model"}]}),
             _ => panic!("unexpected request"),
@@ -131,6 +132,7 @@ fn login(probe: &Probe, suppressed: bool) -> Capture {
                 "/console/auth/device/token",
                 "/console/api/user",
                 "/console/api/orgs",
+                "/zen/go/v1/usage",
                 "/console/api/v2/config",
                 "/inference/go/v1/models"
             ]
@@ -237,7 +239,14 @@ fn go_device_print_session_warns_once_unless_disabled() {
                 )
             });
             let paths = console(&listener, &task);
-            assert_eq!(paths, ["/console/api/v2/config", "/inference/go/v1/models"]);
+            assert_eq!(
+                paths,
+                [
+                    "/zen/go/v1/usage",
+                    "/console/api/v2/config",
+                    "/inference/go/v1/models"
+                ]
+            );
             task.join().unwrap()
         });
         probe.assert_no_provider_request();

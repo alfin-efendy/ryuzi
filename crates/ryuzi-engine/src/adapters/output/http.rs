@@ -72,6 +72,14 @@ impl Endpoint {
         })
     }
 
+    /// The same server without the base path.
+    pub(super) fn origin(&self) -> Self {
+        Self {
+            path: String::new(),
+            ..self.clone()
+        }
+    }
+
     /// The request target for a path below the base path.
     pub fn target(&self, path: &str) -> String {
         format!("{}{path}", self.path)

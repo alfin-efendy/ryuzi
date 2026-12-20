@@ -3,6 +3,7 @@ use super::{catalog, identity, Credential, Interrupt, OpenCodeGo};
 use crate::adapters::output::credentials::{Protect, Protected};
 use crate::adapters::output::http::{self, Endpoint};
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use url::Url;
 
@@ -12,7 +13,7 @@ pub(in crate::adapters::output) use renewal::{current, reconnect, RenewalError};
 const INVALID: &str = "Incomplete OpenCode account sign-in. Try again.";
 const EXPIRED: &str = "The OpenCode device code expired. Sign in again.";
 const NO_ORG: &str = "No matching OpenCode organization. Check your membership.";
-/// The organization's config permits no listed Go Model: a missing grant, not a failed request.
+/// No Go subscription or no permitted Model in the selected organization.
 pub const NO_GO: &str =
     "No usable OpenCode Go grant for this organization. Check access and use /connect.";
 const UNAVAILABLE: &str = "Could not reach OpenCode Console. Try again.";
@@ -91,7 +92,8 @@ impl<'a> Console<'a> {
             .map_err(|_| UNAVAILABLE)?;
         let status = response.status;
         if path == identity::CONFIG && status == 404 {
-            return Err(NO_GO.into());
+            self.check()?;
+            return Ok(json!({}));
         }
         let data = catalog::read_json(response).map_err(|_| INVALID)?;
         self.check()?;
@@ -233,7 +235,7 @@ fn authorize(
         "access_token":access, "refresh_token":refresh, "expires_at":expires_at,
         "server":identity::CONSOLE, "user_id":id, "org_id":org, "org_name":name
     });
-    let models = console.models(effort, &grant)?;
+    let models = console.models(effort, &grant, Some(name))?;
     Ok((Credential::oauth(grant, None).map_err(|_| INVALID)?, models))
 }
 
@@ -270,46 +272,77 @@ pub(in crate::adapters::output) fn permitted<P: Protect>(
     stop: &Interrupt,
 ) -> Result<Vec<catalog::go::Model>, String> {
     let console = Console::new(effort, stop);
+    let reload = |fresh: &Credential| {
+        console
+            .models(effort, fresh.authorization.as_deref().ok_or(INVALID)?, None)
+            .inspect_err(|_| effort.forget_go(key))
+    };
     // Process-only test accounts have no saved label or protected store.
     #[cfg(any(test, feature = "testing"))]
     if key.account_label.is_none() && effort.go_port().is_some() {
-        return console.models(effort, key.authorization.as_deref().ok_or(INVALID)?);
+        return reload(key);
     }
     let fresh = current(store, effort, key, stop).map_err(|e| e.message())?;
-    let rows = console.models(effort, fresh.authorization.as_deref().ok_or(INVALID)?);
-    if rows.is_err() {
-        effort.forget_go(key);
-    }
-    rows
+    reload(&fresh)
 }
 
 impl Console<'_> {
+    fn check_go(&self, access: &str, org: &str, login_name: Option<&str>) -> Result<(), String> {
+        self.check()?;
+        let bearer = format!("Bearer {access}");
+        let response = http::discovery(
+            &self.endpoint.origin(),
+            identity::GO_WORKSPACE_USAGE,
+            &identity::workspace_usage_headers(&bearer, org),
+            None,
+            Some(self.stop),
+        );
+        self.check()?;
+        match (response.map_err(|_| UNAVAILABLE)?.status, login_name) {
+            (200..=299, _) => Ok(()),
+            (403, Some(name)) => Err(format!(
+                r#"No OpenCode Go subscription in the "{name}" workspace. Approve the sign-in for the workspace that has Go, or connect with a key."#
+            )),
+            (403, None) => Err(NO_GO.into()),
+            (401, Some(_)) => Err(INVALID.into()),
+            _ => Err(UNAVAILABLE.into()),
+        }
+    }
+
     fn models(
         &self,
         effort: &catalog::Effort,
         grant: &Value,
+        login_name: Option<&str>,
     ) -> Result<Vec<catalog::go::Model>, String> {
         let access = opaque(grant, "access_token")?;
         let org = binding(grant)?;
+        self.check_go(access, org, login_name)?;
         let config = self.get(identity::CONFIG, access, Some(org))?;
-        let entries = config["providers"][OpenCodeGo::ID]["models"]
-            .as_object()
-            .ok_or(NO_GO)?;
-        let allowed: std::collections::HashSet<_> = entries
-            .iter()
-            .filter_map(|(id, model)| match model.as_object()?.get("modelID") {
-                Some(value) => value.as_str(),
-                None => Some(id.as_str()),
-            })
-            .collect();
-        if allowed.is_empty() {
-            return Err(NO_GO.into());
-        }
+        let allowed = if let Some(models) = config["providers"][OpenCodeGo::ID].get("models") {
+            let ids: HashSet<_> = models
+                .as_object()
+                .ok_or(NO_GO)?
+                .iter()
+                .filter_map(|(id, model)| match model.as_object()?.get("modelID") {
+                    Some(value) => value.as_str(),
+                    None => Some(id.as_str()),
+                })
+                .collect();
+            if ids.is_empty() {
+                return Err(NO_GO.into());
+            }
+            Some(ids)
+        } else {
+            None
+        };
         // A catalog that fails says so: only a list without a permitted Model means no grant.
         let rows = effort.discover_go(self.stop);
         self.check()?;
         let mut rows = rows?;
-        rows.retain(|row| allowed.contains(row.id.as_str()));
+        if let Some(allowed) = allowed {
+            rows.retain(|row| allowed.contains(row.id.as_str()));
+        }
         if rows.is_empty() {
             return Err(NO_GO.into());
         }
