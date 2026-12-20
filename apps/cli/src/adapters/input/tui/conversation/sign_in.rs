@@ -583,6 +583,8 @@ mod account_actions {
         let models = view.effort.discover_go(&Interrupt::default()).unwrap();
         worker.join().unwrap();
         view.effort.refresh_go_for(&work, models);
+        let listed = vec![format!("{provider}::sample")];
+        view.picker.listed.insert(provider.into(), listed.clone());
 
         view.logout(
             "opencode-go home",
@@ -595,11 +597,13 @@ mod account_actions {
             view.effort.go_model("sample").unwrap().name,
             "Allowed model"
         );
+        assert_eq!(view.picker.listed.get(provider), Some(&listed));
         view.logout(provider, "/logout opencode-go".into(), &mut vec![]);
         assert!(view.chat.active().is_none());
         assert!(!view.chat.has_access(provider));
         assert_eq!(view.chat.history(), &[Message::User("Earlier".into())]);
         assert!(view.effort.go_model("sample").is_none());
+        assert!(!view.picker.listed.contains_key(provider));
     }
 
     #[test]
