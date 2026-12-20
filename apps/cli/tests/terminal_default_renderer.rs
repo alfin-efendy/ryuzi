@@ -624,7 +624,7 @@ fn header_paths_are_cut_by_grapheme_and_cell() {
                 format!("{kept}…")
             }
         };
-        let mut steps = vec![composer(), sleep("idle", 2500)];
+        let mut steps = vec![wait_for("idle", shown_path.trim_end())];
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, SIZE, &steps);
         let context = format!("{case}: {}", shown_path.replace(&root, "<root>"));
@@ -1779,12 +1779,11 @@ fn the_editor_name_from_the_ide_table() {
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
             composer(),
-            sleep("idle", 2500),
             text("a", "a"),
-            keys("ctrl-j", &["Ctrl+J"]),
-            sleep("hint", 400),
-            keys("clear", &["Ctrl+C"]),
-            sleep("cleared", 1200),
+            quick(keys("ctrl-j", &["Ctrl+J"])),
+            wait_for("hint", &hint),
+            quick(keys("clear", &["Ctrl+C"])),
+            wait_gone("cleared", "ctrl+g"),
         ];
         steps.extend(exit_steps());
         let extra = [(variable, value.to_owned())];
@@ -1985,9 +1984,9 @@ fn the_ctrl_c_hint_wraps_at_narrow_widths() {
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
         let mut steps = vec![
-            wait_for("composer", "❯"),
-            sleep("idle", 1500),
+            wait_for("idle", &clipped(DEFAULT_FOOTER, columns)),
             quick(keys("ctrl-c", &["Ctrl+C"])),
+            // ctrl-c-hint-narrow-widths samples inside and beyond the 800 ms window.
             sleep("hint", 200),
             sleep("after", 1100),
         ];
@@ -2113,28 +2112,38 @@ fn a_tall_draft_keeps_the_footer_row() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_tall_draft_scrolls_around_its_middle_row() {
     // tall-draft-middle-row.json at both sizes: Up from the last line, then Down as often, each
-    // key followed by 0.2 s and a snapshot. The row above the upper rule changes on a timer and
+    // key followed by a snapshot. The row above the upper rule changes on a timer and
     // is not compared.
     let fixture = common::fixture("terminal/tall-draft-middle-row.json");
     for (columns, rows, lines, key) in [(80, 24, 12, "steps80x24"), (120, 40, 20, "steps120x40")] {
         let probe = Probe::new();
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
-        let mut steps = vec![composer(), sleep("idle", 2500)];
+        let mut steps = vec![composer()];
         for n in 1..=lines {
             steps.push(quick(text(&format!("line{n:02}"), &format!("line {n:02}"))));
             if n < lines {
                 steps.push(quick(keys(&format!("nl{n:02}"), &["Ctrl+J"])));
             }
         }
-        steps.push(sleep("typed", 400));
-        for (name, key) in [("up", "Up"), ("down", "Down")] {
-            for n in 1..lines {
-                steps.push(quick(keys(&format!("{name}{n:02}-key"), &[key])));
-                steps.push(sleep(&format!("{name}{n:02}"), 200));
+        steps.push(wait_for("typed", &format!("line {lines:02}")));
+        let measured = fixture["expected"][key].array();
+        for pair in measured.windows(2) {
+            let label = pair[1]["at"].str();
+            let up = label.starts_with("up");
+            let key = if up { "Up" } else { "Down" };
+            steps.push(quick(keys(&format!("{label}-key"), &[key])));
+            let shown = pair[1]["shown"].str();
+            if shown == pair[0]["shown"].str() {
+                // Only the inverse cursor moves. Keep the recorded key spacing.
+                steps.push(sleep(label, 200));
+            } else {
+                let (first, last) = shown.split_once('–').unwrap();
+                let entering = if up { first } else { last };
+                steps.push(wait_for(label, &format!("line {entering}")));
             }
         }
-        steps.extend([keys("clear", &["Ctrl+C"]), sleep("cleared", 1200)]);
+        steps.extend(clear_draft("clear", "cleared"));
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, (columns, rows), &steps);
         let lower = rows - 2;
@@ -2143,7 +2152,6 @@ fn the_tall_draft_scrolls_around_its_middle_row() {
             "plain" => rule(columns),
             head => format!("{head}{}", rule(columns - head.chars().count())),
         };
-        let measured = fixture["expected"][key].array();
         assert_eq!(measured.len(), 2 * lines - 1, "{key}");
         for step in measured {
             let label = step["at"].str();
@@ -2214,21 +2222,25 @@ fn a_second_paste_expands_the_last_placeholder() {
         lines_of("other", 5),
         lines_of("third", 4),
     );
-    let pasted = |label: &str, text: &str| [paste(label, text), sleep(&format!("{label}-w"), 300)];
+    let pasted = |label: &str, text: &str, shown: &str| {
+        [quick(paste(label, text)), wait_for(&format!("{label}-w"), shown)]
+    };
     let cases: [(&str, Vec<Step>, Vec<&str>); 3] = [
         (
+            // ph2-same spaces the repeat pastes by 700, 1000, 500 and 500 ms.
+            // Both 9 s snapshots check expiry of the 8 s placeholder hint.
             "ph2-same",
             [
                 vec![text("ab", "ab ")],
-                pasted("p", &p).to_vec(),
+                pasted("p", &p, "[Pasted text #1").to_vec(),
                 vec![sleep("p-gap", 700)],
-                pasted("p-again", &p).to_vec(),
+                pasted("p-again", &p, "pasted five").to_vec(),
                 vec![sleep("p-again-1s", 1000)],
-                pasted("q", &q).to_vec(),
+                pasted("q", &q, "[Pasted text #2").to_vec(),
                 vec![sleep("q-gap", 500)],
-                pasted("q-again", &q).to_vec(),
+                pasted("q-again", &q, "other five").to_vec(),
                 vec![sleep("q-again-gap", 500)],
-                pasted("r", &r).to_vec(),
+                pasted("r", &r, "[Pasted text #3").to_vec(),
                 vec![sleep("r-9s", 9000)],
             ]
             .concat(),
@@ -2238,11 +2250,11 @@ fn a_second_paste_expands_the_last_placeholder() {
             "ph2-diff",
             [
                 vec![text("ab", "ab ")],
-                pasted("p", &p).to_vec(),
-                pasted("q", &q).to_vec(),
-                pasted("p-again", &p).to_vec(),
-                pasted("p-again-2", &p).to_vec(),
-                pasted("q-again", &q).to_vec(),
+                pasted("p", &p, "[Pasted text #1").to_vec(),
+                pasted("q", &q, "[Pasted text #2").to_vec(),
+                pasted("p-again", &p, "[Pasted text #3").to_vec(),
+                pasted("p-again-2", &p, "pasted five").to_vec(),
+                pasted("q-again", &q, "[Pasted text #4").to_vec(),
             ]
             .concat(),
             vec!["p-w", "q-w", "p-again-w", "p-again-2-w", "q-again-w"],
@@ -2251,13 +2263,13 @@ fn a_second_paste_expands_the_last_placeholder() {
             "ph2-late",
             [
                 vec![text("ab", "ab ")],
-                pasted("p", &p).to_vec(),
+                pasted("p", &p, "[Pasted text #1").to_vec(),
                 vec![sleep("p-9s", 9000)],
-                pasted("p-again", &p).to_vec(),
+                pasted("p-again", &p, "pasted five").to_vec(),
                 vec![text("x", " x")],
-                pasted("q", &q).to_vec(),
-                vec![text("y", " y"), sleep("typed", 300)],
-                pasted("q-again", &q).to_vec(),
+                pasted("q", &q, "[Pasted text #2").to_vec(),
+                vec![quick(text("y", " y")), wait_for("typed", "] y")],
+                pasted("q-again", &q, "other five").to_vec(),
             ]
             .concat(),
             vec!["p-9s", "p-again-w", "typed", "q-again-w"],
@@ -2267,9 +2279,9 @@ fn a_second_paste_expands_the_last_placeholder() {
         let probe = Probe::new();
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
-        let mut steps = vec![composer(), sleep("idle", 2500)];
+        let mut steps = vec![composer()];
         steps.extend(case_steps);
-        steps.extend([keys("clear", &["Ctrl+C"]), sleep("cleared", 1200)]);
+        steps.extend(clear_draft("clear", "cleared"));
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, SIZE, &steps);
         let measured: Vec<&Json> = fixture["expected"][case]
