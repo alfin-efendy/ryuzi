@@ -481,6 +481,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         transcript: Vec::new(),
         info: None,
         scroll: 0,
+        anchor: None,
         panel_scroll: 0,
         list_start: None,
         boot,
@@ -2639,6 +2640,64 @@ fn with_pill(row: &str, width: usize) -> String {
     format!("{row:<column$}Jump to bottom (ctrl+End) ↓")
 }
 
+// transcript-keys-120x40.json. The detailed viewport has 37 rows above the footer gap.
+#[test]
+fn transcript_keys_detailed_ranges() {
+    let mut boot = Boot::default();
+    let reply = (1..=120)
+        .map(|n| format!("Line{n:03}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut shell = answering(&mut boot, &[&reply]);
+    shell.prompt("Number the lines.");
+    shell.key(Key::CtrlO);
+    for (key, first, last) in [
+        (Key::Up, 85, ""),
+        (Key::Char('k'), 84, "  Line120"),
+        (Key::CtrlP, 83, "  Line119"),
+        (Key::Down, 84, "  Line120"),
+        (Key::Char('j'), 85, ""),
+        (Key::CtrlN, 86, "✻ "),
+        (Key::CtrlU, 68, "  Line104"),
+        (Key::CtrlB, 32, "  Line068"),
+        (Key::CtrlD, 50, "  Line086"),
+        (Key::Char(' '), 86, "✻ "),
+        (Key::Char('b'), 50, "  Line086"),
+        (Key::Home, 0, "  Line028"),
+        (Key::Up, 0, "  Line028"),
+        (Key::Char('G'), 86, "✻ "),
+        (Key::Char('g'), 0, "  Line028"),
+        (Key::End, 86, "✻ "),
+        (Key::Down, 86, "✻ "),
+    ] {
+        shell.key(key);
+        let rows = shell.screen();
+        if first == 0 {
+            assert_eq!(rows[0], "");
+            assert_eq!(rows[9], "● Line001");
+        } else {
+            assert_eq!(rows[0], format!("  Line{first:03}"), "{key:?}");
+        }
+        if last == "✻ " {
+            assert!(rows[36].starts_with(last));
+        } else {
+            assert_eq!(rows[36], last, "{key:?}");
+        }
+        assert_eq!(rows[37], "");
+    }
+}
+
+#[test]
+fn transcript_keys_scroll_to_header() {
+    let mut boot = Boot::default();
+    let mut shell = answering(&mut boot, &[MARKDOWN]);
+    let header = shell.screen()[1].clone();
+    shell.prompt("Show the release notes.");
+    shell.key(Key::CtrlHome);
+    assert_eq!(shell.screen()[1], header);
+    assert!(shell.screen()[34].contains("Jump to bottom"));
+}
+
 /// The rows of the transcript a fullscreen frame of `width` x `height` shows above the notice
 /// row, as fixtures/terminal/reply-rendering-120x40.json lays them out: a blank row, the header,
 /// a blank row, then each entry after a blank row.
@@ -2892,7 +2951,20 @@ fn three_prompts_keep_the_newest_rows_in_view_and_page_up_through_them() {
         };
         wheel(&mut shell, "\x1b[<64;12;8M\x1b[<0;12;8M");
         assert_eq!(shell.scroll, 3);
-        assert_ne!(shell.screen()[0], bottom[0]);
+        let up = shell.screen();
+        if detailed {
+            // Row zero moves from a paragraph gap to the gap before the reply's stamp row
+            // (R23, ticket 24), which ends one cell before the right edge.
+            assert_eq!(bottom[0..2], ["", "  Reply two, paragraph 2."]);
+            assert_eq!(up[0], "");
+            let stamp = up[1].trim_start();
+            assert!(stamp.ends_with(" anthropic-default"), "{:?}", up[1]);
+            assert_eq!(up[1].chars().count(), WIDTH - 1, "{:?}", up[1]);
+            assert_eq!(up[2], "● Reply two, paragraph 1.");
+            assert_eq!(up[3..37], bottom[..34]);
+        } else {
+            assert_ne!(up[0], bottom[0]);
+        }
         shell.transcript.push(Entry::Row("New output".into()));
         assert_eq!(shell.scroll, 3);
         assert!(!shell.screen().iter().any(|row| row == "New output"));
