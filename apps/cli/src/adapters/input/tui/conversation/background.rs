@@ -1,7 +1,9 @@
 use super::super::glyphs::glyphs;
+use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, Input};
 use super::*;
 use std::collections::HashMap;
+use unicode_segmentation::UnicodeSegmentation;
 
 impl Conversation {
     // A Turn holds the Actions lock across Provider requests. Never wait on it from input.
@@ -190,6 +192,11 @@ pub(super) struct Agents {
     events: Receiver<(String, Event)>,
     pub(super) asking: Option<String>,
     pub(super) deferred: Option<Panel>,
+    /// Every agent launched since the Session began, for `subagentStatusLine`: its start in
+    /// milliseconds since the Unix epoch, its Model and that Model's context window.
+    known: Vec<(tools::Background, u64, String, Option<u64>)>,
+    /// What `subagentStatusLine` printed for a row, by Task id.
+    pub(super) decorations: HashMap<String, String>,
 }
 
 impl Default for Agents {
@@ -208,6 +215,8 @@ impl Default for Agents {
             events,
             asking: None,
             deferred: None,
+            known: Vec::new(),
+            decorations: HashMap::new(),
         }
     }
 }
@@ -250,6 +259,7 @@ impl Agents {
         }
         self.failed_elapsed.clear();
         self.finished.clear();
+        self.known.clear();
     }
 
     fn viewing_failed(&self) -> bool {
@@ -332,6 +342,15 @@ impl Agents {
             } else {
                 glyphs().circle
             };
+            if let Some(content) = self.decorations.get(&task.task.id) {
+                let room = width.saturating_sub(subagent_line::MARGIN);
+                rows.push_str(&format!(
+                    "\n{} {icon} {}",
+                    pointer(index + 1),
+                    decoration(content, room)
+                ));
+                continue;
+            }
             let elapsed = duration(task.shell.started.elapsed());
             let status = match &agent.end {
                 Some(Ok(report)) => format!("{elapsed} · ↑ {} tokens", report.tokens),
@@ -349,7 +368,91 @@ impl Agents {
     }
 }
 
+/// A row's decoration as one line of at most `room` cells: escape sequences and other controls
+/// left out, cut with an ellipsis (fixtures/terminal/subagent-status-line-120x40.json `main`).
+fn decoration(content: &str, room: usize) -> String {
+    let mut plain = String::new();
+    let mut chars = content.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if chars.next_if_eq(&'[').is_some() {
+                while chars.next().is_some_and(|c| !c.is_ascii_alphabetic()) {}
+            }
+        } else if !c.is_control() {
+            plain.push(c);
+        }
+    }
+    if wrap::cells(&plain) <= room {
+        return plain;
+    }
+    let mut left = room.saturating_sub(1);
+    let mut cut: String = plain
+        .graphemes(true)
+        .take_while(|g| {
+            let Some(n) = left.checked_sub(wrap::cells(g)) else {
+                return false;
+            };
+            left = n;
+            true
+        })
+        .collect();
+    cut.push('…');
+    cut
+}
+
 impl Conversation {
+    /// The background agents `subagentStatusLine` reads, in launch order.
+    pub(in super::super) fn agent_tasks(&self) -> Vec<AgentTask> {
+        let agents = &self.agents;
+        agents
+            .known
+            .iter()
+            .filter_map(|(launched, start, model, window)| {
+                let id = &launched.task.id;
+                fn find<'a>(
+                    list: &'a [tools::Background],
+                    id: &str,
+                ) -> Option<&'a tools::Background> {
+                    list.iter().find(|t| t.task.id == id)
+                }
+                // An agent that ended keeps its row until its notification: running till then.
+                let (task, status) = if let Some(task) = find(&agents.stopped, id) {
+                    (task, "killed")
+                } else if let Some(task) = find(&agents.finished, id) {
+                    let status = match task.launched.as_ref()?.end {
+                        Some(Ok(_)) => "completed",
+                        _ => "failed",
+                    };
+                    (task, status)
+                } else {
+                    (find(&agents.active, id).unwrap_or(launched), "running")
+                };
+                let agent = task.launched.as_ref()?;
+                let tokens = match &agent.end {
+                    Some(Ok(report)) => report.tokens,
+                    _ => 0,
+                };
+                Some(AgentTask {
+                    id: id.clone(),
+                    kind: agent.kind.clone(),
+                    status,
+                    description: task.shell.description.clone(),
+                    start: *start,
+                    model: Some(model.clone()),
+                    context_window: *window,
+                    tokens,
+                })
+            })
+            .collect()
+    }
+
+    /// What `subagentStatusLine` printed for each row, by Task id.
+    pub(in super::super) fn decorate_agents(&mut self, decorations: &HashMap<String, String>) {
+        if &self.agents.decorations != decorations {
+            self.agents.decorations = decorations.clone();
+        }
+    }
+
     pub(in super::super) fn agent_view(&self) -> Option<&tools::Background> {
         let id = self.agents.view.as_ref()?;
         self.agents.visible().find(|a| &a.task.id == id)
@@ -494,6 +597,16 @@ impl Conversation {
                 Some((folder, cwd, agent, mask, meta))
             });
             titles.push(web_permission_text(&task.shell.description, false).into_owned());
+            // The sub-agent starts now: Ryuzi launches it once the Turn that called it ends.
+            let start = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+            self.agents.known.push((
+                task.clone(),
+                start,
+                outgoing.model().id,
+                self.chat.context_window(),
+            ));
             self.agents.active.push(task);
             let parent = Arc::downgrade(shared);
             let send = self.agents.send.clone();

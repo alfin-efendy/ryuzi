@@ -45,6 +45,7 @@ mod skills;
 mod spelling;
 mod status;
 mod status_line;
+mod subagent_line;
 mod terminal;
 mod terminal_setup;
 mod theme;

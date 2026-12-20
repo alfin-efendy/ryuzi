@@ -905,6 +905,44 @@ pub fn status_line(
     })
 }
 
+/// The `subagentStatusLine` command: the status line's runner without the terminal size or the
+/// effort, cut at 5 s (chunk-7efwbsvy.js `Xht`, `HHo`). Its whole stdout when it exits with 0.
+pub fn subagent_status_line(
+    command: &str,
+    cwd: &Path,
+    input: &Value,
+    stop: &Interrupt,
+) -> Option<String> {
+    let bash = tools::find_bash(|key| env::var(key).ok())?;
+    let handler = Handler {
+        matcher: Matcher::Every,
+        command: command.to_owned(),
+        args: None,
+        timeout: Duration::from_secs(5),
+        plugin: None,
+    };
+    let mut child = handler.command(Some(&bash), cwd, None, Entrypoint::Shell);
+    child
+        .env("RYUZI_PID", std::process::id().to_string())
+        .env("RYUZI_SESSION_ATTENDED", "1")
+        .env("RYUZI_CHILD_SESSION", "1");
+    if let Some(id) = input["session_id"].as_str() {
+        child.env("RYUZI_SESSION_ID", id);
+    }
+    let output = invoke(
+        child,
+        input.to_string().as_bytes(),
+        handler.timeout,
+        stop,
+        None,
+    )
+    .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
 impl PromptHooks for Commands {
     fn all_off(&self) -> bool {
         self.disabled

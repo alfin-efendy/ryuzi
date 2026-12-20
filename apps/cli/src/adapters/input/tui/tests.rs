@@ -484,6 +484,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         boot,
         status: None,
         status_line: None,
+        subagent_line: None,
         spelling: super::spelling::Spelling::new(&Default::default()),
     }
 }

@@ -21,6 +21,7 @@ use super::menu::Menu;
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::spelling::Spelling;
 use super::status_line::StatusLine;
+use super::subagent_line::SubagentLine;
 use super::terminal::{self, Console, Event};
 use super::theme;
 use super::view::{self, DraftView, Entry, Frame};
@@ -97,6 +98,7 @@ pub(super) struct Shell<'a> {
     /// The terminal title and progress state, written once the composer runs.
     pub(super) status: Option<terminal::Status>,
     pub(super) status_line: Option<StatusLine>,
+    pub(super) subagent_line: Option<SubagentLine>,
     /// Spell checking of the draft, off until the composer runs.
     pub(super) spelling: Spelling,
 }
@@ -1513,6 +1515,7 @@ impl Shell<'_> {
             self.conversation.deadline(Instant::now()),
             self.status.as_ref().and_then(terminal::Status::deadline),
             self.status_line.as_ref().and_then(StatusLine::deadline),
+            self.subagent_line.as_ref().and_then(SubagentLine::deadline),
             self.spelling.deadline(Instant::now()),
         ]
         .into_iter()
@@ -1606,6 +1609,9 @@ impl Shell<'_> {
         let terminal_settings = settings::terminal_settings(&self.workspace);
         // Shell::run starts only after the Workspace trust dialog has been accepted.
         self.status_line = terminal_settings.status_line.map(StatusLine::new);
+        self.subagent_line = terminal_settings
+            .subagent_status_line
+            .map(SubagentLine::new);
         self.spelling = Spelling::new(&settings::spellcheck());
         self.conversation.title_from_rename = terminal_settings.title_from_rename;
         self.status = Some(terminal::Status::start(
@@ -2221,6 +2227,11 @@ impl Shell<'_> {
         if let Some(mut line) = self.status_line.take() {
             line.update(self, (width, height));
             self.status_line = Some(line);
+        }
+        if let Some(mut line) = self.subagent_line.take() {
+            line.update(self, width);
+            self.conversation.decorate_agents(line.decorations());
+            self.subagent_line = Some(line);
         }
         let (mut shown, frame) = self.frame(drawing.message, width, height);
         if drawing.shown.as_ref() == Some(&shown) {

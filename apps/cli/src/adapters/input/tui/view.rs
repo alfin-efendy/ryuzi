@@ -2008,6 +2008,12 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     }
     rows.extend(frame.status_rows.iter().map(super::status_line::classic));
     let left = frame.footer.as_deref().unwrap_or_default();
+    // The agent panel's rows follow the footer's first row and the notice beside or under it
+    // (fixtures/terminal/subagent-status-line-120x40.json `classic`).
+    let (left, panel) = left.split_once('\n').unwrap_or((left, ""));
+    let panel = panel
+        .split_terminator('\n')
+        .map(|row| row.chars().take(width).collect::<String>());
     let left_only = || manual_row(left, width).unwrap_or_else(|| left.to_owned());
     let footer = match &frame.notice {
         Some(notice) => {
@@ -2025,6 +2031,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         None => left_only(),
     };
     rows.push(footer);
+    rows.extend(panel);
     rows
 }
 

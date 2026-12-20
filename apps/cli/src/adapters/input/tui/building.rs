@@ -651,6 +651,7 @@ pub(super) fn session<P: Profile>(
         boot,
         status: None,
         status_line: None,
+        subagent_line: None,
         spelling: super::spelling::Spelling::new(&Default::default()),
     };
     shell.run(console, renderer, picked, initial_prompt)
