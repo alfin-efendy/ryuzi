@@ -41,8 +41,22 @@ impl Composer {
         let lines = self.draft.lines();
         let before = self.draft.text();
         let held = std::mem::take(&mut self.typing) && matches!(input, Input::Key(Key::Char(_)));
-        let recall = matches!(input, Input::Key(Key::Up | Key::Down));
+        let recall = matches!(
+            input,
+            Input::Key(Key::Up | Key::Down | Key::CtrlP | Key::CtrlN)
+        );
         self.undo_owed.get_or_insert_with(|| self.draft.clone());
+        // Right after an image's chip a typed character that is not a space or closing
+        // punctuation comes after a space; any input ends that (chunk-7efwbsvy.js `SA`, chunk-
+        // xxmeht65.js `q2i` and `yAr`; fixtures/terminal/image-paste-120x40.json, follow).
+        if std::mem::take(&mut self.follows_chip) {
+            if let Input::Key(Key::Char(c)) = &input {
+                let spaced = !c.is_whitespace() && !".,?!:;)]".contains(*c);
+                if spaced && self.vim_mode().is_none_or(|mode| mode == "INSERT") {
+                    self.draft.insert(" ");
+                }
+            }
+        }
         let replacement = self.replaced_prompt.take();
         let (effects, refresh) = match (input, replacement) {
             (Input::Key(Key::Enter), Some(old)) => {
@@ -272,6 +286,9 @@ impl Composer {
             Key::Delete => draft.delete(),
             Key::Left => draft.left(),
             Key::Right => draft.right(),
+            // A footer link leaves focus in the draft (footer-badges-120x40, alt).
+            Key::CtrlP => self.history_up(),
+            Key::CtrlN => self.history_down(),
             Key::Up => {
                 if !draft.up(width) {
                     self.history_up();
@@ -300,9 +317,7 @@ impl Composer {
             | Key::PageDown
             | Key::WheelUp
             | Key::WheelDown
-            | Key::CtrlP
             | Key::CtrlR
-            | Key::CtrlN
             | Key::CtrlB
             | Key::CtrlO
             | Key::CtrlE

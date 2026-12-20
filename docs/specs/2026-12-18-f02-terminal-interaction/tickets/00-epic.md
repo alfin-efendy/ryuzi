@@ -3,10 +3,10 @@ id: f02-terminal-interaction/00
 type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: ticket 68, Ctrl+C in a cancellable dialog, 2026-12-20)"
-approved_digest: "sha256:0bb1889a245015fa49db3ee68ec614942caba4d51f45f9694468695443716c03"
+approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: third ticket pass, tickets 69 to 77, ADR 0086 and the recorded wording of R34, R38, R41, R43, R54, R58, 2026-12-20)"
+approved_digest: "sha256:0bfc3f6f6f7ce49c15f8920558f5414d0a75774a9a0b6cded8b014bab0b78414"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
-spec_digest: "sha256:6bc7b247fc46101b4240d43ff64cd4aef20eb4fa1aa21a60cccf7eda66d0ca09"
+spec_digest: "sha256:b91fed5261c5764a7d9ab87d84bb39734fe540a8011b2eb27415bb267159a742"
 method: flow
 tracker: local
 tracker_container: ""
@@ -66,6 +66,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 1 | 53 Terminal glyphs fall back when Unicode support is unmarked | story | none | S | low | review |
 | 1 | 54 Windows Terminal reports native Shift+Enter support after the kitty query | story | none | S | medium | review |
 | 1 | 56 Submitted command backgrounds end at the recorded cell | story | none | S | low | review |
+| 1 | 72 Wait for the compared terminal rows under load | task | none | M | low | review |
 | 2 | 03 A key runs the action its context binds it to | story | 02 | M | medium | review |
 | 2 | 16 The classic renderer offers fullscreen and a failed start turns it off | story | 15 | M | medium | review |
 | 2 | 18 Custom themes and the highlighting toggle work | story | 17 | M | low | review |
@@ -73,6 +74,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 2 | 20 Colours follow the terminal's support and the colour variables | story | 17 | S | low | review |
 | 2 | 35 Notifications, announcements and break nudges are shown | story | 37 | M | low | review |
 | 2 | 52 The question dialog shows option previews and takes notes | story | 38 | M | medium | review |
+| 2 | 74 Clean invisible characters on Enter and hold prompts for review | story | 43 | M | medium | review |
 | 3 | 04 Every other context has the reference's default keys | story | 03 | M | low | review |
 | 3 | 06 The composer matches its editing, paste and clearing recordings | story | 03 | M | low | review |
 | 3 | 07 The composer searches the history, stashes the draft and undoes edits | story | 03 | M | low | review |
@@ -92,6 +94,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 4 | 44 Vim motions and finds move through the draft | story | 11 | M | medium | review |
 | 4 | 61 Run the published highlighter on demand within time and memory bounds | task | 55 | M | high | review |
 | 4 | 68 Ctrl+C asks before cancelling a dialog and Esc cancels at once | story | 04 | M | medium | review |
+| 4 | 69 Ctrl+Y puts deleted text back in the draft | story | 06, 07 | M | medium | review |
 | 5 | 25 The /focus command toggles focus view | story | 03, 24 | S | low | review |
 | 5 | 27 The mouse selects and copies text in the fullscreen renderer | story | 03, 26 | M | medium | review |
 | 5 | 31 subagentStatusLine draws a line for each background agent | story | 30 | M | medium | review |
@@ -102,6 +105,11 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 5 | 51 The /statusline command delegates setup from the shell prompt | story | 30 | S | medium | review |
 | 5 | 58 The /powerup list teaches available features and remembers progress | story | 24 | M | medium | review |
 | 5 | 62 Resolve reference aliases and register grammars on first use | task | 61 | M | medium | review |
+| 5 | 70 Record the stop chord during a Turn and the background exit hint | task | 60, 68 | M | medium | review |
+| 5 | 71 Compare Ctrl+P and Ctrl+N with the arrows inside a multiline draft | task | 32, 69 | S | low | review |
+| 5 | 73 Show reply and completion times in the configured IANA zone | story | 24 | M | medium | review |
+| 5 | 75 Browse and remove images in a question’s text option | story | 09, 52, 68 | M | medium | review |
+| 5 | 76 Count Bash reads and searches in the grouped tool row | story | 23, 24 | M | medium | review |
 | 6 | 46 Vim operators select inner and surrounding text objects | story | 45 | M | medium | review |
 | 6 | 59 Banner and step offers open the lesson tour after onboarding | story | 24, 58 | S | medium | review |
 | 6 | 63 Apply the reference grammar rules and measure work per call | task | 62 | M | medium | review |
@@ -109,8 +117,9 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 7 | 64 Draw fenced reply blocks in the recorded colours | story | 63 | M | medium | review |
 | 7 | 66 Colour context and additions in Edit results by theme and colour level | story | 63, 65 | M | medium | review |
 | 8 | 67 Stop highlighting at the message and diff limits | story | 64, 66 | M | medium | review |
+| 9 | 77 Highlight Cedar policy blocks with an original grammar | story | 67 | M | medium | review |
 
-8 waves; at most 25 tickets to build at the same time.
+9 waves; at most 26 tickets to build at the same time.
 
 ## Coverage
 
@@ -119,7 +128,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R1 | 19 |
 | R2 | 17 |
 | R3 | 18 |
-| R4 | 18, 55 (spike), 61, 62, 63, 64, 65, 66, 67 |
+| R4 | 18, 55 (spike), 61, 62, 63, 64, 65, 66, 67, 77 |
 | R5 | 20 |
 | R6 | 15 |
 | R7 | 15 |
@@ -138,7 +147,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R20 | 26, 50 |
 | R21 | 50 |
 | R22 | 27 |
-| R23 | 24 |
+| R23 | 24, 73 |
 | R24 | 29 |
 | R25 | 28 |
 | R27 | 30 |
@@ -155,10 +164,10 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R38 | 35 |
 | R39 | 40 |
 | R40 | 36 |
-| R41 | 06 |
+| R41 | 06, 69, 71 |
 | R42 | 06 |
-| R43 | 09 |
-| R44 | 01 |
+| R43 | 09, 75 |
+| R44 | 01, 71 |
 | R45 | 07 |
 | R46 | 07 |
 | R47 | 07 |
@@ -171,15 +180,15 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R54 | 43 |
 | R55 | 12 |
 | R56 | 02 |
-| R57 | 03, 04, 60, 68 |
+| R57 | 03, 04, 60, 68, 70 |
 | R58 | 05 |
-| R59 | 14 |
+| R59 | 14, 70 |
 | R60 | 01 |
 | R61 | 14 |
 | R62 | 01 |
 | R63 | 37, 41, 54 |
 | R64 | 37, 41 |
-| R65 | 38, 52 |
+| R65 | 38, 52, 75 |
 | R66 | 39 |
 | R67 | 13 |
 | R68 | 40 |
@@ -189,6 +198,8 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R75 | 53 |
 | R76 | 56 |
 | R77 | 57 |
+| R78 | 74 |
+| R79 | 76 |
 | SC1 | 01 |
 | SC2 | 01 |
 
