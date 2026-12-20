@@ -1,6 +1,7 @@
 //! What a key or an edit does to the composer: the draft keys, the Ctrl+C, Ctrl+D and Esc
 //! windows, and this launch's history that Up and Down recall.
 
+use super::super::keys::Name;
 use super::*;
 
 impl Composer {
@@ -176,6 +177,14 @@ impl Composer {
     }
 
     fn key(&mut self, key: Key, read: Instant, now: Instant, width: usize) -> Vec<Effect> {
+        // Kr handles Shift+Escape and Shift+Return only in the draft. Ctrl+Return
+        // belongs to chat:sendNow and has no fallback if the binding did not match.
+        let key = match key {
+            Key::Modified(d) if d.name == Name::Return && d.ctrl => return Vec::new(),
+            Key::Modified(d) if d.name == Name::Return && d.shift => Key::MetaEnter,
+            Key::Modified(d) if d.name == Name::Escape && self.list_open() => return Vec::new(),
+            _ => key.handler(),
+        };
         let draft = &mut self.draft;
         match key {
             Key::CtrlC => {
@@ -247,6 +256,7 @@ impl Composer {
             Key::Meta('f') => draft.word_right(),
             Key::Meta('d') => draft.delete_word_after(),
             Key::MetaBackspace => draft.delete_word_before(),
+            Key::MetaEnter if draft.before_cursor() == Some('\\') => return self.enter(),
             Key::MetaEnter => draft.insert("\n"),
             // meta-p opens the model picker, which waits for the Active Model (ADR 0018). The
             // shell takes Shift+Tab before the composer, for the mode cycle.
