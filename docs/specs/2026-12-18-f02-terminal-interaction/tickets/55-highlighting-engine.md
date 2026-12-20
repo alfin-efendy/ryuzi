@@ -48,4 +48,4 @@ The owner or delegated orchestrator decides after reviewing the measurements.
 
 On 2026-12-20 the orchestrator ruled under the owner's delegation that Ryuzi will embed QuickJS through `rquickjs` and run upstream highlight.js 11.11.2, minified as published. Ship the 186 shared grammars. Keep `cedar` plain pending an original grammar and use the plain error fallback for `lsl`.
 
-[ADR 0084](../../../adr/0084-run-highlight-js-in-quickjs.md) records the decision in [D19](../spec.md#decision-log). The [reference inventory](../research/highlighting-engine.md) and [measurements](../research/highlighting-measurements.md) give the evidence and the limits of the comparison.
+[ADR 0085](../../../adr/0085-run-highlight-js-in-quickjs.md) records the decision in [D19](../spec.md#decision-log). The [reference inventory](../research/highlighting-engine.md) and [measurements](../research/highlighting-measurements.md) give the evidence and the limits of the comparison.
