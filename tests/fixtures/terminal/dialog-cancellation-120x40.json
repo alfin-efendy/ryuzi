@@ -61,7 +61,7 @@
       }
     ],
     "preparation": "Seeded Hello then Done. for export, rewind, switch and resume. Resume follows /clear. Overwrite has taken.txt. Skill-list seeds a project demo skill. MCP uses a local stdio peer named demo with one echo tool. Background cases run one or two sleeping shell commands. Approval uses a proposed mkdir, plan uses ExitPlanMode, questions use Red and Blue. Summary holds the helper reply for 20 s.",
-    "timing": "The extra colour-theme-classic late1-expired sample still shows the hint. The NO_COLOR classic sequence and the single colour sequence show expiry. Fullscreen switch run-2 still showed the normal guide at the early single sample. The single and pair are taken from run-1."
+    "timing": "The extra colour-theme-classic late1-expired sample still shows the hint. The NO_COLOR classic sequence and the single colour sequence show expiry. Fullscreen switch run-2 still showed the normal guide at the early single sample. The single and pair are taken from run-1. The only exit-fullscreen sample (run-2) still shows the exit hint at single-expired, 1332 ms after Ctrl+C. The capture contains no further output before the process ends 326 ms later. Ryuzi follows the reference source (Yle and CUs), which expires the hint at 800 ms in both renderers."
   },
   "expected": {
     "theme-fullscreen": {

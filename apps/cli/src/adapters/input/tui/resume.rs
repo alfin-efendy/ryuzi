@@ -1,7 +1,7 @@
 //! Session picker (fixtures/sessions/resume-picker-and-continue-120x40.json).
 //! Listing and previewing take no writer lock. Saving a title locks just that Session.
 
-use super::cancellation::{Cancellation, Dismiss};
+use super::cancellation::{Action, Cancellation, Dismiss};
 use super::draft::Draft;
 use super::keybindings::{self, Context};
 use super::shell::backend;
@@ -218,8 +218,8 @@ pub(super) fn choose_masked(
                 let action = key
                     .decoded()
                     .and_then(|key| keybindings::lookup(keybindings::table(), &focused, key));
-                match action {
-                    Some(action @ ("app:interrupt" | "app:exit")) => {
+                match action.and_then(Action::from_binding) {
+                    Some(action @ (Action::Interrupt | Action::Exit)) => {
                         let read = if key == Key::CtrlC {
                             console.last_read
                         } else {
@@ -230,7 +230,7 @@ pub(super) fn choose_masked(
                         }
                         continue;
                     }
-                    Some("confirm:no") => {
+                    Some(Action::No) => {
                         cancellation = Cancellation::default();
                         Key::Esc
                     }

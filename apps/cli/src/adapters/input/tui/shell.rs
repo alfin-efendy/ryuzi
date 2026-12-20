@@ -11,7 +11,7 @@ use ratatui::Terminal;
 
 use super::boot::{count_offer, Boot};
 use super::building::Housekeeping;
-use super::cancellation::{Cancellation, Dismiss};
+use super::cancellation::{Action, Cancellation, Dismiss};
 use super::composer::{self, Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
@@ -594,26 +594,20 @@ impl Shell<'_> {
         }
         let resolved = self.composer.bind(&focused, decoded, read);
         if let Some(dialog) = self.dismissal() {
-            match resolved {
-                Resolved::Action {
-                    action: action @ ("app:interrupt" | "confirm:no"),
-                    ..
-                } => {
+            let action = match resolved {
+                Resolved::Action { action, .. } => Action::from_binding(action),
+                Resolved::Unbound if key == Key::Esc => return None,
+                _ => None,
+            };
+            match action {
+                Some(Action::Exit) if dialog != Dismiss::Switch => {}
+                Some(action) => {
                     return self
                         .cancellation
                         .resolve(dialog, action, read)
                         .map(Input::Key);
                 }
-                Resolved::Action {
-                    action: "app:exit", ..
-                } if dialog == Dismiss::Switch => {
-                    return self
-                        .cancellation
-                        .resolve(dialog, "app:exit", read)
-                        .map(Input::Key);
-                }
-                Resolved::Unbound if key == Key::Esc => return None,
-                _ => {}
+                None => {}
             }
         }
         match resolved {

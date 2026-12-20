@@ -13,6 +13,23 @@ pub(super) enum Dismiss {
     Exit,
 }
 
+pub(super) enum Action {
+    Interrupt,
+    Exit,
+    No,
+}
+
+impl Action {
+    pub fn from_binding(action: &str) -> Option<Self> {
+        match action {
+            "app:interrupt" => Some(Self::Interrupt),
+            "app:exit" => Some(Self::Exit),
+            "confirm:no" => Some(Self::No),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Cancellation {
     interrupt: Window,
@@ -44,15 +61,14 @@ impl Window {
 impl Cancellation {
     /// The panel handles Esc itself. A confirmed close can instead dismiss the
     /// whole panel even where Esc only backs out of a nested control.
-    pub fn resolve(&mut self, dialog: Dismiss, action: &str, read: Instant) -> Option<Key> {
+    pub fn resolve(&mut self, dialog: Dismiss, action: Action, read: Instant) -> Option<Key> {
         let window = match action {
-            "confirm:no" => {
+            Action::No => {
                 *self = Self::default();
                 return Some(Key::Esc);
             }
-            "app:interrupt" => &mut self.interrupt,
-            "app:exit" => &mut self.exit,
-            _ => unreachable!(),
+            Action::Interrupt => &mut self.interrupt,
+            Action::Exit => &mut self.exit,
         };
         // Yle accepts the endpoint only if the expiry has not already run.
         if window
