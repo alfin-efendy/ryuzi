@@ -1730,6 +1730,40 @@ fn interrupt_read_before_deadline_exits_even_after_late_dispatch() {
     assert!(take(&mut console, &mut shell).is_empty());
 }
 
+/// A dialog's second Ctrl+C read 300 ms after the first still cancels when the
+/// wake that takes the hint off runs before it is dispatched. At the window's
+/// end only a timer that has not run yet counts.
+#[test]
+fn dialog_pair_compares_read_times_across_a_wake() {
+    let hint = "  Press Ctrl-C again to cancel".to_owned();
+    for (gap, wake, dismissed) in [
+        (300, true, true),
+        (800, false, true),
+        (800, true, false),
+        (801, false, false),
+    ] {
+        let mut boot = Boot::default();
+        let (mut shell, _) = history_shell(&mut boot, false);
+        let mut console = console();
+        shell.conversation.show_theme();
+        let at = Instant::now() + Duration::from_secs(5);
+        send_at(&console, 0, "\x03", at);
+        send_at(&console, 0, "\x03", at + Duration::from_millis(gap));
+        assert!(take(&mut console, &mut shell).is_empty());
+        assert!(shell.screen().contains(&hint), "{gap} ms, wake {wake}");
+        if wake {
+            shell.tick(at + Duration::from_millis(800));
+            assert!(!shell.screen().contains(&hint), "{gap} ms, wake {wake}");
+        }
+        assert!(take(&mut console, &mut shell).is_empty());
+        assert_eq!(
+            shell.conversation.modal(),
+            !dismissed,
+            "{gap} ms, wake {wake}"
+        );
+    }
+}
+
 #[test]
 fn rewind_and_history_accept_only_early_cancellation() {
     for rewind in [true, false] {
