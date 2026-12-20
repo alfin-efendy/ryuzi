@@ -19,7 +19,7 @@ use super::dialogs::ask_with;
 use super::keys::{Input, Key};
 use super::shell::{backend, size};
 use super::terminal::{Console, Event};
-use super::theme::{Picker, Theme};
+use super::theme::{read_customs, Decision, Picker, Theme};
 use super::{quit, view, Boot, Ending, EnvironmentKey};
 use crate::adapters::output::settings;
 use crate::application::workspace::{Opening, Profile};
@@ -67,16 +67,17 @@ pub(super) fn run<P: Profile>(
     let (width, height) = size()?;
     let header = welcome(width, height);
     let current = settings::user_theme().unwrap_or_else(|| FIRST_THEME.into());
-    let mut picker = Picker::new(&current);
-    let theme = Theme::from_environment(Some(current));
+    let mut theme = Theme::from_environment(Some(current))
+        .with_syntax_setting(settings::user_syntax_highlighting_disabled())
+        .with_customs(read_customs());
+    let mut picker = Picker::new(&theme, String::new());
     // Reserve the hint's blank line and text, bottom padding and the cursor row.
-    let tallest = (header.len() + picker.first_run_rows(width, None).len() + 4).min(height);
+    let tallest = (header.len() + picker.first_run_rows(width, &theme).len() + 4).min(height);
     let viewport = Viewport::Inline(u16::try_from(tallest).unwrap_or(u16::MAX));
     let mut terminal = Terminal::with_options(backend(), TerminalOptions { viewport })?;
 
     let mut drawn = false;
     let chosen = loop {
-        let palette = theme.preview(picker.highlighted());
         // Crossterm suppresses even explicit diff colours under NO_COLOR. Override it for
         // this frame alone, restoring the prior setting even if the write failed.
         let disabled = Colored::ansi_color_disabled_memoized();
@@ -84,7 +85,7 @@ pub(super) fn run<P: Profile>(
         let result = draw(
             &mut terminal,
             &header,
-            picker.first_run_rows(width, palette),
+            picker.first_run_rows(width, &theme),
             console.dialog_interrupt.is_some(),
         );
         force_color_output(!disabled);
@@ -93,19 +94,34 @@ pub(super) fn run<P: Profile>(
             console.first_frame()?;
             drawn = true;
         }
-        match next_key(console)? {
-            Some(key @ (Key::Up | Key::Down)) => {
-                picker.key(key);
+        let Some(key) = next_key(console)? else {
+            continue;
+        };
+        if key == Key::CtrlC && second_press(console) {
+            return ended(&mut terminal);
+        }
+        match picker.first_run_key(key) {
+            Some(Decision::Choose(value)) => break value,
+            Some(Decision::ToggleSyntax) => {
+                if let Some(disabled) = theme.toggle_syntax() {
+                    if let Err(error) = settings::set_user_syntax_highlighting_disabled(disabled) {
+                        use crate::adapters::input::debug;
+                        debug::log(
+                            debug::Level::Error,
+                            &format!(
+                                "Could not save syntax highlighting to user settings: {error}"
+                            ),
+                        );
+                    }
+                }
             }
-            Some(Key::Enter) => break picker.highlighted(),
-            Some(Key::CtrlC) if second_press(console) => return ended(&mut terminal),
             _ => {}
         }
     };
     console.dialog_interrupt = None;
     // The first launch saves the theme it was shown, the default one too (first-run-120x40.json,
     // the third step's files).
-    let warning = settings::set_user_theme(chosen)
+    let warning = settings::set_user_theme(&chosen)
         .err()
         .map(|error| format!(" Couldn't save Theme: {error}"));
     let with_warning = |mut rows: Vec<String>| {

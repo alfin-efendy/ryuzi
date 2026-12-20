@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/18
 type: story
 title: "Custom themes and the highlighting toggle work"
-status: ready-for-agent
+status: done
 blocked_by: [17]
 covers: [R3, R4]
 areas: [theme/custom-and-highlighting]

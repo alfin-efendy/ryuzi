@@ -23,11 +23,12 @@ use std::fs;
 use std::os::windows::ffi::OsStrExt;
 
 use common::json::Json;
-use common::mock::MockProvider;
+use common::mock::{text_script, MockProvider};
 use common::shell::{
     assert_drawn_cursor, assert_restored, assert_rows, assert_screen, cell_width, ending_at,
-    exit_by_ctrl_c_twice_apart, forward, inverse_cells, keys, keys_apart, paste, quick, raw, row,
-    sleep, text, wait_exit, wait_for, Capture, Probe, Step, LOGO, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice_apart, fixture_rows, forward, inverse_cells, keys, keys_apart, paste,
+    quick, raw, row, sleep, text, wait_exit, wait_for, wide_cells, Capture, Probe, Step, LOGO,
+    PRODUCT, VERSION,
 };
 use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
 
@@ -1849,7 +1850,7 @@ fn rule_runs(text: &str) -> String {
 }
 
 /// The wide cells of `screen` on `row`, as [column, text].
-fn wide_cells(screen: &Json, row: usize) -> Vec<(usize, String)> {
+fn row_wide_cells(screen: &Json, row: usize) -> Vec<(usize, String)> {
     screen["wideCells"]
         .array()
         .iter()
@@ -1880,7 +1881,7 @@ fn the_editor_hint_names_an_editor_of_grapheme_clusters() {
             text("draft", "EDITOR_DRAFT"),
             sleep("typed", 300),
             keys("ctrl-j", &["Ctrl+J"]),
-            sleep("editor-hint", 400),
+            wait_for("editor-hint", "ctrl+g to edit in"),
             keys("ctrl-c", &["Ctrl+C"]),
             // The exit hint holds the footer's row for EXIT_WINDOW, 800 ms
             // (apps/cli/src/adapters/input/tui/composer/types.rs). The frame compared is the one
@@ -1909,7 +1910,7 @@ fn the_editor_hint_names_an_editor_of_grapheme_clusters() {
             .iter()
             .map(|cell| (cell[1].integer() as usize, cell[2].str().to_owned()))
             .collect();
-        assert_eq!(wide_cells(screen, 34), wide, "{name}: wide cells");
+        assert_eq!(row_wide_cells(screen, 34), wide, "{name}: wide cells");
         let styles = |member: &str| -> Vec<(usize, usize)> {
             case[member]
                 .array()
@@ -2859,5 +2860,310 @@ fn the_reply_frame_after_a_plain_draft_writes_its_blank_row_whole() {
         "row 34 after the reply"
     );
     mock.finish();
+    assert_eq!(capture.exit_code(), 0);
+}
+
+/// One launch at 120x40 with `settings`, when given, as the user settings file, whose Model
+/// answers each turn's prompt with its reply: the prompt typed and submitted, a wait for the
+/// completion row or the follow-up reply, and a snapshot at that step. Returns the capture
+/// and the requests the mock logged.
+fn replied(settings: Option<&str>, turns: &[(&str, &str, &str)]) -> (Capture, Vec<Json>) {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    if let Some(settings) = settings {
+        probe.write_settings(settings);
+    }
+    let dir = probe.dir("mock");
+    let queue: Vec<String> = turns
+        .iter()
+        .enumerate()
+        .map(|(index, (_, _, reply))| {
+            let path = dir.join(format!("queue-{index}.sse"));
+            fs::write(&path, text_script(&format!("msg_{index}"), reply)).unwrap();
+            path.to_string_lossy().into_owned()
+        })
+        .collect();
+    let mut args = vec!["--target-model", MODEL];
+    for path in &queue {
+        args.extend(["--queue-events", path.as_str()]);
+    }
+    let mock = MockProvider::start_with(&dir, &args);
+    let mut steps = vec![composer(), sleep("idle", 2500)];
+    for (index, (label, prompt, reply)) in turns.iter().enumerate() {
+        steps.extend([
+            text(&format!("{label}-type"), prompt),
+            keys(&format!("{label}-submit"), &["Enter"]),
+            // The second reply shares the screen with the first completion row.
+            wait_for(label, if index == 0 { "✻ Worked for " } else { reply }),
+        ]);
+    }
+    steps.extend(exit_steps());
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.to_owned()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    (capture, mock.finish())
+}
+
+/// Compares a recorded rows map with the screen, a no-break space shown as a space. A recorded
+/// completion row ('✻ <word> for 0s · done {clock}') holds a word and a time of its own run:
+/// the screen's row is only required to be one.
+fn assert_recorded_rows(screen: &Json, recorded: &[(usize, String)], context: &str) {
+    for (index, text) in recorded {
+        let shown = row(screen, *index).replace('\u{a0}', " ");
+        let shown = shown.trim_end_matches(' ');
+        if text.starts_with("✻ ") {
+            assert!(
+                shown.starts_with("✻ ") && shown.contains(" for "),
+                "{context}: row {index} is the completion row: {shown:?}"
+            );
+            continue;
+        }
+        let text = text.replace('\u{a0}', " ");
+        assert_eq!(shown, text.trim_end_matches(' '), "{context}: row {index}");
+    }
+}
+
+/// A fixture's wideCells list as row, first column and text.
+fn recorded_wide_cells(cells: &Json) -> Vec<(usize, usize, String)> {
+    cells
+        .array()
+        .iter()
+        .map(|cell| {
+            (
+                cell[0].integer() as usize,
+                cell[1].integer() as usize,
+                cell[2].str().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn replies_wrap_their_prose_at_max_prose_width() {
+    // reply-max-prose-width-120x40.json: with maxProseWidth 60 the paragraphs, headings, lists
+    // and quotes of a reply wrap in a 60-cell column while its table and code keep the full
+    // width; 39 (below the minimum of 40) and 60.5 (not an integer) are ignored. Only the screen
+    // wraps: the reply goes back to the Model unchanged.
+    let fixture = common::fixture("terminal/reply-max-prose-width-120x40.json");
+    assert_eq!(
+        fixture["comparator"].str(),
+        "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5"
+    );
+    for variant in fixture["variants"].array() {
+        let name = variant["variant"].str();
+        let setting = variant["userSettings"]["maxProseWidth"].to_text();
+        let settings = format!("{{\"maxProseWidth\": {setting}}}");
+        let reply = variant["replyUtf8"].str();
+        let mut turns = vec![(
+            variant["snapshot"].str(),
+            variant["promptUtf8"].str(),
+            reply,
+        )];
+        let second = variant.get("secondPrompt");
+        if let Some(second) = second {
+            turns.push((
+                second["snapshot"].str(),
+                second["promptUtf8"].str(),
+                second["replyUtf8"].str(),
+            ));
+        }
+        let (capture, requests) = replied(Some(&settings), &turns);
+        let context = format!("{name} (maxProseWidth {setting})");
+        let screen = capture.screen(variant["snapshot"].str());
+        let rows = fixture_rows(&variant["rows"], SIZE.0, "");
+        assert_recorded_rows(screen, &rows, &context);
+        if let Some(second) = second {
+            let rows = fixture_rows(&second["rows"], SIZE.0, "");
+            let context = format!("{context}, second prompt");
+            assert_recorded_rows(capture.screen(second["snapshot"].str()), &rows, &context);
+            assert!(
+                second["assistantTextInNextRequest"]["equalsReplyUtf8"].bool(),
+                "{context}"
+            );
+            let main: Vec<Json> = requests
+                .iter()
+                .map(|request| Json::parse(request["bodyUtf8"].str()))
+                .filter(|body| body["model"].str() == MODEL)
+                .collect();
+            let body = main.last().expect("the second request");
+            let assistant = body["messages"]
+                .array()
+                .iter()
+                .find(|message| message["role"].str() == "assistant")
+                .expect("the reply in the second request");
+            let content = &assistant["content"];
+            let text = match content {
+                Json::String(text) => text.as_str(),
+                _ => content.array()[0]["text"].str(),
+            };
+            assert_eq!(text, reply, "{context}: the reply sent back");
+        }
+        assert_eq!(capture.exit_code(), 0, "{context}");
+    }
+}
+
+/// The rows a variant of reply-wrap-and-markdown-more-120x40.json leaves to its note, as the
+/// rows of reply-wrap-and-markdown.json it names.
+fn rows_named_in_the_note(variant: &str) -> Vec<(usize, String)> {
+    let named = common::fixture("terminal/reply-wrap-and-markdown.json");
+    let rows = |index: usize, row: &str| {
+        named["variants"].array()[index]["rows"][row]
+            .str()
+            .to_owned()
+    };
+    match variant {
+        // "Row 9 matches ... $.variants[10].rows["13"]".
+        "full-row-chain-3" => vec![(9, rows(10, "13"))],
+        // "Row 18 uses the indent in ... $.variants[18].rows["17"] with “b. LIST_NEST”".
+        "ordered-list-numbers" => vec![(18, rows(18, "17").replace("a. sub", "b. LIST_NEST"))],
+        // "Row 8 starts with “● ” and uses the quote prefix in ... $.variants[22].rows["11"]".
+        "extra-markdown-blocks" => {
+            let quote = rows(22, "11");
+            let prefix = quote.trim_start().trim_end_matches("a block quote");
+            vec![(8, format!("● {prefix}QUOTE_MARK"))]
+        }
+        _ => Vec::new(),
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn replies_draw_the_recorded_markdown_rows_and_cells() {
+    // reply-wrap-and-markdown-more-120x40.json: rows after a full row, list numbering, line
+    // ends, tabs, a space before a modifier, and more Markdown blocks; the transcript rows of
+    // each variant (its menu steps are the composer's, not the reply's).
+    let more = common::fixture("terminal/reply-wrap-and-markdown-more-120x40.json");
+    for variant in more["variants"].array() {
+        let name = variant["variant"].str();
+        let reply = variant["replyUtf8"].str();
+        let label = variant["snapshot"].str();
+        let turn = (label, variant["promptUtf8"].str(), reply);
+        let (capture, _) = replied(None, &[turn]);
+        let screen = capture.screen(label);
+        let mut rows = fixture_rows(&variant["rows"], SIZE.0, "");
+        rows.extend(rows_named_in_the_note(name));
+        assert_recorded_rows(screen, &rows, name);
+        if let Some(cells) = variant.get("wideCells") {
+            let shown: Vec<_> = wide_cells(screen)
+                .into_iter()
+                .filter(|(index, ..)| rows.iter().any(|(row, _)| row == index))
+                .collect();
+            assert_eq!(shown, recorded_wide_cells(cells), "{name}: wide cells");
+        }
+        assert_drawn_cursor(screen, 37, 2, name);
+        assert_eq!(capture.exit_code(), 0, "{name}");
+    }
+    // reply-quote-depth-and-cells-120x40.json: 1000, 3000 and 10000 leading '>' in the reply's
+    // settled rows; the rows the fixture's note calls identical repeat the row before them.
+    let depth = common::fixture("terminal/reply-quote-depth-and-cells-120x40.json");
+    for variant in depth["variants"].array() {
+        let name = variant["variant"].str();
+        let step = &variant["steps"].array()[0];
+        let label = step["labels"].array()[0].str();
+        let turn = (
+            label,
+            variant["promptUtf8"].str(),
+            variant["replyUtf8"].str(),
+        );
+        let (capture, _) = replied(None, &[turn]);
+        let mut rows = fixture_rows(&step["rows"], SIZE.0, "");
+        let (repeated, text) = rows[rows.len() - 2].clone();
+        let last = rows[rows.len() - 1].0;
+        rows.extend((repeated + 1..last).map(|index| (index, text.clone())));
+        let screen = capture.screen(label);
+        assert_recorded_rows(screen, &rows, name);
+        let marker = &step["markerPos"];
+        let shown = row(screen, marker["row"].integer() as usize);
+        assert_eq!(
+            shown.chars().position(|c| c == 'Q'),
+            Some(marker["column"].integer() as usize),
+            "{name}: the marker's column"
+        );
+        assert_eq!(capture.exit_code(), 0, "{name}");
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_editor_hint_takes_the_recorded_cells_of_its_graphemes() {
+    // editor-hint-graphemes-120x40.json: an editor named by a ZWJ sequence, a skin tone, a flag
+    // and Han characters, in the hint after Ctrl+J beside a two-row draft; Ctrl+C clears both.
+    let fixture = common::fixture("terminal/editor-hint-graphemes-120x40.json");
+    let expected = &fixture["expected"];
+    let inverse = |styles: &Json| -> Vec<(usize, usize)> {
+        styles
+            .array()
+            .iter()
+            .map(|run| (run[0].integer() as usize, run[1].integer() as usize))
+            .collect()
+    };
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let mut steps = vec![
+            composer(),
+            text("draft", "EDITOR_DRAFT"),
+            wait_for("draft-w", "EDITOR_DRAFT"),
+            keys("ctrl-j", &["Ctrl+J"]),
+            wait_for("editor-hint", "ctrl+g to edit in"),
+            keys("clear", &["Ctrl+C"]),
+            wait_for("editor-clear", "Press Ctrl-C again to exit"),
+        ];
+        steps.extend(exit_steps());
+        let extra = [("VISUAL", case["env"]["VISUAL"].str().to_owned())];
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+        let screen = capture.screen("editor-hint");
+        let first = case["cells"].array()[0].integer() as usize;
+        let mut rows = vec![(34, format!("{}{}", " ".repeat(first), case["hint"].str()))];
+        let drawn = case.get("rows").unwrap_or(&expected["rows"]);
+        for (index, text) in fixture_rows(drawn, SIZE.0, "") {
+            rows.push((index, text.replace("{118 × ─}", &"─".repeat(118))));
+        }
+        assert_recorded_rows(screen, &rows, name);
+        let row_34: Vec<_> = wide_cells(screen)
+            .into_iter()
+            .filter(|(index, ..)| *index == 34)
+            .collect();
+        assert_eq!(row_34, recorded_wide_cells(&case["wideCells"]), "{name}");
+        assert_eq!(inverse_cells(screen), inverse(&case["styles"]), "{name}");
+        let cleared = capture.screen("editor-clear");
+        assert_recorded_rows(
+            cleared,
+            &[(37, "❯ ".to_owned())],
+            &format!("{name}: cleared"),
+        );
+        assert!(!shows(cleared, "ctrl+g"), "{name}: the hint after Ctrl+C");
+        assert_eq!(
+            inverse_cells(cleared),
+            inverse(&case["clearStyles"]),
+            "{name}: cleared"
+        );
+        assert_eq!(capture.exit_code(), 0, "{name}");
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn draft_cursor_after_a_spacing_mark_and_a_toned_emoji() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mut steps = vec![
+        composer(),
+        paste("spacing", "MARK \u{903}"),
+        wait_for("after-spacing", "MARK"),
+        paste("tone", " TONE \u{1f44d}\u{1f3fd}"),
+        wait_for("after-tone", "TONE"),
+    ];
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, SIZE, &steps);
+    assert_drawn_cursor(capture.screen("after-spacing"), 37, 8, "spacing mark");
+    assert_drawn_cursor(capture.screen("after-tone"), 37, 16, "toned emoji");
     assert_eq!(capture.exit_code(), 0);
 }

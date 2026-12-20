@@ -41,7 +41,13 @@
 //! without it; conhost gives the selector a cell of its own, so a full row that held one pushed
 //! its last cell onto the next row (fixtures/terminal/reply-line-end-spaces.json,
 //! joined-space-after-full-row and joined-space-before-long-word-80-b).
-
+//!
+//! A space that a skin tone modifier joins is written as the space, and the modifier in the two
+//! cells after it, after a move to them: the frame keeps the modifier in the space's cell, and
+//! written on after the space, conhost joined it to that space and the row showed blank cells
+//! where the comparator's row shows the modifier in two
+//! (fixtures/terminal/reply-wrap-and-markdown-more-120x40.json, space-mod-1f3fb).
+//!
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
@@ -101,6 +107,19 @@ fn flag(symbol: &str) -> bool {
         .any(|c| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c))
 }
 
+/// Whether `symbol` starts with a skin tone modifier.
+fn modifier(symbol: &str) -> bool {
+    symbol
+        .chars()
+        .next()
+        .is_some_and(|c| ('\u{1f3fb}'..='\u{1f3ff}').contains(&c))
+}
+
+/// Whether `symbol` is a space a skin tone modifier joins.
+fn toned_space(symbol: &str) -> bool {
+    symbol.strip_prefix(' ').is_some_and(modifier)
+}
+
 /// The cells the frame gives `symbol`.
 fn cells(symbol: &str) -> u16 {
     u16::try_from(symbol.width()).unwrap_or(u16::MAX)
@@ -125,16 +144,29 @@ fn tail(symbol: &str) -> u16 {
         .saturating_sub(cells(symbol))
 }
 
-/// `symbol` up to and including its first joiner, when that joiner falls in the cell `from` with
-/// a cell to spare and the rest of its tail does not fit before the row's end `columns`. The
-/// comparator's hint row shows the joiner in the emoji's cell, blank cells after it and no wrap
-/// (fixtures/terminal/editor-hint-graphemes-120x40.json, eh-zwj); the whole sequence would wrap
-/// its last character onto the next row. A joiner in the last column was not measured.
-fn cut_at_joiner(symbol: &str, from: u16, end: u16, columns: u16) -> Option<String> {
-    let mut chars = symbol.chars();
-    let first = chars.next()?;
-    (chars.next() == Some(JOINER) && end > columns && from.saturating_add(1) < columns)
-        .then(|| format!("{first}{JOINER}"))
+/// `cell` with only the characters of its joined sequence that the console draws in the `room`
+/// cells left on the row: the comparator's row keeps the joiner after the last character that
+/// fits and nothing of the rest (fixtures/terminal/editor-hint-graphemes-120x40.json, eh-zwj).
+fn within(mut cell: Cell, room: u16) -> Cell {
+    if !cell.symbol().contains(JOINER) {
+        return cell;
+    }
+    let mut used = 0;
+    let kept: String = cell
+        .symbol()
+        .chars()
+        .take_while(|&c| {
+            used += match c {
+                JOINER => 1,
+                c => draft::cells(c),
+            };
+            used <= usize::from(room)
+        })
+        .collect();
+    if !kept.is_empty() {
+        cell.set_symbol(&kept);
+    }
+    cell
 }
 
 /// `cell` as the console is sent it: a space U+FE0F joins without the selector.
@@ -160,12 +192,14 @@ impl<B: Backend> Backend for Joined<B> {
             self.remember(x, y, cell);
             pending.insert((y, x), cell.clone());
         }
-        whole.extend(self.showing(&rows, false));
-        if let Some(flagged) = self.showing(&rows, false).first() {
-            whole.extend(rows.range(flagged + 1..));
-        }
+        let flags = self.showing(&rows, false);
+        whole.extend(&flags);
         let still = self.showing(&rows, true);
         whole.extend(rows.difference(&still));
+        // The rows the frame changes below a row that shows a flag are written whole as well.
+        if let Some(first) = flags.first().copied() {
+            whole.extend(rows.range(first.saturating_add(1)..));
+        }
         whole.retain(|y| drawn.contains(y));
         let columns = self.inner.size()?.width;
         for y in whole {
@@ -179,17 +213,54 @@ impl<B: Backend> Backend for Joined<B> {
         }
         let mut written = Vec::with_capacity(pending.len());
         while let Some(((y, x), cell)) = pending.pop_first() {
-            let mut cell = cell;
-            let mut from = x.saturating_add(cells(cell.symbol()));
-            let end = from.saturating_add(tail(cell.symbol()));
-            let to = end.min(columns);
-            if let Some(cut) = cut_at_joiner(cell.symbol(), from, end, columns)
-                .filter(|_| !self.shown.contains_key(&(y, from)))
-            {
-                cell.set_symbol(&cut);
-                from = to;
+            // A blank in the cells of a space a skin tone modifier joins would erase the
+            // modifier the console shows there.
+            let toned =
+                self.shown
+                    .range((y, 0)..(y, x))
+                    .next_back()
+                    .is_some_and(|((_, column), shown)| {
+                        toned_space(shown.symbol())
+                            && column.saturating_add(cells(shown.symbol())) > x
+                    });
+            if toned && cell == Cell::EMPTY {
+                continue;
             }
-            written.push((x, y, sent(cell)));
+            let from = x.saturating_add(cells(cell.symbol()));
+            let end = from.saturating_add(tail(cell.symbol()));
+            let mut to = end.min(columns);
+            // With room beyond an occupied joiner cell, the console takes the full
+            // sequence before the frame restores that cell. At the last column even
+            // an occupied joiner cell needs the cut.
+            let mut sent_cell = cell;
+            if end > columns
+                && (from.saturating_add(1) >= columns || !self.shown.contains_key(&(y, from)))
+            {
+                sent_cell = within(sent_cell, columns.saturating_sub(x));
+                // Cut at the row's end: past the last cell the frame shows on the row the
+                // joiner keeps its cell.
+                to = self
+                    .shown
+                    .range((y, from.min(columns))..(y, columns))
+                    .next_back()
+                    .map_or(from, |((_, column), shown)| {
+                        column.saturating_add(cells(shown.symbol()).max(1))
+                    })
+                    .min(to);
+            }
+            match sent_cell.symbol().strip_prefix(' ') {
+                // A space a skin tone modifier joins: the space, and the modifier in the cell
+                // after it.
+                Some(rest) if toned_space(sent_cell.symbol()) => {
+                    let mut tone = sent_cell.clone();
+                    tone.set_symbol(rest);
+                    let mut space = sent_cell;
+                    space.set_symbol(" ");
+                    written.push((x, y, space));
+                    written.push((x.saturating_add(1), y, tone));
+                }
+                _ => written.push((x, y, sent(sent_cell))),
+            }
             for column in from..to {
                 written.push((column, y, Cell::EMPTY));
                 if let Some(shown) = self.shown.get(&(y, column)) {
@@ -197,8 +268,20 @@ impl<B: Backend> Backend for Joined<B> {
                 }
             }
         }
-        self.inner
-            .draw(written.iter().map(|(x, y, cell)| (*x, *y, cell)))
+        // A skin tone modifier starts a write of its own, so that the console does not join it to
+        // the space before it.
+        let mut start = 0;
+        for end in 1..=written.len() {
+            if end == written.len() || modifier(written[end].2.symbol()) {
+                self.inner.draw(
+                    written[start..end]
+                        .iter()
+                        .map(|(x, y, cell)| (*x, *y, cell)),
+                )?;
+                start = end;
+            }
+        }
+        Ok(())
     }
 
     fn append_lines(&mut self, n: u16) -> io::Result<()> {
@@ -333,6 +416,16 @@ mod tests {
     const WOMAN: &str = "\u{1f469}\u{200d}\u{1f4bb}";
 
     #[test]
+    fn a_space_a_skin_tone_joins_is_written_apart_and_its_cells_are_kept() {
+        // fixtures/terminal/reply-wrap-and-markdown-more-120x40.json, space-mod-1f3fb.
+        let mut backend = joined(10);
+        let written = draw(&mut backend, &[(1, " \u{1f3fb}")]);
+        assert_eq!(written, cells_of(&[(1, " "), (2, "\u{1f3fb}")]));
+        let written = draw(&mut backend, &[(2, " "), (3, " "), (5, "x")]);
+        assert_eq!(written, cells_of(&[(5, "x")]));
+    }
+
+    #[test]
     fn the_tail_is_the_joiner_and_what_follows_it_past_two_cells() {
         assert_eq!(tail(WOMAN), 3);
         assert_eq!(tail("e\u{301}"), 0);
@@ -465,11 +558,15 @@ mod tests {
     fn a_tail_ends_at_the_right_edge_and_a_clear_forgets_the_screen() {
         let mut backend = joined(10);
         draw(&mut backend, &[(9, "z")]);
+        // The sequence is sent as far as the row holds it: the woman and the joiner
+        // (fixtures/terminal/editor-hint-graphemes-120x40.json, eh-zwj).
+        let cut = WOMAN.trim_end_matches(|c| c != JOINER);
         let written = draw(&mut backend, &[(7, WOMAN)]);
-        assert_eq!(written, cells_of(&[(7, WOMAN), (9, " "), (9, "z")]));
+        assert_eq!(written, cells_of(&[(7, cut), (9, " "), (9, "z")]));
         backend.clear().unwrap();
+        // Nothing is written over a tail past the last cell the frame shows on the row.
         let written = draw(&mut backend, &[(7, WOMAN)]);
-        assert_eq!(written, cells_of(&[(7, WOMAN), (9, " ")]));
+        assert_eq!(written, cells_of(&[(7, cut)]));
     }
 
     #[test]

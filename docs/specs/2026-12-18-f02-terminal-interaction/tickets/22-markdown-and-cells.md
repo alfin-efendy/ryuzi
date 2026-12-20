@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/22
 type: story
 title: "Replies and wide characters take the reference's cells"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R13, R14]
 areas: [screen/reply-cells]

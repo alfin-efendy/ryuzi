@@ -817,16 +817,20 @@ impl Entry {
             Entry::Answered { row, result } => std::iter::once(row.clone())
                 .chain(result_rows(result, width))
                 .collect(),
-            Entry::Reply(text) => markdown::rows(text, width.saturating_sub(2))
-                .into_iter()
-                .enumerate()
-                .map(|(index, row)| match index {
-                    0 => format!("● {row}"),
-                    _ => format!("  {row}"),
-                })
-                .collect(),
+            Entry::Reply(text) => reply_rows(text, width, MAX_PROSE_WIDTH.get()),
         }
     }
+}
+
+/// A reply's rendered rows: '● ' before the first and two spaces before the others.
+fn bulleted(rows: Vec<String>) -> Vec<String> {
+    rows.into_iter()
+        .enumerate()
+        .map(|(index, row)| match index {
+            0 => format!("● {row}"),
+            _ => format!("  {row}"),
+        })
+        .collect()
 }
 
 /// A stored command target row wrapped as the comparator draws it: after '⎿', a space and a
@@ -991,6 +995,24 @@ const RESULT_INDENT: usize = 5;
 /// How much narrower than the screen a submitted line's text column is.
 const ECHO_MARGIN: usize = 3;
 
+thread_local! {
+    // Each shell renders on its own thread and refreshes this when it opens a Session.
+    static MAX_PROSE_WIDTH: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+pub(super) fn set_max_prose_width(width: Option<usize>) {
+    MAX_PROSE_WIDTH.set(width);
+}
+
+/// A reply's rows on a screen `width` columns wide: its markdown in a column two cells in, its
+/// prose in at most `max_prose` cells of it, the smaller of the two (chunk-jqy333nh.js,
+/// `Math.min(n-we, r.maxProseWidth??Infinity)`), '● ' before its first row and two spaces before
+/// the others.
+fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String> {
+    let column = width.saturating_sub(2);
+    bulleted(markdown::marked(text, column, max_prose.unwrap_or(column), false, false).0)
+}
+
 /// What the composer shows: the Workspace, a message under the header, the transcript, the
 /// draft, the open list, the notice on the right and the hint on the left of the footer row; and
 /// the conversation's parts: the Active Model's label on header row 2, the notice under the
@@ -1027,6 +1049,9 @@ pub struct Frame<'a> {
     pub colours: Colours,
     /// The Session colour /color set for the composer's rules, none for the theme's own.
     pub bar: Option<String>,
+    /// Whether code is drawn without syntax highlighting: a reply's code block then names its
+    /// language on its first row.
+    pub plain_code: bool,
     /// The cells the panel draws in a style of the theme.
     pub panel_styles: Vec<Span>,
 }
@@ -1372,17 +1397,21 @@ impl Frame<'_> {
                 Entry::Reply(text) => {
                     // A reply's rows with the marks of their cells, two cells in.
                     let width = width.saturating_sub(2);
-                    let (rows, row_marks) = markdown::marked(text, width, self.colours.struck);
+                    let prose = MAX_PROSE_WIDTH.get().unwrap_or(width);
+                    let (rows, row_marks) =
+                        markdown::marked(text, width, prose, self.colours.struck, self.plain_code);
                     roles.resize(above.len(), Role::Plain);
                     marks.resize(above.len(), Vec::new());
-                    for (index, (row, runs)) in rows.into_iter().zip(row_marks).enumerate() {
+                    for (index, (row, runs)) in
+                        bulleted(rows).into_iter().zip(row_marks).enumerate()
+                    {
                         let at = above.len();
                         roles.push(if index == 0 {
                             Role::Reply(at)
                         } else {
                             Role::Prose(at)
                         });
-                        above.push(format!("{} {row}", if index == 0 { '●' } else { ' ' }));
+                        above.push(row);
                         marks.push(
                             runs.into_iter()
                                 .map(|(from, to, mark)| (from + 2, to + 2, mark))
@@ -2382,6 +2411,60 @@ pub(super) mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn another_rendering_thread_keeps_its_own_prose_width() {
+        let reply = Entry::Reply("word ".repeat(11));
+        super::set_max_prose_width(Some(40));
+        let other = std::thread::spawn(move || reply.rows(120)).join().unwrap();
+        super::set_max_prose_width(None);
+        assert_eq!(other.len(), 1);
+    }
+
+    #[test]
+    fn a_reply_wraps_its_prose_at_max_prose_width() {
+        // fixtures/terminal/reply-max-prose-width-120x40.json (evidence
+        // 1d61572e-4cc0-4510-95d9-a3fe9bac82a0): the reply's rows between the echo's blank row and
+        // the blank row before the completion row, with the setting the launch read (none for 39
+        // and 60.5), and on a screen narrower than the setting the screen's column.
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/terminal/reply-max-prose-width-120x40.json"
+        ))
+        .unwrap();
+        for variant in fixture["variants"].as_array().unwrap() {
+            let name = variant["variant"].as_str().unwrap();
+            let setting = &variant["userSettings"]["maxProseWidth"];
+            let max_prose = match setting.as_u64() {
+                Some(width) if width >= 40 => Some(width as usize),
+                _ => None,
+            };
+            let mut rows: Vec<(u64, String)> = variant["rows"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(row, text)| (row.parse().unwrap(), text.as_str().unwrap().to_owned()))
+                .collect();
+            rows.sort();
+            let expected: Vec<String> = rows[2..rows.len() - 2]
+                .iter()
+                .map(|(_, text)| text.clone())
+                .collect();
+            let text = variant["replyUtf8"].as_str().unwrap();
+            let drawn: Vec<String> = reply_rows(text, 120, max_prose)
+                .iter()
+                .map(|row| row.trim_end().to_owned())
+                .collect();
+            assert_eq!(drawn, expected, "{name}");
+        }
+        let text = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima";
+        assert_eq!(
+            reply_rows(text, 50, Some(60)),
+            [
+                "● alpha bravo charlie delta echo foxtrot golf",
+                "  hotel india juliet kilo lima",
+            ]
+        );
     }
 
     #[test]

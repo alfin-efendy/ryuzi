@@ -32,11 +32,15 @@ pub enum Key {
     CtrlB,
     CtrlC,
     CtrlD,
+    /// Ctrl+E: edit the highlighted custom theme in the theme picker.
+    CtrlE,
     CtrlG,
     /// Ctrl+O: the detailed transcript.
     CtrlO,
     CtrlP,
     CtrlR,
+    /// Ctrl+T: turn syntax highlighting over in the theme picker.
+    CtrlT,
     CtrlU,
     CtrlN,
     /// Ctrl+X followed by Ctrl+S.
@@ -647,12 +651,14 @@ fn control(letter: char) -> Option<Key> {
         'b' => Key::CtrlB,
         'c' => Key::CtrlC,
         'd' => Key::CtrlD,
+        'e' => Key::CtrlE,
         'g' => Key::CtrlG,
         'j' => Key::Newline,
         'n' => Key::CtrlN,
         'o' => Key::CtrlO,
         'p' => Key::CtrlP,
         'r' => Key::CtrlR,
+        't' => Key::CtrlT,
         'u' => Key::CtrlU,
         _ => return None,
     })

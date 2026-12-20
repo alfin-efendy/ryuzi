@@ -219,6 +219,8 @@ impl Composer {
             | Key::CtrlN
             | Key::CtrlB
             | Key::CtrlO
+            | Key::CtrlE
+            | Key::CtrlT
             | Key::SendNow
             | Key::Meta(_) => {}
         }
