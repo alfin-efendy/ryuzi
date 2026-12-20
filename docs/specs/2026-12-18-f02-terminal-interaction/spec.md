@@ -221,6 +221,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D19 | Run upstream highlight.js 11.11.2, minified as published, in QuickJS through `rquickjs` with the 186 shared grammars for R4 ([ADR 0085](../../adr/0085-run-highlight-js-in-quickjs.md)). | QuickJS, Boa, a Rust port, the reference bundle, V8 or a different Rust highlighter | QuickJS | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 | D20 | R38 follows the recorded absence of nudges in build 2.1.337. | recorded rows or the settings descriptions | recorded rows | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 | D21 | R58 follows the recorded overrides of Ctrl+C and Ctrl+D despite the reserved-key diagnostics. R59 describes the defaults. | honour the binding or ignore it | honour the binding | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
+| D22 | Resolve IANA `timeZone` names for both clocks with `jiff` and a bundled database ([ADR 0086](../../adr/0086-resolve-iana-time-zones-with-jiff.md)). | bundle the rules, rely on the host or keep two special cases | bundle the rules | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 
 ## Left to the builder
 
