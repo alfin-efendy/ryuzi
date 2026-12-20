@@ -315,6 +315,113 @@ fn key() -> Credential {
     Credential::api_key(KEY)
 }
 
+fn go_chat(go: OpenCodeGo) -> Chat {
+    let mut chat = Chat::new(
+        vec![Arc::new(go)],
+        Box::new(Memory::default().with(OpenCodeGo::ID, key())),
+    );
+    chat.login(OpenCodeGo::ID).unwrap();
+    chat
+}
+
+#[test]
+fn encrypted_reasoning_returns_only_to_the_producing_go_model() {
+    let (go, worker) = provider(
+        json!([{"id":"one","recommended_api":"responses"},
+               {"id":"two","recommended_api":"responses"},{"id":"claude-mini"}]),
+        vec![
+            sse(RESPONSES),
+            sse(RESPONSES),
+            sse(RESPONSES),
+            sse(MESSAGES),
+        ],
+    );
+    let mut chat = go_chat(go);
+    for model in ["one", "one", "two", "claude-mini"] {
+        chat.choose_headless(&format!("opencode-go::{model}"))
+            .unwrap();
+        let reply = chat
+            .submit("next")
+            .unwrap()
+            .run(&mut |_| {}, &Interrupt::default())
+            .unwrap();
+        chat.finish_with(vec![Message::AssistantBlocks(reply.content)]);
+    }
+    let requests = worker.join().unwrap();
+    assert!(requests[2].body["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["encrypted_content"] == "opaque"));
+    let input = &requests[3].body["input"];
+    let messages = &requests[4].body["messages"];
+    assert!(input.to_string().contains("Go!"));
+    assert!(messages.to_string().contains("Go!"));
+    assert!(
+        !input.to_string().contains("opaque") && !messages.to_string().contains("thinking"),
+        "Responses {input}, Messages {messages}"
+    );
+}
+
+#[test]
+fn context_counts_go_reasoning_only_for_its_model() {
+    let (go, worker) = provider(
+        json!([{"id":"kimi","api":{"chat-completions":{"compatibility":{"reasoning_field":"thought"}}}},
+               {"id":"claude-mini"}]),
+        vec![sse(CHAT)],
+    );
+    let mut chat = go_chat(go);
+    let stop = Interrupt::default();
+    chat.choose_headless("opencode-go::kimi").unwrap();
+    let reply = chat
+        .submit("first")
+        .unwrap()
+        .run(&mut |_| {}, &stop)
+        .unwrap();
+    worker.join().unwrap();
+    chat.finish_with(vec![Message::AssistantBlocks(reply.content)]);
+    let count = |chat: &Chat| {
+        chat.inspection()
+            .unwrap()
+            .count(vec![], &stop)
+            .unwrap()
+            .messages
+    };
+    let own = count(&chat);
+    chat.choose_headless("opencode-go::claude-mini").unwrap();
+    assert_eq!(count(&chat), own - 1); // "plan" adds one estimated token.
+}
+
+#[test]
+fn legacy_go_reasoning_stays_out_of_resumed_requests() {
+    use crate::domain::journal::{reopen, Record};
+    let (go, worker) = provider(json!([{"id":"claude-mini"}]), vec![sse(MESSAGES)]);
+    let mut chat = go_chat(go);
+    chat.choose_headless("opencode-go::claude-mini").unwrap();
+    chat.reopen_headless(&reopen(vec![
+        Record::Prompt {
+            message: Message::User("first".into()),
+            model: "opencode-go::claude-mini".into(),
+        },
+        Record::Message(Message::AssistantBlocks(vec![
+            Content::Thinking {
+                thinking: "legacy".into(),
+                signature: String::new(),
+                origin: Some([OpenCodeGo::ID.into(), String::new()]),
+            },
+            Content::Text("visible".into()),
+        ])),
+    ]))
+    .unwrap();
+    chat.submit("next")
+        .unwrap()
+        .run(&mut |_| {}, &Interrupt::default())
+        .unwrap();
+    let messages = &worker.join().unwrap()[1].body["messages"];
+    assert!(messages.to_string().contains("visible"));
+    assert!(!messages.to_string().contains("thinking"), "{messages}");
+}
+
 #[test]
 fn parent_and_child_share_affinity_but_only_the_child_names_a_parent() {
     let (go, worker) = provider(json!([{"id":"m"}]), vec![sse(CHAT); 2]);
