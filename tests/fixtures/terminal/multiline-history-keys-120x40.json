@@ -1,0 +1,2558 @@
+{
+  "case": "multiline-history-keys-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "ababe4d4-adab-41f8-af67-5d4d7db728b1",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, using the alternate screen",
+  "conditions": [
+    "Pin 22c67de30d21ccd5 (the reference build 2.1.337). One interactive launch per case with a fresh home, onboarded profile, app data and temporary directory. The trusted workspace {ws} starts empty. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Fullscreen with a loopback mock Provider, dead loopback proxy and telemetry off. No non-loopback connections or leftover processes recorded. Recorded on the host, outside a command sandbox.",
+    "HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile}, TEMP and TMP to {temp}, APPDATA to {home}\\AppData\\Roaming and LOCALAPPDATA to {home}\\AppData\\Local. WT_SESSION={wtSession} and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. HTTP_PROXY and HTTPS_PROXY point to http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost. DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1.",
+    "After the composer appeared, a 1500 ms wait preceded the start snapshot. Then three prompts were sent to seed the history, each typed, sent with Enter and its reply waited for: `alpha one`, `bravo top` Ctrl+J `bravo bottom row`, and `charlie three` (replies SEED_ALPHA, SEED_BRAVO, SEED_CHARLIE); a 1500 ms wait preceded the snapshot seeded, after which steps are recorded.",
+    "Keys use win32-input-mode records; text is typed one UTF-16 unit per key press. Each step's input is sent in one write when it lists several keys, and a 900 ms wait precedes its snapshot. The step typed lists the draft's text and Ctrl+J between its lines. In the up and down cases the step middle is Left ten times in one write: past `third row` and its line break, to the end of the middle line, with no vertical key. A final submit is Enter, a wait for the reply and 1200 ms. After the last snapshot Ctrl+C twice and a wait for exit."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-N.sse"
+    ],
+    "replies": "Each case queues one text reply per submit, in order: the names under cases[].replies (the three seeds, then the final submit where there is one)."
+  },
+  "cases": [
+    {
+      "name": "ctrl-up",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO",
+        "SEED_CHARLIE",
+        "BACK_CTRL"
+      ],
+      "steps": [
+        {
+          "after": "typed",
+          "input": [
+            {
+              "text": "first"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "the middle line"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "third row"
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "middle",
+          "input": [
+            {
+              "keys": [
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 17
+          }
+        },
+        {
+          "after": "p1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 7
+          }
+        },
+        {
+          "after": "p2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ charlie three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 15
+          }
+        },
+        {
+          "after": "p3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          }
+        },
+        {
+          "after": "p4",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 11
+          }
+        },
+        {
+          "after": "p5",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 1/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ alpha one",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "p6",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 1/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ alpha one",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "p7",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 1/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ alpha one",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "n1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 2
+          }
+        },
+        {
+          "after": "n2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ charlie three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n4",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 2
+          }
+        },
+        {
+          "after": "n5",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 2
+          }
+        },
+        {
+          "after": "n6",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n7",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n8",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo top\nbravo bottom row",
+          "charlie three",
+          "first\nthe middle line\nthird row"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      }
+    },
+    {
+      "name": "arrow-up",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO",
+        "SEED_CHARLIE",
+        "BACK_ARROW"
+      ],
+      "steps": [
+        {
+          "after": "typed",
+          "input": [
+            {
+              "text": "first"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "the middle line"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "third row"
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "middle",
+          "input": [
+            {
+              "keys": [
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 17
+          }
+        },
+        {
+          "after": "p1",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 7
+          }
+        },
+        {
+          "after": "p2",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ charlie three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 15
+          }
+        },
+        {
+          "after": "p3",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          }
+        },
+        {
+          "after": "p4",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 11
+          }
+        },
+        {
+          "after": "p5",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 1/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ alpha one",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "p6",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 1/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ alpha one",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "p7",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 1/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ alpha one",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "n1",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 2
+          }
+        },
+        {
+          "after": "n2",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n3",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ charlie three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n4",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 2
+          }
+        },
+        {
+          "after": "n5",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 2
+          }
+        },
+        {
+          "after": "n6",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n7",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n8",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo top\nbravo bottom row",
+          "charlie three",
+          "first\nthe middle line\nthird row"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      }
+    },
+    {
+      "name": "ctrl-down",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO",
+        "SEED_CHARLIE",
+        "DOWN_CTRL"
+      ],
+      "steps": [
+        {
+          "after": "typed",
+          "input": [
+            {
+              "text": "first"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "the middle line"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "third row"
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "middle",
+          "input": [
+            {
+              "keys": [
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 17
+          }
+        },
+        {
+          "after": "n1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "n2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "p1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 11
+          }
+        },
+        {
+          "after": "p2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 7
+          }
+        },
+        {
+          "after": "p3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ charlie three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 15
+          }
+        },
+        {
+          "after": "m1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 2
+          }
+        },
+        {
+          "after": "m2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 2
+          }
+        },
+        {
+          "after": "m3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo top\nbravo bottom row",
+          "charlie three",
+          "first\nthe middle line\nthird row"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      }
+    },
+    {
+      "name": "arrow-down",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO",
+        "SEED_CHARLIE",
+        "DOWN_ARROW"
+      ],
+      "steps": [
+        {
+          "after": "typed",
+          "input": [
+            {
+              "text": "first"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "the middle line"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "third row"
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "middle",
+          "input": [
+            {
+              "keys": [
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 17
+          }
+        },
+        {
+          "after": "n1",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "n2",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "p1",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 11
+          }
+        },
+        {
+          "after": "p2",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 7
+          }
+        },
+        {
+          "after": "p3",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ charlie three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 15
+          }
+        },
+        {
+          "after": "m1",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 2
+          }
+        },
+        {
+          "after": "m2",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 2
+          }
+        },
+        {
+          "after": "m3",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ first",
+            "36": "  the middle line",
+            "37": "  third row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo top\nbravo bottom row",
+          "charlie three",
+          "first\nthe middle line\nthird row"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      }
+    },
+    {
+      "name": "ctrl-wrap",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO",
+        "SEED_CHARLIE",
+        "WRAP_CTRL"
+      ],
+      "steps": [
+        {
+          "after": "typed",
+          "input": [
+            {
+              "text": "top"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24"
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top",
+            "36": "  word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 64
+          }
+        },
+        {
+          "after": "p1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top",
+            "36": "  word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 64
+          }
+        },
+        {
+          "after": "p2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top",
+            "36": "  word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 5
+          }
+        },
+        {
+          "after": "p3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ charlie three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 15
+          }
+        },
+        {
+          "after": "p4",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          }
+        },
+        {
+          "after": "p5",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 11
+          }
+        },
+        {
+          "after": "n1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          }
+        },
+        {
+          "after": "n2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ charlie three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top",
+            "36": "  word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 2
+          }
+        },
+        {
+          "after": "n4",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top",
+            "36": "  word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 2
+          }
+        },
+        {
+          "after": "n5",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top",
+            "36": "  word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n6",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top",
+            "36": "  word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo top\nbravo bottom row",
+          "charlie three",
+          "top\nword00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      }
+    },
+    {
+      "name": "arrow-wrap",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO",
+        "SEED_CHARLIE",
+        "WRAP_ARROW"
+      ],
+      "steps": [
+        {
+          "after": "typed",
+          "input": [
+            {
+              "text": "top"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24"
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top",
+            "36": "  word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 64
+          }
+        },
+        {
+          "after": "p1",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top",
+            "36": "  word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 64
+          }
+        },
+        {
+          "after": "p2",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top",
+            "36": "  word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 5
+          }
+        },
+        {
+          "after": "p3",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ charlie three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 15
+          }
+        },
+        {
+          "after": "p4",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          }
+        },
+        {
+          "after": "p5",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 11
+          }
+        },
+        {
+          "after": "n1",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          }
+        },
+        {
+          "after": "n2",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ charlie three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n3",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top",
+            "36": "  word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 2
+          }
+        },
+        {
+          "after": "n4",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top",
+            "36": "  word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 2
+          }
+        },
+        {
+          "after": "n5",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top",
+            "36": "  word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n6",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo100}◐ medium · /effort",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top",
+            "36": "  word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo top\nbravo bottom row",
+          "charlie three",
+          "top\nword00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      }
+    },
+    {
+      "name": "ctrl-empty",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO",
+        "SEED_CHARLIE"
+      ],
+      "steps": [
+        {
+          "after": "p1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ charlie three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 15
+          }
+        },
+        {
+          "after": "p2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          }
+        },
+        {
+          "after": "p3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 11
+          }
+        },
+        {
+          "after": "p4",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 1/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ alpha one",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "p5",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 1/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ alpha one",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "n1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 2
+          }
+        },
+        {
+          "after": "n2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ charlie three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n4",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n5",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n6",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo top\nbravo bottom row",
+          "charlie three"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      }
+    },
+    {
+      "name": "arrow-empty",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO",
+        "SEED_CHARLIE"
+      ],
+      "steps": [
+        {
+          "after": "p1",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ charlie three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 15
+          }
+        },
+        {
+          "after": "p2",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          }
+        },
+        {
+          "after": "p3",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 11
+          }
+        },
+        {
+          "after": "p4",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 1/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ alpha one",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "p5",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 1/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ alpha one",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "n1",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 2
+          }
+        },
+        {
+          "after": "n2",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "─── History 2/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯ bravo top",
+            "37": "  bravo bottom row",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n3",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ charlie three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n4",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n5",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "n6",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo top\nbravo bottom row",
+          "charlie three"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "header": "Claude Code v2.1.337 and Opus 5.5 in the opening header (not among the recorded rows).",
+      "request": "Only the prompt text of each main request is recorded."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile subdirectory and {temp} its temp subdirectory. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the API key, loopback ports and terminal identifier.",
+    "Rows and columns start at zero. Only rows 33 to 38 are recorded, and of those only the ones that are not blank. U+00A0 is a space and trailing spaces are trimmed. {padToN} pads to column N and {ruleFullWidth} is 120 horizontal strokes; the rule above a recalled entry carries its `History N/M` label as drawn. drawnCursor is the one inverse cell.",
+    "requestTexts are the last prompt text block of each main request (one that offers tools), in order: the three seeds, then the final submit. No other main request was made, so no recorded key sent one.",
+    "steps[].input lists what was sent since the previous snapshot: keys or text."
+  ],
+  "coverage": "One run of each case, each in its own launch, in pairs that differ only in the keys (Ctrl+P and Ctrl+N, or Up and Down): up (from the end of the middle line of three up through the top edge, the three entries and past the oldest, then down through the newest entry back to the kept draft and to its last row), down (from the middle line down to the last row, Down there without a recalled entry, up again and into the newest entry, then back), wrap (a line wrapped over two drawn rows below a short one: the keys move by drawn row at the same column, and a Down right after an Up that landed returns to the column the Up started from) and empty (the empty draft: recall at once, the two-line entry walked row by row, and back to the empty draft). In every pair the two keys drew the same rows and cursor after every step. The `ctrl+g to edit in Notepad` hint above the draft follows its own period and is not part of this comparison. History search, the Vim mode, queued prompts, selectable footer items, the classic renderer and 80x24 are not recorded."
+}

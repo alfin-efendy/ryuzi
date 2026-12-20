@@ -164,6 +164,8 @@ pub enum Effect {
     },
     /// `/terminal-setup`, typed as `line`.
     TerminalSetup(String),
+    /// Opens the profile's keybindings file in the editor.
+    Keybindings(String),
     /// `/add-dir <path>`, or bare `/add-dir` with `path` empty, typed as `line`.
     AddDirectory {
         path: String,

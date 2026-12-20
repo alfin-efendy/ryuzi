@@ -403,6 +403,11 @@ impl Console {
         self.input_frame < self.frame
     }
 
+    /// A cutoff keeps queued Escape and Ctrl+C only so they can cancel.
+    pub fn before_cutoff(&self) -> bool {
+        self.input_frame < self.discard_before
+    }
+
     /// Only input arriving after the first frame may act on this screen.
     pub fn first_frame(&mut self) -> io::Result<()> {
         self.cutoff(self.available)

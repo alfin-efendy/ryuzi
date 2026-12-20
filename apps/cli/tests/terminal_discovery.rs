@@ -1812,8 +1812,10 @@ fn the_mention_list_in_git_workspaces() {
         keys("app down", &["Down"; 3]),
         keys("app tab", &["Tab"]),
         keys("app cleared", &["Backspace"; 8]),
-        text("src", "@src"),
-        keys("src down", &["Down"]),
+        text("src query", "@src"),
+        wait_for("src", "+ src\\"),
+        keys("src select", &["Down"]),
+        wait_for("src down", "❯ + src\\"),
         keys("src tab", &["Tab"]),
         keys("src esc", &["Esc"]),
         keys("exit", &["Ctrl+C", "Ctrl+C"]),
@@ -2910,8 +2912,26 @@ fn the_mention_list_in_git_at_80x24() {
     commit_all(&probe, &workspace, "Add probe workspace");
     fs::write(workspace.join("docs/guide.md"), "# Guide\n\nMore.\n").unwrap();
     commit_all(&probe, &workspace, "Extend the guide");
-    let mut steps = vec![composer(), text("at", "@")];
-    steps.extend(walk("at", 8));
+    let every = [
+        ".git\\",
+        ".gitignore",
+        "docs\\",
+        "notes.txt",
+        "README.md",
+        "secret.log",
+        "src\\",
+        ".git\\",
+    ];
+    let mut steps = vec![
+        composer(),
+        text("at query", "@"),
+        wait_for("at", "+ .git\\"),
+    ];
+    for (i, path) in every.iter().enumerate() {
+        let label = format!("at {}", i + 1);
+        steps.push(keys(&format!("down {label}"), &["Down"]));
+        steps.push(wait_for(&label, &mention(true, path)));
+    }
     steps.extend([
         keys("at esc", &["Esc"]),
         cleared("c1", 1),
@@ -2935,16 +2955,6 @@ fn the_mention_list_in_git_at_80x24() {
     at.extend(composer_rows((80, 24), "@"));
     assert_rows(capture.screen("at"), &at, "git 80x24 @");
     assert_drawn_cursor(capture.screen("at"), 21, 3, "git 80x24 @");
-    let every = [
-        ".git\\",
-        ".gitignore",
-        "docs\\",
-        "notes.txt",
-        "README.md",
-        "secret.log",
-        "src\\",
-        ".git\\",
-    ];
     let every: Vec<String> = every.iter().map(|path| format!("+ {path}")).collect();
     assert_eq!(walked(&capture, "at", 8, 19), every, "git 80x24 walk");
     let mut closed = blank(15..=19);
@@ -3929,7 +3939,8 @@ fn nested_and_indented_front_matter_in_the_menu() {
     let mut steps = vec![composer()];
     for step in &commands {
         let label = step["label"].str();
-        steps.push(replayed(step));
+        steps.push(text(&format!("{label} query"), step["input"]["text"].str()));
+        steps.push(wait_for(label, &format!("❯ {}", step["selected"].str())));
         steps.push(cleared(&format!("{label} cleared"), 12));
     }
     steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);

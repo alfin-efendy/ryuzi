@@ -229,6 +229,19 @@ fn entry_lines(entry: &Entry, width: usize) -> Vec<String> {
             lines.extend(rows.filter_map(|row| flat(row)));
             lines
         }
+        // The calls a group folds into one row are read one by one, each as the call it was
+        // (fixtures/terminal/screen-reader-120x40.json: `tool: Bash (mkdir made)`, `Done`).
+        Entry::Group(members)
+            if members
+                .iter()
+                .all(|member| !member.failed && member.detail.is_some()) =>
+        {
+            members
+                .iter()
+                .filter_map(|member| member.detail.as_ref())
+                .flat_map(|(title, _)| [format!("tool: {}", call(title)), "Done".into()])
+                .collect()
+        }
         entry => entry
             .rows(width)
             .iter()
