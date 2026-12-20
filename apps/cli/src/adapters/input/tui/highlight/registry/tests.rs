@@ -503,6 +503,7 @@ fn every_grammar_highlights_its_name_and_only_lsl_falls_back() {
                 assert_eq!(back, line);
                 assert!(message.contains("too many captures"), "{message}");
             }
+            tokens if *name == "lsl" => panic!("expected lsl to fall back, got {tokens:?}"),
             tokens => assert_eq!(text(&tokens), line, "{name}"),
         }
     }
