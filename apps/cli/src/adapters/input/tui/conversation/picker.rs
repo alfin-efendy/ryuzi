@@ -9,7 +9,7 @@ use super::{
     Conversation, Entry, Interrupt, Levels, ModelRef, Panel, PromptFrame, Switch, SwitchReason,
 };
 use super::{Instant, Key};
-use crate::adapters::output::opencode::OpenCodeGo;
+use crate::adapters::output::opencode::{self, OpenCodeGo};
 use crate::adapters::output::{catalog, credentials::Protected};
 use crate::application::chat::{Chat, Credential, Source};
 
@@ -19,6 +19,8 @@ pub(super) struct State {
     pub(super) listed: BTreeMap<String, Vec<String>>,
     pub(super) pending: Option<Decision>,
     failed: HashSet<String>,
+    /// Failed Providers whose account config permits no listed Model.
+    no_grant: HashSet<String>,
     reload: Option<Reload>,
     pub(super) post: Option<String>,
     pub(super) picked_default: Option<bool>,
@@ -63,6 +65,7 @@ struct Listing {
     options: Vec<String>,
     effort: BTreeMap<String, Levels>,
     codex_account: Option<String>,
+    no_grant: bool,
 }
 
 struct Reload {
@@ -316,11 +319,7 @@ impl Conversation {
             }
             let failed = self.picker.failed.contains(p);
             if failed || models.len() == start {
-                let state = if failed
-                    && p == OpenCodeGo::ID
-                    && self.chat.provider_billing(p)
-                        == crate::application::chat::Billing::OpenCodeGo
-                {
+                let state = if failed && self.picker.no_grant.contains(p) {
                     "OpenCode Go grant unavailable · r to retry or /connect"
                 } else if failed {
                     "Catalog unavailable · r to retry"
@@ -439,7 +438,15 @@ impl Conversation {
                 }
                 if provider == OpenCodeGo::ID {
                     let listing = selected.ok().flatten().and_then(|key| {
-                        let rows = catalogs.discover_go_for(&key, &stop).ok()?;
+                        let rows = match catalogs.discover_go_for(&key, &stop) {
+                            Ok(rows) => rows,
+                            Err(error) => {
+                                return (error == opencode::device::NO_GO).then(|| Listing {
+                                    no_grant: true,
+                                    ..Listing::default()
+                                })
+                            }
+                        };
                         Some(Listing {
                             options: rows
                                 .iter()
@@ -465,10 +472,10 @@ impl Conversation {
                                 .map(str::to_owned)
                                 .collect();
                             Listing {
-                                go: None,
                                 codex_account,
                                 options,
                                 effort,
+                                ..Listing::default()
                             }
                         });
                 batch.push((provider, listing));
@@ -497,17 +504,24 @@ impl Conversation {
         };
         self.picker.reload = None;
         for (provider, listing) in batch {
+            let no_grant = listing.as_ref().is_some_and(|l| l.no_grant);
             let Some(Listing {
                 go,
                 options,
                 effort,
                 codex_account,
-            }) = listing
+                ..
+            }) = listing.filter(|_| !no_grant)
             else {
                 if provider == OpenCodeGo::ID {
                     self.effort.refresh_go(Vec::new());
                     self.chat.update_listing(&provider, Vec::new());
                     self.picker.listed.remove(&provider);
+                }
+                if no_grant {
+                    self.picker.no_grant.insert(provider.clone());
+                } else {
+                    self.picker.no_grant.remove(&provider);
                 }
                 self.picker.failed.insert(provider);
                 continue;

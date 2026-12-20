@@ -8,7 +8,8 @@ use url::Url;
 const INVALID: &str = "Incomplete OpenCode account sign-in. Try again.";
 const EXPIRED: &str = "The OpenCode device code expired. Sign in again.";
 const NO_ORG: &str = "No matching OpenCode organization. Check your membership.";
-const NO_GO: &str =
+/// The organization's config permits no listed Go Model: a missing grant, not a failed request.
+pub const NO_GO: &str =
     "No usable OpenCode Go grant for this organization. Check access and use /connect.";
 const UNAVAILABLE: &str = "Could not reach OpenCode Console. Try again.";
 const CANCELLED: &str = "OpenCode sign-in cancelled.";
