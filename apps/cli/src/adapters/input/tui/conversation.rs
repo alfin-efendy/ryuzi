@@ -13,6 +13,7 @@ mod permission_rows;
 mod picker;
 mod poll;
 mod running;
+mod spinner;
 mod submit;
 mod summarize;
 mod usage;
@@ -247,6 +248,8 @@ pub struct Conversation {
     /// The Session's policy and working directories as the /permissions panel and /add-dir show
     /// and change them, with the settings files they save changes in; none without Actions.
     policy: Option<Editor>,
+    /// The spinner tip picked when the last Turn ended, which the next Turns draw.
+    picked_tip: Option<spinner::Tip>,
     /// The theme the frame is drawn in, and the setting /theme saves.
     theme: Theme,
 }
@@ -1743,6 +1746,7 @@ impl Conversation {
             attach: None,
             judgement: Default::default(),
             policy: None,
+            picked_tip: None,
             theme: Theme::default(),
         }
     }
@@ -2596,7 +2600,7 @@ impl Conversation {
             true => STILL,
             false => SPINNER[frame],
         };
-        let mut row = format!("{glyph} Working…");
+        let mut row = format!("{glyph} {}…", running.look.verb);
         // From a thinking block's start until the next block starts, the spinner says it is
         // thinking; then, for a moment, how long the thinking took, in whole seconds rounded.
         let note = match (&running.thinking, running.thought) {
@@ -2617,6 +2621,28 @@ impl Conversation {
             row.push_str(&format!(" ({}{note})", duration(elapsed)));
         }
         Some(row)
+    }
+
+    /// The tip row under the spinner row: the tip picked when the last Turn ended, or the /btw
+    /// tip when the Turn's look allows it and the Turn was older than [`spinner::TIP_AFTER`]
+    /// when its rows were last drawn again; none while a retry row takes the spinner's place.
+    pub fn tip(&self) -> Option<String> {
+        if self.operation.is_some() {
+            return None;
+        }
+        let running = self
+            .running
+            .as_ref()
+            .filter(|running| running.wait.is_none())?;
+        let age = running.redrawn.saturating_duration_since(running.started);
+        spinner::tip_row(&running.look, self.picked_tip.as_ref(), age)
+    }
+
+    /// The screen was resized at `now`, which draws the running Turn's rows again.
+    pub fn turn_redrawn(&mut self, now: Instant) {
+        if let Some(running) = &mut self.running {
+            running.redrawn = now;
+        }
     }
 
     /// The running Turn's thinking group on a screen `width` columns wide at `now`, once its
@@ -3275,6 +3301,54 @@ mod tests {
         }
     }
 
+    /// eti: the totals are the last reply's context, its input counted with both cache counts.
+    #[test]
+    fn status_context_window_is_the_last_reply() {
+        let mut view = usage_panel();
+        for (input, output, created, read) in [(10, 4, 30, 0), (7, 9, 20, 100)] {
+            view.usage.add(ReplyUsage {
+                model: "claude-opus-5-5".into(),
+                tokens: turn::Usage {
+                    input_tokens: input,
+                    output_tokens: output,
+                    cache_creation_input_tokens: created,
+                    cache_read_input_tokens: read,
+                    ..Default::default()
+                },
+                elapsed: Duration::ZERO,
+            });
+        }
+        let window = &view.status_input()["context_window"];
+        assert_eq!(window["total_input_tokens"], 127);
+        assert_eq!(window["total_output_tokens"], 9);
+        assert_eq!(
+            window["current_usage"],
+            serde_json::json!({"input_tokens":7,"output_tokens":9,
+                "cache_creation_input_tokens":20,"cache_read_input_tokens":100})
+        );
+    }
+
+    /// Mws: the share counts the input with both cache counts and leaves the output out.
+    #[test]
+    fn status_context_share_leaves_out_the_output() {
+        let last = |input, output, created, read| turn::ContextUsage {
+            input_tokens: input,
+            output_tokens: output,
+            cache_creation_input_tokens: created,
+            cache_read_input_tokens: read,
+        };
+        let share = |usage, size| {
+            let window = super::usage::context_window(Some(usage), Some(size));
+            (
+                window["used_percentage"].clone(),
+                window["remaining_percentage"].clone(),
+            )
+        };
+        assert_eq!(share(last(7, 9, 20, 100), 1000), (13.into(), 87.into()));
+        assert_eq!(share(last(0, 0, 0, 0), 1000), (0.into(), 100.into()));
+        assert_eq!(share(last(900, 500, 0, 0), 1000), (90.into(), 10.into()));
+    }
+
     /// A Bash prompt for `command` offering `offer`, with `focus` on a choice from 0.
     fn prompt(command: &str, offer: Offer, focus: usize) -> Prompt {
         let input = serde_json::json!({
@@ -3490,7 +3564,10 @@ mod tests {
         ] {
             assert!(text.contains(part), "{text}");
         }
-        assert!(start.elapsed() < Duration::from_secs(1));
+        // A guard against work that grows faster than the input, not a speed test: a quadratic pass
+        // over a 1 MiB description or value takes minutes. One second failed a debug build under the
+        // parallel suite's load (1.09 s on 2026-12-20), so the bound leaves room for a busy machine.
+        assert!(start.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

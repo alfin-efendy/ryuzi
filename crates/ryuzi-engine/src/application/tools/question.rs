@@ -2,19 +2,96 @@
 use super::{Answer, Grant, Report, Source, ToolResult, ToolSpec, ToolUse, DECLINED, REJECTED};
 use serde_json::{json, Value};
 
+/// What the description says first, in both formats.
+macro_rules! asking {
+    () => {
+        "Ask the user for decisions needed to continue. Ask only when a decision that is the \
+         user's to make blocks you; prefer an obvious default or a fact you can check. Give one \
+         to four questions with two to four distinct choices each. The user can also type their \
+         own answer. Set multiSelect to allow several answers. Put a recommended option first \
+         and end its label with (Recommended). To plan, use EnterPlanMode, not this tool; while \
+         planning, settle choices before the plan is final, and ExitPlanMode asks for its \
+         approval. Make each question stand alone: give its context and name the items it asks \
+         about. An option may \
+         carry a preview, shown while the option has the focus, to compare concrete artifacts \
+         such as layouts, code, diagrams or configuration. Give previews on single-choice \
+         questions only, and not for a simple preference that the labels and descriptions \
+         settle. "
+    };
+}
+
+/// The tool as offered when previews are Markdown (chunk-mp15sz7b.js, `Q4d.markdown`).
 pub const SPEC: ToolSpec = ToolSpec {
     name: "AskUserQuestion",
-    description: "Ask the user for decisions needed to continue. Give one to four questions with two to four distinct choices each. The user can also type their own answer.",
-    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"questions":{"minItems":1,"maxItems":4,"type":"array","items":{"type":"object","properties":{"question":{"type":"string","description":"Ask a complete question that the user can answer without seeing earlier messages."},"header":{"type":"string","description":"A short heading of up to 12 characters."},"options":{"minItems":2,"maxItems":4,"type":"array","items":{"type":"object","properties":{"label":{"type":"string","description":"A short name for this choice."},"description":{"type":"string","description":"Explain the effect of choosing this option."},"preview":{"type":"string","description":"Content to show when this option has focus."}},"required":["label","description"],"additionalProperties":false},"description":"Provide two to four distinct choices. The dialog adds Other."},"multiSelect":{"default":false,"type":"boolean","description":"Allow more than one choice."}},"required":["question","header","options","multiSelect"],"additionalProperties":false},"description":"One to four questions for the user."},"answers":{"type":"object","propertyNames":{"type":"string"},"additionalProperties":{"type":"string"},"description":"Answers from the user, indexed by question."},"annotations":{"type":"object","propertyNames":{"type":"string"},"additionalProperties":{"type":"object","properties":{"preview":{"type":"string","description":"The selected option's preview."},"notes":{"type":"string","description":"Notes entered with the answer."}},"additionalProperties":false},"description":"Extra information for each answer, indexed by question."},"metadata":{"type":"object","properties":{"source":{"type":"string","description":"Where the question originated."}},"additionalProperties":false,"description":"Information about the request, hidden from the user."}},"required":["questions"],"additionalProperties":false}"#,
+    description: concat!(
+        asking!(),
+        "Write a preview as Markdown, several lines if needed: it is drawn in a monospace box, \
+         with the options listed on the left and the focused option's preview on the right."
+    ),
+    schema: SCHEMA,
 };
+
+/// The tool as offered when previews are HTML (chunk-mp15sz7b.js, `Q4d.html`).
+pub const HTML: ToolSpec = ToolSpec {
+    name: SPEC.name,
+    description: concat!(
+        asking!(),
+        "Write a preview as a self-contained HTML fragment: no html or body wrapper and no \
+         script or style tags; style it with inline style attributes."
+    ),
+    schema: SCHEMA,
+};
+
+/// What an option's preview holds (chunk-sk23fbq3.js, `CLAUDE_CODE_QUESTION_PREVIEW_FORMAT`, read
+/// as RYUZI_QUESTION_PREVIEW_FORMAT by ADR 0004): HTML when the variable says `html`, else
+/// Markdown, as for the interactive client, the only one the tool is offered to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Format {
+    #[default]
+    Markdown,
+    Html,
+}
+
+impl Format {
+    pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Format {
+        match var("RYUZI_QUESTION_PREVIEW_FORMAT").as_deref() {
+            Some("html") => Format::Html,
+            _ => Format::Markdown,
+        }
+    }
+
+    /// The tool as a request offers it in this format.
+    pub fn spec(self) -> ToolSpec {
+        match self {
+            Format::Markdown => SPEC,
+            Format::Html => HTML,
+        }
+    }
+}
+
+const SCHEMA: &str = r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"questions":{"minItems":1,"maxItems":4,"type":"array","items":{"type":"object","properties":{"question":{"type":"string","description":"Ask a complete question that the user can answer without seeing earlier messages."},"header":{"type":"string","description":"A short heading of up to 12 characters."},"options":{"minItems":2,"maxItems":4,"type":"array","items":{"type":"object","properties":{"label":{"type":"string","description":"A short name for this choice."},"description":{"type":"string","description":"Explain the effect of choosing this option."},"preview":{"type":"string","description":"Content to show when this option has focus."}},"required":["label","description"],"additionalProperties":false},"description":"Provide two to four distinct choices. The dialog adds Other."},"multiSelect":{"default":false,"type":"boolean","description":"Allow more than one choice."}},"required":["question","header","options","multiSelect"],"additionalProperties":false},"description":"One to four questions for the user."},"answers":{"type":"object","propertyNames":{"type":"string"},"additionalProperties":{"type":"string"},"description":"Answers from the user, indexed by question."},"annotations":{"type":"object","propertyNames":{"type":"string"},"additionalProperties":{"type":"object","properties":{"preview":{"type":"string","description":"The selected option's preview."},"notes":{"type":"string","description":"Notes entered with the answer."}},"additionalProperties":false},"description":"Extra information for each answer, indexed by question."},"metadata":{"type":"object","properties":{"source":{"type":"string","description":"Where the question originated."}},"additionalProperties":false,"description":"Information about the request, hidden from the user."}},"required":["questions"],"additionalProperties":false}"#;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     pub header: String,
     pub question: String,
     pub options: Vec<(String, String)>,
+    /// Each option's preview, in the options' order.
+    pub previews: Vec<Option<String>>,
     pub multi_select: bool,
 }
+
+/// What the dialog adds to a question's answer (the input's `annotations`): the preview of the
+/// chosen option and the notes the user typed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Note {
+    pub preview: Option<String>,
+    pub notes: Option<String>,
+}
+
+/// The answer of a question answered from its notes field with no option chosen
+/// (chunk-8a0csnnw.js, `Btn`).
+pub const NOTES_ONLY: &str = "(notes only)";
 
 fn minimum(count: usize, path: Value) -> String {
     let issues = json!([{
@@ -30,9 +107,6 @@ const TOO_FEW: &str = "This call included a question with fewer than 2 options, 
     to offer as the approach you are taking, then continue with the task. If this call also contained \
     questions with 2 to 4 options (each with distinct labels), you may re-ask those questions alone \
     in a new call. Ask a question only when the person has at least two genuinely distinct choices.";
-
-const UNSUPPORTED: &str =
-    "AskUserQuestion in this build takes options with no preview. Ask again in that form.";
 
 const NO_PREFERENCE: &str = "[No preference]";
 
@@ -67,7 +141,39 @@ pub fn format_answer(item: &Item, values: &[String]) -> String {
     }
 }
 
-pub(super) fn parse(call: &ToolUse) -> Result<Vec<Item>, Option<String>> {
+/// What makes `preview` no HTML fragment (chunk-8a0csnnw.js, `Re`).
+fn not_html(preview: &str) -> Option<&'static str> {
+    use regex::Regex;
+    use std::sync::LazyLock;
+
+    // Re uses ASCII case folding and word boundaries. Its whitespace includes
+    // the BOM and excludes NEL, as in reserved.
+    static DOCUMENT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"<[\s\u{feff}--\u{85}]*(?i-u:(html|body|!doctype)\b)").unwrap()
+    });
+    static SCRIPT_OR_STYLE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"<[\s\u{feff}--\u{85}]*(?i-u:(script|style)\b)").unwrap());
+    static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[a-zA-Z][^>]*>").unwrap());
+    if DOCUMENT.is_match(preview) {
+        Some(
+            "preview must be an HTML fragment, not a full document (no <html>, <body>, or \
+             <!DOCTYPE>)",
+        )
+    } else if SCRIPT_OR_STYLE.is_match(preview) {
+        Some(
+            "preview must not contain <script> or <style> tags. Use inline styles via the style \
+             attribute if needed.",
+        )
+    } else if !TAG.is_match(preview) {
+        Some(
+            r#"preview must contain HTML (previewFormat is set to "html"). Wrap content in a tag like <div> or <pre>."#,
+        )
+    } else {
+        None
+    }
+}
+
+pub(super) fn parse(call: &ToolUse, format: Format) -> Result<Vec<Item>, Option<String>> {
     let questions = call
         .input
         .get("questions")
@@ -88,9 +194,6 @@ pub(super) fn parse(call: &ToolUse) -> Result<Vec<Item>, Option<String>> {
     let mut items = Vec::with_capacity(questions.len());
     for (qi, item) in questions.iter().enumerate() {
         let choices = item["options"].as_array().ok_or(None)?;
-        if choices.iter().any(|option| option.get("preview").is_some()) {
-            return Err(Some(UNSUPPORTED.into()));
-        }
         if choices.len() < 2 {
             let issue = minimum(2, json!(["questions", qi, "options"]));
             return Err(invalid(format!("{TOO_FEW}\n\n{issue}")));
@@ -109,6 +212,7 @@ pub(super) fn parse(call: &ToolUse) -> Result<Vec<Item>, Option<String>> {
             return Err(duplicate());
         }
         let mut options = Vec::with_capacity(choices.len());
+        let mut previews = Vec::with_capacity(choices.len());
         for choice in choices {
             let label = choice["label"].as_str().ok_or(None)?;
             if options.iter().any(|(name, _)| name == label) {
@@ -118,11 +222,16 @@ pub(super) fn parse(call: &ToolUse) -> Result<Vec<Item>, Option<String>> {
                 label.to_owned(),
                 choice["description"].as_str().ok_or(None)?.to_owned(),
             ));
+            previews.push(match choice.get("preview") {
+                None => None,
+                Some(preview) => Some(preview.as_str().ok_or(None)?.to_owned()),
+            });
         }
         items.push(Item {
             header,
             question,
             options,
+            previews,
             multi_select,
         });
     }
@@ -135,37 +244,79 @@ pub(super) fn parse(call: &ToolUse) -> Result<Vec<Item>, Option<String>> {
                 .into(),
         ));
     }
+    // chunk-8a0csnnw.js, validateInput: with HTML previews each preview must be a fragment.
+    if format == Format::Html {
+        for item in &items {
+            for ((label, _), preview) in item.options.iter().zip(&item.previews) {
+                if let Some(issue) = preview.as_deref().and_then(not_html) {
+                    return Err(Some(format!(
+                        r#"Option "{label}" in question "{}": {issue}"#,
+                        item.question
+                    )));
+                }
+            }
+        }
+    }
     Ok(items)
 }
 
 pub(super) fn result(id: &str, items: &[Item], answer: Answer) -> (ToolResult, Report) {
+    let answer = match answer {
+        Answer::Selected(answers) => Answer::Annotated(answers, Vec::new()),
+        answer => answer,
+    };
     match answer {
-        Answer::Selected(answers) => {
+        Answer::Annotated(answers, notes) => {
             // chunk-8a0csnnw.js, mapToolResultToToolResultBlockParam and xro.
             // Every value in the result is quoted via xro so typed text cannot read as an answer
             // to another question; literal "[No preference]" omits the pair and notes the skip.
+            // The chosen option's preview and the notes follow the answer, and notes without an
+            // answer still make a pair; any notes ask for the careful reading.
             let mut pairs = Vec::new();
             let mut skipped = Vec::new();
             let mut all_from_options = true;
             for (index, item) in items.iter().enumerate() {
-                let Some((_, values)) = answers
+                let note = notes
+                    .iter()
+                    .find(|(question, _)| question == &item.question)
+                    .map(|(_, note)| note);
+                let written = note.and_then(|note| note.notes.as_deref());
+                let values = answers
                     .iter()
                     .find(|(question, values)| question == &item.question && !values.is_empty())
-                else {
-                    continue;
-                };
-                let formatted = join_answers(values);
-                if formatted == NO_PREFERENCE {
+                    .map(|(_, values)| values);
+                let formatted = values.map(|values| join_answers(values));
+                let skip = formatted.as_deref() == Some(NO_PREFERENCE);
+                if skip {
                     skipped.push(format!("question {}", index + 1));
+                }
+                let chosen = values.filter(|_| !skip && formatted.as_deref() != Some(NOTES_ONLY));
+                if chosen.is_none() && written.is_none() {
                     continue;
                 }
-                if !values
-                    .iter()
-                    .all(|value| item.options.iter().any(|(label, _)| label == value))
+                if written.is_some()
+                    || chosen.is_some_and(|values| {
+                        !values
+                            .iter()
+                            .all(|value| item.options.iter().any(|(label, _)| label == value))
+                    })
                 {
                     all_from_options = false;
                 }
-                pairs.push(format!(r#""{}"="{}""#, item.question, formatted));
+                let mut pair = match (chosen, &formatted) {
+                    (Some(_), Some(formatted)) => format!(r#""{}"="{formatted}""#, item.question),
+                    _ => format!(r#""{}"=(no option selected)"#, item.question),
+                };
+                if let Some(preview) = note
+                    .and_then(|note| note.preview.as_deref())
+                    .filter(|_| !skip)
+                {
+                    pair.push_str(&format!(" selected preview:\n{preview}"));
+                }
+                if let Some(written) = written {
+                    pair.push_str(&format!(" notes: {written}"));
+                }
+                pairs.push(pair);
             }
             let skip_note = if skipped.is_empty() {
                 String::new()
@@ -272,13 +423,15 @@ mod tests {
             true,
             &[("A", "a"), ("B", "b"), ("C", "c")],
         );
-        let parsed = parse(&call(json!([one, two]))).unwrap();
+        let parsed = parse(&call(json!([one, two])), Format::Markdown).unwrap();
         assert_eq!(parsed.len(), 2);
         assert!(!parsed[0].multi_select);
         assert!(parsed[1].multi_select);
 
         // Duplicate question text across questions is rejected with the comparator's custom issue.
-        let dup = parse(&call(json!([one, one]))).unwrap_err().unwrap();
+        let dup = parse(&call(json!([one, one])), Format::Markdown)
+            .unwrap_err()
+            .unwrap();
         assert!(dup.contains("Question texts must be unique"));
 
         // Duplicate option label within one question is also rejected with that custom issue.
@@ -288,7 +441,9 @@ mod tests {
             false,
             &[("Red", "First"), ("Red", "Second")],
         );
-        let dup_opt_err = parse(&call(json!([dup_opt]))).unwrap_err().unwrap();
+        let dup_opt_err = parse(&call(json!([dup_opt])), Format::Markdown)
+            .unwrap_err()
+            .unwrap();
         assert!(dup_opt_err.contains("InputValidationError:"));
         assert!(dup_opt_err.contains("option labels must be unique within each question"));
 
@@ -303,11 +458,16 @@ mod tests {
                 )
             })
             .collect::<Vec<_>>();
-        assert_eq!(parse(&call(Value::Array(five))), Err(None));
+        assert_eq!(
+            parse(&call(Value::Array(five)), Format::Markdown),
+            Err(None)
+        );
 
         // Too few options on question index 1 names path ["questions", 1, "options"].
         let short = q("Which size?", "Size", false, &[("Small", "S")]);
-        let err = parse(&call(json!([one, short]))).unwrap_err().unwrap();
+        let err = parse(&call(json!([one, short])), Format::Markdown)
+            .unwrap_err()
+            .unwrap();
         assert!(err.contains("fewer than 2 options"));
         assert!(err.contains("1,"));
         assert!(err.contains("\"options\""));
@@ -323,6 +483,7 @@ mod tests {
                     ("Red, warm".into(), "R".into()),
                     ("Blue".into(), "B".into()),
                 ],
+                previews: Vec::new(),
                 multi_select: false,
             },
             Item {
@@ -333,12 +494,14 @@ mod tests {
                     ("B".into(), "b".into()),
                     ("C".into(), "c".into()),
                 ],
+                previews: Vec::new(),
                 multi_select: true,
             },
             Item {
                 header: "Size".into(),
                 question: "Which size?".into(),
                 options: vec![("Small".into(), "s".into()), ("Large".into(), "l".into())],
+                previews: Vec::new(),
                 multi_select: false,
             },
         ];
@@ -392,18 +555,21 @@ mod tests {
                 header: "Color".into(),
                 question: "Which color?".into(),
                 options: vec![("Red".into(), "R".into()), ("Blue".into(), "B".into())],
+                previews: Vec::new(),
                 multi_select: false,
             },
             Item {
                 header: "Parts".into(),
                 question: "Which parts?".into(),
                 options: vec![("A".into(), "a".into()), ("B".into(), "b".into())],
+                previews: Vec::new(),
                 multi_select: true,
             },
             Item {
                 header: "Size".into(),
                 question: "Which size?".into(),
                 options: vec![("Small".into(), "s".into()), ("Large".into(), "l".into())],
+                previews: Vec::new(),
                 multi_select: false,
             },
         ];
@@ -496,24 +662,28 @@ mod tests {
                 header: "Color".into(),
                 question: "Which color?".into(),
                 options: vec![("Red".into(), "R".into()), ("Blue".into(), "B".into())],
+                previews: Vec::new(),
                 multi_select: false,
             },
             Item {
                 header: "Parts".into(),
                 question: "Which parts?".into(),
                 options: vec![("A".into(), "a".into()), ("B".into(), "b".into())],
+                previews: Vec::new(),
                 multi_select: true,
             },
             Item {
                 header: "Size".into(),
                 question: "Which size?".into(),
                 options: vec![("Small".into(), "s".into()), ("Large".into(), "l".into())],
+                previews: Vec::new(),
                 multi_select: false,
             },
             Item {
                 header: "Notes".into(),
                 question: "Any notes?".into(),
                 options: vec![("Yes".into(), "y".into()), ("No".into(), "n".into())],
+                previews: Vec::new(),
                 multi_select: false,
             },
         ];
@@ -541,6 +711,182 @@ mod tests {
             ),
             "{}",
             res.content
+        );
+    }
+
+    fn layout(rows: &str, grid: &str) -> Value {
+        json!([{
+            "question": "Which layout?", "header": "Layout", "multiSelect": false,
+            "options": [
+                {"label": "Rows", "description": "Stacked rows", "preview": rows},
+                {"label": "Grid", "description": "A grid", "preview": grid},
+                {"label": "Plain", "description": "Without a preview"},
+            ],
+        }])
+    }
+
+    /// tests/fixtures/terminal/question-preview-format-120x40.json: previews reach the dialog in
+    /// every format; with html each must be an HTML fragment (chunk-8a0csnnw.js, `Re`).
+    #[test]
+    fn previews_are_kept_and_html_previews_must_be_fragments() {
+        let markdown = layout("## Rows\n\n- one\n- two", "## Grid");
+        let items = parse(&call(markdown.clone()), Format::Markdown).unwrap();
+        assert_eq!(
+            items[0].previews,
+            [
+                Some("## Rows\n\n- one\n- two".into()),
+                Some("## Grid".into()),
+                None
+            ]
+        );
+        assert_eq!(
+            parse(&call(markdown), Format::Html),
+            Err(Some(
+                r#"Option "Rows" in question "Which layout?": preview must contain HTML (previewFormat is set to "html"). Wrap content in a tag like <div> or <pre>."#
+                    .into()
+            ))
+        );
+        assert!(parse(&call(layout("<b>Rows</b>", "<b>Grid</b>")), Format::Html).is_ok());
+        let document = parse(&call(layout("<b>Rows</b>", "< BODY>x")), Format::Html);
+        assert_eq!(
+            document,
+            Err(Some(
+                r#"Option "Grid" in question "Which layout?": preview must be an HTML fragment, not a full document (no <html>, <body>, or <!DOCTYPE>)"#
+                    .into()
+            ))
+        );
+        let script = parse(
+            &call(layout("<Script>x</script>", "<b>Grid</b>")),
+            Format::Html,
+        );
+        assert!(script
+            .unwrap_err()
+            .unwrap()
+            .ends_with("preview must not contain <script> or <style> tags. Use inline styles via the style attribute if needed."));
+        let wrong = json!([{"question": "Q?", "header": "H", "multiSelect": false,
+            "options": [{"label": "A", "description": "a", "preview": 1},
+                {"label": "B", "description": "b"}]}]);
+        assert_eq!(parse(&call(wrong), Format::Markdown), Err(None));
+    }
+
+    // Source-only, chunk-8a0csnnw.js Re uses JavaScript's non-Unicode /i
+    // for tag names, word boundaries and whitespace.
+    #[test]
+    fn preview_html_tag_checks_follow_javascript_character_classes() {
+        for (preview, reason) in [
+            ("<K>", "preview must contain HTML"),
+            ("<bodyé>", "preview must be an HTML fragment"),
+            (
+                "<\u{feff}STYLE>",
+                "preview must not contain <script> or <style>",
+            ),
+        ] {
+            let input = call(layout(preview, "<b>Grid</b>"));
+            let issue = parse(&input, Format::Html).unwrap_err().unwrap();
+            assert!(issue.contains(reason), "{issue}");
+        }
+    }
+
+    #[test]
+    fn the_format_comes_from_the_environment_and_names_its_previews() {
+        let from = |value: Option<&str>| {
+            Format::from_env(|name| {
+                assert_eq!(name, "RYUZI_QUESTION_PREVIEW_FORMAT");
+                value.map(str::to_owned)
+            })
+        };
+        assert_eq!(from(None), Format::Markdown);
+        assert_eq!(from(Some("markdown")), Format::Markdown);
+        assert_eq!(from(Some("invalid")), Format::Markdown);
+        assert_eq!(from(Some("html")), Format::Html);
+        // The facts of the recording's description (descriptionFacts) in each format.
+        for spec in [SPEC, HTML] {
+            assert_eq!(spec.schema, SPEC.schema);
+            for fact in [
+                "blocks you",
+                "obvious default",
+                "type their own answer",
+                "multiSelect",
+                "(Recommended)",
+                "EnterPlanMode",
+                "ExitPlanMode",
+                "stand alone",
+                "preview",
+                "single-choice",
+                "simple preference",
+                "focus",
+            ] {
+                assert!(spec.description.contains(fact), "{fact}");
+            }
+        }
+        for fact in ["Markdown", "monospace box", "left", "right"] {
+            assert!(SPEC.description.contains(fact), "{fact}");
+            assert!(!HTML.description.contains(fact), "{fact}");
+        }
+        for fact in [
+            "HTML fragment",
+            "html or body",
+            "script or style",
+            "inline style",
+        ] {
+            assert!(HTML.description.contains(fact), "{fact}");
+        }
+    }
+
+    /// question-preview-format-120x40.json, the results of unset and revisit; chunk-8a0csnnw.js,
+    /// mapToolResultToToolResultBlockParam for notes without an option and for a skip.
+    #[test]
+    fn a_result_carries_the_chosen_preview_and_the_notes() {
+        let items = parse(
+            &call(layout("## Rows", "## Grid\n\n| a | b |")),
+            Format::Markdown,
+        )
+        .unwrap();
+        let note = |preview: Option<&str>, notes: Option<&str>| {
+            vec![(
+                "Which layout?".to_owned(),
+                Note {
+                    preview: preview.map(str::to_owned),
+                    notes: notes.map(str::to_owned),
+                },
+            )]
+        };
+        let answer = |value: &str| vec![("Which layout?".to_owned(), vec![value.to_owned()])];
+        let content = |answer: Answer| result("q1", &items, answer).0.content;
+        let careful = "Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.";
+        assert_eq!(
+            content(Answer::Annotated(
+                answer("Grid"),
+                note(Some("## Grid\n\n| a | b |"), Some("note one"))
+            )),
+            format!("The user answered: \"Which layout?\"=\"Grid\" selected preview:\n## Grid\n\n| a | b | notes: note one. {careful}")
+        );
+        assert_eq!(
+            content(Answer::Annotated(
+                answer("Plain"),
+                note(None, Some("first plus"))
+            )),
+            format!("The user answered: \"Which layout?\"=\"Plain\" notes: first plus. {careful}")
+        );
+        assert_eq!(
+            content(Answer::Annotated(answer("Grid"), note(Some("## Grid"), None))),
+            "Your questions have been answered: \"Which layout?\"=\"Grid\" selected preview:\n## Grid. You can now continue with these answers in mind."
+        );
+        assert_eq!(
+            content(Answer::Annotated(
+                answer(NOTES_ONLY),
+                note(None, Some("first"))
+            )),
+            format!(
+                "The user answered: \"Which layout?\"=(no option selected) notes: first. {careful}"
+            )
+        );
+        assert_eq!(
+            content(Answer::Annotated(
+                answer(NO_PREFERENCE),
+                note(Some("## Rows"), Some("later"))
+            )),
+            format!("The user answered: \"Which layout?\"=(no option selected) notes: later. {careful} The user skipped question 1; a skip is not a yes.")
         );
     }
 }

@@ -1,0 +1,4314 @@
+{
+  "case": "status-line-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "98bf3932-5cfb-4096-9fbb-22c9678c96fb",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost with WT_SESSION set",
+  "conditions": [
+    "The comparator 2.1.337, SHA-256 prefix 22c67de30d21ccd5. Fresh trusted workspace per case with onboarding complete. Loopback mock Provider. The one case gets TURN-DONE. No other Provider requests, no leftovers or non-loopback connections. All exits 0.",
+    "Paths use Windows backslashes. <run> masks each launch root, <project> its encoded workspace, <session> and <prompt> the generated IDs. <python> is the harness interpreter. line.py runs in <run>\\ws. No environment values are logged. NO_COLOR is set except where unset. The classic cases use tui default.",
+    "Each snapshot keeps the command and permission rows (zero-based) and cell styles. Times of calls are relative to first invocation. Snapshot times are from launch. The slow command would create stale after five seconds.",
+    "one run 1 stopped at Model confirmation. Run 2 presses Enter. refresh run 1 timed out exiting with separate Ctrl+C writes. Run 2 sends the pair together."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "commandFile": [
+    "import os,sys,time,json",
+    "from pathlib import Path",
+    "data=json.load(sys.stdin)",
+    "p=Path(\"runs.jsonl\")",
+    "n=len(p.read_text().splitlines())+1 if p.exists() else 1",
+    "with p.open(\"a\") as f:",
+    "    print(json.dumps(dict(ms=time.time_ns()//1000000,cwd=os.getcwd(),env=sorted(os.environ),stdin=data)),file=f)",
+    "kind=sys.argv[1]",
+    "if kind==\"slow\" and n==1:",
+    "    time.sleep(5)",
+    "    Path(\"stale\").touch()",
+    "print(\"LINE-%s\"%n, data.get(\"vim\",{}).get(\"mode\",\"off\"),data.get(\"permission_mode\",\"-\"))",
+    "if kind==\"two\":print(\"SECOND ROW\")",
+    "if kind==\"color\":print(\"\\033[31mSCARLET\\033[0m \"+\"abcdefghij\"*13)"
+  ],
+  "coverage": {
+    "one": "session_id, transcript_path, cwd, model.id, model.display_name, workspace.current_dir, workspace.project_dir, workspace.added_dirs, version, output_style.name, cost.*, context_window.*, exceeds_200k_tokens, fast_mode, effort.level, thinking.enabled. After the Turn also prompt_id and prompt_cache.* (chunk-7efwbsvy.js wBo). Shift+Tab triggers a run but permission_mode is absent (gBo calls ly with only two arguments).",
+    "vim, hidden, shown": "vim.mode in all four modes. Absent when Vim is off.",
+    "chunk-apeq4vjx.js ly": "scratchpad_dir, permission_mode, agent_id, agent_type absent in these local Sessions.",
+    "chunk-7efwbsvy.js gBo": "session_name, workspace.git_worktree, workspace.repo, agent.name, pr, worktree not exercised in this unnamed workspace without a repository or agent. No subscription windows in the mock. rate_limits.five_hour and rate_limits.seven_day use used_percentage rounded to tenths and resets_at in Unix seconds.",
+    "D16": "No remote including remote.session_id, workspace.cloud_dir or rate_limits.spend_limit (used_percentage, resets_at, used_usd, limit_usd, period) without corresponding data. No 80x24 recording. No scratchpad_dir, agent_id, agent_type, agent.name, workspace.git_worktree, workspace.repo, pr or worktree in these Sessions. With active caching the Provider lacks prompt_cache.warm, prompt_cache.ttl, prompt_cache.expires_at, prompt_cache.misses, prompt_cache.expected_rebuilds, prompt_cache.hit_ratio, prompt_cache.miss_recache_tokens, prompt_cache.last_miss_at, prompt_cache.last_miss_cause and prompt_cache.miss_causes.",
+    "disabled": "No invocation with disableAllHooks. Trust refusal is source-only (chunk-7efwbsvy.js ioe). No 80x24 capture."
+  },
+  "expected": {
+    "cwd": "<run>\\ws",
+    "environmentNames": [
+      "AI_AGENT",
+      "ANTHROPIC_API_KEY",
+      "ANTHROPIC_BASE_URL",
+      "APPDATA",
+      "CLAUDECODE",
+      "CLAUDE_CODE_CHILD_SESSION",
+      "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
+      "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+      "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL",
+      "CLAUDE_CODE_ENTRYPOINT",
+      "CLAUDE_CODE_MESSAGING_SOCKET",
+      "CLAUDE_CODE_MESSAGING_TOKEN",
+      "CLAUDE_CODE_SESSION_ATTENDED",
+      "CLAUDE_CODE_SESSION_ID",
+      "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+      "CLAUDE_CONFIG_DIR",
+      "CLAUDE_EFFORT",
+      "CLAUDE_PID",
+      "CLAUDE_PROJECT_DIR",
+      "COLUMNS",
+      "COMSPEC",
+      "COREPACK_ENABLE_AUTO_PIN",
+      "DISABLE_AUTOUPDATER",
+      "DISABLE_TELEMETRY",
+      "EXEPATH",
+      "GIT_ALLOW_PROTOCOL",
+      "GIT_SSH_COMMAND",
+      "GIT_TERMINAL_PROMPT",
+      "HOME",
+      "HOMEDRIVE",
+      "HOMEPATH",
+      "HTTPS_PROXY",
+      "HTTP_PROXY",
+      "LINES",
+      "LOCALAPPDATA",
+      "MSYSTEM",
+      "NODEFAULTCURRENTDIRECTORYINEXEPATH",
+      "NO_COLOR",
+      "NO_PROXY",
+      "NUMBER_OF_PROCESSORS",
+      "OS",
+      "PATH",
+      "PATHEXT",
+      "PLINK_PROTOCOL",
+      "PROCESSOR_ARCHITECTURE",
+      "PWD",
+      "SHELL",
+      "SHLVL",
+      "SYSTEMDRIVE",
+      "SYSTEMROOT",
+      "TEMP",
+      "TERM",
+      "TMP",
+      "USERPROFILE",
+      "WINDIR",
+      "WT_SESSION",
+      "_"
+    ],
+    "cases": {
+      "disabled": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py one"
+          },
+          "disableAllHooks": true
+        },
+        "unset": [],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "again-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "again",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 3480,
+            "rows": {
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "styles": [
+              [
+                37,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "again",
+            "atMs": 5399,
+            "rows": {
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "styles": [
+              [
+                37,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      },
+      "one": {
+        "run": 2,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py one"
+          }
+        },
+        "unset": [],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "key-permission",
+            "keys": [
+              "Shift+Tab"
+            ]
+          },
+          {
+            "label": "permission-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "permission",
+            "snapshot": true
+          },
+          {
+            "label": "type-turn",
+            "text": "Say done."
+          },
+          {
+            "label": "submit-turn",
+            "keys": [
+              "Enter"
+            ]
+          },
+          {
+            "label": "wait-turn",
+            "waitFor": "TURN-DONE",
+            "timeoutMs": 12000,
+            "required": false
+          },
+          {
+            "label": "turn-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "turn",
+            "snapshot": true
+          },
+          {
+            "label": "type-model",
+            "text": "/model sonnet"
+          },
+          {
+            "label": "submit-model",
+            "keys": [
+              "Enter"
+            ]
+          },
+          {
+            "label": "wait-model",
+            "waitFor": "Sonnet",
+            "timeoutMs": 6000,
+            "required": false
+          },
+          {
+            "label": "model-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "model",
+            "snapshot": true
+          },
+          {
+            "label": "key-confirm",
+            "keys": [
+              "Enter"
+            ]
+          },
+          {
+            "label": "confirm-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "confirm",
+            "snapshot": true
+          },
+          {
+            "label": "settled-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "settled",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 354,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          },
+          {
+            "elapsedMs": 3963,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 4331,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          },
+          {
+            "elapsedMs": 7186,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0.00014800000000000002,
+                "total_duration_ms": 7550,
+                "total_api_duration_ms": 37,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 12,
+                "total_output_tokens": 5,
+                "context_window_size": 1000000,
+                "current_usage": {
+                  "input_tokens": 12,
+                  "output_tokens": 5,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0
+                },
+                "used_percentage": 0,
+                "remaining_percentage": 100
+              },
+              "exceeds_200k_tokens": false,
+              "prompt_cache": {
+                "warm": false,
+                "caching_observed": false,
+                "ttl": "5m",
+                "expires_at": null,
+                "requests": 1,
+                "misses": 0,
+                "expected_rebuilds": 0,
+                "hit_ratio": 0,
+                "cache_write_tokens": 0,
+                "miss_recache_tokens": 0,
+                "last_miss_at": null,
+                "last_miss_cause": null,
+                "miss_causes": {},
+                "recache_tokens_if_cold": 12
+              },
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          },
+          {
+            "elapsedMs": 13701,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-sonnet-5-5",
+                "display_name": "Sonnet 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0.00014800000000000002,
+                "total_duration_ms": 14064,
+                "total_api_duration_ms": 37,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 12,
+                "total_output_tokens": 5,
+                "context_window_size": 1000000,
+                "current_usage": {
+                  "input_tokens": 12,
+                  "output_tokens": 5,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0
+                },
+                "used_percentage": 0,
+                "remaining_percentage": 100
+              },
+              "exceeds_200k_tokens": false,
+              "prompt_cache": {
+                "warm": false,
+                "caching_observed": false,
+                "ttl": "5m",
+                "expires_at": null,
+                "requests": 1,
+                "misses": 0,
+                "expected_rebuilds": 0,
+                "hit_ratio": 0,
+                "cache_write_tokens": 0,
+                "miss_recache_tokens": 0,
+                "last_miss_at": null,
+                "last_miss_cause": null,
+                "miss_causes": {},
+                "recache_tokens_if_cold": 12
+              },
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 4053,
+            "rows": {
+              "38": "  LINE-1 off -",
+              "39": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "permission",
+            "atMs": 6759,
+            "rows": {
+              "38": "  LINE-2 off -",
+              "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "turn",
+            "atMs": 10796,
+            "rows": {
+              "38": "  LINE-3 off -",
+              "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "model",
+            "atMs": 14045,
+            "rows": {},
+            "styles": []
+          },
+          {
+            "after": "confirm",
+            "atMs": 16504,
+            "rows": {
+              "38": "  LINE-4 off -",
+              "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "settled",
+            "atMs": 18421,
+            "rows": {
+              "38": "  LINE-4 off -",
+              "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      },
+      "vim": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py one"
+          },
+          "editorMode": "vim"
+        },
+        "unset": [],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "type-draft",
+            "text": "abc"
+          },
+          {
+            "label": "draft-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "draft",
+            "snapshot": true
+          },
+          {
+            "label": "key-normal",
+            "keys": [
+              "Escape"
+            ]
+          },
+          {
+            "label": "normal-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "normal",
+            "snapshot": true
+          },
+          {
+            "label": "key-visual",
+            "keys": [
+              "v"
+            ]
+          },
+          {
+            "label": "visual-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "visual",
+            "snapshot": true
+          },
+          {
+            "label": "key-lines",
+            "keys": [
+              "V"
+            ]
+          },
+          {
+            "label": "lines-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "lines",
+            "snapshot": true
+          },
+          {
+            "label": "key-normal-again",
+            "keys": [
+              "Escape"
+            ]
+          },
+          {
+            "label": "normal-again-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "normal-again",
+            "snapshot": true
+          },
+          {
+            "label": "key-insert",
+            "keys": [
+              "i"
+            ]
+          },
+          {
+            "label": "insert-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "insert",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 353,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "INSERT"
+              }
+            }
+          },
+          {
+            "elapsedMs": 6280,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 6646,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "NORMAL"
+              }
+            }
+          },
+          {
+            "elapsedMs": 8987,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 9352,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "VISUAL"
+              }
+            }
+          },
+          {
+            "elapsedMs": 11706,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 12074,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "VISUAL LINE"
+              }
+            }
+          },
+          {
+            "elapsedMs": 14450,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 14818,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "NORMAL"
+              }
+            }
+          },
+          {
+            "elapsedMs": 17154,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 17522,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "INSERT"
+              }
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 3992,
+            "rows": {
+              "38": "  LINE-1 INSERT -",
+              "39": "  -- INSERT -- ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "draft",
+            "atMs": 6320,
+            "rows": {
+              "38": "  LINE-1 INSERT -",
+              "39": "  -- INSERT -- ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                5,
+                6,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "normal",
+            "atMs": 9077,
+            "rows": {
+              "38": "  LINE-2 NORMAL -",
+              "39": "  ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                4,
+                5,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "visual",
+            "atMs": 11787,
+            "rows": {
+              "38": "  LINE-3 VISUAL -",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                4,
+                5,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "lines",
+            "atMs": 14494,
+            "rows": {
+              "38": "  LINE-4 VISUAL LINE -",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                5,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "normal-again",
+            "atMs": 17249,
+            "rows": {
+              "38": "  LINE-5 NORMAL -",
+              "39": "  ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                4,
+                5,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "insert",
+            "atMs": 19944,
+            "rows": {
+              "38": "  LINE-6 INSERT -",
+              "39": "  -- INSERT -- ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                4,
+                5,
+                "inverse"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      },
+      "hidden": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py one",
+            "hideVimModeIndicator": true
+          },
+          "editorMode": "vim"
+        },
+        "unset": [],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "type-draft",
+            "text": "abc"
+          },
+          {
+            "label": "draft-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "draft",
+            "snapshot": true
+          },
+          {
+            "label": "key-normal",
+            "keys": [
+              "Escape"
+            ]
+          },
+          {
+            "label": "normal-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "normal",
+            "snapshot": true
+          },
+          {
+            "label": "key-visual",
+            "keys": [
+              "v"
+            ]
+          },
+          {
+            "label": "visual-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "visual",
+            "snapshot": true
+          },
+          {
+            "label": "key-lines",
+            "keys": [
+              "V"
+            ]
+          },
+          {
+            "label": "lines-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "lines",
+            "snapshot": true
+          },
+          {
+            "label": "key-normal-again",
+            "keys": [
+              "Escape"
+            ]
+          },
+          {
+            "label": "normal-again-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "normal-again",
+            "snapshot": true
+          },
+          {
+            "label": "key-insert",
+            "keys": [
+              "i"
+            ]
+          },
+          {
+            "label": "insert-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "insert",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 352,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "INSERT"
+              }
+            }
+          },
+          {
+            "elapsedMs": 5852,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 6215,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "NORMAL"
+              }
+            }
+          },
+          {
+            "elapsedMs": 8558,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 8916,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "VISUAL"
+              }
+            }
+          },
+          {
+            "elapsedMs": 11269,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 11634,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "VISUAL LINE"
+              }
+            }
+          },
+          {
+            "elapsedMs": 14031,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 14390,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "NORMAL"
+              }
+            }
+          },
+          {
+            "elapsedMs": 16732,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 17096,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "INSERT"
+              }
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 3536,
+            "rows": {
+              "38": "  LINE-1 INSERT -",
+              "39": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "draft",
+            "atMs": 5891,
+            "rows": {
+              "38": "  LINE-1 INSERT -",
+              "39": "  ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                5,
+                6,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "normal",
+            "atMs": 8647,
+            "rows": {
+              "38": "  LINE-2 NORMAL -",
+              "39": "  ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                4,
+                5,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "visual",
+            "atMs": 11365,
+            "rows": {
+              "38": "  LINE-3 VISUAL -",
+              "39": "  ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                4,
+                5,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "lines",
+            "atMs": 14068,
+            "rows": {
+              "38": "  LINE-4 VISUAL LINE -",
+              "39": "  ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                5,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "normal-again",
+            "atMs": 16825,
+            "rows": {
+              "38": "  LINE-5 NORMAL -",
+              "39": "  ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                4,
+                5,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "insert",
+            "atMs": 19520,
+            "rows": {
+              "38": "  LINE-6 INSERT -",
+              "39": "  ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                4,
+                5,
+                "inverse"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      },
+      "shown": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py one",
+            "hideVimModeIndicator": false
+          },
+          "editorMode": "vim"
+        },
+        "unset": [],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "type-draft",
+            "text": "abc"
+          },
+          {
+            "label": "draft-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "draft",
+            "snapshot": true
+          },
+          {
+            "label": "key-normal",
+            "keys": [
+              "Escape"
+            ]
+          },
+          {
+            "label": "normal-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "normal",
+            "snapshot": true
+          },
+          {
+            "label": "key-visual",
+            "keys": [
+              "v"
+            ]
+          },
+          {
+            "label": "visual-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "visual",
+            "snapshot": true
+          },
+          {
+            "label": "key-lines",
+            "keys": [
+              "V"
+            ]
+          },
+          {
+            "label": "lines-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "lines",
+            "snapshot": true
+          },
+          {
+            "label": "key-normal-again",
+            "keys": [
+              "Escape"
+            ]
+          },
+          {
+            "label": "normal-again-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "normal-again",
+            "snapshot": true
+          },
+          {
+            "label": "key-insert",
+            "keys": [
+              "i"
+            ]
+          },
+          {
+            "label": "insert-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "insert",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 353,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "INSERT"
+              }
+            }
+          },
+          {
+            "elapsedMs": 6291,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 6656,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "NORMAL"
+              }
+            }
+          },
+          {
+            "elapsedMs": 8993,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 9361,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "VISUAL"
+              }
+            }
+          },
+          {
+            "elapsedMs": 11714,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 12075,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "VISUAL LINE"
+              }
+            }
+          },
+          {
+            "elapsedMs": 14471,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 14834,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "NORMAL"
+              }
+            }
+          },
+          {
+            "elapsedMs": 17181,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 17542,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              },
+              "vim": {
+                "mode": "INSERT"
+              }
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 3991,
+            "rows": {
+              "38": "  LINE-1 INSERT -",
+              "39": "  -- INSERT -- ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "draft",
+            "atMs": 6334,
+            "rows": {
+              "38": "  LINE-1 INSERT -",
+              "39": "  -- INSERT -- ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                5,
+                6,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "normal",
+            "atMs": 9091,
+            "rows": {
+              "38": "  LINE-2 NORMAL -",
+              "39": "  ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                4,
+                5,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "visual",
+            "atMs": 11792,
+            "rows": {
+              "38": "  LINE-3 VISUAL -",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                4,
+                5,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "lines",
+            "atMs": 14513,
+            "rows": {
+              "38": "  LINE-4 VISUAL LINE -",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                5,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "normal-again",
+            "atMs": 17271,
+            "rows": {
+              "38": "  LINE-5 NORMAL -",
+              "39": "  ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                4,
+                5,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "insert",
+            "atMs": 19977,
+            "rows": {
+              "38": "  LINE-6 INSERT -",
+              "39": "  -- INSERT -- ⏸ manual mode on"
+            },
+            "styles": [
+              [
+                36,
+                4,
+                5,
+                "inverse"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      },
+      "zero": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py one",
+            "padding": 0
+          }
+        },
+        "unset": [],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 345,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 3484,
+            "rows": {
+              "38": "  LINE-1 off -",
+              "39": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      },
+      "four": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py one",
+            "padding": 4
+          }
+        },
+        "unset": [],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 343,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 4108,
+            "rows": {
+              "38": "      LINE-1 off -",
+              "39": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      },
+      "two": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py two"
+          }
+        },
+        "unset": [],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 361,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 3710,
+            "rows": {
+              "37": "  LINE-1 off -",
+              "38": "  SECOND ROW",
+              "39": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                35,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      },
+      "color": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py color",
+            "padding": 4
+          }
+        },
+        "unset": [],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 359,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 4140,
+            "rows": {
+              "37": "      LINE-1 off -",
+              "38": "      SCARLET abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghi…",
+              "39": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                35,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      },
+      "classic": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py color",
+            "padding": 4
+          },
+          "tui": "default"
+        },
+        "unset": [],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 348,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 2808,
+            "rows": {
+              "8": "      LINE-1 off -",
+              "9": "      SCARLET abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghi…",
+              "10": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                6,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      },
+      "refresh": {
+        "run": 2,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py one",
+            "refreshInterval": 1
+          }
+        },
+        "unset": [],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "tick-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "tick",
+            "snapshot": true
+          },
+          {
+            "label": "tock-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "tock",
+            "snapshot": true
+          },
+          {
+            "label": "exit",
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 338,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          },
+          {
+            "elapsedMs": 1252,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 1606,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          },
+          {
+            "elapsedMs": 2255,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 2608,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          },
+          {
+            "elapsedMs": 3258,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 3608,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          },
+          {
+            "elapsedMs": 4260,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 4609,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          },
+          {
+            "elapsedMs": 5265,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 5610,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          },
+          {
+            "elapsedMs": 6258,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 6613,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 3400,
+            "rows": {
+              "38": "  LINE-3 off -",
+              "39": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "tick",
+            "atMs": 5317,
+            "rows": {
+              "38": "  LINE-5 off -",
+              "39": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "tock",
+            "atMs": 7235,
+            "rows": {
+              "38": "  LINE-7 off -",
+              "39": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      },
+      "invalid": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py one",
+            "refreshInterval": 0
+          }
+        },
+        "unset": [],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "tick-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "tick",
+            "snapshot": true
+          },
+          {
+            "label": "tock-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "tock",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 360,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 4071,
+            "rows": {
+              "38": "  LINE-1 off -",
+              "39": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "tick",
+            "atMs": 5989,
+            "rows": {
+              "38": "  LINE-1 off -",
+              "39": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "tock",
+            "atMs": 7908,
+            "rows": {
+              "38": "  LINE-1 off -",
+              "39": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      },
+      "cancel": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py slow"
+          }
+        },
+        "unset": [],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "key-interrupt",
+            "keys": [
+              "Shift+Tab"
+            ]
+          },
+          {
+            "label": "interrupt-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "interrupt",
+            "snapshot": true
+          },
+          {
+            "label": "later-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "later",
+            "snapshot": true
+          },
+          {
+            "label": "end-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "end",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 339,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          },
+          {
+            "elapsedMs": 3527,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 3880,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 3597,
+            "rows": {
+              "39": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "interrupt",
+            "atMs": 6309,
+            "rows": {
+              "38": "  LINE-2 off -",
+              "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "later",
+            "atMs": 8225,
+            "rows": {
+              "38": "  LINE-2 off -",
+              "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          },
+          {
+            "after": "end",
+            "atMs": 10145,
+            "rows": {
+              "38": "  LINE-2 off -",
+              "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+            },
+            "styles": [
+              [
+                36,
+                2,
+                3,
+                "inverse"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      },
+      "color-ansi": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py color",
+            "padding": 4
+          }
+        },
+        "unset": [
+          "NO_COLOR"
+        ],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 363,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            },
+            "environmentNames": [
+              "AI_AGENT",
+              "ANTHROPIC_API_KEY",
+              "ANTHROPIC_BASE_URL",
+              "APPDATA",
+              "CLAUDECODE",
+              "CLAUDE_CODE_CHILD_SESSION",
+              "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
+              "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+              "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "CLAUDE_CODE_MESSAGING_SOCKET",
+              "CLAUDE_CODE_MESSAGING_TOKEN",
+              "CLAUDE_CODE_SESSION_ATTENDED",
+              "CLAUDE_CODE_SESSION_ID",
+              "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+              "CLAUDE_CONFIG_DIR",
+              "CLAUDE_EFFORT",
+              "CLAUDE_PID",
+              "CLAUDE_PROJECT_DIR",
+              "COLUMNS",
+              "COMSPEC",
+              "COREPACK_ENABLE_AUTO_PIN",
+              "DISABLE_AUTOUPDATER",
+              "DISABLE_TELEMETRY",
+              "EXEPATH",
+              "GIT_ALLOW_PROTOCOL",
+              "GIT_SSH_COMMAND",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "HOMEDRIVE",
+              "HOMEPATH",
+              "HTTPS_PROXY",
+              "HTTP_PROXY",
+              "LINES",
+              "LOCALAPPDATA",
+              "MSYSTEM",
+              "NODEFAULTCURRENTDIRECTORYINEXEPATH",
+              "NO_PROXY",
+              "NUMBER_OF_PROCESSORS",
+              "OS",
+              "PATH",
+              "PATHEXT",
+              "PLINK_PROTOCOL",
+              "PROCESSOR_ARCHITECTURE",
+              "PWD",
+              "SHELL",
+              "SHLVL",
+              "SYSTEMDRIVE",
+              "SYSTEMROOT",
+              "TEMP",
+              "TERM",
+              "TMP",
+              "USERPROFILE",
+              "WINDIR",
+              "WT_SESSION",
+              "_"
+            ]
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 3705,
+            "rows": {
+              "37": "      LINE-1 off -",
+              "38": "      SCARLET abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghi…",
+              "39": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                1,
+                0,
+                2,
+                "fg=#d77757"
+              ],
+              [
+                1,
+                2,
+                8,
+                "fg=#d77757,bg=#000000"
+              ],
+              [
+                1,
+                11,
+                22,
+                "bold"
+              ],
+              [
+                1,
+                23,
+                31,
+                "fg=#999999"
+              ],
+              [
+                2,
+                0,
+                2,
+                "fg=#d77757"
+              ],
+              [
+                2,
+                2,
+                7,
+                "fg=#d77757,bg=#000000"
+              ],
+              [
+                2,
+                7,
+                9,
+                "fg=#d77757"
+              ],
+              [
+                2,
+                11,
+                39,
+                "fg=#999999"
+              ],
+              [
+                3,
+                0,
+                9,
+                "fg=#d77757"
+              ],
+              [
+                3,
+                11,
+                15,
+                "fg=#999999"
+              ],
+              [
+                33,
+                100,
+                118,
+                "fg=#999999"
+              ],
+              [
+                34,
+                0,
+                120,
+                "fg=#888888"
+              ],
+              [
+                35,
+                2,
+                3,
+                "inverse"
+              ],
+              [
+                36,
+                0,
+                120,
+                "fg=#888888"
+              ],
+              [
+                37,
+                6,
+                120,
+                "fg=#999999"
+              ],
+              [
+                38,
+                6,
+                14,
+                "fg=1"
+              ],
+              [
+                38,
+                14,
+                114,
+                "fg=#999999"
+              ],
+              [
+                39,
+                2,
+                33,
+                "fg=#999999"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      },
+      "classic-ansi": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I line.py color",
+            "padding": 4
+          },
+          "tui": "default"
+        },
+        "unset": [
+          "NO_COLOR"
+        ],
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "manual mode on",
+              "for shortcuts",
+              "LINE-",
+              "-- INSERT --"
+            ],
+            "timeoutMs": 15000,
+            "required": false
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "<run>\\ws",
+                "project_dir": "<run>\\ws",
+                "added_dirs": []
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 327,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            },
+            "environmentNames": [
+              "AI_AGENT",
+              "ANTHROPIC_API_KEY",
+              "ANTHROPIC_BASE_URL",
+              "APPDATA",
+              "CLAUDECODE",
+              "CLAUDE_CODE_CHILD_SESSION",
+              "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
+              "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+              "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "CLAUDE_CODE_MESSAGING_SOCKET",
+              "CLAUDE_CODE_MESSAGING_TOKEN",
+              "CLAUDE_CODE_SESSION_ATTENDED",
+              "CLAUDE_CODE_SESSION_ID",
+              "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+              "CLAUDE_CONFIG_DIR",
+              "CLAUDE_EFFORT",
+              "CLAUDE_PID",
+              "CLAUDE_PROJECT_DIR",
+              "COLUMNS",
+              "COMSPEC",
+              "COREPACK_ENABLE_AUTO_PIN",
+              "DISABLE_AUTOUPDATER",
+              "DISABLE_TELEMETRY",
+              "EXEPATH",
+              "GIT_ALLOW_PROTOCOL",
+              "GIT_SSH_COMMAND",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "HOMEDRIVE",
+              "HOMEPATH",
+              "HTTPS_PROXY",
+              "HTTP_PROXY",
+              "LINES",
+              "LOCALAPPDATA",
+              "MSYSTEM",
+              "NODEFAULTCURRENTDIRECTORYINEXEPATH",
+              "NO_PROXY",
+              "NUMBER_OF_PROCESSORS",
+              "OS",
+              "PATH",
+              "PATHEXT",
+              "PLINK_PROTOCOL",
+              "PROCESSOR_ARCHITECTURE",
+              "PWD",
+              "SHELL",
+              "SHLVL",
+              "SYSTEMDRIVE",
+              "SYSTEMROOT",
+              "TEMP",
+              "TERM",
+              "TMP",
+              "USERPROFILE",
+              "WINDIR",
+              "WT_SESSION",
+              "_"
+            ]
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 2788,
+            "rows": {
+              "8": "      LINE-1 off -",
+              "9": "      SCARLET abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghi…",
+              "10": "  ⏸ manual mode on · ← for agents"
+            },
+            "styles": [
+              [
+                0,
+                0,
+                2,
+                "fg=#d77757"
+              ],
+              [
+                0,
+                2,
+                8,
+                "fg=#d77757,bg=#000000"
+              ],
+              [
+                0,
+                11,
+                17,
+                "bold"
+              ],
+              [
+                0,
+                18,
+                22,
+                "bold"
+              ],
+              [
+                0,
+                23,
+                31,
+                "fg=#999999"
+              ],
+              [
+                1,
+                0,
+                2,
+                "fg=#d77757"
+              ],
+              [
+                1,
+                2,
+                7,
+                "fg=#d77757,bg=#000000"
+              ],
+              [
+                1,
+                7,
+                9,
+                "fg=#d77757"
+              ],
+              [
+                1,
+                11,
+                15,
+                "fg=#999999"
+              ],
+              [
+                1,
+                16,
+                19,
+                "fg=#999999"
+              ],
+              [
+                1,
+                20,
+                21,
+                "fg=#999999"
+              ],
+              [
+                1,
+                22,
+                25,
+                "fg=#999999"
+              ],
+              [
+                1,
+                26,
+                31,
+                "fg=#999999"
+              ],
+              [
+                1,
+                32,
+                39,
+                "fg=#999999"
+              ],
+              [
+                2,
+                0,
+                3,
+                "fg=#d77757"
+              ],
+              [
+                2,
+                6,
+                8,
+                "fg=#d77757"
+              ],
+              [
+                2,
+                11,
+                15,
+                "fg=#999999"
+              ],
+              [
+                5,
+                0,
+                120,
+                "fg=#888888"
+              ],
+              [
+                6,
+                2,
+                3,
+                "inverse"
+              ],
+              [
+                7,
+                0,
+                120,
+                "fg=#888888"
+              ],
+              [
+                8,
+                6,
+                18,
+                "fg=#999999"
+              ],
+              [
+                9,
+                6,
+                14,
+                "fg=1"
+              ],
+              [
+                9,
+                14,
+                114,
+                "fg=#999999"
+              ],
+              [
+                10,
+                2,
+                3,
+                "fg=#999999"
+              ],
+              [
+                10,
+                4,
+                10,
+                "fg=#999999"
+              ],
+              [
+                10,
+                11,
+                15,
+                "fg=#999999"
+              ],
+              [
+                10,
+                16,
+                18,
+                "fg=#999999"
+              ],
+              [
+                10,
+                19,
+                20,
+                "fg=#999999"
+              ],
+              [
+                10,
+                21,
+                22,
+                "fg=#999999"
+              ],
+              [
+                10,
+                23,
+                26,
+                "fg=#999999"
+              ],
+              [
+                10,
+                27,
+                33,
+                "fg=#999999"
+              ],
+              [
+                11,
+                100,
+                101,
+                "fg=#999999"
+              ],
+              [
+                11,
+                102,
+                108,
+                "fg=#999999"
+              ],
+              [
+                11,
+                109,
+                110,
+                "fg=#999999"
+              ],
+              [
+                11,
+                111,
+                118,
+                "fg=#999999"
+              ]
+            ]
+          }
+        ],
+        "stale": false
+      }
+    }
+  }
+}

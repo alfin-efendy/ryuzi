@@ -647,6 +647,7 @@ pub(super) fn session<P: Profile>(
         list_start: None,
         boot,
         status: None,
+        status_line: None,
     };
     shell.run(console, renderer, picked, initial_prompt)
 }
