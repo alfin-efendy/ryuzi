@@ -3,6 +3,7 @@
 //! envelope the desktop client speaks (ADR 0017 amendment). Ryuzi signs in
 //! with its own PKCE flow and stores tokens only in the DPAPI store; it never
 //! reads the desktop app's stored credentials.
+pub(super) mod gemini;
 pub(super) mod identity;
 
 use std::{
@@ -1052,6 +1053,7 @@ struct Stream {
     usage: Usage,
     stop_reason: Option<String>,
     prompt_tokens: Option<u64>,
+    tool_prompt_tokens: u64,
     candidate_tokens: Option<u64>,
     calls: Vec<CallBuf>,
     pending_signature: Option<String>,
@@ -1076,6 +1078,7 @@ impl Stream {
             usage: Usage::unreported(),
             stop_reason: None,
             prompt_tokens: None,
+            tool_prompt_tokens: 0,
             candidate_tokens: None,
             calls: Vec::new(),
             pending_signature: None,
@@ -1184,7 +1187,9 @@ impl Stream {
                 self.usage.thinking_tokens = thoughts;
             }
             if let Some(input) = self.prompt_tokens {
-                self.usage.input_tokens = input.saturating_sub(self.usage.cache_read_input_tokens);
+                self.usage.input_tokens = input
+                    .saturating_add(self.tool_prompt_tokens)
+                    .saturating_sub(self.usage.cache_read_input_tokens);
                 self.usage.missing_input = false;
             }
             if let Some(output) = self.candidate_tokens {

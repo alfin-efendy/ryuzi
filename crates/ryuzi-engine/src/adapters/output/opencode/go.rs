@@ -2,6 +2,7 @@
 //! other Providers.
 use super::super::{
     anthropic,
+    antigravity::gemini::GoGemini,
     catalog::go::{Api, Model},
     http, openai, plan, sse,
 };
@@ -126,17 +127,17 @@ impl OpenCodeGo {
             effort,
         } = *call;
         let max = model.limits.max_output_tokens;
+        let google = GoGemini {
+            session: self.identity.session(interrupt.turn()),
+            key,
+        };
         let body = match model.api {
             Api::ChatCompletions => openai::go_chat_body(request, model, effort, follow_up)?,
             Api::Responses => openai::responses::go_body(request, max, effort, follow_up)?,
             Api::Messages => anthropic::go_body(request, max, effort, follow_up),
-            Api::GenerateContent => {
-                return Err(TurnError::Invalid(
-                    "OpenCode Go inference is unavailable in this build.".into(),
-                ))
-            }
+            Api::GenerateContent => google.body(request, max, effort, follow_up)?,
         };
-        let route = identity::go_route(model.api, key.secret(), &body);
+        let route = identity::go_route(model, key.secret(), &body);
         let headers = self.identity.headers(interrupt.turn(), &route);
         if headers
             .iter()
@@ -156,7 +157,7 @@ impl OpenCodeGo {
         let sent = Instant::now();
         let result = http::post(
             &endpoint,
-            &endpoint.target(route.path),
+            &endpoint.target(&route.path),
             &headers,
             &bytes,
             &mut |socket| {
@@ -184,7 +185,7 @@ impl OpenCodeGo {
                 }
                 Api::Responses => openai::responses::go_reply(stream, delta, event),
                 Api::Messages => anthropic::go_reply(stream, delta, event),
-                Api::GenerateContent => unreachable!(),
+                Api::GenerateContent => google.reply(stream, delta, event),
             }
             .map_err(|error| match error {
                 // Stream error events can contain arbitrary server text.
@@ -217,7 +218,7 @@ pub(in crate::adapters::output) struct GoStream<'a> {
     pub sent: Instant,
     pub request: &'a Request,
     response: http::Response,
-    interrupt: &'a Interrupt,
+    pub interrupt: &'a Interrupt,
 }
 
 impl GoStream<'_> {
