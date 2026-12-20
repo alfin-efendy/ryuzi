@@ -19,6 +19,7 @@ use super::keybindings::{Context, Resolved};
 use super::keys::{Input, Key};
 use super::menu::Menu;
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
+use super::status_line::StatusLine;
 use super::terminal::{self, Console, Event};
 use super::theme;
 use super::view::{self, DraftView, Entry, Frame};
@@ -92,6 +93,7 @@ pub(super) struct Shell<'a> {
     pub(super) boot: &'a mut Boot,
     /// The terminal title and progress state, written once the composer runs.
     pub(super) status: Option<terminal::Status>,
+    pub(super) status_line: Option<StatusLine>,
 }
 
 pub(super) type Queue = std::collections::VecDeque<Effect>;
@@ -164,14 +166,17 @@ pub(super) struct Shown {
     menu: Option<Menu>,
     notice: Option<String>,
     footer: Option<String>,
+    status_rows: Vec<ratatui::text::Line<'static>>,
     shortcuts: bool,
     model: Option<String>,
     startup: Option<String>,
     spinner: Option<String>,
+    tip: Option<String>,
     pub(super) panel: Option<Vec<String>>,
     panel_cursor: Option<(usize, usize)>,
     panel_inverse: Option<(usize, usize, usize)>,
     detailed: bool,
+    show_all: bool,
     scroll: usize,
     group: Option<Vec<String>>,
     colours: theme::Colours,
@@ -218,6 +223,10 @@ impl Shell<'_> {
         let Some(mut input) = self.bind(input, now) else {
             return Vec::new();
         };
+        if self.composer.searching() && self.export.is_none() && !self.conversation.modal() {
+            self.composer.search_input(input, now);
+            return Vec::new();
+        }
         let panel = self.export.is_some() || self.conversation.panel_open();
         if input == Input::Key(Key::CtrlC) {
             if let Some(offer) = self.conversation.fullscreen_offer() {
@@ -534,7 +543,9 @@ impl Shell<'_> {
     /// while the detailed transcript has them.
     fn focused_contexts(&self) -> Vec<Context> {
         let mut focused = vec![Context::Global];
-        if self.export.is_none() && !self.conversation.modal() {
+        if self.export.is_none() && !self.conversation.modal() && self.composer.searching() {
+            focused.push(Context::HistorySearch);
+        } else if self.export.is_none() && !self.conversation.modal() {
             focused.push(Context::Chat);
             if self.composer.list_open() {
                 focused.push(Context::Autocomplete);
@@ -567,7 +578,7 @@ impl Shell<'_> {
             return Some(input);
         };
         // A key with no key of its own reaches no handler.
-        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key.handler()));
+        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key.unbound()));
         let focused = self.focused_contexts();
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
@@ -605,6 +616,10 @@ impl Shell<'_> {
             // Ctrl+C leaves the detailed transcript as it did (it arms the exit); Esc and q leave
             // it with the draft kept. The reference's cancel keys are inactive on its transcript
             // screen (chunk-7efwbsvy.js), so a running Turn runs on.
+            "transcript:toggleShowAll" if self.composer.classic => {
+                self.conversation.show_all = !self.conversation.show_all;
+                return Ran::Done;
+            }
             "transcript:exit" if key == Key::CtrlC => Key::CtrlC,
             "transcript:exit" => {
                 self.conversation.leave_detailed();
@@ -626,6 +641,40 @@ impl Shell<'_> {
             "history:next" | "autocomplete:next" => Key::Down,
             "autocomplete:accept" => Key::Tab,
             "task:background" => Key::CtrlB,
+            // The history search, while the composer has the keys
+            // (fixtures/terminal/composer-history-search-keys-120x40.json). Esc and Tab, both
+            // `historySearch:accept`, keep their own handlers: Esc leaves the draft as it was
+            // and Tab uses the selected prompt. Enter uses it too and sends nothing.
+            "history:search" if self.export.is_none() && !self.conversation.modal() => {
+                self.composer.open_search();
+                return Ran::Done;
+            }
+            "historySearch:next" => {
+                self.composer.search_older();
+                return Ran::Done;
+            }
+            "historySearch:cycleScope" => {
+                self.composer.search_scope();
+                return Ran::Done;
+            }
+            "historySearch:cancel" => {
+                self.composer.search_cancel();
+                return Ran::Done;
+            }
+            "historySearch:execute" => {
+                self.composer.search_accept(now);
+                return Ran::Done;
+            }
+            // fixtures/terminal/composer-stash-replacement-120x40.json and
+            // composer-undo-steps-120x40.json.
+            "chat:stash" => {
+                self.composer.stash(now);
+                return Ran::Done;
+            }
+            "chat:undo" => {
+                self.composer.undo(now);
+                return Ran::Done;
+            }
             // The picker /model opens (fixtures/terminal/composer-model-key-120x40.json).
             "chat:modelPicker" => {
                 if self.queue.is_empty()
@@ -1431,6 +1480,7 @@ impl Shell<'_> {
             self.composer.deadline(),
             self.conversation.deadline(Instant::now()),
             self.status.as_ref().and_then(terminal::Status::deadline),
+            self.status_line.as_ref().and_then(StatusLine::deadline),
         ]
         .into_iter()
         .flatten()
@@ -1460,6 +1510,7 @@ impl Shell<'_> {
                     drawing.shown = None;
                 }
                 self.conversation.renderer_changed();
+                self.conversation.turn_redrawn(now);
             }
             Some(Event::Input(input)) => {
                 let escape_for_turn = self.conversation.turn_running()
@@ -1520,6 +1571,8 @@ impl Shell<'_> {
         drawing.printed = 0;
         let mut first = picked;
         let terminal_settings = settings::terminal_settings(&self.workspace);
+        // Shell::run starts only after the Workspace trust dialog has been accepted.
+        self.status_line = terminal_settings.status_line.map(StatusLine::new);
         self.conversation.title_from_rename = terminal_settings.title_from_rename;
         self.status = Some(terminal::Status::start(terminal_settings.progress_bar)?);
         loop {
@@ -1833,6 +1886,16 @@ impl Shell<'_> {
                 self.conversation.panel_inverse(width),
             ),
         };
+        // The history search takes the place of the draft and its footer
+        // (fixtures/terminal/composer-history-search-120x40.json).
+        let search = match (&panel, self.composer.search_rows(width, Instant::now())) {
+            (None, Some((rows, cursor))) => Some((rows, cursor)),
+            _ => None,
+        };
+        let (panel, panel_cursor, panel_inverse) = match search {
+            Some((rows, cursor)) => (Some(rows), Some(cursor), None),
+            None => (panel, panel_cursor, panel_inverse),
+        };
         let list = self.list_start.and_then(|start| {
             Some((
                 start,
@@ -1888,6 +1951,7 @@ impl Shell<'_> {
         let agent = self.conversation.agent_view();
         let mut agent_hint = None;
         let mut spinner = self.conversation.spinner(Instant::now());
+        let mut tip = self.conversation.tip();
         if let Some(task) = agent {
             if let Some(child) = &task.launched {
                 let kind = conversation::web_permission_text(&child.kind, false);
@@ -1896,6 +1960,7 @@ impl Shell<'_> {
                 let mut rows = vec!["› From main".into()];
                 let pointer = super::glyphs::glyphs().pointer;
                 rows.extend(wrap::hard(&format!("{pointer} {prompt}"), width));
+                tip = None;
                 if let Some(end) = &child.end {
                     spinner = None;
                     rows.push(String::new());
@@ -1904,7 +1969,7 @@ impl Shell<'_> {
                         Err(why) => why,
                     };
                     rows.extend(
-                        Entry::Reply(conversation::web_permission_text(text, true).into_owned())
+                        Entry::reply(conversation::web_permission_text(text, true).into_owned())
                             .rows(width),
                     );
                 } else {
@@ -1915,6 +1980,11 @@ impl Shell<'_> {
             }
         }
         let mut shown = Shown {
+            status_rows: self
+                .status_line
+                .as_ref()
+                .map(|line| line.rows(width, height, self.conversation.colours()))
+                .unwrap_or_default(),
             size: (width, height),
             transcript: self.transcript.len(),
             draft: DraftView::new(self.composer.draft(), width)
@@ -1941,6 +2011,7 @@ impl Shell<'_> {
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
             spinner,
+            tip,
             scroll: if panel.is_some() {
                 self.panel_scroll
             } else {
@@ -1950,6 +2021,7 @@ impl Shell<'_> {
             panel_cursor,
             panel_inverse,
             detailed: self.conversation.detailed(),
+            show_all: self.conversation.show_all,
             group,
             colours: self.conversation.colours(),
             bar: self.conversation.session_color.clone(),
@@ -1974,16 +2046,20 @@ impl Shell<'_> {
             menu: shown.menu.clone(),
             notice: shown.notice.clone(),
             footer: shown.footer.clone(),
+            status_rows: shown.status_rows.clone(),
             shortcuts: shown.shortcuts.then_some(view::SHORTCUTS),
             model: shown.model.clone(),
             info: self.info.clone(),
             startup: shown.startup.clone(),
             spinner: shown.spinner.clone(),
+            tip: shown.tip.clone(),
             panel: shown.panel.clone(),
             plan,
             panel_cursor: shown.panel_cursor,
             panel_inverse: shown.panel_inverse,
             detailed: shown.detailed,
+            show_all: shown.show_all,
+            verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose,
             scroll: shown.scroll,
             group: shown.group.clone(),
             colours: shown.colours,
@@ -2023,13 +2099,19 @@ impl Shell<'_> {
     /// (fixtures/terminal/vim-modes-120x40.json); the other permission modes' rows with it were
     /// not recorded.
     fn mode_footer(&self, width: usize, switching: bool) -> Option<String> {
-        let indicator = self.composer.vim_indicator();
+        let indicator = self
+            .composer
+            .vim_indicator()
+            .filter(|_| !self.status_line.as_ref().is_some_and(StatusLine::hide_vim));
         let empty = self.composer.draft().is_empty();
         let busy = (switching || self.conversation.busy()) && empty;
         let footer = match (self.conversation.mode(), busy) {
             (Mode::Default, true) if switching => "  ⏸ manual mode on · esc to interrupt",
             (Mode::Default, _) => {
-                let footer = self.conversation.shell_footer(empty, width);
+                let mut footer = self.conversation.shell_footer(empty, width);
+                if self.status_line.is_some() {
+                    footer = footer.replacen(" · ? for shortcuts", "", 1);
+                }
                 return Some(composer::indicated(&footer, indicator));
             }
             (Mode::BypassPermissions, false) => "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
@@ -2075,6 +2157,10 @@ impl Shell<'_> {
             self.first_composer = false;
             self.composer.post_effort(self.conversation.effort_notice());
         }
+        if let Some(mut line) = self.status_line.take() {
+            line.update(self, (width, height));
+            self.status_line = Some(line);
+        }
         let (mut shown, frame) = self.frame(drawing.message, width, height);
         if drawing.shown.as_ref() == Some(&shown) {
             return Ok(false);
@@ -2113,15 +2199,41 @@ impl Shell<'_> {
             }
             Screen::Classic(drawn) => {
                 // New transcript entries are printed above the frame, a blank row after each.
-                let printed: Vec<String> = self.transcript[drawing.printed..]
-                    .iter()
-                    .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
-                    .flat_map(|entry| {
-                        let mut rows = entry.rows(width);
-                        rows.push(String::new());
-                        rows
-                    })
-                    .collect();
+                let was_detailed = drawing.shown.as_ref().is_some_and(|last| last.detailed);
+                let switching = was_detailed != frame.detailed;
+                let mut printed = if switching {
+                    view::classic_header(
+                        width,
+                        frame.workspace,
+                        frame.message,
+                        frame.model.as_deref(),
+                        frame.info.as_deref(),
+                        frame.startup.as_deref(),
+                    )
+                } else {
+                    Vec::new()
+                };
+                let entries = match (was_detailed, frame.detailed) {
+                    (false, true) => &self.transcript[..drawing.printed],
+                    (true, true) => &[][..],
+                    (true, false) => &self.transcript[..],
+                    (false, false) => &self.transcript[drawing.printed..],
+                };
+                printed.extend(
+                    entries
+                        .iter()
+                        .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
+                        .flat_map(|entry| {
+                            let mut rows = entry.transcript_rows(width, frame.verbose, true);
+                            rows.push(String::new());
+                            rows
+                        }),
+                );
+                // The detailed frame replaces even the rows already printed above the draft.
+                if frame.detailed {
+                    *drawn = (*drawn + printed.len()).min(height.saturating_sub(1));
+                    printed.clear();
+                }
                 let rendering = Instant::now();
                 let rows = view::classic_frame(width, height, &frame);
                 rendered = rendering.elapsed();

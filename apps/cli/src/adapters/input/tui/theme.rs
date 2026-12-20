@@ -419,7 +419,7 @@ pub struct Palette {
     mark: Style,
     /// The header's version, model label and path, a result's '⎿', the completion row, the
     /// effort notice, the footer's hints and the picker's notes.
-    secondary: Style,
+    pub(super) secondary: Style,
     /// The footer's mode label and the '❯' of a submitted line.
     subtle: Style,
     /// A submitted line's text and a reply's '●'.
@@ -1280,6 +1280,8 @@ pub(super) enum Role {
     Header(usize),
     /// A submitted line's rows.
     Submitted,
+    /// The rows of a submitted command whose background ends at the cell given, exclusive.
+    Command(usize),
     /// The rows of a submitted line's result.
     Result,
     /// A reply's first row, with the index of its cells' marks.
@@ -1477,8 +1479,11 @@ fn paint_roles(
                     _ => set(MARK, end, palette.secondary),
                 }
             }
-            Role::Submitted => {
-                let width = cells.len();
+            Role::Submitted | Role::Command(_) => {
+                let width = match role {
+                    Role::Command(end) => (*end).min(cells.len()),
+                    _ => cells.len(),
+                };
                 if text.starts_with(&format!("{} ", super::glyphs::glyphs().pointer)) {
                     set(0, 2, palette.subtle.bg(palette.submitted));
                     set(2, width, fg(palette.text).bg(palette.submitted));
@@ -1790,6 +1795,36 @@ mod tests {
                 let cell = &buf[(x, y)];
                 assert_eq!((cell.fg, cell.bg), expected, "({x}, {y})");
             }
+        }
+    }
+
+    /// fixtures/terminal/prompt-bar-colour-120x40.json, colors, red, row 6: the line's 12 cells
+    /// and one more take the submitted background, the rest of the row none; a prompt's row
+    /// is filled to the right edge.
+    #[test]
+    fn a_command_row_ends_its_background_at_its_cell() {
+        let area = Rect::new(0, 0, 20, 2);
+        let mut buf = Buffer::empty(area);
+        buf.set_string(0, 0, "❯ /color red", Style::new());
+        buf.set_string(0, 1, "❯ Say it.", Style::new());
+        let colours = Theme {
+            level: Level::TrueColour,
+            ..theme("dark", Vec::new())
+        }
+        .colours(None);
+        paint(
+            &mut buf,
+            area,
+            &[Role::Command(13), Role::Submitted],
+            &[],
+            colours,
+            None,
+        );
+        let grey = rgb(0x373737);
+        for x in 0..20 {
+            let command = if x < 13 { grey } else { Color::Reset };
+            assert_eq!(buf[(x, 0)].bg, command, "command ({x})");
+            assert_eq!(buf[(x, 1)].bg, grey, "prompt ({x})");
         }
     }
 

@@ -593,6 +593,17 @@ fn quotation(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
     (rows, next)
 }
 
+/// The lines of an option's preview as the question dialog's box draws them (chunk-7efwbsvy.js,
+/// `vje`; tests/fixtures/terminal/question-preview-format-120x40.json): the text a block quote
+/// holds ([`quoted`]), a heading and a list as their text and a table drawn with '|' and '-',
+/// without the line ends it starts with or the whitespace it ends with.
+pub fn preview(text: &str) -> Vec<String> {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let text = quoted(text.split('\n').collect(), 1);
+    let text = text.trim_start_matches('\n').trim_end();
+    text.split('\n').map(str::to_owned).collect()
+}
+
 /// The text of the lines a block quote inside `quotes - 1` others holds, as the comparator
 /// gathers it: a paragraph's or code's text and a line end, a heading's and two, one line end
 /// for a run of blank lines, a list's items as lines ([`list`], not wrapped), a table's lines

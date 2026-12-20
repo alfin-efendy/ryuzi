@@ -12,6 +12,7 @@ mod completion;
 mod editor_helpers;
 mod enter_run_menu;
 mod hints_paste;
+mod history_search;
 mod keys_history;
 mod setup;
 mod types;
@@ -96,6 +97,17 @@ pub struct Composer {
     /// text as the last is not added again. History from earlier launches is not measured and
     /// not recalled.
     history: Vec<Draft>,
+    /// When each history entry was added, for the ages the history search shows.
+    history_at: Vec<Instant>,
+    /// The history search Ctrl+R opened, while it is open.
+    search: Option<history_search::Search>,
+    /// The draft Ctrl+S stashed, which the next submit brings back.
+    stashed: Option<Draft>,
+    /// The drafts Ctrl+_ goes back to, oldest first, and when the last was kept.
+    undo: Vec<Draft>,
+    undo_kept: Option<Instant>,
+    /// The draft before the change being typed, kept as an undo step once the change ends.
+    undo_owed: Option<Draft>,
     /// The history entry shown in place of the draft.
     browsing: Option<Browse>,
     /// More characters typed in the same write follow the next key.
