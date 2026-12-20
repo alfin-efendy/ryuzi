@@ -111,18 +111,29 @@ impl Preferences {
     }
 
     fn at(&self, utc_ms: u64, detail: bool) -> String {
-        let utc = self.format == "24-hour-utc";
-        let (date, hour, minute) = if utc || matches!(self.zone.as_str(), "UTC" | "Asia/Jakarta") {
-            let offset = if !utc && self.zone == "Asia/Jakarta" {
-                7 * 3600 * 1000
-            } else {
-                0
-            };
-            let iso = process::iso_time(utc_ms + offset);
+        // `24-hour-utc` overrides the zone; an IANA name resolves from the bundled rules at the
+        // instant (ADR 0086); a missing or unknown name keeps the system zone.
+        let zone = if self.format == "24-hour-utc" {
+            Some(jiff::tz::TimeZone::UTC)
+        } else {
+            jiff::tz::TimeZoneDatabase::bundled()
+                .get(&self.zone)
+                .ok()
+                .filter(|zone| !zone.is_unknown())
+        };
+        let local = zone.zip(i64::try_from(utc_ms).ok()).and_then(|(zone, ms)| {
+            Some(zone.to_datetime(jiff::Timestamp::from_millisecond(ms).ok()?))
+        });
+        let (date, hour, minute) = if let Some(local) = local {
             (
-                iso[..10].to_owned(),
-                iso[11..13].parse::<u16>().unwrap(),
-                iso[14..16].parse::<u16>().unwrap(),
+                format!(
+                    "{:04}-{:02}-{:02}",
+                    local.year(),
+                    local.month(),
+                    local.day()
+                ),
+                local.hour() as u16,
+                local.minute() as u16,
             )
         } else {
             let stamp = process::local_file_stamp();
@@ -170,6 +181,50 @@ fn detailed_clock_uses_the_zone_before_formatting() {
     clock.format = "nonsense".into();
     assert_eq!(clock.at(ms, true), "06:00 PM");
     assert_eq!(clock.at(ms, false), "6:00 PM");
+    // Expected values from the staged rules of jiff-tzdb 1.0.0 (tzdata 2026f), read without jiff:
+    // Europe/Dublin is `GMT0IST,M3.5.0/1,M10.5.0` (UTC+1 from 01:00 UTC on the last Sunday of March
+    // to 01:00 UTC on the last Sunday of October, 2026-03-29 and 2026-10-25), Asia/Jakarta `WIB-7`.
+    clock.format = "%Y-%m-%d %H:%M".into();
+    for (zone, ms, local) in [
+        ("Europe/Dublin", 1_768_478_400_000, "2026-01-15 12:00"), // 2026-01-15T12:00Z
+        ("Europe/Dublin", 1_784_116_800_000, "2026-07-15 13:00"), // 2026-07-15T12:00Z
+        ("Europe/Dublin", 1_774_745_940_000, "2026-03-29 00:59"), // 2026-03-29T00:59Z
+        ("Europe/Dublin", 1_774_746_000_000, "2026-03-29 02:00"), // 2026-03-29T01:00Z
+        ("Europe/Dublin", 1_792_889_940_000, "2026-10-25 01:59"), // 2026-10-25T00:59Z
+        ("Europe/Dublin", 1_792_890_000_000, "2026-10-25 01:00"), // 2026-10-25T01:00Z
+        ("Europe/Dublin", 1_784_158_200_000, "2026-07-16 00:30"), // 2026-07-15T23:30Z
+        ("Europe/Dublin", 1_798_759_800_000, "2026-12-31 23:30"), // 2026-12-31T23:30Z
+        ("Asia/Jakarta", 1_798_759_800_000, "2027-01-01 06:30"),  // 2026-12-31T23:30Z
+        ("Asia/Jakarta", 1_784_138_400_000, "2026-07-16 01:00"),  // 2026-07-15T18:00Z
+    ] {
+        clock.zone = zone.into();
+        assert_eq!(clock.at(ms, true), local, "{zone} at {ms}");
+    }
+}
+
+/// The reply stamp (`detail`) and the completion clock convert the instant the same way and differ
+/// only in the 12-hour clock's padding; missing and unknown names keep the system zone and
+/// `24-hour-utc` keeps UTC (message-timestamps-120x40.json).
+#[test]
+fn reply_stamp_and_completion_clock_share_the_zone() {
+    let ms = 1_784_161_800_000; // 2026-07-16T00:30Z, 01:30 in Dublin's summer time
+    let both = |format: &str, zone: &str| {
+        let clock = Preferences {
+            format: format.into(),
+            zone: zone.into(),
+            ..Default::default()
+        };
+        [clock.at(ms, true), clock.at(ms, false)]
+    };
+    assert_eq!(both("", "Europe/Dublin"), ["01:30 AM", "1:30 AM"]);
+    assert_eq!(both("24-hour", "Europe/Dublin"), ["01:30", "01:30"]);
+    assert_eq!(both("%H:%M", "Europe/Dublin"), ["01:30", "01:30"]);
+    assert_eq!(both("24-hour-utc", "Europe/Dublin"), ["00:30Z", "00:30Z"]);
+    assert_eq!(both("", "UTC"), ["12:30 AM", "12:30 AM"]);
+    // The system zone reads 13:05 under unit tests.
+    for zone in ["", "Nowhere/Land", "Etc/Unknown"] {
+        assert_eq!(both("24-hour", zone), ["13:05", "13:05"], "{zone:?}");
+    }
 }
 
 /// `timeFormat` and `timeZone` are settings keys only: the profile's global state does not set
