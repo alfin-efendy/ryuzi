@@ -142,6 +142,9 @@ const LESSONS: &[Lesson] = &[
     },
 ];
 
+/// The reference's lessons that D18 hides. Their saved ids are kept but not counted.
+const HIDDEN: &[&str] = &["cross-device"];
+
 const MODES: &[&str] = &[
     "  default",
     "⏵⏵ accept edits on",
@@ -190,7 +193,12 @@ impl Panel {
             }
             (true, Key::Esc) => self.viewing = false,
             (true, Key::Enter) => {
-                self.completed = profile::unlock_powerup(lesson.id)?;
+                let known: Vec<_> = LESSONS
+                    .iter()
+                    .map(|l| l.id)
+                    .chain(HIDDEN.iter().copied())
+                    .collect();
+                self.completed = profile::unlock_powerup(lesson.id, &known)?;
                 self.viewing = false;
             }
             _ => {}
@@ -222,11 +230,18 @@ impl Panel {
         };
         paragraph(&mut rows, intro, width);
         rows.push(String::new());
+        // The widest title and a margin of three cells (chunk-3vk0yzws.js It).
+        let title = LESSONS
+            .iter()
+            .map(|l| wrap::cells(l.title))
+            .max()
+            .unwrap_or(0)
+            + 3;
         for (i, lesson) in LESSONS.iter().enumerate() {
             let focus = if self.selected == i { "❯" } else { " " };
             let mark = if done(lesson) { "✔" } else { "◯" };
             rows.push(format!(
-                "  {focus} {mark} {:<26}{}",
+                "  {focus} {mark} {:<title$}{}",
                 lesson.title, lesson.hint
             ));
         }
@@ -249,6 +264,9 @@ impl Panel {
     fn lesson_rows(&self, width: usize) -> Vec<String> {
         let lesson = &LESSONS[self.selected];
         let mut rows = vec!["▔".repeat(width), format!("  {}", lesson.title)];
+        if self.completed.iter().any(|id| id == lesson.id) {
+            rows.push("  done".into());
+        }
         let mut intro = lesson.intro.to_owned();
         if lesson.id == "model-dial" && !self.models.is_empty() {
             intro.push_str(&format!(" {}. Each trades speed for depth.", self.models));

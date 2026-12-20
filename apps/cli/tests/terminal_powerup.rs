@@ -37,12 +37,20 @@ fn list(screen: &Json, step: &str) {
             continue;
         } // cross-device
         let text = recorded.get(&n.to_string()).map_or("", Json::str);
-        let want = substitute(text, 120, "")
+        let mut want = substitute(text, 120, "")
             .replace("{upperRuleFullWidth}", &"▔".repeat(120))
             .replace("{instructionFile}", "AGENTS.md")
-            .replace("your rules   ", "your rules    ")
             .replace("10/10", "9/9")
             .replace("/10 done", "/9 done");
+        // The hints start three cells after the widest title (chunk-3vk0yzws.js It). The widest
+        // visible titles take 22 cells with Ryuzi's name, one less than the recorded 23.
+        let chars: Vec<char> = want.chars().collect();
+        if matches!(chars.get(4), Some('◯' | '✔')) {
+            let head: String = chars[..6].iter().collect();
+            let rest: String = chars[6..].iter().collect();
+            let (title, hint) = rest.split_once("   ").unwrap();
+            want = format!("{head}{title:<25}{}", hint.trim_start());
+        }
         assert_eq!(row(screen, i), want, "{step} row {i}");
         i += 1;
     }

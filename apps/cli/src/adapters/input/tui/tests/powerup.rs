@@ -84,3 +84,41 @@ fn powerup_names_only_models_from_the_provider_in_use() {
         assert!(!screen.contains("Fable") && !screen.contains("/fast"));
     }
 }
+
+/// chunk-3vk0yzws.js `It`: the title column is as wide as the widest title, then a margin of
+/// `Ro` = 3 cells. The widest visible titles ("Automate your workflow", "Teach Ryuzi your rules")
+/// take 22 cells after the six cells of focus and mark, so each hint starts at column 31.
+#[test]
+fn powerup_hints_start_three_cells_after_the_widest_visible_title() {
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(&[]));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/powerup");
+    let rows = shell.conversation.panel(WIDTH).unwrap();
+    for hint in [
+        "@ files, line refs",
+        "AGENTS.md, /memory",
+        "/model, /effort",
+    ] {
+        let row = rows.iter().find(|row| row.ends_with(hint)).unwrap();
+        assert_eq!(row.chars().count() - hint.chars().count(), 31, "{row}");
+    }
+}
+
+/// chunk-s7715qhf.js `_7n`: a lesson whose id is unlocked takes the subtitle "done".
+#[test]
+fn powerup_a_finished_lesson_shows_done_under_its_title() {
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(&[]));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/powerup");
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    let open = shell.conversation.panel(WIDTH).unwrap();
+    assert_eq!(open[1..3], ["  Undo anything", ""]);
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    let again = shell.conversation.panel(WIDTH).unwrap();
+    assert_eq!(again[1..4], ["  Undo anything", "  done", ""]);
+}
