@@ -16,6 +16,7 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use super::building::approved_with;
 use super::composer::EXIT_WINDOW;
 use super::dialogs::ask_with;
+use super::keybindings::{self, Context};
 use super::keys::{Input, Key};
 use super::powerup;
 use super::shell::{backend, size};
@@ -184,12 +185,22 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
             console.first_frame()?;
             drawn = true;
         }
-        match next_key(console)? {
-            // Focus wraps from either end to the other, as in the shell's other dialogs.
-            Some(Key::Up | Key::Down) => focus = 1 - focus,
-            Some(Key::Enter) => break focus == 0,
-            Some(Key::Esc) => break false,
-            Some(Key::CtrlC) if second_press(console) => return ended(&mut terminal),
+        let Some(key) = next_key(console)? else {
+            continue;
+        };
+        // Select accepts a numbered choice directly (chunk-mj5w9p1s.js ii). With just
+        // two choices either direction toggles focus and a page reaches the end.
+        let action = key.decoded().and_then(|decoded| {
+            keybindings::lookup(keybindings::table(), &[Context::Select], decoded)
+        });
+        match (key, action) {
+            (Key::Char('1'), _) => break true,
+            (Key::Char('2'), _) | (_, Some("select:cancel")) => break false,
+            (_, Some("select:accept")) => break focus == 0,
+            (_, Some("select:previous" | "select:next")) => focus = 1 - focus,
+            (_, Some("select:first" | "select:pageUp")) => focus = 0,
+            (_, Some("select:last" | "select:pageDown")) => focus = 1,
+            (Key::CtrlC, _) if second_press(console) => return ended(&mut terminal),
             _ => {}
         }
     };

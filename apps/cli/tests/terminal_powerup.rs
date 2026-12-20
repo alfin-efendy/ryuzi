@@ -87,6 +87,7 @@ fn recorded(launch: &str, step: &str) -> Vec<(usize, String)> {
     rows.iter()
         .map(|(n, text)| {
             let text = list_row(text.str())
+                .replace("{dashedRule}", &format!(" {}", "╌".repeat(118)))
                 .replace("{securityDocsUrl}", SECURITY_URL)
                 .replace("0/10", "0/9");
             (n.parse().unwrap(), text)
@@ -105,17 +106,13 @@ fn assert_frame(screen: &Json, rows: &[(usize, String)], skipped: &[usize], cont
     }
 }
 
-/// An onboarding screen: the welcome line, the art (compared by its extent, ADR 0003) and the
-/// recorded rows; the theme picker's diff preview (rows 30 to 35) is the first-run tests'.
+/// Compare the welcome art by its extent (ADR 0003) and every other row by its text.
 fn assert_onboarding(screen: &Json, launch: &str, step: &str) {
     assert_eq!(screen["buffer"].str(), "main", "{step}");
     for n in 1..=15 {
         assert!(!row(screen, n).is_empty(), "{step}: art row {n}");
     }
-    let skipped: Vec<usize> = match step {
-        "start" => (1..=15).chain(30..=35).collect(),
-        _ => (1..=15).collect(),
-    };
+    let skipped: Vec<usize> = (1..=15).collect();
     assert_frame(screen, &recorded(launch, step), &skipped, step);
 }
 
@@ -229,6 +226,7 @@ fn step_offers_the_tour_and_esc_opens_the_composer() {
     steps.extend(exit_by_ctrl_c_twice());
     let cap = launch(&probe, &ws, Some("step"), &steps);
     assert_onboarding(cap.screen("start"), "step, take the tour", "start");
+    assert_onboarding(cap.screen("notes"), "step, take the tour", "c-theme-enter");
     for step in ["c-notes-enter", "c-down", "c-up"] {
         assert_onboarding(cap.screen(step), "step, take the tour", step);
     }
@@ -274,6 +272,8 @@ fn step_skip_and_relaunch() {
     ]);
     steps.extend(exit_by_ctrl_c_twice());
     let cap = launch(&probe, &ws, Some("step"), &steps);
+    assert_onboarding(cap.screen("start"), "step, skip", "start");
+    assert_onboarding(cap.screen("notes"), "step, skip", "k-theme-enter");
     for step in ["k-notes-enter", "k-down"] {
         assert_onboarding(cap.screen(step), "step, skip", step);
     }
@@ -310,6 +310,101 @@ fn step_skip_and_relaunch() {
     assert_composer(cap.screen("composer"), &shown, "step, skip", "k-skip");
     assert_eq!(cap.exit_code(), 0);
     assert_onboarded(&probe);
+    probe.assert_no_provider_request();
+}
+
+/// The step uses Select (chunk-5evxgd5d.js Ts, chunk-mj5w9p1s.js ii). Its numbered
+/// choices act immediately, even when the other choice has focus.
+#[test]
+#[ignore = "pseudo-console lane"]
+fn step_digit_one_takes_the_tour_and_keeps_progress() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mut steps = onboard();
+    steps.extend([
+        wait_for("offer", "Learn the moves"),
+        keys("down", &["Down"]),
+        wait_for("skip", "❯ 2. Skip"),
+        text("take", "1"),
+        wait_for("list", "Enter to view"),
+        keys("view", &["Enter"]),
+        wait_for("lesson", "Enter to mark done"),
+        keys("done", &["Enter"]),
+        wait_for("updated", "1/9 done"),
+        keys("close", &["Esc"]),
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = launch(&probe, &ws, Some("step"), &steps);
+    assert_eq!(cap.screen("updated")["buffer"].str(), "main");
+    assert_eq!(cap.screen("composer")["buffer"].str(), "alternate");
+    assert_eq!(cap.exit_code(), 0);
+    assert_eq!(
+        probe.global_state()["powerupsUnlocked"].strings(),
+        ["at-mentions"]
+    );
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn step_digit_two_skips_the_tour() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mut steps = onboard();
+    steps.extend([
+        wait_for("offer", "❯ 1. Take"),
+        text("skip", "2"),
+        wait_gone("skipped", "Learn the moves"),
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = launch(&probe, &ws, Some("step"), &steps);
+    assert_composer(
+        cap.screen("composer"),
+        &ws.to_string_lossy(),
+        "step, skip",
+        "k-skip",
+    );
+    assert_eq!(cap.exit_code(), 0);
+    assert_onboarded(&probe);
+    probe.assert_no_provider_request();
+}
+
+/// The other Select navigation bindings focus the same rows as Down and Up.
+#[test]
+#[ignore = "pseudo-console lane"]
+fn step_select_navigation() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mut steps = onboard();
+    steps.push(wait_for("offer", "❯ 1. Take"));
+    for (down, up) in [
+        ("j", "k"),
+        ("Ctrl+N", "Ctrl+P"),
+        ("End", "Home"),
+        ("PageDown", "PageUp"),
+    ] {
+        for (key, pointer) in [(down, "❯ 2. Skip"), (up, "❯ 1. Take")] {
+            let label = format!("send-{key}");
+            steps.push(if key.len() == 1 {
+                text(&label, key)
+            } else {
+                keys(&label, &[key])
+            });
+            steps.push(wait_for(key, pointer));
+        }
+    }
+    steps.extend([
+        keys("skip", &["Esc"]),
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = launch(&probe, &ws, Some("step"), &steps);
+    assert_eq!(cap.exit_code(), 0);
     probe.assert_no_provider_request();
 }
 
