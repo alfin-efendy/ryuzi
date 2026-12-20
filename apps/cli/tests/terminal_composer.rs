@@ -2117,27 +2117,45 @@ fn hidden_characters_follow_the_variable_as_recorded() {
 
         let shown = capture.screen("reply");
         let answered = &recorded["reply"];
-        // The recording kept only the rows of the prompt, the call and the reply (10, 12 and 14),
-        // not the rows above them, so the transcript is compared from the reply's row on: the
-        // same rows after it, the same distance from the echo and the call.
-        let reply_at = (0..35)
-            .find(|at| row(shown, *at).starts_with("● Answer"))
-            .unwrap_or_else(|| panic!("{context}: no reply row"));
-        let moved = |at: usize| if at < 35 { at + reply_at - 14 } else { at };
+        // The comparator's composer shows its announcement of auto permission mode at rows 5 to 8
+        // (the fixture's `composer` rows). Ryuzi does not show it (auto mode is out of the first
+        // release), so its transcript sits exactly this many rows higher: recorded row 10 at 6,
+        // 12 at 8 and 14 at 10. The rows from the composer's down are not moved.
+        const ANNOUNCEMENT_ROWS: usize = 4;
+        for at in 5..5 + ANNOUNCEMENT_ROWS {
+            assert!(
+                recorded["composer"]["rows"].get(&at.to_string()).is_some(),
+                "{context}: announcement row {at} recorded"
+            );
+        }
+        let moved = |at: usize| if at < 35 { at - ANNOUNCEMENT_ROWS } else { at };
         assert_eq!(
-            row(shown, reply_at),
+            row(shown, moved(14)),
             answered["rows"]["14"].str(),
-            "{context}: reply"
+            "{context}: reply row {}",
+            moved(14)
         );
         // The echo of the prompt: the comparator's draft lost its U+200B on Enter, so a row that
         // differs only by the kept character, drawn or revealed, is the cleaning's difference.
         let echo = row(shown, moved(10))
             .replace("<U+200B>", "")
             .replace('\u{200b}', "");
-        assert_eq!(echo, answered["rows"]["10"].str(), "{context}: echo");
-        // Row 12 is the call's row: the comparator counts `cat sample.txt` as a read ("Read 1
-        // file"), which is the tool rows' grouping, not R54. Only its place is compared here.
-        assert!(!row(shown, moved(12)).is_empty(), "{context}: call row");
+        assert_eq!(
+            echo,
+            answered["rows"]["10"].str(),
+            "{context}: echo row {}",
+            moved(10)
+        );
+        // Row 12 is the grouped call's row. Its label waits for the ticket on read and search
+        // commands in grouped tool rows (the comparator groups `cat sample.txt` as "Read 1
+        // file"), so only its place, its two leading spaces and the absence of marker text are
+        // compared, not the comparator's label nor Ryuzi's.
+        let call = row(shown, moved(12));
+        assert!(
+            call.starts_with("  ") && !call.trim().is_empty() && !call.contains("<U+"),
+            "{context}: call row {}: {call:?}",
+            moved(12)
+        );
         let runs: Vec<(usize, usize, usize)> = answered["inverse"]
             .array()
             .iter()
