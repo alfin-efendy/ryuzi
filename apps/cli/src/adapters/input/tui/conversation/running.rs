@@ -771,7 +771,7 @@ impl Call {
         let target = [
             &self.command,
             &self.file,
-            &self.read_path,
+            &self.tool_path,
             &self.pattern,
             &self.web_target,
             &self.description,
