@@ -1050,6 +1050,41 @@ impl Capture {
             .collect()
     }
 
+    /// The arrival times of the bells (BEL outside an OSC, DCS, APC or PM string), in order, in
+    /// milliseconds from start.
+    pub fn bells(&self) -> Vec<i64> {
+        let raw = &self.raw;
+        let mut offsets = Vec::new();
+        let mut index = 0;
+        while index < raw.len() {
+            if raw[index] == 0x1b && matches!(raw.get(index + 1), Some(b']' | b'P' | b'_' | b'^')) {
+                let mut end = index + 2;
+                while end < raw.len()
+                    && raw[end] != 0x07
+                    && !(raw[end] == 0x1b && raw.get(end + 1) == Some(&b'\\'))
+                {
+                    end += 1;
+                }
+                index = end + if raw.get(end) == Some(&0x07) { 1 } else { 2 };
+                continue;
+            }
+            if raw[index] == 0x07 {
+                offsets.push(index as i64);
+            }
+            index += 1;
+        }
+        offsets
+            .into_iter()
+            .map(|offset| {
+                self.chunks
+                    .iter()
+                    .take_while(|chunk| chunk["offset"].integer() <= offset)
+                    .last()
+                    .map_or(0, |chunk| chunk["atMs"].integer())
+            })
+            .collect()
+    }
+
     /// The raw output from the first output chunk at or after the last input write of step
     /// `label` to the end of the capture.
     pub fn output_after(&self, label: &str) -> &[u8] {

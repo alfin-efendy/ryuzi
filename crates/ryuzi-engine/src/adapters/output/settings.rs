@@ -1232,6 +1232,8 @@ pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
 /// The draft's editor settings, with the precedence of Model selection.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EditorSettings {
+    /// Only an explicit false disables shortcode suggestions and replacement.
+    pub emoji_disabled: bool,
     /// `editorMode` is `vim` in the first file that sets it to a string: Vim modes are on. Any
     /// other string, `normal` or not, leaves them off (fixtures/terminal/vim-modes-120x40.json,
     /// literal-normal and literal-invalid).
@@ -1251,6 +1253,10 @@ pub fn editor_settings(workspace: &Path) -> EditorSettings {
     .filter_map(|file| serde_json::from_slice(&fs::read(file).ok()?).ok())
     .collect();
     EditorSettings {
+        emoji_disabled: values
+            .iter()
+            .find_map(|value| value["emojiCompletionEnabled"].as_bool())
+            == Some(false),
         vim: values
             .iter()
             .find_map(|value| value["editorMode"].as_str())
@@ -1261,6 +1267,39 @@ pub fn editor_settings(workspace: &Path) -> EditorSettings {
             .cloned()
             .unwrap_or_default(),
     }
+}
+
+/// The settings files that the notification and announcement settings are read from, with the
+/// precedence of Model selection.
+fn terminal_values(workspace: &Path) -> Vec<Value> {
+    [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|file| serde_json::from_slice(&fs::read(file).ok()?).ok())
+    .collect()
+}
+
+/// `preferredNotifChannel` as written, from the first file that sets it to a string
+/// (fixtures/terminal/notifications-120x40.json).
+pub fn notification_channel(workspace: &Path) -> Option<String> {
+    terminal_values(workspace)
+        .iter()
+        .find_map(|value| value["preferredNotifChannel"].as_str().map(str::to_owned))
+}
+
+/// `companyAnnouncements`, from the first file that sets it to a list: its strings, in order.
+pub fn company_announcements(workspace: &Path) -> Vec<String> {
+    terminal_values(workspace)
+        .iter()
+        .find_map(|value| value["companyAnnouncements"].as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|entry| entry.as_str().map(str::to_owned))
+        .collect()
 }
 
 fn user_settings_file_in(data_dir: &Path) -> PathBuf {

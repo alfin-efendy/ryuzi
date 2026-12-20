@@ -97,16 +97,31 @@ pub fn grapheme_cells(grapheme: &str) -> usize {
     }
 }
 
+/// The cells between tab stops.
+const TAB: usize = 8;
+
+/// The cells a tab at cell `column` spans: to the next tab stop
+/// (fixtures/terminal/vim-motions-120x40.json, tab).
+fn tab_cells(column: usize) -> usize {
+    TAB - column % TAB
+}
+
 /// The graphemes of `text[start..end]`: the index each starts at, the index it ends at and its
-/// cells.
+/// cells, a tab's counted from `start`.
 fn graphemes(text: &[char], start: usize, end: usize) -> Vec<(usize, usize, usize)> {
     let span: String = text[start..end].iter().collect();
     let mut at = start;
+    let mut column = 0;
     span.graphemes(true)
         .map(|grapheme| {
             let from = at;
             at += grapheme.chars().count();
-            (from, at, grapheme_cells(grapheme))
+            let cells = match grapheme {
+                "\t" => tab_cells(column),
+                _ => grapheme_cells(grapheme),
+            };
+            column += cells;
+            (from, at, cells)
         })
         .collect()
 }
@@ -464,14 +479,30 @@ impl Draft {
         wrap(&self.text, width)
     }
 
-    /// The text of `row`.
+    /// The text of `row`, a tab as the spaces it spans.
     pub fn row_text(&self, row: Row) -> String {
-        self.text[row.start..row.end].iter().collect()
+        graphemes(&self.text, row.start, row.end)
+            .into_iter()
+            .map(|(from, to, cells)| match self.text[from] {
+                '\t' => " ".repeat(cells),
+                _ => self.text[from..to].iter().collect(),
+            })
+            .collect()
     }
 
     /// The cursor's row and cell column among `rows`.
     pub fn position(&self, rows: &[Row]) -> (usize, usize) {
         self.position_at(rows, self.cursor)
+    }
+
+    /// The cursor's row and the cell column it is drawn at: on a tab, the cell after the spaces
+    /// the tab spans (fixtures/terminal/vim-motions-120x40.json, tab).
+    pub fn drawn_position(&self, rows: &[Row]) -> (usize, usize) {
+        let (row, column) = self.position(rows);
+        match self.text.get(self.cursor) {
+            Some('\t') => (row, column + tab_cells(column)),
+            _ => (row, column),
+        }
     }
 
     /// The row and cell column of the character index `at` among `rows`.
@@ -487,15 +518,22 @@ impl Draft {
 
     /// The cells of the characters `start..end` among the rows the text wraps into at `width`
     /// cells, grapheme by grapheme, as their row, first column and cells: a line break takes one
-    /// cell at its line's end, and an `end` past the text one cell after it.
+    /// cell on an empty line and none after a nonempty one
+    /// (fixtures/terminal/vim-motions-120x40.json, visual), and an `end` past the text one cell
+    /// after it.
     pub fn cells_of(&self, start: usize, end: usize, width: usize) -> Vec<(usize, usize, usize)> {
         let rows = self.rows(width);
         let length = self.text.len();
         let mut cells: Vec<_> = graphemes(&self.text, start.min(length), end.min(length))
             .into_iter()
-            .map(|(from, _, size)| {
+            .filter_map(|(from, _, size)| {
                 let (row, column) = self.position_at(&rows, from);
-                (row, column, if self.text[from] == '\n' { 1 } else { size })
+                match self.text[from] {
+                    '\n' if column > 0 => None,
+                    '\n' => Some((row, column, 1)),
+                    '\t' => Some((row, column, tab_cells(column))),
+                    _ => Some((row, column, size)),
+                }
             })
             .collect();
         if end > length && start <= length {
