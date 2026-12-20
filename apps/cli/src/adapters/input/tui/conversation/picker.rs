@@ -380,8 +380,12 @@ impl Conversation {
             provider == "openai" && (account.is_some() || self.effort.active_codex().is_some());
         self.effort.refresh(provider, BTreeMap::new());
         if provider == OpenCodeGo::ID {
+            if !self.chat.has_access(provider) {
+                self.effort.refresh_go(Vec::new());
+            }
             self.picker.listed.remove(provider);
             self.picker.failed.remove(provider);
+            self.picker.no_grant.remove(provider);
         }
         if codex {
             self.picker.listed.remove(provider);

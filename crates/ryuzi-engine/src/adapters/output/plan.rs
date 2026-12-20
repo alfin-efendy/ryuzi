@@ -59,15 +59,22 @@ fn scope(provider: &str, key: &Credential) -> Option<String> {
     }
     let account = key.account_id.as_deref().filter(|v| !v.is_empty())?;
     let revision = key.revision.as_deref().filter(|v| !v.is_empty())?;
-    Some(format!(
-        "plan-{}.json",
-        digest(json!([provider, account, revision]))
-    ))
+    Some(cache_file(provider, account, revision))
+}
+
+fn cache_file(provider: &str, account: &str, revision: &str) -> String {
+    format!("plan-{}.json", digest(json!([provider, account, revision])))
 }
 
 pub(super) fn forget_go(key: &Credential) {
-    if let (Some(root), Some(file)) = (profile::data_dir(), scope("opencode-go", key)) {
-        let _ = fs::remove_file(root.join(file));
+    if let (Some(id), Some(revision)) = (key.account_id.as_deref(), key.revision.as_deref()) {
+        forget_go_revision(id, revision);
+    }
+}
+
+pub(super) fn forget_go_revision(account: &str, revision: &str) {
+    if let Some(root) = profile::data_dir() {
+        let _ = fs::remove_file(root.join(cache_file("opencode-go", account, revision)));
     }
 }
 

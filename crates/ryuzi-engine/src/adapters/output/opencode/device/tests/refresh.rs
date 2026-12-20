@@ -481,7 +481,8 @@ fn go_logout_during_refresh_invalidates_the_old_revision_even_after_signing_in_a
                 assert_eq!(store.named(GO, "work").ok(), replacement.into_inner());
                 if sign_in_again {
                     let next = account.saved();
-                    let current = current_at(&store, effort, &next, &stop, || NOW, TIMEOUT).unwrap();
+                    let current =
+                        current_at(&store, effort, &next, &stop, || NOW, TIMEOUT).unwrap();
                     assert_eq!(current.secret(), "test-new-sign-in");
                     assert_eq!(current.revision, next.revision);
                     assert_eq!(current.authorization, next.authorization);
@@ -489,6 +490,40 @@ fn go_logout_during_refresh_invalidates_the_old_revision_even_after_signing_in_a
             },
         );
         assert!(calls.is_empty());
+    }
+}
+
+#[test]
+fn go_logout_evicts_only_the_removed_revision_from_usage() {
+    use crate::adapters::output::enrollment::{self, Revoking};
+    use crate::application::chat::CredentialStore;
+
+    for action in ["default", "selected", "label"] {
+        let account = Account::new(NOW);
+        let mut store = account.store();
+        let personal = store.named(GO, "personal").unwrap();
+        let cached = |key: &Credential| {
+            plan::cached(
+                AccountUsage::new(GO, key.account_label.as_deref().unwrap(), false),
+                key,
+            )
+        };
+        for key in [&account.pinned, &personal] {
+            plan::observe(GO, key, true, Some(json!({"used":23})), None);
+            assert!(cached(key).is_some());
+        }
+        match action {
+            "default" => assert!(Revoking::new(store).remove(GO).unwrap()),
+            "selected" => {
+                store.change(GO, Change::Use("personal")).unwrap();
+                Revoking::new(store)
+                    .remove_selected(GO, &account.pinned)
+                    .unwrap();
+            }
+            _ => assert_eq!(enrollment::logout(&mut store, GO, "work"), Ok(None)),
+        }
+        assert!(cached(&personal).is_some(), "{action}");
+        assert!(cached(&account.pinned).is_none(), "{action}");
     }
 }
 

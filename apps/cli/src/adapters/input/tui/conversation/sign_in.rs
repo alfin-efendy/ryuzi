@@ -548,6 +548,61 @@ mod account_actions {
     }
 
     #[test]
+    fn go_logout_discards_the_catalog_only_when_the_session_account_goes() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let (_scratch, mut view) = go_accounts("go-logout-catalog");
+        let provider = "opencode-go";
+        let grant = Credential::oauth(
+            serde_json::json!({"plan_provider":provider,"access_token":"test-go-access","org_id":"test-org"}),
+            None,
+        ).unwrap();
+        let mut store = view.sign_in_store();
+        store
+            .change(provider, Change::Add("work", &grant, true))
+            .unwrap();
+        let work = store.named(provider, "work").unwrap();
+        view.chat
+            .select_account(provider, "work", work.clone())
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        view.effort
+            .go_loopback(listener.local_addr().unwrap().port());
+        let worker = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut lines = BufReader::new(&socket).lines().map(Result::unwrap);
+            assert_eq!(
+                lines.next().unwrap(),
+                "GET /inference/go/v1/models HTTP/1.1"
+            );
+            for _ in lines.take_while(|s| !s.is_empty()) {}
+            let body = r#"{"object":"list","data":[{"id":"sample","name":"Allowed model"}]}"#;
+            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        });
+        let models = view.effort.discover_go(&Interrupt::default()).unwrap();
+        worker.join().unwrap();
+        view.effort.refresh_go_for(&work, models);
+
+        view.logout(
+            "opencode-go home",
+            "/logout opencode-go home".into(),
+            &mut vec![],
+        );
+        assert_eq!(view.chat.active().unwrap().id, "sample");
+        assert_eq!(view.chat.selected_label(provider), Some("work"));
+        assert_eq!(
+            view.effort.go_model("sample").unwrap().name,
+            "Allowed model"
+        );
+        view.logout(provider, "/logout opencode-go".into(), &mut vec![]);
+        assert!(view.chat.active().is_none());
+        assert!(!view.chat.has_access(provider));
+        assert_eq!(view.chat.history(), &[Message::User("Earlier".into())]);
+        assert!(view.effort.go_model("sample").is_none());
+    }
+
+    #[test]
     fn go_key_removal_clears_the_dependent_model_without_substituting_the_default() {
         for target in ["panel", "opencode-go", "opencode-go work"] {
             let (_scratch, mut view) = go_accounts("go-key-removal");

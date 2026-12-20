@@ -526,7 +526,9 @@ impl Conversation {
                         if p == "openai" {
                             self.effort.forget_codex(&id);
                         }
-                        if self.chat.account_removed(p, &id) || p != "openai" {
+                        if self.chat.account_removed(p, &id)
+                            || !matches!(p, "openai" | OpenCodeGo::ID)
+                        {
                             self.switch_catalog(p, None);
                         }
                     }

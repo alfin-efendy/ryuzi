@@ -869,10 +869,19 @@ impl<P: Protect> Protected<P> {
             fs::create_dir_all(dir).map_err(|e| Self::failed(path, e))?;
         }
         let mut result = Ok(false);
+        let mut removed = None;
         profile::update_object(path, |saved| {
-            result = self.mutate(provider, saved, change);
+            result = self.mutate(provider, saved, change, &mut removed);
         })
         .map_err(|e| StoreError(e.to_string()))?;
+        // Use the revision actually deleted under the lock, only after the write succeeds.
+        if provider == super::opencode::OpenCodeGo::ID {
+            if let Some(row) = removed.filter(|row| row["method"] == "plan") {
+                if let (Some(id), Some(revision)) = (row["id"].as_str(), row["revision"].as_str()) {
+                    super::plan::forget_go_revision(id, revision);
+                }
+            }
+        }
         result
     }
 
@@ -881,6 +890,7 @@ impl<P: Protect> Protected<P> {
         provider: &str,
         saved: &mut Map<String, Value>,
         change: Change<'_>,
+        removed: &mut Option<Value>,
     ) -> Result<bool, StoreError> {
         let (mut rows, mut default) = match saved.get(provider) {
             None => (vec![], Value::Null),
@@ -1000,7 +1010,7 @@ impl<P: Protect> Protected<P> {
                 if Some(i) == active {
                     default = Value::Null;
                 }
-                rows.remove(i);
+                *removed = Some(rows.remove(i));
             }
         }
         if rows.is_empty() {
