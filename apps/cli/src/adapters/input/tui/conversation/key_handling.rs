@@ -635,6 +635,7 @@ impl Conversation {
                     }
                     Key::CtrlO => {
                         self.detailed = !self.detailed;
+                        self.show_all = false;
                         self.agents.managed |= !self.agents.active.is_empty();
                         true
                     }
@@ -642,7 +643,7 @@ impl Conversation {
                     // (fixtures/settings/settings-key-order-and-detailed-view-120x40.json,
                     // detailed-ctrlc-draft).
                     Key::CtrlC if self.detailed => {
-                        self.detailed = false;
+                        self.leave_detailed();
                         true
                     }
                     _ => self.detailed,

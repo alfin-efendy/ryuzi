@@ -914,7 +914,7 @@ impl<E: Effects> Actions<E> {
             .file_path()
             .map(|path| judged.places.resolve(Path::new(path)));
         if name == question::SPEC.name {
-            return match question::parse(call) {
+            return match question::parse(call, judged.question_format) {
                 Err(Some(issue)) => refused(issue),
                 Err(None) => invalid(),
                 Ok(_) if judged.shell_mode() == Mode::DontAsk => denied(Denial::DontAsk),

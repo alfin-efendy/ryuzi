@@ -2091,6 +2091,15 @@ impl Chat {
         self.session.active()
     }
 
+    /// The Active Model's local limit, without submitting a prompt.
+    pub fn context_window(&self) -> Option<u64> {
+        let model = self.active()?;
+        let (provider, key) = self.route(&model.provider).ok()?;
+        provider
+            .compaction_limits(&model.id, &key, None)
+            .context_window
+    }
+
     /// The ID of the Session's Model: the Active Model's, or the launch's configured one's.
     pub fn model_id(&self) -> Option<&str> {
         self.session.model_id()

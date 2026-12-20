@@ -550,11 +550,13 @@ pub(super) fn session<P: Profile>(
     .with_fallback(fallback)
     .with_effort(launch.models.effort)
     .with_reduced_motion(settings::reduced_motion(&workspace))
+    .with_announcement(&settings::company_announcements(&workspace))
     .with_actions(assembled.actions, rule_saver(&workspace))
     .with_attach(Box::new(move |prompt| {
         files::attachments(prompt, &mentioned)
     }))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
+    conversation.preferences = settings::transcript::load(&workspace);
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
     if let Some(data) = profile::data_dir() {
@@ -616,6 +618,7 @@ pub(super) fn session<P: Profile>(
     composer.set_renderer(renderer);
     composer.set_terminal_setup(terminal_setup::description_here());
     let editor = settings::editor_settings(&workspace);
+    composer.emoji_disabled = editor.emoji_disabled;
     if editor.vim {
         composer.set_vim(&editor.insert_remaps);
     }
@@ -624,6 +627,7 @@ pub(super) fn session<P: Profile>(
     }
     let mut shell = Shell {
         first_composer: true,
+        announcement_layout: None,
         session_data: profile::data_dir(),
         plugin_hooks: plugins::hooks(&loaded),
         plugin_failures: loaded.failures.into(),
@@ -646,6 +650,7 @@ pub(super) fn session<P: Profile>(
         list_start: None,
         boot,
         status: None,
+        status_line: None,
     };
     shell.run(console, renderer, picked, initial_prompt)
 }

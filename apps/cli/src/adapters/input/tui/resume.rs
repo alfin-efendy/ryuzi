@@ -150,8 +150,15 @@ pub(super) fn choose_masked(
             .collect();
         let (width, height) = super::shell::size()?;
         let mut rows = if let Some((saved, model)) = &preview {
-            let header =
-                view::classic_header(width, &shown, None, Option::as_deref(model), None, None);
+            let header = view::classic_header(
+                width,
+                &shown,
+                None,
+                Option::as_deref(model),
+                None,
+                None,
+                None,
+            );
             preview_rows(header, saved, items[focus], width, height, &mut scroll)
         } else {
             list_rows(
@@ -502,7 +509,7 @@ fn list_rows(
     rows
 }
 
-fn model_id(name: &str) -> &str {
+pub(super) fn model_id(name: &str) -> &str {
     name.split_once("::").map_or(name, |(_, id)| id)
 }
 
@@ -566,10 +573,6 @@ fn preview_rows(
         .records
         .split_inclusive(|r| matches!(r, Record::TurnEnded { .. }))
     {
-        let model = turn.iter().find_map(|r| match r {
-            Record::Prompt { model, .. } => Some(model_id(model)),
-            _ => None,
-        });
         for entry in conversation::preview(turn) {
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) {
                 continue;
@@ -577,11 +580,11 @@ fn preview_rows(
             if rows.last().is_some_and(|line| !line.is_empty()) {
                 rows.push(String::new());
             }
-            if let (Entry::Reply(_), Some(Record::TurnEnded { clock, .. }), Some(id)) =
-                (&entry, turn.last(), model)
+            if let Entry::Reply {
+                label: Some(label), ..
+            } = &entry
             {
-                let label = format!("{clock:0>8} {id}");
-                let padding = width.saturating_sub(1 + wrap::cells(&label));
+                let padding = width.saturating_sub(1 + wrap::cells(label));
                 rows.push(format!("{}{label}", " ".repeat(padding)));
             }
             rows.extend(entry.rows(width));

@@ -41,6 +41,8 @@ impl Composer {
         let lines = self.draft.lines();
         let before = self.draft.text();
         let held = std::mem::take(&mut self.typing) && matches!(input, Input::Key(Key::Char(_)));
+        let recall = matches!(input, Input::Key(Key::Up | Key::Down));
+        self.undo_owed.get_or_insert_with(|| self.draft.clone());
         let replacement = self.replaced_prompt.take();
         let (effects, refresh) = match (input, replacement) {
             (Input::Key(Key::Enter), Some(old)) => {
@@ -62,7 +64,7 @@ impl Composer {
                 {
                     self.replaced_prompt = old;
                 }
-                if let Some(effects) = self.vim_key(key, read) {
+                if let Some(effects) = self.vim_key(key, read, width) {
                     (effects, true)
                 } else {
                     let taken = match self.list_key(key, read, now) {
@@ -80,10 +82,28 @@ impl Composer {
                 (Vec::new(), true)
             }
         };
+        // A change is one undo step once the write it was typed in ends; recalling the history
+        // keeps none. A submit forgets the steps and brings the stashed draft back.
+        if !(refresh && held) {
+            let owed = self.undo_owed.take();
+            if let Some(owed) = owed.filter(|owed| !recall && owed.text() != self.draft.text()) {
+                self.keep_undo(owed, now);
+            }
+        }
+        if effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Submit(_)))
+        {
+            self.forget_undo();
+            self.restore_stash(now);
+        }
         if refresh && held {
             self.owed.get_or_insert(before);
         } else if refresh {
             let before = self.owed.take().unwrap_or(before);
+            if !self.emoji_disabled {
+                emoji::replace(&mut self.draft, &before);
+            }
             let edited = self.draft.text() != before;
             if edited {
                 self.replaced_prompt = None;
@@ -99,6 +119,7 @@ impl Composer {
                 Effect::History(text) if self.history.last() == Some(text) => false,
                 Effect::History(text) => {
                     self.history.push(text.clone());
+                    self.history_at.push(now);
                     true
                 }
                 _ => true,
@@ -235,7 +256,18 @@ impl Composer {
             Key::CtrlG => return vec![Effect::EditDraft],
             Key::Char(c) => draft.insert(c.encode_utf8(&mut [0; 4])),
             Key::CtrlA => draft.move_to_line_start(),
-            Key::CtrlU => draft.replace_before_cursor(draft.line_start(), ""),
+            Key::CtrlU => {
+                let start = draft.line_start();
+                if start < draft.cursor() {
+                    draft.replace_before_cursor(start, "");
+                    // The deletion hint replaces the restore notice (composer-stash-replacement).
+                    self.post_key_notice(
+                        "ctrl+y to paste deleted text",
+                        now,
+                        Duration::from_secs(5),
+                    );
+                }
+            }
             Key::Backspace => draft.backspace(),
             Key::Delete => draft.delete(),
             Key::Left => draft.left(),
@@ -285,7 +317,7 @@ impl Composer {
 
     /// Up on the draft's first row: the next older entry of this launch's history in place of the
     /// draft, with the cursor at its end; the draft is kept to come back to.
-    fn history_up(&mut self) {
+    pub(super) fn history_up(&mut self) {
         let index = self.browsing.as_ref().map_or(0, |browse| browse.index) + 1;
         let Some(entry) = self
             .history
@@ -316,7 +348,7 @@ impl Composer {
 
     /// Down on the draft's last row while an entry is shown: the next newer entry, or the kept
     /// draft after the newest, with the cursor at its start.
-    fn history_down(&mut self) {
+    pub(super) fn history_down(&mut self) {
         let Some(browse) = self.browsing.take() else {
             return;
         };

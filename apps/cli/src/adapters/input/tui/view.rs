@@ -611,7 +611,7 @@ pub struct DraftView {
 impl DraftView {
     pub fn new(draft: &Draft, width: usize) -> DraftView {
         let rows = draft.rows(text_width(width));
-        let (row, column) = draft.position(&rows);
+        let (row, column) = draft.drawn_position(&rows);
         let rows = rows
             .iter()
             .enumerate()
@@ -727,6 +727,12 @@ pub enum Entry {
     Rows(Vec<String>),
     /// A successful tool call followed by its result. The outcome determines the bullet colour.
     SuccessfulCall(Vec<String>),
+    Tool {
+        summary: String,
+        title: String,
+        result: Vec<String>,
+        loaded: Vec<String>,
+    },
     /// A foreground answer, or a launch when the agent was queued.
     Agent {
         managed: bool,
@@ -763,10 +769,17 @@ pub enum Entry {
     },
     /// A reply's text: '● ' before its first row and two spaces before the others
     /// (fixtures/terminal/stream-two-chunks-120x40.json), its markdown rendered.
-    Reply(String),
+    Reply {
+        text: String,
+        label: Option<String>,
+    },
 }
 
 impl Entry {
+    pub(super) fn reply(text: String) -> Self {
+        Self::Reply { text, label: None }
+    }
+
     /// The entry's rows on a screen `width` columns wide. A notice's text wraps as the
     /// comparator wraps it, in a column [`NOTICE_MARGIN`] cells narrower than the screen that
     /// starts after the glyph's two cells; a result row wraps the same way five cells in, up to
@@ -775,6 +788,15 @@ impl Entry {
     /// that takes more rows (the comparator at 120x40, evidence
     /// 694b6f36-cf78-48de-b5e2-598987e0358d, case zwj-wide-m).
     pub fn rows(&self, width: usize) -> Vec<String> {
+        self.transcript_rows(width, false, false)
+    }
+
+    pub(super) fn transcript_rows(
+        &self,
+        width: usize,
+        verbose: bool,
+        classic: bool,
+    ) -> Vec<String> {
         match self {
             Entry::Agent {
                 managed: true, row, ..
@@ -808,6 +830,34 @@ impl Entry {
                     _ => format!("  {row}"),
                 })
                 .collect(),
+            Entry::Tool {
+                summary,
+                title,
+                result,
+                loaded,
+            } => {
+                let mut rows = if verbose || (classic && title.starts_with("● Bash(")) {
+                    let mut rows = wrap::hard(title, width);
+                    let shown = if verbose {
+                        result.len()
+                    } else {
+                        result.len().min(3)
+                    };
+                    rows.extend(result_rows(&result[..shown], width));
+                    if shown < result.len() {
+                        let extra = result.len() - shown;
+                        let noun = if extra == 1 { "line" } else { "lines" };
+                        rows.push(format!("     … +{extra} {noun} (ctrl+o to expand)"));
+                    }
+                    rows
+                } else if classic {
+                    vec![format!("{summary} (ctrl+o to expand)")]
+                } else {
+                    vec![summary.clone()]
+                };
+                rows.extend(loaded.iter().map(|file| format!("  ⎿ \u{a0}Loaded {file}")));
+                rows
+            }
             Entry::Row(row) => vec![row.clone()],
             Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
             Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
@@ -843,7 +893,7 @@ impl Entry {
             Entry::Answered { row, result } => std::iter::once(row.clone())
                 .chain(result_rows(result, width))
                 .collect(),
-            Entry::Reply(text) => reply_rows(text, width, MAX_PROSE_WIDTH.get()),
+            Entry::Reply { text, .. } => reply_rows(text, width, MAX_PROSE_WIDTH.get()),
         }
     }
 }
@@ -915,7 +965,9 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
                 results.fill(Role::Calls);
             }
         }
-        Entry::Row(_) | Entry::Rows(_) | Entry::Answered { .. } => roles.fill(Role::Calls),
+        Entry::Tool { .. } | Entry::Row(_) | Entry::Rows(_) | Entry::Answered { .. } => {
+            roles.fill(Role::Calls)
+        }
         _ => {}
     }
     roles
@@ -937,6 +989,9 @@ pub fn export(
             Entry::Summary(_) | Entry::ToolError(_) => continue,
             Entry::Notice(text) => Entry::Notice(redact(text)),
             Entry::Refusal(text) => Entry::Refusal(redact(text)),
+            Entry::Tool { .. } => {
+                Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
+            }
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Searches(_) => entry.clone(),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) => {
@@ -962,7 +1017,7 @@ pub fn export(
                 row: redact(row),
                 result: result.iter().map(|row| redact(row)).collect(),
             },
-            Entry::Reply(text) => Entry::Reply(redact(text)),
+            Entry::Reply { text, .. } => Entry::reply(redact(text)),
         };
         rows.push(String::new());
         rows.extend(
@@ -1056,6 +1111,16 @@ fn ended_echo(entry: &Entry, width: usize) -> Option<(Vec<String>, Vec<Role>)> {
 thread_local! {
     // Each shell renders on its own thread and refreshes this when it opens a Session.
     static MAX_PROSE_WIDTH: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    // Keep only Edit results visible in the last frame drawn by this shell.
+    static EDITS: std::cell::RefCell<Vec<DrawnEdit>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+struct DrawnEdit {
+    rows: Vec<String>,
+    colours: Colours,
+    plain: bool,
+    width: usize,
+    marks: Vec<Vec<Marked>>,
 }
 
 pub(super) fn set_max_prose_width(width: Option<usize>) {
@@ -1085,12 +1150,17 @@ pub struct Frame<'a> {
     pub menu: Option<Menu>,
     pub notice: Option<String>,
     pub footer: Option<String>,
+    pub status_rows: Vec<ratatui::text::Line<'static>>,
     pub shortcuts: Option<[&'a [&'a str]; 3]>,
     pub model: Option<String>,
     /// The information notice under the header, after [`INFO`].
     pub info: Option<String>,
     pub startup: Option<String>,
+    /// The company announcement under the header, after [`STARTUP`].
+    pub announcement: Option<String>,
     pub spinner: Option<String>,
+    /// The tip row under the spinner row.
+    pub tip: Option<String>,
     pub panel: Option<Vec<String>>,
     pub(super) plan: Option<super::plan::Layout<'a>>,
     /// The cursor cell the panel draws, as its row from the panel's first and its column.
@@ -1099,6 +1169,8 @@ pub struct Frame<'a> {
     /// first column and their number.
     pub panel_inverse: Option<(usize, usize, usize)>,
     pub detailed: bool,
+    pub show_all: bool,
+    pub verbose: bool,
     /// How many rows the transcript is scrolled up from its bottom.
     pub scroll: usize,
     /// The running Turn's thinking group, drawn after the transcript.
@@ -1149,12 +1221,63 @@ pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 /// not move it, and hides the rows it covers and the row above it.
 impl Widget for &Frame<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let (roles, marks) = self.draw(area, buf);
+        let (mut roles, mut marks) = self.draw(area, buf);
+        self.mark_edits(usize::from(area.width), &mut roles, &mut marks);
         theme::paint(buf, area, &roles, &marks, self.colours, self.bar.as_deref());
     }
 }
 
 impl Frame<'_> {
+    /// Compare whole Edit results, even when the first line is above the screen. Reuse the
+    /// marks while the result, theme, highlighting setting and available width stay the same.
+    fn mark_edits(&self, width: usize, roles: &mut [Role], marks: &mut Vec<Vec<Marked>>) {
+        EDITS.with_borrow_mut(|cache| {
+            let mut used = 0;
+            let mut last = None;
+            for role in roles {
+                let Role::CallResult(entry, offset) = *role else {
+                    continue;
+                };
+                *role = Role::Calls;
+                if last != Some(entry) {
+                    let rows = self.transcript[entry].rows(width);
+                    if let Some(at) = cache[used..].iter().position(|edit| {
+                        edit.rows == rows
+                            && edit.colours == self.colours
+                            && edit.plain == self.plain_code
+                            && edit.width == width
+                    }) {
+                        cache.swap(used, used + at);
+                    } else {
+                        cache.insert(
+                            used,
+                            DrawnEdit {
+                                marks: theme::edit_marks(
+                                    &rows,
+                                    self.colours,
+                                    self.plain_code,
+                                    width,
+                                ),
+                                rows,
+                                colours: self.colours,
+                                plain: self.plain_code,
+                                width,
+                            },
+                        );
+                    }
+                    used += 1;
+                    last = Some(entry);
+                }
+                let runs = &cache[used - 1].marks[offset];
+                if !runs.is_empty() {
+                    *role = Role::Edit(marks.len());
+                    marks.push(runs.clone());
+                }
+            }
+            cache.truncate(used);
+        });
+    }
+
     /// Draws the frame's text and inverse cells, and the panel's styled cells, and returns what
     /// each of its rows shows, for the theme's colours.
     fn draw(&self, area: Rect, buf: &mut Buffer) -> (Vec<Role>, Vec<Vec<Marked>>) {
@@ -1247,7 +1370,8 @@ impl Frame<'_> {
         let rows = &self.draft.rows;
         let (cursor_row, cursor_column) = self.draft.cursor;
         let (shown, skipped_rows, footer) = self.shown_draft(width, height);
-        let lower = height.saturating_sub(footer.len() + 1);
+        let status = self.status_height(shown, footer.len(), height);
+        let lower = height.saturating_sub(footer.len() + status + 1);
         let Some((top, room)) = self.room(width, height) else {
             for (row, text) in above.iter().enumerate() {
                 put(row, text, above_roles[row]);
@@ -1277,14 +1401,19 @@ impl Frame<'_> {
             }
             _ => None,
         };
-        // A running Turn's spinner takes the row above the notice row. Scrolled up, the view
-        // keeps the last prompt above it on its first row and says how to go back down on its
-        // last.
+        // A running Turn's spinner takes the row above the notice row, or the row above its tip
+        // row there. Scrolled up, the view keeps the last prompt above it on its first row and
+        // says how to go back down on its last.
         let bottom = above.len().saturating_sub(room);
         let scroll = self.scroll.min(bottom);
         let skipped = bottom - scroll;
-        if let (Some(spinner), Some(row)) = (&self.spinner, top.checked_sub(3)) {
+        let tip = self.tip.as_deref().filter(|_| self.spinner.is_some());
+        let above_tip = top.checked_sub(3 + usize::from(tip.is_some()));
+        if let (Some(spinner), Some(row)) = (&self.spinner, above_tip) {
             put(row, spinner, Role::Plain);
+        }
+        if let (Some(tip), Some(row)) = (tip, top.checked_sub(3)) {
+            put(row, tip, Role::Plain);
         }
         let end = list
             .as_ref()
@@ -1334,7 +1463,15 @@ impl Frame<'_> {
             } else {
                 Role::Plain
             };
-            put(lower + 1 + index, text, role);
+            put(lower + status + 1 + index, text, role);
+        }
+        for (index, line) in self.status_rows.iter().take(status).enumerate() {
+            buf.set_line(
+                area.x,
+                area.y + (lower + 1 + index) as u16,
+                line,
+                area.width,
+            );
         }
         if let Some(count) = footer
             .first()
@@ -1345,7 +1482,9 @@ impl Frame<'_> {
         {
             let start = wrap::cells(MANUAL_MODE) + 3;
             for x in start..start + wrap::cells(count) {
-                if let Some(cell) = buf.cell_mut((area.x + x as u16, area.y + lower as u16 + 1)) {
+                if let Some(cell) =
+                    buf.cell_mut((area.x + x as u16, area.y + (lower + status + 1) as u16))
+                {
                     cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
                 }
             }
@@ -1432,11 +1571,12 @@ impl Frame<'_> {
         }
         above.extend(info_rows(self.info.as_deref(), width));
         above.extend(startup_rows(self.startup.as_deref(), width));
+        above.extend(announcement_rows(self.announcement.as_deref(), width));
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
         let mut agent_label = None;
-        for entry in self.transcript {
+        for (index, entry) in self.transcript.iter().enumerate() {
             roles.resize(above.len(), Role::Plain);
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
                 continue;
@@ -1467,7 +1607,14 @@ impl Frame<'_> {
                     let padding = width.saturating_sub(1 + wrap::cells(label));
                     agent_label = Some(format!("{}{label}", " ".repeat(padding)));
                 }
-                Entry::Reply(text) => {
+                Entry::Reply { text, label } => {
+                    if let Some(label) = label
+                        .as_ref()
+                        .filter(|_| self.detailed && above.last().is_some_and(String::is_empty))
+                    {
+                        let padding = width.saturating_sub(1 + wrap::cells(label));
+                        above.push(format!("{}{label}", " ".repeat(padding)));
+                    }
                     // A reply's rows with the marks of their cells, two cells in.
                     let width = width.saturating_sub(2);
                     let prose = MAX_PROSE_WIDTH.get().unwrap_or(width);
@@ -1494,12 +1641,23 @@ impl Frame<'_> {
                 }
                 _ => {
                     let (rows, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
-                        let rows = entry.rows(width);
+                        let rows =
+                            entry.transcript_rows(width, self.detailed || self.verbose, false);
                         let entry_roles = entry_roles(entry, rows.len(), width);
                         (rows, entry_roles)
                     });
                     roles.resize(above.len(), Role::Plain);
                     roles.extend(entry_roles);
+                    if matches!(entry, Entry::SuccessfulCall(_) | Entry::Rows(_)) {
+                        if let Some(header) = rows
+                            .iter()
+                            .position(|row| super::highlight::edit::result_header(row))
+                        {
+                            for offset in header + 1..rows.len() {
+                                roles[above.len() + offset] = Role::CallResult(index, offset);
+                            }
+                        }
+                    }
                     above.extend(rows);
                 }
             }
@@ -1547,6 +1705,16 @@ impl Frame<'_> {
         (shown, skipped, footer)
     }
 
+    fn status_height(&self, shown: usize, footer: usize, height: usize) -> usize {
+        if footer == 0 || self.shortcuts.is_some() {
+            0
+        } else {
+            self.status_rows
+                .len()
+                .min(height.saturating_sub(shown + 3 + footer))
+        }
+    }
+
     /// The composer's first row and how many transcript rows are above the notice row on a screen
     /// `width` x `height`, when the composer is shown and fits.
     fn room(&self, width: usize, height: usize) -> Option<(usize, usize)> {
@@ -1554,11 +1722,15 @@ impl Frame<'_> {
             return None;
         }
         let (shown, _, footer) = self.shown_draft(width, height);
-        let lower = height.saturating_sub(footer.len() + 1);
+        let lower = height
+            .saturating_sub(footer.len() + self.status_height(shown, footer.len(), height) + 1);
         let top = lower.checked_sub(shown)?;
         Some((
             top,
-            top.saturating_sub(2 + usize::from(self.spinner.is_some())),
+            top.saturating_sub(
+                2 + usize::from(self.spinner.is_some())
+                    + usize::from(self.spinner.is_some() && self.tip.is_some()),
+            ),
         ))
     }
 
@@ -1589,6 +1761,19 @@ fn startup_rows(startup: Option<&str>, width: usize) -> Vec<String> {
         .collect()
 }
 
+/// The company announcement under the header, each row after [`STARTUP`], its text wrapped at
+/// spaces in the screen's width less those two cells and a word wider than that broken
+/// (fixtures/terminal/company-announcements-120x40.json, wrap launches).
+pub(super) fn announcement_rows(announcement: Option<&str>, width: usize) -> Vec<String> {
+    let Some(text) = announcement else {
+        return Vec::new();
+    };
+    wrap::words(text, width.saturating_sub(2))
+        .into_iter()
+        .map(|row| format!("{STARTUP}{row}"))
+        .collect()
+}
+
 /// The information notice under the header, its text wrapped at spaces two cells in, the first
 /// row after [`INFO`]: 'ℹ Started without --add-dir {folder} · use /add-dir to add a directory'
 /// breaks after 'add a' once it passes the screen's width
@@ -1608,7 +1793,8 @@ fn info_rows(info: Option<&str>, width: usize) -> Vec<String> {
 }
 
 /// The classic renderer's rows printed once above its frame: the header, then the message, if
-/// any, between blank rows, the information notice and the notice under the header.
+/// any, between blank rows, the information notice, the notice under the header and the company
+/// announcement.
 pub fn classic_header(
     width: usize,
     workspace: &str,
@@ -1616,6 +1802,7 @@ pub fn classic_header(
     model: Option<&str>,
     info: Option<&str>,
     startup: Option<&str>,
+    announcement: Option<&str>,
 ) -> Vec<String> {
     let mut rows = header(width, workspace, model);
     rows.push(String::new());
@@ -1633,6 +1820,9 @@ pub fn classic_header(
         rows.extend(startup);
         rows.push(String::new());
     }
+    // The announcement takes the second blank row's place
+    // (fixtures/terminal/company-announcements-120x40.json, ann-one-classic).
+    rows.extend(announcement_rows(announcement, width));
     rows.push(String::new());
     rows
 }
@@ -1683,11 +1873,63 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         return rows;
     }
     if frame.detailed {
-        let (mut rows, ..) = frame.above(width);
+        // Classic caps messages, not the number of terminal rows (chunk-95501bc6.js, _l).
+        let messages = frame
+            .transcript
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, entry)| {
+                matches!(
+                    entry,
+                    Entry::Submitted { .. }
+                        | Entry::Reply { .. }
+                        | Entry::Tool { .. }
+                        | Entry::Agent { .. }
+                )
+            })
+            .collect::<Vec<_>>();
+        let hidden = messages.len().saturating_sub(30);
+        let start = if hidden > 0 && !frame.show_all {
+            messages[29].0
+        } else {
+            0
+        };
+        let capped = Frame {
+            transcript: &frame.transcript[start..],
+            ..frame.clone()
+        };
+        let (mut rows, ..) = capped.above(width);
+        rows.remove(0);
+        if hidden > 0 {
+            let action = if frame.show_all { "hide" } else { "show" };
+            // A titled divider across the screen (chunk-vxsfc8sq.js, vv).
+            let title = format!("ctrl+e to {action} {hidden} previous messages");
+            let spare = width.saturating_sub(wrap::cells(&title) + 2);
+            let left: String = std::iter::repeat_n(RULE, spare / 2).collect();
+            let right: String = std::iter::repeat_n(RULE, spare - spare / 2).collect();
+            let marker = format!("{left} {title} {right}");
+            let index = rows
+                .len()
+                .min(header(width, frame.workspace, frame.model.as_deref()).len());
+            rows.insert(index, marker);
+        }
+        rows.push(String::new());
         let skip = rows.len().saturating_sub(height.saturating_sub(3));
         rows.drain(..skip);
         rows.push(rule(width));
-        rows.push(DETAILED_FOOTER.into());
+        let action = if frame.show_all {
+            "collapse"
+        } else {
+            "show all"
+        };
+        let mut footer = format!("{DETAILED_FOOTER} · ctrl+e to {action}");
+        let cells = wrap::cells(&footer);
+        if width >= cells + 9 {
+            footer.push_str(&" ".repeat(width - cells - 8));
+            footer.push_str("verbose");
+        }
+        rows.push(footer);
         return rows;
     }
     // Waiting prompts are measured in fullscreen only. Keep the same group inline.
@@ -1697,6 +1939,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     }
     if let Some(spinner) = &frame.spinner {
         rows.push(spinner.clone());
+        rows.extend(frame.tip.clone());
         rows.push(String::new());
     }
     rows.push(frame.draft.upper_rule(width, None));
@@ -1717,6 +1960,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         rows.extend(frame.shown_draft(width, height).2);
         return rows;
     }
+    rows.extend(frame.status_rows.iter().map(super::status_line::classic));
     let left = frame.footer.as_deref().unwrap_or_default();
     let left_only = || manual_row(left, width).unwrap_or_else(|| left.to_owned());
     let footer = match &frame.notice {
@@ -2082,6 +2326,64 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn redrawing_edit_results_tracks_the_visible_text_and_colours() {
+        use ratatui::style::Color;
+
+        let result = |new: &str| {
+            Entry::SuccessfulCall(vec![
+                "● Update(note.txt)".into(),
+                "  ⎿ \u{a0}Added 1 line, removed 1 line".into(),
+                "      1 -ab cd".into(),
+                format!("      1 +{new}"),
+            ])
+        };
+        let entries = [result("ab xy")];
+        let draw = |entries: &[Entry], width: u16, name: &str, level, plain_code| {
+            let mut colours = theme::Theme::from_environment(Some(name.into())).colours(None);
+            colours.level = level;
+            let frame = Frame {
+                transcript: entries,
+                colours,
+                plain_code,
+                draft: DraftView::new(&draft(""), usize::from(width)),
+                ..Default::default()
+            };
+            let area = Rect::new(0, 0, width, 24);
+            let mut buf = Buffer::empty(area);
+            (&frame).render(area, &mut buf);
+            let row = (0..24)
+                .rev()
+                .find(|y| buf[(8, *y)].symbol() == "+")
+                .unwrap();
+            [12, width - 8, width - 7].map(|x| buf[(x, row)].bg)
+        };
+        let rgb = theme::Level::TrueColour;
+        let line = Color::Rgb(2, 40, 0);
+        let word = Color::Rgb(4, 71, 0);
+        for width in [80, 80, 120, 80] {
+            assert_eq!(
+                draw(&entries, width, "dark", rgb, false),
+                [word, line, Color::Reset]
+            );
+        }
+        assert_eq!(
+            draw(&entries, 80, "light", rgb, false)[0],
+            Color::Rgb(178, 255, 178)
+        );
+        assert_eq!(draw(&entries, 80, "dark", rgb, false)[0], word);
+        assert_eq!(
+            draw(&entries, 80, "dark", rgb, true)[0],
+            Color::Rgb(56, 166, 96)
+        );
+        assert_eq!(
+            draw(&entries, 80, "dark", theme::Level::Palette256, false)[0],
+            Color::Indexed(28)
+        );
+        assert_eq!(draw(&entries, 80, "dark", rgb, false)[0], word);
+        assert_eq!(draw(&[result("xx cd")], 80, "dark", rgb, false)[0], line);
+    }
+
+    #[test]
     fn the_fullscreen_frame() {
         let area = Rect::new(0, 0, 80, 24);
         let mut buf = Buffer::empty(area);
@@ -2332,7 +2634,7 @@ pub(super) mod tests {
         // zwj-wide-m): a word longer than the row starts on the row of the word before it unless
         // that takes more rows, and a wide character that does not fit starts the next row.
         let wide = "\u{6f22}";
-        let reply = Entry::Reply(format!("ab {}\n\nws {}", "x".repeat(130), wide.repeat(70)));
+        let reply = Entry::reply(format!("ab {}\n\nws {}", "x".repeat(130), wide.repeat(70)));
         assert_eq!(
             trimmed(&reply, 120),
             [
@@ -2344,7 +2646,7 @@ pub(super) mod tests {
             ]
         );
         // A word that would take more rows started there starts the next row.
-        let later = Entry::Reply(format!("{} {}", "w".repeat(113), "y".repeat(130)));
+        let later = Entry::reply(format!("{} {}", "w".repeat(113), "y".repeat(130)));
         assert_eq!(
             trimmed(&later, 120),
             [
@@ -2365,7 +2667,7 @@ pub(super) mod tests {
             let w = width - 2;
             let half = (w - 1) / 2;
             let full = format!("{} {}", "x".repeat(half), "y".repeat(w - 1 - half));
-            let reply = Entry::Reply(format!(
+            let reply = Entry::reply(format!(
                 "{}  fg\n\n{} \n\n{full}   three\n\n{} {}",
                 "x".repeat(w - 1),
                 "m".repeat(w),
@@ -2400,7 +2702,7 @@ pub(super) mod tests {
         // wraps to a blank row after a full row.
         for width in [120, 80] {
             let w = width - 2;
-            let reply = Entry::Reply(format!(
+            let reply = Entry::reply(format!(
                 "{}  \nafter two spaces at the width\n\n{}  \nafter two spaces one short\n\n\
                  {} \nafter one space at the width\n\n{}    \ntail after four spaces",
                 "m".repeat(w),
@@ -2430,7 +2732,7 @@ pub(super) mod tests {
         // The same evidence at 120x40, case iw-sp3-m: spaces that end a paragraph's last line
         // stay, and those past a full row take a blank row.
         let w = 118;
-        let reply = Entry::Reply(format!(
+        let reply = Entry::reply(format!(
             "{}  \n\n{}   \n\n{}  \n\n{} \n\nend",
             "m".repeat(w),
             "n".repeat(w),
@@ -2515,7 +2817,7 @@ pub(super) mod tests {
                     }
                 }
                 let text = variant["replyUtf8"].as_str().unwrap();
-                let drawn: Vec<String> = trimmed(&Entry::Reply(text.into()), width)
+                let drawn: Vec<String> = trimmed(&Entry::reply(text.into()), width)
                     .iter()
                     .map(|row| seen(row))
                     .collect();
@@ -2532,7 +2834,7 @@ pub(super) mod tests {
 
     #[test]
     fn another_rendering_thread_keeps_its_own_prose_width() {
-        let reply = Entry::Reply("word ".repeat(11));
+        let reply = Entry::reply("word ".repeat(11));
         super::set_max_prose_width(Some(40));
         let other = std::thread::spawn(move || reply.rows(120)).join().unwrap();
         super::set_max_prose_width(None);
@@ -2684,7 +2986,7 @@ pub(super) mod tests {
                 format!("  {}", "y".repeat(15)),
             ]
         );
-        let reply = Entry::Reply(format!("a {woman} b\n\n{woman}{}", "z".repeat(130)));
+        let reply = Entry::reply(format!("a {woman} b\n\n{woman}{}", "z".repeat(130)));
         assert_eq!(
             trimmed(&reply, 120),
             [
@@ -3022,6 +3324,94 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn detailed_classic_cap() {
+        let transcript: Vec<_> = (0..32)
+            .map(|i| Entry::reply(format!("reply-{i}")))
+            .collect();
+        let frame = Frame {
+            detailed: true,
+            transcript: &transcript,
+            ..Default::default()
+        };
+        let rows = classic_frame(120, 100, &frame);
+        assert_eq!(rows.iter().filter(|r| r.contains("reply-")).count(), 30);
+        assert!(rows
+            .iter()
+            .any(|r| r.contains("ctrl+e to show 2 previous messages")));
+        assert!(rows.iter().any(|r| r.ends_with("reply-2")));
+        let expanded = classic_frame(
+            120,
+            100,
+            &Frame {
+                show_all: true,
+                ..frame
+            },
+        );
+        assert_eq!(expanded.iter().filter(|r| r.contains("reply-")).count(), 32);
+        assert!(expanded
+            .iter()
+            .any(|r| r.contains("ctrl+e to hide 2 previous messages")));
+    }
+
+    /// The marker is the reference's titled divider (chunk-95501bc6.js draws it with `vv` of
+    /// chunk-vxsfc8sq.js at the screen's columns): '─' rows on both sides of the title and a
+    /// space, the odd cell on the right.
+    #[test]
+    fn the_classic_cap_marker_is_a_titled_rule() {
+        let transcript: Vec<_> = (0..32)
+            .map(|i| Entry::reply(format!("reply-{i}")))
+            .collect();
+        for (show_all, title) in [
+            (false, "ctrl+e to show 2 previous messages"),
+            (true, "ctrl+e to hide 2 previous messages"),
+        ] {
+            let frame = Frame {
+                detailed: true,
+                show_all,
+                transcript: &transcript,
+                ..Default::default()
+            };
+            let rows = classic_frame(120, 100, &frame);
+            let spare = 120 - (title.len() + 2);
+            let left = spare / 2;
+            let marker = format!("{} {title} {}", "─".repeat(left), "─".repeat(spare - left));
+            assert!(rows.contains(&marker), "{rows:#?}");
+        }
+    }
+
+    /// The classic detailed footer ends with 'verbose' at the recorded cell
+    /// (fixtures/terminal/detailed-transcript-120x40.json, the classic variant and classicshort).
+    #[test]
+    fn the_classic_detailed_footer_takes_the_recorded_cells() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/terminal/detailed-transcript-120x40.json"
+        ))
+        .unwrap();
+        let classic = &fixture["variants"][1];
+        assert_eq!(classic["settings"]["tui"], "default");
+        let short = fixture["matrix"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["run"] == "f02-24/classicshort/run-1")
+            .unwrap();
+        let transcript = [Entry::reply("TS-ONE-DONE".into())];
+        for (show_all, recorded) in [
+            (false, &classic["rows"]["detail"]["28"]),
+            (true, &short["changedRows"]["once"]["38"]),
+        ] {
+            let frame = Frame {
+                detailed: true,
+                show_all,
+                transcript: &transcript,
+                ..Default::default()
+            };
+            let rows = classic_frame(120, 40, &frame);
+            assert_eq!(rows.last().unwrap(), recorded.as_str().unwrap());
+        }
+    }
+
+    #[test]
     fn the_classic_frame() {
         let frame = Frame {
             workspace: r"D:\ws",
@@ -3034,7 +3424,15 @@ pub(super) mod tests {
             ..Default::default()
         };
         assert_eq!(
-            classic_header(40, frame.workspace, Some(CLASSIC_ON), None, None, None)[3..],
+            classic_header(
+                40,
+                frame.workspace,
+                Some(CLASSIC_ON),
+                None,
+                None,
+                None,
+                None
+            )[3..],
             ["", CLASSIC_ON, "", ""]
         );
         let rows = classic_frame(40, 24, &frame);
