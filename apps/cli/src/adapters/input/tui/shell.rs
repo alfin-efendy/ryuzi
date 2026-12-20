@@ -19,6 +19,7 @@ use super::keybindings::{Context, Resolved};
 use super::keys::{Input, Key};
 use super::menu::Menu;
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
+use super::status_line::StatusLine;
 use super::terminal::{self, Console, Event};
 use super::theme;
 use super::view::{self, DraftView, Entry, Frame};
@@ -92,6 +93,7 @@ pub(super) struct Shell<'a> {
     pub(super) boot: &'a mut Boot,
     /// The terminal title and progress state, written once the composer runs.
     pub(super) status: Option<terminal::Status>,
+    pub(super) status_line: Option<StatusLine>,
 }
 
 pub(super) type Queue = std::collections::VecDeque<Effect>;
@@ -164,6 +166,7 @@ pub(super) struct Shown {
     menu: Option<Menu>,
     notice: Option<String>,
     footer: Option<String>,
+    status_rows: Vec<ratatui::text::Line<'static>>,
     shortcuts: bool,
     model: Option<String>,
     startup: Option<String>,
@@ -173,6 +176,7 @@ pub(super) struct Shown {
     panel_cursor: Option<(usize, usize)>,
     panel_inverse: Option<(usize, usize, usize)>,
     detailed: bool,
+    show_all: bool,
     scroll: usize,
     group: Option<Vec<String>>,
     colours: theme::Colours,
@@ -574,7 +578,7 @@ impl Shell<'_> {
             return Some(input);
         };
         // A key with no key of its own reaches no handler.
-        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key.handler()));
+        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key.unbound()));
         let focused = self.focused_contexts();
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
@@ -612,6 +616,10 @@ impl Shell<'_> {
             // Ctrl+C leaves the detailed transcript as it did (it arms the exit); Esc and q leave
             // it with the draft kept. The reference's cancel keys are inactive on its transcript
             // screen (chunk-7efwbsvy.js), so a running Turn runs on.
+            "transcript:toggleShowAll" if self.composer.classic => {
+                self.conversation.show_all = !self.conversation.show_all;
+                return Ran::Done;
+            }
             "transcript:exit" if key == Key::CtrlC => Key::CtrlC,
             "transcript:exit" => {
                 self.conversation.leave_detailed();
@@ -1472,6 +1480,7 @@ impl Shell<'_> {
             self.composer.deadline(),
             self.conversation.deadline(Instant::now()),
             self.status.as_ref().and_then(terminal::Status::deadline),
+            self.status_line.as_ref().and_then(StatusLine::deadline),
         ]
         .into_iter()
         .flatten()
@@ -1562,6 +1571,8 @@ impl Shell<'_> {
         drawing.printed = 0;
         let mut first = picked;
         let terminal_settings = settings::terminal_settings(&self.workspace);
+        // Shell::run starts only after the Workspace trust dialog has been accepted.
+        self.status_line = terminal_settings.status_line.map(StatusLine::new);
         self.conversation.title_from_rename = terminal_settings.title_from_rename;
         self.status = Some(terminal::Status::start(terminal_settings.progress_bar)?);
         loop {
@@ -1958,7 +1969,7 @@ impl Shell<'_> {
                         Err(why) => why,
                     };
                     rows.extend(
-                        Entry::Reply(conversation::web_permission_text(text, true).into_owned())
+                        Entry::reply(conversation::web_permission_text(text, true).into_owned())
                             .rows(width),
                     );
                 } else {
@@ -1969,6 +1980,11 @@ impl Shell<'_> {
             }
         }
         let mut shown = Shown {
+            status_rows: self
+                .status_line
+                .as_ref()
+                .map(|line| line.rows(width, height, self.conversation.colours()))
+                .unwrap_or_default(),
             size: (width, height),
             transcript: self.transcript.len(),
             draft: DraftView::new(self.composer.draft(), width)
@@ -2005,6 +2021,7 @@ impl Shell<'_> {
             panel_cursor,
             panel_inverse,
             detailed: self.conversation.detailed(),
+            show_all: self.conversation.show_all,
             group,
             colours: self.conversation.colours(),
             bar: self.conversation.session_color.clone(),
@@ -2029,6 +2046,7 @@ impl Shell<'_> {
             menu: shown.menu.clone(),
             notice: shown.notice.clone(),
             footer: shown.footer.clone(),
+            status_rows: shown.status_rows.clone(),
             shortcuts: shown.shortcuts.then_some(view::SHORTCUTS),
             model: shown.model.clone(),
             info: self.info.clone(),
@@ -2040,6 +2058,8 @@ impl Shell<'_> {
             panel_cursor: shown.panel_cursor,
             panel_inverse: shown.panel_inverse,
             detailed: shown.detailed,
+            show_all: shown.show_all,
+            verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose,
             scroll: shown.scroll,
             group: shown.group.clone(),
             colours: shown.colours,
@@ -2079,13 +2099,19 @@ impl Shell<'_> {
     /// (fixtures/terminal/vim-modes-120x40.json); the other permission modes' rows with it were
     /// not recorded.
     fn mode_footer(&self, width: usize, switching: bool) -> Option<String> {
-        let indicator = self.composer.vim_indicator();
+        let indicator = self
+            .composer
+            .vim_indicator()
+            .filter(|_| !self.status_line.as_ref().is_some_and(StatusLine::hide_vim));
         let empty = self.composer.draft().is_empty();
         let busy = (switching || self.conversation.busy()) && empty;
         let footer = match (self.conversation.mode(), busy) {
             (Mode::Default, true) if switching => "  ⏸ manual mode on · esc to interrupt",
             (Mode::Default, _) => {
-                let footer = self.conversation.shell_footer(empty, width);
+                let mut footer = self.conversation.shell_footer(empty, width);
+                if self.status_line.is_some() {
+                    footer = footer.replacen(" · ? for shortcuts", "", 1);
+                }
                 return Some(composer::indicated(&footer, indicator));
             }
             (Mode::BypassPermissions, false) => "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
@@ -2131,6 +2157,10 @@ impl Shell<'_> {
             self.first_composer = false;
             self.composer.post_effort(self.conversation.effort_notice());
         }
+        if let Some(mut line) = self.status_line.take() {
+            line.update(self, (width, height));
+            self.status_line = Some(line);
+        }
         let (mut shown, frame) = self.frame(drawing.message, width, height);
         if drawing.shown.as_ref() == Some(&shown) {
             return Ok(false);
@@ -2169,15 +2199,41 @@ impl Shell<'_> {
             }
             Screen::Classic(drawn) => {
                 // New transcript entries are printed above the frame, a blank row after each.
-                let printed: Vec<String> = self.transcript[drawing.printed..]
-                    .iter()
-                    .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
-                    .flat_map(|entry| {
-                        let mut rows = entry.rows(width);
-                        rows.push(String::new());
-                        rows
-                    })
-                    .collect();
+                let was_detailed = drawing.shown.as_ref().is_some_and(|last| last.detailed);
+                let switching = was_detailed != frame.detailed;
+                let mut printed = if switching {
+                    view::classic_header(
+                        width,
+                        frame.workspace,
+                        frame.message,
+                        frame.model.as_deref(),
+                        frame.info.as_deref(),
+                        frame.startup.as_deref(),
+                    )
+                } else {
+                    Vec::new()
+                };
+                let entries = match (was_detailed, frame.detailed) {
+                    (false, true) => &self.transcript[..drawing.printed],
+                    (true, true) => &[][..],
+                    (true, false) => &self.transcript[..],
+                    (false, false) => &self.transcript[drawing.printed..],
+                };
+                printed.extend(
+                    entries
+                        .iter()
+                        .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
+                        .flat_map(|entry| {
+                            let mut rows = entry.transcript_rows(width, frame.verbose, true);
+                            rows.push(String::new());
+                            rows
+                        }),
+                );
+                // The detailed frame replaces even the rows already printed above the draft.
+                if frame.detailed {
+                    *drawn = (*drawn + printed.len()).min(height.saturating_sub(1));
+                    printed.clear();
+                }
                 let rendering = Instant::now();
                 let rows = view::classic_frame(width, height, &frame);
                 rendered = rendering.elapsed();

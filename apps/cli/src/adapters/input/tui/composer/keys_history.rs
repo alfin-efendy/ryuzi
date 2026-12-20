@@ -1,6 +1,7 @@
 //! What a key or an edit does to the composer: the draft keys, the Ctrl+C, Ctrl+D and Esc
 //! windows, and this launch's history that Up and Down recall.
 
+use super::super::keys::Name;
 use super::*;
 
 impl Composer {
@@ -36,7 +37,7 @@ impl Composer {
                 {
                     self.replaced_prompt = old;
                 }
-                if let Some(effects) = self.vim_key(key, now) {
+                if let Some(effects) = self.vim_key(key, now, width) {
                     (effects, true)
                 } else {
                     let taken = match self.list_key(key, now) {
@@ -166,6 +167,14 @@ impl Composer {
     }
 
     fn key(&mut self, key: Key, now: Instant, width: usize) -> Vec<Effect> {
+        // Kr handles Shift+Escape and Shift+Return only in the draft. Ctrl+Return
+        // belongs to chat:sendNow and has no fallback if the binding did not match.
+        let key = match key {
+            Key::Modified(d) if d.name == Name::Return && d.ctrl => return Vec::new(),
+            Key::Modified(d) if d.name == Name::Return && d.shift => Key::MetaEnter,
+            Key::Modified(d) if d.name == Name::Escape && self.list_open() => return Vec::new(),
+            _ => key.handler(),
+        };
         let draft = &mut self.draft;
         match key {
             Key::CtrlC => {
@@ -242,6 +251,7 @@ impl Composer {
             Key::Meta('f') => draft.word_right(),
             Key::Meta('d') => draft.delete_word_after(),
             Key::MetaBackspace => draft.delete_word_before(),
+            Key::MetaEnter if draft.before_cursor() == Some('\\') => return self.enter(),
             Key::MetaEnter => draft.insert("\n"),
             // meta-p opens the model picker, which waits for the Active Model (ADR 0018). The
             // shell takes Shift+Tab before the composer, for the mode cycle.
@@ -270,7 +280,7 @@ impl Composer {
 
     /// Up on the draft's first row: the next older entry of this launch's history in place of the
     /// draft, with the cursor at its end; the draft is kept to come back to.
-    fn history_up(&mut self) {
+    pub(super) fn history_up(&mut self) {
         let index = self.browsing.as_ref().map_or(0, |browse| browse.index) + 1;
         let Some(entry) = self
             .history
@@ -301,7 +311,7 @@ impl Composer {
 
     /// Down on the draft's last row while an entry is shown: the next newer entry, or the kept
     /// draft after the newest, with the cursor at its start.
-    fn history_down(&mut self) {
+    pub(super) fn history_down(&mut self) {
         let Some(browse) = self.browsing.take() else {
             return;
         };

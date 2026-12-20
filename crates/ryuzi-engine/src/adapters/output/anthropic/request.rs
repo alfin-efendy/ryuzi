@@ -165,6 +165,28 @@ pub(super) fn request_body(
     )
 }
 
+/// Extend only existing wire breakpoints. A nested tool input or schema
+/// may itself have a member named cache_control.
+pub(super) fn extend_cache(body: &mut Value, short_messages: bool) {
+    fn extend(blocks: &mut Value) {
+        for block in blocks.as_array_mut().into_iter().flatten() {
+            if let Some(mark) = block.get_mut("cache_control") {
+                mark["ttl"] = json!("1h");
+            }
+        }
+    }
+    for field in ["system", "tools"] {
+        if let Some(blocks) = body.get_mut(field) {
+            extend(blocks);
+        }
+    }
+    if !short_messages {
+        for message in body["messages"].as_array_mut().into_iter().flatten() {
+            extend(&mut message["content"]);
+        }
+    }
+}
+
 /// Share message and content-block serialization with explicit token counts.
 /// Counting supplies an empty context because those sections are counted separately.
 pub(super) fn wire_messages(

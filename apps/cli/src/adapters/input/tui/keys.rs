@@ -58,11 +58,11 @@ pub enum Key {
     WheelDown,
     /// ESC followed by a letter, digit or Tab within the hold: Alt (meta) and that character.
     Meta(char),
-    /// ESC CR within the hold.
+    /// Alt+Return, including ESC CR within the hold.
     MetaEnter,
-    /// ESC DEL within the hold.
+    /// Alt+Backspace, also the editing action for Ctrl+Backspace.
     MetaBackspace,
-    /// A modified cursor key or Return whose original handler takes the plain key.
+    /// Keep the modifiers through binding lookup, even when an editor ignores them.
     Modified(Decoded),
     /// A decoded key that none of the others is, such as Ctrl+X, Ctrl+K, Ctrl+T or Cmd+K. Only the
     /// action table reads it; a handler never sees it.
@@ -127,11 +127,34 @@ impl Key {
         })
     }
 
-    /// The fallback for a key whose modifiers only matter to the binding table.
+    /// The editing key after binding lookup.
     pub(super) fn handler(self) -> Key {
         match self {
-            Self::Modified(decoded) => Decoded::new(decoded.name, 1).key(None).unwrap_or(self),
+            Self::Modified(decoded) => decoded
+                .key(None)
+                .unwrap_or_else(|| Decoded::new(decoded.name, 1).key(None).unwrap_or(self)),
             _ => self,
+        }
+    }
+
+    /// Select and Confirmation bind bare Enter and Escape. Leave modified ones
+    /// intact for a focused text field instead of accepting or cancelling a choice.
+    pub(super) fn unbound(self) -> Key {
+        match self {
+            Self::Modified(Decoded {
+                name: Name::Return | Name::Escape,
+                ..
+            }) => self,
+            _ => self.handler(),
+        }
+    }
+
+    /// Single-line search (chunk-xxmeht65.js vx) reads Return and Escape by name.
+    pub(super) fn search_key(self) -> Key {
+        match self.decoded().map(|d| d.name) {
+            Some(Name::Return) => Self::Enter,
+            Some(Name::Escape) => Self::Esc,
+            _ => self.handler(),
         }
     }
 
@@ -319,11 +342,7 @@ impl Parser {
                             report(decoded);
                             // Chords, such as Ctrl+X Ctrl+S, are the action table's.
                             let key = match action {
-                                Some(plain @ (Key::Up | Key::Down | Key::Enter))
-                                    if plain.decoded() != Some(decoded) =>
-                                {
-                                    Key::Modified(decoded)
-                                }
+                                Some(key) if decoded.needs_modifiers(key) => Key::Modified(decoded),
                                 Some(key) => key,
                                 None => Key::Other(decoded),
                             };
@@ -454,6 +473,15 @@ fn next(text: &str) -> Parsed {
         '\x1b' => return escape(text),
         '\r' => (Name::Return, 1, Some(Key::Enter)),
         '\n' => (Name::Enter, 1, Some(Key::Newline)),
+        // chunk-ajg1nr7c.js A and ze: conhost sends BS for Ctrl+Backspace and DEL
+        // for Backspace. Ctrl+H in the kitty encoding is a separate alias below.
+        '\x08'
+            if cfg!(windows)
+                && std::env::var("TERM_PROGRAM").as_deref() != Ok("mintty")
+                && std::env::var("TERM").as_deref() != Ok("cygwin") =>
+        {
+            (Name::Backspace, 5, Some(Key::MetaBackspace))
+        }
         '\x7f' | '\x08' => (Name::Backspace, 1, Some(Key::Backspace)),
         '\t' => (Name::Tab, 1, Some(Key::Tab)),
         '\x01'..='\x1a' => {
@@ -643,6 +671,14 @@ fn modifier_flags(modifiers: u32) -> (bool, bool, bool, bool) {
 }
 
 impl Decoded {
+    /// These keys can share an editing action without sharing a binding.
+    fn needs_modifiers(self, key: Key) -> bool {
+        matches!(
+            self.name,
+            Name::Up | Name::Down | Name::Return | Name::Escape | Name::Backspace | Name::Delete
+        ) && key.decoded() != Some(self)
+    }
+
     fn new(name: Name, modifiers: u32) -> Self {
         let (shift, meta, ctrl, super_key) = modifier_flags(modifiers);
         Self {
@@ -665,8 +701,7 @@ impl Decoded {
             shift,
             super_key,
         } = self;
-        // Return already submitted with other modifiers. Keep that fallback
-        // after the two newline bindings, without losing the decoded flags.
+        // Preserve Return's identity for the binding table and focused field.
         if name == Name::Return {
             return Some(match (ctrl, meta, shift, super_key) {
                 (false, false, true, false) => Key::Newline,
@@ -680,9 +715,10 @@ impl Decoded {
         Some(match (ctrl, meta, shift, name) {
             (false, false, false, Name::Char(c)) => Key::Char(c),
             (false, false, false, Name::Space) => Key::Char(' '),
-            (false, false, false, Name::Escape) => Key::Esc,
+            (false, false, _, Name::Escape) => Key::Esc,
             (false, false, false, Name::Tab) => Key::Tab,
-            (false, false, false, Name::Backspace) => Key::Backspace,
+            (false, false, _, Name::Backspace) => Key::Backspace,
+            (true, false, _, Name::Backspace) => Key::MetaBackspace,
             (false, false, false, Name::Delete) => Key::Delete,
             (false, false, false, Name::Up) => Key::Up,
             (false, false, false, Name::Down) => Key::Down,
@@ -1077,7 +1113,7 @@ mod tests {
             ("\x1b[<64;12;23M", Key::WheelUp),
             ("\x1b[<65;12;23M", Key::WheelDown),
             ("\x1b[3~", Key::Delete),
-            ("\x1b[13;2u", Key::Newline),
+            ("\x1b[13;2u", Key::Modified(Decoded::new(Name::Return, 2))),
             ("\x1bOA", Key::Up),
             ("\x1bb", Key::Meta('b')),
         ];
@@ -1267,6 +1303,53 @@ mod tests {
             "\x1b[27;5~",
         ] {
             assert_eq!(decoded(sequence, AltGr::Off), None, "{sequence:?}");
+        }
+    }
+
+    #[test]
+    fn windows_terminal_modifiers_reach_bindings_and_editing_keys() {
+        for (sequence, name, modifier, handler) in [
+            ("\x1b[127;2u", Name::Backspace, 2, Key::Backspace),
+            ("\x1b[127;5u", Name::Backspace, 5, Key::MetaBackspace),
+            ("\x1b[127;6u", Name::Backspace, 6, Key::MetaBackspace),
+            ("\x1b[127;3u", Name::Backspace, 3, Key::MetaBackspace),
+            ("\x1b[13;2u", Name::Return, 2, Key::Newline),
+            ("\x1b[13;3u", Name::Return, 3, Key::MetaEnter),
+            ("\x1b[57414u", Name::Return, 1, Key::Enter),
+            ("\x1b[27;2u", Name::Escape, 2, Key::Esc),
+            ("\x1b[3;2~", Name::Delete, 2, Key::Delete),
+            ("\x1b[9;2u", Name::Tab, 2, Key::BackTab),
+            (" ", Name::Space, 1, Key::Char(' ')),
+        ] {
+            let [Input::Key(key)] = keys(sequence)[..] else {
+                panic!("{sequence:?}")
+            };
+            assert_eq!(
+                key.decoded(),
+                Some(Decoded::new(name, modifier)),
+                "{sequence:?}"
+            );
+            assert_eq!(key.handler(), handler, "{sequence:?}");
+        }
+    }
+
+    #[test]
+    fn windows_terminal_shift_return_is_distinct_from_control_j() {
+        assert_ne!(keys("\x1b[13;2u"), keys("\n"));
+        assert_eq!(keys("\x1b[13;2u"), keys("\x1b[27;2;13~"));
+    }
+
+    #[test]
+    fn windows_terminal_locks_do_not_change_keys() {
+        for locks in [64, 128, 192] {
+            for code in [13, 127, 57414] {
+                for modifier in [1, 2, 3, 5, 6] {
+                    assert_eq!(
+                        keys(&format!("\x1b[{code};{}u", modifier + locks)),
+                        keys(&format!("\x1b[{code};{modifier}u"))
+                    );
+                }
+            }
         }
     }
 

@@ -142,7 +142,7 @@ fn main() -> ExitCode {
                 // shows a configured model before any login. Saved credentials are read at
                 // launch; the environment's Anthropic key only once the user approves it.
                 let effort = adapters::output::catalog::Effort::user();
-                let mut anthropic = Anthropic::new(|name| env::var(name).ok());
+                let mut anthropic = Anthropic::for_session(|name| env::var(name).ok(), workspace);
                 anthropic.effort = effort.clone();
                 let anthropic = Arc::new(anthropic);
                 let mut openai = OpenAi::new(|name| env::var(name).ok());
@@ -256,7 +256,7 @@ fn main() -> ExitCode {
                     .map(|workspace| settings::model_settings(&workspace))
                     .unwrap_or_default(),
             };
-            let mut anthropic = Anthropic::new(var);
+            let mut anthropic = Anthropic::for_session(var, &workspace);
             let effort = adapters::output::catalog::Effort::user();
             anthropic.effort = effort.clone();
             anthropic.betas = options.limits.betas.clone();

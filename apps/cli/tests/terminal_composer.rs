@@ -1393,6 +1393,42 @@ fn exit_steps() -> [Step; 3] {
     ]
 }
 
+/// Replay the bytes from OpenConsole 1.25 after the shell requests kitty keyboard flags.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn windows_terminal_modified_keys_edit_the_draft() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mut steps = vec![
+        composer(),
+        text("draft", "one two three"),
+        raw("shift-backspace", "\x1b[127;2u"),
+        raw("ctrl-backspace", "\x1b[127;5u"),
+        raw("ctrl-shift-backspace", "\x1b[127;6u"),
+        raw("ctrl-shift-enter", "\x1b[13;6u"),
+        raw("shift-esc", "\x1b[27;2u"),
+    ];
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    for (label, draft) in [
+        ("shift-backspace", "one two thre"),
+        ("ctrl-backspace", "one two "),
+        ("ctrl-shift-backspace", "one "),
+        ("ctrl-shift-enter", "one "),
+    ] {
+        let screen = capture.screen(label);
+        assert_eq!(
+            row(screen, 37),
+            format!("❯\u{a0}{}", draft.trim_end()),
+            "{label}"
+        );
+        assert_drawn_cursor(screen, 37, 2 + draft.len(), label);
+    }
+    assert_eq!(row(capture.screen("shift-esc"), 35).trim(), ESC_HINT);
+    assert_eq!(capture.exit_code(), 0);
+}
+
 /// fixtures/terminal/key-decoding-120x40.json, launches mods and event: the kitty keyboard
 /// encoding and modifyOtherKeys, written to a typed draft, edit it as the recording shows. A kitty
 /// key with an event type after its modifiers is no key.
@@ -2030,6 +2066,180 @@ fn other_editor_modes_type_vim_keys() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn vim_modes_in_the_classic_renderer_follow_the_recording() {
     replay_vim_case("modes-classic", 0, |gap| gap);
+}
+
+/// Launches with the settings and `--prefill` text of the recorded case `name` of
+/// fixtures/terminal/vim-motions-120x40.json, presses each step's keys (a sequence 40 ms apart, as
+/// recorded), waits for the footer row it recorded, and compares the rows from the rule above the
+/// draft to the footer and the inverse cells among them. A sent prompt waits for the mock
+/// Provider's reply first.
+fn replay_motion_case(name: &str) {
+    let fixture = common::fixture("terminal/vim-motions-120x40.json");
+    let case = &fixture["expected"]["cases"][name];
+    let recorded = vim_case(&fixture, name);
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(&case["settings"].to_text());
+    let mock = MockProvider::start(&probe.dir("mock"), "ok");
+    let mut steps = vec![composer()];
+    for step in &recorded {
+        let label = step["after"].str();
+        let Json::Object(rows) = &step["rows"] else {
+            panic!("no rows")
+        };
+        let footer = vim_footer(rows.last().unwrap().1.str());
+        if label != "start" {
+            let mut typed: Option<String> = None;
+            for (index, part) in step["keys"].str().split(" | ").enumerate() {
+                let part_label = format!("keys-{label}-{index}");
+                // Enter after typed text with no backslash at its end sends it.
+                let sends = typed.take().is_some_and(|text| !text.ends_with('\\'));
+                if part == "Enter" && sends {
+                    steps.push(keys(&part_label, &["Enter"]));
+                    steps.push(wait_for(&format!("reply-{label}"), "● ok"));
+                } else if let Some(text_part) = part.strip_prefix("text ") {
+                    let text_part = Json::parse(text_part).str().to_owned();
+                    steps.push(text(&part_label, &text_part));
+                    typed = Some(text_part);
+                } else {
+                    let names: Vec<&str> = part.split(", ").collect();
+                    steps.push(keys_apart(&part_label, &names, 40));
+                }
+            }
+        }
+        steps.push(wait_for(label, &footer));
+    }
+    steps.extend(exit_steps());
+    let mut args = Vec::new();
+    if let Some(prefill) = case.get("prefill") {
+        args = vec!["--prefill", prefill.str()];
+    }
+    let capture = probe.launch_with(
+        &args,
+        &workspace,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ("ANTHROPIC_SMALL_FAST_MODEL", "claude-haiku-5-5".into()),
+        ],
+    );
+    for step in &recorded {
+        let label = step["after"].str();
+        let context = format!("{name}: {label}");
+        let screen = capture.screen(label);
+        let Json::Object(rows) = &step["rows"] else {
+            panic!("no rows")
+        };
+        let listed: Vec<usize> = rows.iter().map(|(at, _)| at.parse().unwrap()).collect();
+        let (first, footer) = (listed[0], *listed.last().unwrap());
+        for (at, text) in rows {
+            let at: usize = at.parse().unwrap();
+            let shown = row(screen, at).replace('\u{a0}', " ");
+            let want = text.str().replace('\u{a0}', " ");
+            if at == footer {
+                assert_eq!(vim_footer(&shown), vim_footer(&want), "{context}: footer");
+            } else {
+                assert_eq!(shown.trim_end(), want, "{context}: row {at}");
+            }
+        }
+        let want: Vec<(usize, usize, usize)> = step["inverse"]
+            .array()
+            .iter()
+            .map(|run| {
+                let at = |i: usize| run.array()[i].integer() as usize;
+                (at(0), at(1), at(2))
+            })
+            .collect();
+        let drawn: Vec<_> = inverse_runs(screen)
+            .into_iter()
+            .filter(|(at, ..)| (first + 1..footer).contains(at))
+            .collect();
+        assert_eq!(drawn, want, "{context}: inverse cells");
+    }
+    assert_eq!(capture.exit_code(), 0, "{name}");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, words: w b e W B E, 0 ^ $, h l, Space and
+/// Backspace across lines, counts up to the cap, % and the arrows in NORMAL.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_word_and_line_motions_follow_the_recording() {
+    replay_motion_case("words");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, lines: j and k keep their column over shorter
+/// and empty lines and after $; G and gg with counts; Up and Down; j and k at the edges.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_j_and_k_keep_their_column_as_recorded() {
+    replay_motion_case("lines");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, wrap: gj and gk move by drawn row on a line
+/// wider than the draft, and aim for the kept column only between whole lines.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_gj_and_gk_move_by_drawn_row_as_recorded() {
+    replay_motion_case("wrap");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, find: f F t T with counts, ; and , and finds
+/// ended by Esc, Backspace and Left.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_finds_and_repeats_follow_the_recording() {
+    replay_motion_case("find");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, visual: motions extend VISUAL and VISUAL LINE
+/// from the anchor, and Esc ends a waiting command before the mode.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_visual_motions_follow_the_recording() {
+    replay_motion_case("visual");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, tab: a tab drawn to its stop with the cursor
+/// after it, and combining marks at a line's end.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_motions_over_tabs_and_marks_follow_the_recording() {
+    replay_motion_case("tab");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, history: k on the first line and j on the last
+/// recall the history.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_k_and_j_at_the_edges_recall_the_history() {
+    replay_motion_case("history");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, vline: h, Space, Backspace, gj, gk, % and a find
+/// in VISUAL LINE, and a count, g and find cancelled there, before and after the cancelling key.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_visual_line_motions_follow_the_recording() {
+    replay_motion_case("vline");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, vcount: a counted character, word, find and line
+/// motion in VISUAL, and a count, g and finds cancelled there, before and after the cancelling key.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_counted_visual_motions_follow_the_recording() {
+    replay_motion_case("vcount");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, ncount: counted Backspace, ^ and $ in NORMAL, and
+/// a count, g and finds cancelled there, before and after the cancelling key.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_counted_normal_motions_follow_the_recording() {
+    replay_motion_case("ncount");
 }
 
 fn replay_emoji(name: &str) {
