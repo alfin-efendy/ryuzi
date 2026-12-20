@@ -3246,6 +3246,54 @@ mod tests {
         }
     }
 
+    /// eti: the totals are the last reply's context, its input counted with both cache counts.
+    #[test]
+    fn status_context_window_is_the_last_reply() {
+        let mut view = usage_panel();
+        for (input, output, created, read) in [(10, 4, 30, 0), (7, 9, 20, 100)] {
+            view.usage.add(ReplyUsage {
+                model: "claude-opus-5-5".into(),
+                tokens: turn::Usage {
+                    input_tokens: input,
+                    output_tokens: output,
+                    cache_creation_input_tokens: created,
+                    cache_read_input_tokens: read,
+                    ..Default::default()
+                },
+                elapsed: Duration::ZERO,
+            });
+        }
+        let window = &view.status_input()["context_window"];
+        assert_eq!(window["total_input_tokens"], 127);
+        assert_eq!(window["total_output_tokens"], 9);
+        assert_eq!(
+            window["current_usage"],
+            serde_json::json!({"input_tokens":7,"output_tokens":9,
+                "cache_creation_input_tokens":20,"cache_read_input_tokens":100})
+        );
+    }
+
+    /// Mws: the share counts the input with both cache counts and leaves the output out.
+    #[test]
+    fn status_context_share_leaves_out_the_output() {
+        let last = |input, output, created, read| turn::ContextUsage {
+            input_tokens: input,
+            output_tokens: output,
+            cache_creation_input_tokens: created,
+            cache_read_input_tokens: read,
+        };
+        let share = |usage, size| {
+            let window = super::usage::context_window(Some(usage), Some(size));
+            (
+                window["used_percentage"].clone(),
+                window["remaining_percentage"].clone(),
+            )
+        };
+        assert_eq!(share(last(7, 9, 20, 100), 1000), (13.into(), 87.into()));
+        assert_eq!(share(last(0, 0, 0, 0), 1000), (0.into(), 100.into()));
+        assert_eq!(share(last(900, 500, 0, 0), 1000), (90.into(), 10.into()));
+    }
+
     /// A Bash prompt for `command` offering `offer`, with `focus` on a choice from 0.
     fn prompt(command: &str, offer: Offer, focus: usize) -> Prompt {
         let input = serde_json::json!({

@@ -894,10 +894,14 @@ pub fn status_line(
         None,
     )
     .ok()?;
+    // Soi (chunk-apeq4vjx.js) trims each line and drops the blank ones.
     output.status.success().then(|| {
         String::from_utf8_lossy(&output.stdout)
-            .trim_end()
-            .to_owned()
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n")
     })
 }
 

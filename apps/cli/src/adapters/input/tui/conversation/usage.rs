@@ -110,16 +110,6 @@ impl Conversation {
             .fold(turn::Usage::default(), |a, b| a + b);
         let window = self.chat.context_window();
         let tokens = u.last.and_then(|last| last.tokens());
-        let used = tokens
-            .zip(window.filter(|n| *n != 0))
-            .map(|(tokens, size)| ((tokens as f64 * 100. / size as f64).round() as u64).min(100));
-        let current = u.last.map(|last| {
-            json!({
-                "input_tokens": last.input_tokens, "output_tokens": last.output_tokens,
-                "cache_creation_input_tokens": last.cache_creation_input_tokens,
-                "cache_read_input_tokens": last.cache_read_input_tokens
-            })
-        });
         let mut input = json!({
             "cost":{
                 "total_cost_usd": self.turns.total().to_string().parse::<serde_json::Number>().ok(),
@@ -127,18 +117,12 @@ impl Conversation {
                 "total_api_duration_ms": u.api.as_millis(),
                 "total_lines_added": u.added, "total_lines_removed": u.removed
             },
-            "context_window":{
-                "total_input_tokens":total.input_tokens, "total_output_tokens":total.output_tokens,
-                "current_usage":current, "used_percentage":used, "remaining_percentage":used.map(|p|100-p)
-            },
+            "context_window":context_window(u.last, window),
             "exceeds_200k_tokens":tokens.is_some_and(|n|n>200_000),
             "thinking":{"enabled":!matches!(effort.as_deref(),Some("none"))},
             "fast_mode":false,
             "output_style":{"name":"default"}
         });
-        if let Some(size) = window {
-            input["context_window"]["context_window_size"] = json!(size);
-        }
         if let Some(id) = model {
             input["model"] = json!({"id":id,"display_name":id});
         }
@@ -174,6 +158,32 @@ impl Conversation {
         }
         input
     }
+}
+
+/// eti: the last reply's context, its input counted with both cache counts, and Mws's share
+/// of the window.
+pub(super) fn context_window(last: Option<turn::ContextUsage>, size: Option<u64>) -> Value {
+    let input = last.map(|last| {
+        last.input_tokens + last.cache_creation_input_tokens + last.cache_read_input_tokens
+    });
+    let used = input
+        .zip(size.filter(|n| *n != 0))
+        .map(|(tokens, size)| ((tokens as f64 * 100. / size as f64).round() as u64).min(100));
+    let mut window = json!({
+        "total_input_tokens": input.unwrap_or_default(),
+        "total_output_tokens": last.map_or(0, |last| last.output_tokens),
+        "current_usage": last.map(|last| json!({
+            "input_tokens": last.input_tokens, "output_tokens": last.output_tokens,
+            "cache_creation_input_tokens": last.cache_creation_input_tokens,
+            "cache_read_input_tokens": last.cache_read_input_tokens
+        })),
+        "used_percentage": used,
+        "remaining_percentage": used.map(|p| 100 - p)
+    });
+    if let Some(size) = size {
+        window["context_window_size"] = json!(size);
+    }
+    window
 }
 
 pub(super) fn read_plan(

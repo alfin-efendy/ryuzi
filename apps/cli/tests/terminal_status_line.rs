@@ -305,6 +305,23 @@ fn status_line_requires_trust_and_enabled_hooks() {
     }
 }
 
+/// Soi (chunk-apeq4vjx.js) trims each output line and drops the blank ones.
+#[test]
+fn status_line_output_lines_are_trimmed() {
+    use ryuzi_engine::adapters::output::hooks;
+    use ryuzi_engine::application::retry::Interrupt;
+    let probe = Probe::new();
+    let output = hooks::status_line(
+        r"printf '\n  first  \n\n   \n\tsecond\n\n'",
+        &probe.dir("ws"),
+        json!({}),
+        None,
+        (120, 40),
+        &Interrupt::default(),
+    );
+    assert_eq!(output.as_deref(), Some("first\nsecond"));
+}
+
 #[test]
 fn status_line_usage_windows_are_independent() {
     use ryuzi_engine::adapters::output::{hooks, plan::AccountUsage};
