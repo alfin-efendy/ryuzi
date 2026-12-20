@@ -93,7 +93,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R51** | The text of the `--prefill` and `--prefill-b64` root options is put in the draft at launch without being submitted. | chunk-ht86dyvc.js: "new wi("--prefill <text>","Pre-fill the prompt input with text without submitting it"" | in |
 | **R52** | Typing `:name` offers emoji shortcodes and replaces a complete `:name:`, unless `emojiCompletionEnabled` is false. | chunk-w5hzhzjk.js: "describe("When false, the :emoji: shortcode typeahead" | in |
 | **R53** | `spellcheck` turns on spell checking of the draft. | chunk-w5hzhzjk.js: "describe("Turn on spell checking of the prompt input" | in |
-| **R54** | The hidden-characters variable shows invisible characters of the draft and the transcript. | chunk-wt4btwz5.js: "r.CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS" | in |
+| **R54** | The hidden-characters variable reveals invisible characters on the recorded transcript spans. It leaves the draft unmarked and changes no prompt text. | chunk-wt4btwz5.js: "r.CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS", `tests/fixtures/terminal/hidden-characters-120x40.json` (unset, 1 and 0 in ticket 43) | in |
 | **R55** | While a Turn runs, Enter queues the draft, Up edits the queued messages, and Ctrl+X Enter and Ctrl+X Ctrl+S queue or send at once. | chunk-7efwbsvy.js: "Press up to edit queued messages, Enter to send them now"; chunk-z0vtgbmd.js: ""ctrl+x enter":"chat:queueSubmit","ctrl+x ctrl+s":"chat:sendNow"" | in |
 | **R56** | Keys are read as the reference reads them: a lone Esc waits for a following key, Esc and a key within the wait are Alt and that key, and AltGr text and the terminals' key encodings are decoded. | chunk-ajg1nr7c.js: "let t=e.CLAUDE_CODE_ALTGR_AS_TEXT;if(Ie(t))return"force""; research/register.md, the lone Esc and Esc pair rows | in |
 | **R57** | Each keybinding action has its default keys. A press runs at most one action, trying the focused context first. With background work running, `chat:killAgents` asks for confirmation and a second chord within the window stops the work. | chunk-z0vtgbmd.js: "context:"Global",bindings:{"ctrl+c":"app:interrupt""; chunk-7efwbsvy.js: "again to stop background agents" | in |
@@ -117,6 +117,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R75** | The prompt, menu pointer and other terminal glyphs use the reference fallbacks when the environment does not identify a Unicode terminal. | chunk-7efwbsvy.js: "We.pointer"; `tests/fixtures/terminal/terminal-setup-120x40.json` | in |
 | **R76** | A submitted command echo ends its background one cell after the text where recorded. Full-width echoes retain their background across the row. | chunk-95501bc6.js: "userMessageBackground"; `tests/fixtures/terminal/prompt-bar-colour-120x40.json` | in |
 | **R77** | The row above the composer (row 35 at 120x40) shows effort and key notices for their recorded lifetimes and restores the effort indicator when a key notice ends. | chunk-7efwbsvy.js: "/effort"; `tests/fixtures/terminal/prompt-bar-colour-120x40.json` | in |
+| **R78** | On Enter the composer cleans invisible characters from the prompt and pasted text, preserving the script exceptions. It reports removals and holds the cleaned draft for review when required. An empty result sends nothing. | chunk-7efwbsvy.js: "prompt-invisible-removed", chunk-19h2agpx.js: "function DFn", chunk-sgwgm3b0.js: "Removed 1 invisible character" | in |
 
 Acceptance examples:
 
@@ -222,6 +223,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D20 | R38 follows the recorded absence of nudges in build 2.1.337. | recorded rows or the settings descriptions | recorded rows | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 | D21 | R58 follows the recorded overrides of Ctrl+C and Ctrl+D despite the reserved-key diagnostics. R59 describes the defaults. | honour the binding or ignore it | honour the binding | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 | D22 | Resolve IANA `timeZone` names for both clocks with `jiff` and a bundled database ([ADR 0086](../../adr/0086-resolve-iana-time-zones-with-jiff.md)). | bundle the rules, rely on the host or keep two special cases | bundle the rules | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
+| D23 | Separate the display variable (R54) from cleaning on Enter (R78). Only the latter changes submitted text. | clean on Enter or change text when revealing characters | clean on Enter | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 
 ## Left to the builder
 

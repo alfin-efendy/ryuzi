@@ -356,6 +356,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `keybindings.json` | other | chunk-e0p5w7mr.js: "$docs:"https://code.claude.com/docs/en/keybindings"" | R58 |
 | `Press Ctrl-C again to exit` | other | chunk-95xxf733.js: "Press ${u} again to exit" | R59 |
 | `Press up to edit queued messages, Enter to send them now` | other | chunk-7efwbsvy.js: "Press up to edit queued messages, Enter to send them now" | R55 |
+| `Removed 1 invisible character` | other | chunk-sgwgm3b0.js: "Removed 1 invisible character" | R78 |
 | `Review your answers` | other | chunk-7efwbsvy.js: "Review your answers" | R65 |
 | `Showing detailed transcript` | other | chunk-7efwbsvy.js: "Showing detailed transcript" | R17 |
 | `We.pointer` | other | chunk-7efwbsvy.js: "We.pointer" | R75 |
@@ -376,7 +377,7 @@ Searched on 2026-12-18, with the commands of the root spec's extraction method, 
 - `tool`: 52 files and 93 definitions. None is F02's; AskUserQuestion and Bash are F08's (spec, Ownership in this family). `tool-input-key` was not read, because F02 owns no tool.
 - `message-subtype`: 83 and 5. None is F02's; F01 owns them all (f01 D1).
 - `control-subtype`: 111 and 177. None is F02's; they belong to F11.
-- `other`: the first-run, paste, deletion hint, exit-hint, queued-message, footer, transcript, question-dialog and chord-timeout strings, the result-row mark, the shell-mode prefix, the keybindings file, the terminal glyph table, command backgrounds and the effort indicator, read in the chunks named in their rows.
+- `other`: the first-run, paste, deletion hint, invisible character notice, exit-hint, queued-message, footer, transcript, question-dialog and chord-timeout strings, the result-row mark, the shell-mode prefix, the keybindings file, the terminal glyph table, command backgrounds and the effort indicator, read in the chunks named in their rows.
 
 Not reached:
 
