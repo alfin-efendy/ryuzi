@@ -2050,7 +2050,11 @@ fn hidden_characters_follow_the_variable_as_recorded() {
         let probe = Probe::new();
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
-        fs::write(workspace.join("sample.txt"), fixture["steps"][3]["fileContents"].str()).unwrap();
+        fs::write(
+            workspace.join("sample.txt"),
+            fixture["steps"][3]["fileContents"].str(),
+        )
+        .unwrap();
         fs::create_dir_all(workspace.join(".ryuzi")).unwrap();
         fs::write(
             workspace.join(".ryuzi").join("settings.local.json"),
@@ -2098,7 +2102,11 @@ fn hidden_characters_follow_the_variable_as_recorded() {
 
         let ready = capture.screen("ready");
         let draft = &recorded["ready"];
-        assert_eq!(row(ready, 37), draft["rows"]["37"].str(), "{context}: draft");
+        assert_eq!(
+            row(ready, 37),
+            draft["rows"]["37"].str(),
+            "{context}: draft"
+        );
         assert_eq!(
             inverse_runs(ready),
             [(37, 20, 21)],
@@ -2116,10 +2124,16 @@ fn hidden_characters_follow_the_variable_as_recorded() {
             .find(|at| row(shown, *at).starts_with("● Answer"))
             .unwrap_or_else(|| panic!("{context}: no reply row"));
         let moved = |at: usize| if at < 35 { at + reply_at - 14 } else { at };
-        assert_eq!(row(shown, reply_at), answered["rows"]["14"].str(), "{context}: reply");
+        assert_eq!(
+            row(shown, reply_at),
+            answered["rows"]["14"].str(),
+            "{context}: reply"
+        );
         // The echo of the prompt: the comparator's draft lost its U+200B on Enter, so a row that
         // differs only by the kept character, drawn or revealed, is the cleaning's difference.
-        let echo = row(shown, moved(10)).replace("<U+200B>", "").replace('\u{200b}', "");
+        let echo = row(shown, moved(10))
+            .replace("<U+200B>", "")
+            .replace('\u{200b}', "");
         assert_eq!(echo, answered["rows"]["10"].str(), "{context}: echo");
         // Row 12 is the call's row: the comparator counts `cat sample.txt` as a read ("Read 1
         // file"), which is the tool rows' grouping, not R54. Only its place is compared here.

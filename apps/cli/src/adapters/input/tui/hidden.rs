@@ -171,20 +171,17 @@ mod tests {
 
     #[test]
     fn marker_text_is_escaped() {
-        assert_eq!(reveal("<U+200B> <u+00ab>"), "<U+003C>U+200B> <U+003C>u+00ab>");
-        assert_eq!(reveal("<b> <U+20>"), "<b> <U+20>");
         assert_eq!(
-            reveal("<U+0041>\u{200B}"),
-            "<U+003C>U+0041><U+200B>"
+            reveal("<U+200B> <u+00ab>"),
+            "<U+003C>U+200B> <U+003C>u+00ab>"
         );
+        assert_eq!(reveal("<b> <U+20>"), "<b> <U+20>");
+        assert_eq!(reveal("<U+0041>\u{200B}"), "<U+003C>U+0041><U+200B>");
     }
 
     #[test]
     fn marker_cells_are_counted_in_cells() {
-        assert_eq!(
-            marker_cells("● Answer Mint<U+200B>Bee"),
-            [(13, 21)]
-        );
+        assert_eq!(marker_cells("● Answer Mint<U+200B>Bee"), [(13, 21)]);
         assert_eq!(marker_cells("界<U+FEFF><U+003C>"), [(2, 10), (10, 18)]);
         assert_eq!(marker_cells("<U+20> <u+200b>"), []);
     }
