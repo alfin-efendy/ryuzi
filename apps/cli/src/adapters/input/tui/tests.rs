@@ -13511,7 +13511,7 @@ fn entry_rows(shell: &Shell, row: &str) -> Vec<String> {
         .transcript
         .iter()
         .find_map(|entry| match entry {
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows)
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. }
                 if rows.first().is_some_and(|first| first == row) =>
             {
                 Some(rows.clone())

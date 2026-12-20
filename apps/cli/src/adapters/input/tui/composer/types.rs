@@ -82,6 +82,7 @@ pub enum Effect {
     EditDraft,
     EditPlan,
     Exit,
+    Focus(String),
     /// Switches to this renderer, run by this command.
     Switch(Renderer, String),
     /// `Yes, try it` on the fullscreen offer: the trial of the fullscreen renderer.

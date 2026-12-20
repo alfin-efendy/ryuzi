@@ -59,8 +59,10 @@ fn preferences(settings: &[Value], global: &Value) -> Preferences {
             .unwrap_or_default()
             .to_owned()
     };
+    let mode = mode(settings, global);
     Preferences {
-        mode: mode(settings, global),
+        mode,
+        focus: mode == ViewMode::Focus || global["briefTranscript"] == true,
         format: string("timeFormat"),
         zone: string("timeZone"),
     }
@@ -101,6 +103,7 @@ fn detailed_view_precedence() {
 #[derive(Debug, Default)]
 pub struct Preferences {
     pub mode: ViewMode,
+    pub focus: bool,
     format: String,
     zone: String,
 }

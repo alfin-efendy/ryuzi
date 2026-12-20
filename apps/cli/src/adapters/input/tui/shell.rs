@@ -186,6 +186,37 @@ pub(super) struct Shown {
 }
 
 impl Shell<'_> {
+    fn toggle_focus(&mut self, line: String) {
+        let prefs = &mut self.conversation.preferences;
+        let classic = self.composer.classic;
+        let configured = prefs.mode == settings::transcript::ViewMode::Focus;
+        let advice = "Focus view needs the fullscreen renderer. Run /tui fullscreen to switch (this restarts and resumes your session), or set RYUZI_NO_FLICKER=1 and restart.";
+        let result = if classic && configured {
+            vec![r#"Focus view is set by "viewMode": "focus" in settings.json — remove it there and restart Ryuzi to turn it off."#.into(), advice.into()]
+        } else if classic && !prefs.focus {
+            vec![advice.into()]
+        } else {
+            prefs.focus = !prefs.focus;
+            if let Some(path) = profile::state_file() {
+                let _ = profile::update_object(&path, |state| {
+                    if prefs.focus {
+                        state.insert("briefTranscript".into(), true.into());
+                    } else {
+                        state.remove("briefTranscript");
+                    }
+                });
+            }
+            if classic {
+                vec![format!("Focus view disabled. {advice}")]
+            } else if prefs.focus {
+                vec!["Focus view enabled".into()]
+            } else {
+                vec!["Focus view disabled".into()]
+            }
+        };
+        self.transcript.push(Entry::Submitted { line, result });
+    }
+
     pub(super) fn can_resume(&self) -> bool {
         self.queue.is_empty() && !self.checking_skills() && self.conversation.can_resume()
     }
@@ -437,6 +468,7 @@ impl Shell<'_> {
                     | Effect::Permissions { .. }
                     | Effect::AddDirectory { .. }
                     | Effect::TerminalSetup(_)
+                    | Effect::Focus(_)
                     | Effect::Switch(..)
                     | Effect::Transcript(_)
             ) {
@@ -445,6 +477,7 @@ impl Shell<'_> {
             match effect {
                 Effect::Exit if ctrl_c && self.conversation.ask_background_exit() => {}
                 Effect::Transcript(entry) => self.transcript.push(entry),
+                Effect::Focus(line) => self.toggle_focus(line),
                 Effect::Resume(Resume::Picker(line) | Resume::Argument { line, .. })
                     if !self.can_resume() =>
                 {
@@ -1677,6 +1710,7 @@ impl Shell<'_> {
                         | Effect::Logout { .. }
                         | Effect::Model { .. }
                         | Effect::Permissions { .. }
+                        | Effect::Focus(_)
                         | Effect::TerminalSetup(_)
                         | Effect::AddDirectory { .. } => {}
                     }
@@ -2059,7 +2093,9 @@ impl Shell<'_> {
             panel_inverse: shown.panel_inverse,
             detailed: shown.detailed,
             show_all: shown.show_all,
-            verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose,
+            focus: !self.composer.classic && self.conversation.preferences.focus,
+            verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose
+                && !self.conversation.preferences.focus,
             scroll: shown.scroll,
             group: shown.group.clone(),
             colours: shown.colours,

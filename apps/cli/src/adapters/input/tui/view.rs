@@ -727,6 +727,12 @@ pub enum Entry {
     Rows(Vec<String>),
     /// A successful tool call followed by its result. The outcome determines the bullet colour.
     SuccessfulCall(Vec<String>),
+    FileChange {
+        rows: Vec<String>,
+        path: String,
+        added: usize,
+        removed: usize,
+    },
     Tool {
         summary: String,
         title: String,
@@ -861,10 +867,11 @@ impl Entry {
             Entry::Row(row) => vec![row.clone()],
             Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
             Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows) => rows
-                .iter()
-                .flat_map(|row| expand_result_row(row.as_str(), width))
-                .collect(),
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
+                rows.iter()
+                    .flat_map(|row| expand_result_row(row.as_str(), width))
+                    .collect()
+            }
             Entry::ApprovedPlan { text, path } => {
                 super::plan::approved_rows(text, path.as_deref(), width)
             }
@@ -959,7 +966,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
             roles[..echo].fill(Role::Submitted);
             roles[echo..].fill(Role::Result);
         }
-        Entry::SuccessfulCall(_) => {
+        Entry::SuccessfulCall(_) | Entry::FileChange { .. } => {
             if let Some((first, results)) = roles.split_first_mut() {
                 *first = Role::SuccessfulCall;
                 results.fill(Role::Calls);
@@ -994,7 +1001,7 @@ pub fn export(
             }
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Searches(_) => entry.clone(),
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows) => {
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
                 Entry::Rows(rows.iter().map(|row| redact(row)).collect())
             }
             Entry::Agent { row, result, .. } => Entry::Answered {
@@ -1159,6 +1166,7 @@ pub struct Frame<'a> {
     pub detailed: bool,
     pub show_all: bool,
     pub verbose: bool,
+    pub focus: bool,
     /// How many rows the transcript is scrolled up from its bottom.
     pub scroll: usize,
     /// The running Turn's thinking group, drawn after the transcript.
@@ -1512,7 +1520,52 @@ impl Frame<'_> {
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
         let mut agent_label = None;
-        for entry in self.transcript {
+        let mut entries = self.transcript.iter().peekable();
+        let mut hidden = 0;
+        while let Some(entry) = entries.next() {
+            let rendered;
+            let entry = match entry {
+                Entry::FileChange { rows, path, .. } if self.detailed => {
+                    let mut rows = rows.clone();
+                    if let Some((verb, _)) = rows[0].split_once('(') {
+                        rows[0] = format!("{verb}({path})");
+                    }
+                    if let Some((prefix, _)) = rows[1].split_once(" to ") {
+                        rows[1] = format!("{prefix} to {path}");
+                    }
+                    rendered = Entry::SuccessfulCall(rows);
+                    &rendered
+                }
+                Entry::FileChange { added, removed, .. } if self.focus => {
+                    let (mut plus, mut minus) = (*added, *removed);
+                    let mut files = 1;
+                    while let Some(Entry::FileChange { added, removed, .. }) = entries.peek() {
+                        plus += added;
+                        minus += removed;
+                        files += 1;
+                        entries.next();
+                    }
+                    hidden += files * 2 - 1;
+                    let noun = if files == 1 { "file" } else { "files" };
+                    let mut summary = format!("  Edited {files} {noun}");
+                    if plus > 0 {
+                        summary.push_str(&format!(" +{plus}"));
+                    }
+                    if minus > 0 {
+                        summary.push_str(&format!(" -{minus}"));
+                    }
+                    rendered = Entry::Row(summary);
+                    &rendered
+                }
+                Entry::Row(row) if hidden > 0 && row.starts_with("✻ Worked for ") => {
+                    let noun = if hidden == 1 { "message" } else { "messages" };
+                    rendered =
+                        Entry::Row(format!("{row} · {hidden} {noun} hidden (/focus to show)"));
+                    hidden = 0;
+                    &rendered
+                }
+                _ => entry,
+            };
             roles.resize(above.len(), Role::Plain);
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
                 continue;
