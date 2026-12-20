@@ -4,8 +4,8 @@ spec_id: f04-provider-access-and-models
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: the OpenCode Go Provider, its account sign-in and the live lane's fallback, owner 2026-12-20, ADR 0084; R64 step 5 amended after the owner's login proof, 2026-12-20)"
-approved_digest: "sha256:19bf3331a472767582db91fe971fccf4ba2fc824ccd9ee2e00a3c39d740c49cf"
+approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: the OpenCode Go Provider, its account sign-in and the live lane's fallback, owner 2026-12-20, ADR 0084; R64 step 5 amended twice after the owner's login proofs, 2026-12-20)"
+approved_digest: "sha256:6f43c03a6b6856cc51c3377e35e5edf066c733326b753f4531e6ed2e53e8840c"
 language: id
 published: []
 tickets: ""
