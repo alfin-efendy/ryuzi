@@ -40,13 +40,14 @@ const BARS: usize = 16;
 /// as LF, as the comparator's lexer reads them (fixtures/terminal/reply-line-before-block.json,
 /// cr-lf-at-full-width).
 pub fn rows(text: &str, width: usize) -> Vec<String> {
-    marked(text, width, width, false).0
+    marked(text, width, width, false, false).0
 }
 
-/// What a reply's cell is drawn as besides its text: code, or struck through.
+/// A reply cell containing code, a language name or struck text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
     Code,
+    Language,
     Struck,
 }
 
@@ -63,11 +64,13 @@ type Chars = Vec<(char, Option<Mark>)>;
 /// through when `struck`; else the tildes stay. Lists, tables and block quotes keep no marks.
 /// Paragraphs, headings, lists and quotes wrap at most at `prose` cells. Code blocks and tables
 /// keep the whole column (`maxProseWidth`, fixtures/terminal/reply-max-prose-width-120x40.json).
+/// With highlighting off, a labelled fence starts with its dim language name.
 pub fn marked(
     text: &str,
     width: usize,
     prose: usize,
     struck: bool,
+    plain_code: bool,
 ) -> (Vec<String>, Vec<Vec<Marked>>) {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = text.split('\n').collect();
@@ -88,7 +91,15 @@ pub fn marked(
             next
         } else if let Some(fence) = fence(line) {
             let (code, next) = code(&lines, at, fence);
-            reply.code(&code, line.trim_start()[fence.len()..].trim().is_empty());
+            let unlabelled = line.trim_start()[fence.len()..].trim().is_empty();
+            if let Some(name) = language(line, fence).filter(|_| !unlabelled && plain_code) {
+                let label = name
+                    .chars()
+                    .map(|c| (c, Some(Mark::Language)))
+                    .collect::<Chars>();
+                reply.marked(&label, 1);
+            }
+            reply.code(&code, unlabelled);
             next
         } else if let Some(title) = heading(line) {
             reply.marked(&inline_marked(title, struck), 2);
@@ -362,6 +373,12 @@ fn fence(line: &str) -> Option<&str> {
         let run = trimmed.len() - trimmed.trim_start_matches(&marker[..1]).len();
         (trimmed.starts_with(marker)).then(|| &trimmed[..run])
     })
+}
+
+/// The language a fenced code block's opening `line` names after its `fence`: the first word of
+/// its info string.
+fn language<'a>(line: &'a str, fence: &str) -> Option<&'a str> {
+    line.trim_start()[fence.len()..].split_whitespace().next()
 }
 
 /// The text of a fenced code block from its opening fence at `at`, and the line after its
@@ -954,6 +971,42 @@ fn link(chars: &[char], at: usize) -> Option<(String, String, usize)> {
 mod tests {
     use super::*;
 
+    /// With highlighting off, a fenced block's first row is its language's name and the code
+    /// follows it; a block with no language, and the rows without highlighting off, have none
+    /// (fixtures/terminal/custom-themes-and-highlighting-120x40.json, codeHighlighting).
+    #[test]
+    fn without_highlighting_a_fenced_block_names_its_language() {
+        let text = "Before.\n\n```rust\nfn main() {}\n```\n\n```\nplain\n```\n\nDone.";
+        let (rows, marks) = marked(text, 118, 118, false, true);
+        assert_eq!(
+            rows,
+            [
+                "Before.",
+                "",
+                "rust",
+                "fn main() {}",
+                "",
+                "plain",
+                "",
+                "Done."
+            ]
+        );
+        assert_eq!(marks[2], [(0, 4, Mark::Language)]);
+        assert!(marks[3].is_empty());
+        let (first, languages) = marked("~~~ go extra\nx := 1\n~~~", 118, 118, false, true);
+        assert_eq!(
+            (first, languages),
+            (
+                vec!["go".into(), "x := 1".into()],
+                vec![vec![(0, 2, Mark::Language)], vec![]]
+            )
+        );
+        assert_eq!(
+            super::rows(text, 118),
+            ["Before.", "", "fn main() {}", "", "plain", "", "Done."]
+        );
+    }
+
     /// The reply of fixtures/terminal/reply-rendering-120x40.json's markdown variant (evidence
     /// ee1ce2ba-7464-47d5-aa8a-35a88bf3bb91, sse/markdown.sse), drawn after '● ' and two spaces.
     const MARKDOWN: &str = "# Release notes\n\nHere is **bold text**, *italic text* and \
@@ -1307,7 +1360,7 @@ mod tests {
         const REPLY: &str = "# Style heading\n\nSome **bold words**, `inline code` and \
                              ~~struck text~~ here.\n\n```\ndef greet():\n    return \"hi\"\n```\n\n\
                              STYLE_REPLY_END";
-        let (rows, marks) = marked(REPLY, 118, 118, true);
+        let (rows, marks) = marked(REPLY, 118, 118, true, false);
         assert_eq!(
             rows,
             [
@@ -1335,7 +1388,7 @@ mod tests {
                 none,
             ]
         );
-        let (rows, marks) = marked(REPLY, 118, 118, false);
+        let (rows, marks) = marked(REPLY, 118, 118, false, false);
         assert_eq!(
             rows[2],
             "Some bold words, inline code and ~~struck text~~ here."
@@ -1346,14 +1399,20 @@ mod tests {
 
     #[test]
     fn a_labelled_fence_and_unclosed_tildes_are_not_marked() {
-        let (rows, marks) = marked("```python\nx = 1\n```\n\na ~~b and ~~ c", 40, 40, true);
+        let (rows, marks) = marked(
+            "```python\nx = 1\n```\n\na ~~b and ~~ c",
+            40,
+            40,
+            true,
+            false,
+        );
         assert_eq!(rows, ["x = 1", "", "a ~~b and ~~ c"]);
         assert!(marks.iter().all(Vec::is_empty));
     }
 
     #[test]
     fn marks_follow_their_text_onto_wrapped_rows() {
-        let (rows, marks) = marked("one `two three` four", 118, 9, true);
+        let (rows, marks) = marked("one `two three` four", 118, 9, true, false);
         assert_eq!(rows, ["one two", "three", "four"]);
         assert_eq!(marks[0], [(4, 7, Mark::Code)]);
         assert_eq!(marks[1], [(0, 5, Mark::Code)]);

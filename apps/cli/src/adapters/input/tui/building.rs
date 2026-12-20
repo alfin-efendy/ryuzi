@@ -12,7 +12,7 @@ use super::dialogs::{ask, fix_prompt, Answer, Dialog};
 use super::shell::Shell;
 use super::skills::Skills;
 use super::terminal::Console;
-use super::theme::Theme;
+use super::theme::{self, Theme};
 use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
 use super::{
@@ -679,10 +679,17 @@ fn conversation(conversation: Conversation, selected: Selection) -> Conversation
         Refusal::Combo(message) => message,
         Refusal::Model(refused) => selection::refused(&refused),
     });
+    // The level decides which colours are drawn: the terminal writer must not drop them all
+    // under NO_COLOR, which FORCE_COLOR overrides and the diff rows ignore.
+    crossterm::style::force_color_output(true);
     let conversation = conversation
         .with_launch_error(error)
         .with_model_sources(selected.sources)
-        .with_theme(Theme::from_environment(settings::user_theme()));
+        .with_theme(
+            Theme::from_environment(settings::user_theme())
+                .with_syntax_setting(settings::user_syntax_highlighting_disabled())
+                .with_customs(theme::read_customs()),
+        );
     match selected.origin {
         Some(Origin::ProjectSettings) => conversation.with_origin(&project_file("settings.json")),
         _ => conversation,

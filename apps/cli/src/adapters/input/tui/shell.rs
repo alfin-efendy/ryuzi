@@ -165,6 +165,7 @@ pub(super) struct Shown {
     group: Option<Vec<String>>,
     colours: theme::Colours,
     bar: Option<String>,
+    plain_code: bool,
     panel_styles: Vec<theme::Span>,
 }
 
@@ -1790,6 +1791,7 @@ impl Shell<'_> {
             group,
             colours: self.conversation.colours(),
             bar: self.conversation.session_color.clone(),
+            plain_code: self.conversation.plain_code(),
             panel_styles: match &self.export {
                 Some(_) => Vec::new(),
                 None => self.conversation.panel_styles(width),
@@ -1824,6 +1826,7 @@ impl Shell<'_> {
             group: shown.group.clone(),
             colours: shown.colours,
             bar: shown.bar.clone(),
+            plain_code: shown.plain_code,
             panel_styles: shown.panel_styles.clone(),
         };
         (shown, frame)

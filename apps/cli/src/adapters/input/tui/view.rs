@@ -822,6 +822,17 @@ impl Entry {
     }
 }
 
+/// A reply's rendered rows: '● ' before the first and two spaces before the others.
+fn bulleted(rows: Vec<String>) -> Vec<String> {
+    rows.into_iter()
+        .enumerate()
+        .map(|(index, row)| match index {
+            0 => format!("● {row}"),
+            _ => format!("  {row}"),
+        })
+        .collect()
+}
+
 /// A stored command target row wrapped as the comparator draws it: after '⎿', a space and a
 /// no-break space (or two plain spaces while the prompt is open) on its first row and five cells
 /// in on the others, in a column that starts [`RESULT_INDENT`] cells in and ends at the right
@@ -999,15 +1010,7 @@ pub(super) fn set_max_prose_width(width: Option<usize>) {
 /// the others.
 fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String> {
     let column = width.saturating_sub(2);
-    markdown::marked(text, column, max_prose.unwrap_or(column), false)
-        .0
-        .into_iter()
-        .enumerate()
-        .map(|(index, row)| match index {
-            0 => format!("● {row}"),
-            _ => format!("  {row}"),
-        })
-        .collect()
+    bulleted(markdown::marked(text, column, max_prose.unwrap_or(column), false, false).0)
 }
 
 /// What the composer shows: the Workspace, a message under the header, the transcript, the
@@ -1046,6 +1049,9 @@ pub struct Frame<'a> {
     pub colours: Colours,
     /// The Session colour /color set for the composer's rules, none for the theme's own.
     pub bar: Option<String>,
+    /// Whether code is drawn without syntax highlighting: a reply's code block then names its
+    /// language on its first row.
+    pub plain_code: bool,
     /// The cells the panel draws in a style of the theme.
     pub panel_styles: Vec<Span>,
 }
@@ -1393,17 +1399,19 @@ impl Frame<'_> {
                     let width = width.saturating_sub(2);
                     let prose = MAX_PROSE_WIDTH.get().unwrap_or(width);
                     let (rows, row_marks) =
-                        markdown::marked(text, width, prose, self.colours.struck);
+                        markdown::marked(text, width, prose, self.colours.struck, self.plain_code);
                     roles.resize(above.len(), Role::Plain);
                     marks.resize(above.len(), Vec::new());
-                    for (index, (row, runs)) in rows.into_iter().zip(row_marks).enumerate() {
+                    for (index, (row, runs)) in
+                        bulleted(rows).into_iter().zip(row_marks).enumerate()
+                    {
                         let at = above.len();
                         roles.push(if index == 0 {
                             Role::Reply(at)
                         } else {
                             Role::Prose(at)
                         });
-                        above.push(format!("{} {row}", if index == 0 { '●' } else { ' ' }));
+                        above.push(row);
                         marks.push(
                             runs.into_iter()
                                 .map(|(from, to, mark)| (from + 2, to + 2, mark))
