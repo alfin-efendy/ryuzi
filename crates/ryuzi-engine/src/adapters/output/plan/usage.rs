@@ -275,7 +275,7 @@ impl AccountUsage {
 
     /// Status-line windows use percentages to one decimal and Unix seconds (gBo).
     pub(in crate::adapters::output) fn status_limits(&self) -> Option<Value> {
-        if !self.active || matches!(self.state, ReadState::Failed) {
+        if !self.active || self.is_failed() {
             return None;
         }
         let mut limits = json!({});
@@ -283,7 +283,7 @@ impl AccountUsage {
             let key = match window.slot {
                 Slot::Session => "five_hour",
                 Slot::Weekly => "seven_day",
-                Slot::Detail | Slot::Group => continue,
+                Slot::Go | Slot::Detail | Slot::Group => continue,
             };
             if let Some(reset) = window.reset.filter(|t| *t > now()) {
                 limits[key] = json!({
