@@ -1009,7 +1009,7 @@ fn ended_echo(entry: &Entry, width: usize) -> Option<(Vec<String>, Vec<Role>)> {
         return None;
     };
     let command = line.split_whitespace().next()?;
-    if !ENDED_ECHOES.contains(&command) {
+    if !ENDED_ECHOES.contains(&command) || line.contains('\n') {
         return None;
     }
     let mut rows = wrap::hard(&format!("❯ {line}"), width.saturating_sub(1));
@@ -2989,6 +2989,17 @@ pub(super) mod tests {
                 "{line}"
             );
         }
+    }
+
+    #[test]
+    fn a_typed_newline_keeps_full_width_submitted_rows() {
+        assert_eq!(
+            echo_roles("/rename Alpha\nBeta", 120),
+            [
+                ("❯ /rename Alpha".to_owned(), Role::Submitted),
+                ("  Beta".to_owned(), Role::Submitted),
+            ]
+        );
     }
 
     /// fixtures/terminal/command-echo-120x40.json, commands, prompts and wrap: /effort low and
