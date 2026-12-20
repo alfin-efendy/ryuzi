@@ -7509,6 +7509,76 @@ mod tests {
         );
     }
 
+    /// The images pasted into the question dialog follow the call's result as image blocks of the
+    /// same user message, in the order pasted, and the journal keeps them
+    /// (fixtures/terminal/question-attachments-120x40.json, keep2).
+    #[test]
+    fn images_pasted_into_a_question_follow_its_result() {
+        use crate::domain::action::Image;
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/terminal/question-attachments-120x40.json"
+        ))
+        .unwrap();
+        let png = |name: &str| Image {
+            media_type: "image/png".into(),
+            data: fixture["images"][name]["pngBase64"]
+                .as_str()
+                .unwrap()
+                .into(),
+        };
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Print);
+        let question = call(
+            "q",
+            "AskUserQuestion",
+            &fixture["questions"]["color"].to_string(),
+        );
+        let items = question::parse(&question, question::Format::Markdown).unwrap();
+        let mut replies = vec![
+            reply(vec![Content::Text("Done.".into())], "end_turn"),
+            reply(vec![Content::ToolUse(question)], "tool_use"),
+        ];
+        let answer = vec![(
+            "Which color?".to_owned(),
+            vec!["Green (Image attached)".to_owned()],
+        )];
+        let mut answers = vec![Answer::Pasted(
+            Box::new(Answer::Selected(answer.clone())),
+            vec![png("first"), png("second")],
+        )];
+        let mut sent = Vec::new();
+        let mut recorded = Vec::new();
+        super::run_turn(
+            &mut actions,
+            &[Message::User("Ask me.".into())],
+            &mut |request| match request {
+                TurnRequest::Conversation(messages, ..) => {
+                    sent.push(messages.to_vec());
+                    Ok(replies.pop().unwrap())
+                }
+                _ => unreachable!("no helper requests here"),
+            },
+            &mut |_, inquiry| match inquiry {
+                Inquiry::Collect(_) => answers.pop().unwrap(),
+                _ => unreachable!("expected the question"),
+            },
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |message, _| {
+                recorded.push(message.clone());
+                Ok(())
+            },
+        )
+        .unwrap();
+        let (result, _) = question::result("q", &items, Answer::Selected(answer));
+        let images = [Content::Image(png("first")), Content::Image(png("second"))];
+        let mut blocks = vec![Content::ToolResult(result)];
+        blocks.extend(images.iter().cloned());
+        assert_eq!(sent[1].last(), Some(&Message::UserBlocks(blocks)));
+        assert!(recorded.contains(&Message::UserBlocks(images.to_vec())));
+    }
+
     /// A Write over an existing file the Session never read is refused with the read-first text
     /// where the Session may not read the file without asking, as outside the working directories
     /// in the default mode; nothing is written. the permission rule refuses it before the prompt (its

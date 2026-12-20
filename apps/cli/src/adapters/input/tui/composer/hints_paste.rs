@@ -63,6 +63,19 @@ impl Composer {
         self.update_hints(lines, now);
     }
 
+    /// Counts one more paste and gives its number: an image pasted into the question dialog's
+    /// Other input takes it (fixtures/terminal/question-attachments-120x40.json, after-composer).
+    pub(in super::super) fn next_paste(&mut self) -> usize {
+        self.pastes += 1;
+        self.pastes
+    }
+
+    /// Counts the pastes up to `number`, the last one a closed question dialog numbered
+    /// (question-attachments-120x40.json, after-dialog).
+    pub(in super::super) fn pasted_up_to(&mut self, number: usize) {
+        self.pastes = self.pastes.max(number);
+    }
+
     /// The notice of the image paste key when the clipboard has no image and no text, naming
     /// the key as bound, for 1000 ms (chunk-7efwbsvy.js; fixtures/terminal/image-paste-120x40.json,
     /// empty).

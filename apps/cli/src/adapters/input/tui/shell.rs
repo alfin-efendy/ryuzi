@@ -754,6 +754,22 @@ impl Shell<'_> {
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
         }
+        // The question dialog's Other input takes the image paste key and, with images, the
+        // Attachments keys (chunk-mj5w9p1s.js `svt`; question-attachments-120x40.json). The key
+        // reads only an image there: without one it does nothing.
+        if let Some(action) = self.conversation.question_action(decoded) {
+            match action {
+                "chat:imagePaste" => {
+                    if let clipboard::Clipboard::Image(bytes) = clipboard::read() {
+                        let number = self.composer.next_paste();
+                        let image = clipboard::image(&bytes);
+                        self.conversation.paste_question_image(number, image);
+                    }
+                }
+                action => self.conversation.question_attachments(action),
+            }
+            return Err(Vec::new());
+        }
         let resolved = self.composer.bind(&focused, decoded, read);
         if let Some(dialog) = self.dismissal() {
             let action = match resolved {
@@ -903,8 +919,8 @@ impl Shell<'_> {
             // With no background agent running, a notice for 2 s; a running shell is none and
             // keeps running (chunk-7efwbsvy.js, fixtures/terminal/key-chords-120x40.json and
             // kill-agents-120x40.json). Otherwise the first chord asks for another press, and a
-            // second one inside its window stops the agents as Ctrl+C does (F12 R7). While a Turn
-            // runs, the chord does nothing.
+            // second one inside its window stops the agents as Ctrl+C does (F12 R7). A running
+            // Turn changes nothing of this and keeps running (background-controls-120x40.json).
             "chat:killAgents" => {
                 if !self.conversation.agents_running() {
                     self.composer.post_key_notice(
@@ -912,9 +928,8 @@ impl Shell<'_> {
                         now,
                         std::time::Duration::from_secs(2),
                     );
-                } else if !self.conversation.busy() && self.composer.confirm_kill_agents(read, now)
-                {
-                    self.conversation.stop_agents(&mut self.transcript);
+                } else if self.composer.confirm_kill_agents(read, now) {
+                    self.conversation.stop_agents_by_chord(&mut self.transcript);
                 }
                 return Ran::Done;
             }
