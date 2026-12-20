@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/45
 type: story
 title: "Show three Go usage windows for a personal key"
-status: ready-for-agent
+status: done
 blocked_by: [32]
 covers: [R62]
 areas: [access/go-usage-key]
