@@ -438,6 +438,61 @@ fn go_refresh_failed_protection_keeps_the_saved_pair() {
 }
 
 #[test]
+fn go_logout_during_refresh_invalidates_the_old_revision_even_after_signing_in_again() {
+    use crate::adapters::output::enrollment;
+
+    for sign_in_again in [false, true] {
+        let account = Account::new(NOW);
+        let personal = account.store().named(GO, "personal").unwrap();
+        let replacement = std::cell::OnceCell::new();
+        let (result, requests) = serve_console(
+            vec![(200, token())],
+            |_| {
+                // The server has the refresh request but has not replied yet.
+                let mut store = account.store();
+                assert_eq!(enrollment::logout(&mut store, GO, "work"), Ok(None));
+                assert!(store.named(GO, "work").is_err());
+                if sign_in_again {
+                    let mut grant = account.pinned.authorization.as_deref().unwrap().clone();
+                    grant["expires_at"] = json!(NOW + 3600);
+                    grant["access_token"] = json!("test-new-sign-in");
+                    let next = Credential::oauth(grant, None).unwrap();
+                    store.change(GO, Change::Add("work", &next, false)).unwrap();
+                    let saved = account.saved();
+                    assert_ne!(saved.revision, account.pinned.revision);
+                    replacement.set(saved).unwrap();
+                }
+            },
+            |effort| account.current(effort, NOW),
+        );
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0]
+            .head
+            .starts_with("POST /console/auth/device/token "));
+        assert_eq!(result.unwrap_err(), RenewalError::Unavailable);
+        let ((), calls) = serve_console(
+            vec![],
+            |_| {},
+            |effort| {
+                let store = account.store();
+                let stop = Interrupt::default();
+                assert!(permitted(&store, effort, &account.pinned, &stop).is_err());
+                assert_eq!(store.named(GO, "personal").unwrap(), personal);
+                assert_eq!(store.named(GO, "work").ok(), replacement.into_inner());
+                if sign_in_again {
+                    let next = account.saved();
+                    let current = current_at(&store, effort, &next, &stop, || NOW, TIMEOUT).unwrap();
+                    assert_eq!(current.secret(), "test-new-sign-in");
+                    assert_eq!(current.revision, next.revision);
+                    assert_eq!(current.authorization, next.authorization);
+                }
+            },
+        );
+        assert!(calls.is_empty());
+    }
+}
+
+#[test]
 fn go_refresh_cannot_follow_or_overwrite_a_replacement() {
     let account = Account::new(NOW);
     let replacement = Credential::api_key("test-replacement");

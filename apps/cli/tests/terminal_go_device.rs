@@ -3,6 +3,7 @@
 #![cfg(windows)]
 mod common;
 
+use common::mock::MockProvider;
 use common::shell::{exit_by_ctrl_c_twice, keys, text, tree, wait_for, Capture, Probe};
 use ryuzi_engine::adapters::output::credentials::{Change, Dpapi, Protected};
 use ryuzi_engine::application::chat::Credential;
@@ -255,5 +256,200 @@ fn go_device_print_session_warns_once_unless_disabled() {
         for shown in [&stdout, &stderr] {
             assert!(PRIVATE.iter().all(|value| !shown.contains(value)));
         }
+    }
+}
+
+fn two_accounts(probe: &Probe) -> Protected {
+    let mut store = Protected::at(Some(probe.profile.join("credentials.json")), Dpapi);
+    for label in ["work", "home"] {
+        let grant = json!({
+            "plan_provider": GO, "client_id": "opencode-cli",
+            "access_token": format!("test-{label}-access"),
+            "refresh_token": format!("test-{label}-refresh"), "expires_at": now() + 3600,
+            "server": "https://opencode.ai/console", "user_id": format!("test-{label}"),
+            "org_id": PRIVATE[4], "org_name": "Workspace"
+        });
+        let key = Credential::oauth(grant, None).unwrap();
+        store.change(GO, Change::Add(label, &key, false)).unwrap();
+    }
+    store
+}
+
+const LOGGED_OUT: &str = "Successfully logged out from your OpenCode Go account.";
+
+#[test]
+fn go_logout_cli_removes_only_the_default_offline() {
+    let probe = Probe::new();
+    let workspace = workspace(&probe, true);
+    let store = two_accounts(&probe);
+    let home = store.named(GO, "home").unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let extra = [(
+        "RYUZI_TEST_GO_PORT",
+        listener.local_addr().unwrap().port().to_string(),
+    )];
+    let output = probe.run_piped_with(&["auth", "logout", GO], &workspace, &extra);
+    assert!(output.status.success() && output.stderr.is_empty());
+    assert_eq!(output.stdout, format!("{LOGGED_OUT}\n").as_bytes());
+    let rows = store.accounts(GO).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].label, "home");
+    assert!(!rows[0].default);
+    assert_eq!(store.named(GO, "home").unwrap(), home);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn go_logout_bare_and_panel_remove_the_session_grant_without_fallback() {
+    for panel in [false, true] {
+        let probe = Probe::new();
+        let workspace = workspace(&probe, true);
+        let store = two_accounts(&probe);
+        let work = store.named(GO, "work").unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let extra = [
+            (
+                "RYUZI_TEST_GO_PORT",
+                listener.local_addr().unwrap().port().to_string(),
+            ),
+            ("ANTHROPIC_MODEL", CURRENT.into()),
+        ];
+        let mut steps = vec![
+            wait_for("composer", CURRENT),
+            text("accounts", "/login opencode-go"),
+            keys("open", &["Enter"]),
+            wait_for(
+                "default",
+                "work · OpenCode account · ✔ In use here · User default",
+            ),
+            keys("home", &["Down"]),
+            text("use", "s"),
+            wait_for("using", "Using opencode-go account home for this Session."),
+            text("list", "/model"),
+            keys("models", &["Enter"]),
+            wait_for("catalog", "Allowed model"),
+            keys("close", &["Esc"]),
+            text("model", "/model opencode-go::m1"),
+            keys("select", &["Enter"]),
+            wait_for("active", "Set model to m1"),
+        ];
+        if panel {
+            steps.extend([
+                text("panel", "/login opencode-go"),
+                keys("show", &["Enter"]),
+                wait_for("current", "home · OpenCode account · ✔ In use here"),
+                keys("focus", &["Down"]),
+                text("delete", "d"),
+                wait_for("confirm", "Remove saved sign-in for home?"),
+                keys("remove", &["Down", "Enter"]),
+                wait_for("done", "No account in use for OpenCode Go in this Session."),
+            ]);
+        } else {
+            steps.extend([
+                text("logout", "/logout"),
+                keys("submit", &["Enter"]),
+                wait_for("done", LOGGED_OUT),
+                text("check", "/login opencode-go"),
+                keys("show", &["Enter"]),
+            ]);
+        }
+        steps.extend([
+            wait_for("remaining", "work · OpenCode account · User default"),
+            keys("back", &["Esc", "Esc"]),
+            text("prompt", "Do not dispatch."),
+            keys("send", &["Enter"]),
+            wait_for("refused", "No model selected"),
+        ]);
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture = thread::scope(|scope| {
+            let task =
+                scope.spawn(|| probe.launch_with(&[], &workspace, (120, 40), &steps, &extra));
+            let paths = console(&listener, &task);
+            assert_eq!(paths, ["/console/api/v2/config", "/inference/go/v1/models"]);
+            task.join().unwrap()
+        });
+        assert_eq!(capture.exit_code(), 0);
+        assert_eq!(store.accounts(GO).unwrap().len(), 1);
+        assert_eq!(store.named(GO, "work").unwrap(), work);
+        probe.assert_no_provider_request();
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn go_logout_offline_keeps_history_and_the_other_grant_on_resume() {
+    for active in [true, false] {
+        let probe = Probe::new();
+        let workspace = workspace(&probe, true);
+        let store = two_accounts(&probe);
+        let (command, success, kept, row) = if active {
+            (
+                "/logout opencode-go",
+                LOGGED_OUT,
+                "home",
+                "home · OpenCode account",
+            )
+        } else {
+            (
+                "/logout opencode-go home",
+                "Disconnected opencode-go account home locally.",
+                "work",
+                "work · OpenCode account · ✔ In use here · User default",
+            )
+        };
+        let sibling = store.named(GO, kept).unwrap();
+        // Seed a real Turn on another Provider. Console never answers any request.
+        let mock = MockProvider::start(&probe.dir("mock"), "Earlier reply.");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let extra = [
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", CURRENT.into()),
+            (
+                "RYUZI_TEST_GO_PORT",
+                listener.local_addr().unwrap().port().to_string(),
+            ),
+        ];
+        let mut first = vec![
+            wait_for("composer", CURRENT),
+            text("prompt", "Keep this Turn."),
+            keys("send", &["Enter"]),
+            wait_for("reply", "Earlier reply."),
+            text("logout", command),
+            keys("submit", &["Enter"]),
+            wait_for("done", success),
+        ];
+        first.extend(exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(&[], &workspace, (120, 40), &first, &extra);
+        assert_eq!(capture.exit_code(), 0);
+        assert!(screen(&capture, "done").contains("Earlier reply."));
+        assert_eq!(mock.finish().len(), 1);
+        let mut again = vec![
+            wait_for("restored", "Earlier reply."),
+            text("accounts", "/login opencode-go"),
+            keys("open", &["Enter"]),
+            wait_for("saved", row),
+            keys("back", &["Esc", "Esc"]),
+        ];
+        again.extend(exit_by_ctrl_c_twice());
+        let resumed = probe.launch_with(&["--continue"], &workspace, (120, 40), &again, &extra);
+        assert_eq!(resumed.exit_code(), 0);
+        assert_eq!(screen(&resumed, "saved").contains("✔ In use here"), !active);
+        let rows = store.accounts(GO).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].default, !active);
+        assert_eq!(store.named(GO, kept).unwrap(), sibling);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        probe.assert_no_provider_request();
     }
 }
