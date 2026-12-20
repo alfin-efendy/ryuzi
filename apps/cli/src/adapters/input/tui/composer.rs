@@ -60,6 +60,7 @@ pub struct Composer {
     bypass_notice: Option<Instant>,
     /// The chord waiting for its next key.
     chords: Chords,
+    pub(super) bindings: Option<Vec<keybindings::Binding>>,
     /// The notice a key posted, such as a chord's timeout, and when it ends.
     key_notice: Option<(Instant, String)>,
     /// When the stop chord last asked for its second press.
@@ -126,6 +127,11 @@ pub struct Composer {
     owed: Option<String>,
     /// The Vim modes of the draft, with `editorMode` set to `vim`.
     vim: Option<vim::Vim>,
+    /// A leading '!' put the draft in shell mode: Enter runs it as a command.
+    shell: bool,
+    /// The shell commands of the prompt history file for this Workspace, newest first, which a
+    /// shell draft is completed from.
+    shell_commands: Vec<String>,
 }
 
 /// A history entry shown in place of the draft: its place counted from the newest (1), its

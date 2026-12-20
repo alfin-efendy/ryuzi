@@ -2892,6 +2892,33 @@ fn directory_completion_can_descend_into_an_empty_folder_on_disk() {
     assert_eq!(shell.screen()[39], "  Enter to add · Esc to cancel");
 }
 
+#[test]
+#[cfg(windows)]
+fn dialog_cancellation_leaves_the_added_directory_in_place() {
+    let mut boot = Boot::default();
+    let files = vec![(PathBuf::from(r"D:\p\extraA\a.txt"), b"alpha\n".to_vec())];
+    let (mut shell, _, _) = panel_shell(&mut boot, Vec::new(), seeded(), files, None);
+    shell.enter("/permissions");
+    for key in [Key::Right, Key::Right, Key::Right, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    typed(&mut shell, r"D:\p\extraA");
+    for key in [Key::Enter, Key::Down, Key::Enter, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    assert!(shell
+        .screen()
+        .contains(&"  Remove directory from workspace?".into()));
+    shell.key(Key::CtrlC);
+    assert_eq!(shell.screen()[39], "  Press Ctrl-C again to cancel");
+    assert!(shell.key(Key::CtrlC).is_empty());
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("Add directory…")));
+    assert_eq!(shell.conversation.places().unwrap().working.len(), 2);
+}
+
 /// workspace-add-remove: 'Add directory…' takes a path, the trust question asks about the folder,
 /// and Yes adds it for the Session only; Enter on it asks to remove it, and Yes removes it again.
 /// No file changes, and the transcript holds a row for each change.
@@ -3683,6 +3710,36 @@ fn rewind_summary_preserves_files_and_commits_only_a_valid_reply() {
             assert_eq!(requests[3].messages[..n], requests[4].messages[..n]);
         }
     }
+}
+
+#[test]
+fn dialog_cancellation_distinguishes_rewind_selection_and_summary() {
+    let scratch = Scratch::new("rewind-cancel");
+    let mut boot = Boot::default();
+    let (mut shell, _) = rewind_turns(&mut boot, &scratch, 1, vec![text(SUMMARY)]);
+    shell.enter("/rewind");
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    shell.conversation.drawn();
+    let selected = shell.screen();
+    let at = Instant::now();
+    shell.input(Input::Key(Key::CtrlC), at, WIDTH, HEIGHT);
+    assert_eq!(shell.screen()[39], "  Press Ctrl-C again to exit");
+    assert!(shell.conversation.modal());
+    let later = at + Duration::from_secs(1);
+    shell.composer.expire(later);
+    shell.tick(later);
+    assert_eq!(shell.screen(), selected);
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.conversation.drawn();
+    assert!(shell.conversation.busy());
+    shell.key(Key::CtrlC);
+    assert_eq!(shell.screen()[39], "  Press Ctrl-C again to cancel");
+    assert!(shell.conversation.busy());
+    assert!(shell.key(Key::CtrlC).is_empty());
+    assert!(!shell.conversation.modal());
+    assert!(!shell.conversation.busy());
 }
 
 /// Escape while the helper owns the panel discards even an already queued reply.

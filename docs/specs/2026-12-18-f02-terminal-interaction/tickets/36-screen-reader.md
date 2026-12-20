@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/36
 type: story
 title: "The screen-reader mode draws flat output"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R40]
 areas: [terminal/screen-reader]

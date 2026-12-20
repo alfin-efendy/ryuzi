@@ -246,6 +246,9 @@ impl Composer {
             // exit; on a draft typed after Ctrl+C within the Esc window it is the second press
             // (fixtures/terminal/esc-window-ctrlc-120x40.json).
             // rewind-picker-open-cancel-120x40.json: no hint on the first press.
+            // In shell mode Esc and Backspace on an empty draft leave it
+            // (fixtures/terminal/composer-shell-mode-120x40.json, cx-bang-leave).
+            Key::Esc | Key::Backspace if self.shell && draft.is_empty() => self.shell = false,
             Key::Esc if draft.is_empty() => {
                 if self.last_exit.is_none() && self.empty_esc.replace(read).is_some() {
                     self.empty_esc = None;
@@ -268,6 +271,8 @@ impl Composer {
             Key::Enter => return self.enter(now),
             Key::Newline => draft.insert("\n"),
             Key::CtrlG => return vec![Effect::EditDraft],
+            // A '!' that starts an empty draft enters shell mode and is not typed.
+            Key::Char('!') if !self.shell && draft.is_empty() => self.shell = true,
             Key::Char(c) => draft.insert(c.encode_utf8(&mut [0; 4])),
             Key::CtrlA => draft.move_to_line_start(),
             Key::CtrlU => {
@@ -309,6 +314,13 @@ impl Composer {
             Key::MetaEnter => draft.insert("\n"),
             // meta-p opens the model picker, which waits for the Active Model (ADR 0018). The
             // shell takes Shift+Tab before the composer, for the mode cycle.
+            // Tab takes a shell draft's suggestion from the history
+            // (fixtures/terminal/composer-shell-tab-and-silent-120x40.json, tab).
+            Key::Tab if self.shell => {
+                if let Some(rest) = self.shell_suggestion() {
+                    self.draft.insert(&rest);
+                }
+            }
             Key::Tab
             | Key::BackTab
             | Key::CtrlHome
@@ -334,16 +346,12 @@ impl Composer {
     /// draft, with the cursor at its end; the draft is kept to come back to.
     pub(super) fn history_up(&mut self) {
         let index = self.browsing.as_ref().map_or(0, |browse| browse.index) + 1;
-        let Some(entry) = self
-            .history
-            .len()
-            .checked_sub(index)
-            .map(|at| &self.history[at])
-        else {
+        let recalled = self.recalled();
+        let Some(entry) = recalled.len().checked_sub(index).map(|at| recalled[at]) else {
             return;
         };
         // Paste recall is unmeasured. Keep the original spans and text with each history entry.
-        let entry = entry.clone();
+        let entry = self.recall(entry);
         let completion = self.completed_prompt.take();
         let (saved, saved_completion) = match self.browsing.take() {
             Some(browse) => (browse.saved, browse.saved_completion),
@@ -375,7 +383,8 @@ impl Composer {
             return;
         }
         let index = browse.index - 1;
-        self.draft = self.history[self.history.len() - index].clone();
+        let recalled = self.recalled();
+        self.draft = self.recall(recalled[recalled.len() - index]);
         self.draft.rewind();
         self.browsing = Some(Browse {
             index,
@@ -384,11 +393,75 @@ impl Composer {
         });
     }
 
+    /// The places in the history of the entries Up recalls in the draft's mode: the shell
+    /// commands, which start with '!', in shell mode, the others otherwise
+    /// (fixtures/terminal/composer-shell-history-120x40.json).
+    fn recalled(&self) -> Vec<usize> {
+        (0..self.history.len())
+            .filter(|&at| self.history[at].text().starts_with('!') == self.shell)
+            .collect()
+    }
+
+    /// The history entry at `at` as the draft shows it: a shell command without its '!'.
+    fn recall(&self, at: usize) -> Draft {
+        let entry = &self.history[at];
+        match self.shell {
+            true => entry.text()[1..].into(),
+            false => entry.clone(),
+        }
+    }
+
+    /// Whether the draft is in shell mode.
+    pub fn shell_mode(&self) -> bool {
+        self.shell
+    }
+
+    /// Puts `command` back in the draft in shell mode, with the cursor at its end: a running
+    /// command Esc stopped (fixtures/terminal/composer-shell-escape-120x40.json).
+    pub fn restore_shell(&mut self, command: &str) {
+        if self.draft.is_empty() {
+            self.shell = true;
+            self.draft = command.into();
+        }
+    }
+
+    /// The shell commands of the prompt history file, newest first, which shell drafts are
+    /// completed from.
+    pub fn set_shell_commands(&mut self, commands: Vec<String>) {
+        self.shell_commands = commands;
+    }
+
+    /// The rest of the newest shell command that starts with a shell draft of at least two
+    /// characters and is longer, with the cursor at the draft's end: this launch's commands
+    /// first, then the history file's (chunk-7efwbsvy.js, `tit`;
+    /// fixtures/terminal/composer-shell-tab-and-silent-120x40.json, tab).
+    pub fn shell_suggestion(&self) -> Option<String> {
+        if !self.shell {
+            return None;
+        }
+        let text = self.draft.text();
+        if text.chars().count() < 2 || text.trim().is_empty() {
+            return None;
+        }
+        if self.draft.cursor() != text.chars().count() {
+            return None;
+        }
+        let typed = self
+            .history
+            .iter()
+            .rev()
+            .filter_map(|entry| Some(entry.text().strip_prefix('!')?.trim().to_owned()));
+        typed
+            .chain(self.shell_commands.iter().cloned())
+            .find(|command| command.starts_with(&text) && *command != text)
+            .map(|command| command[text.len()..].to_owned())
+    }
+
     /// The label of the upper rule while a history entry is shown unedited: its place counted
     /// from the oldest, of all (fixtures/terminal/composer-keys-queued-120x40.json).
     pub fn history_label(&self) -> Option<String> {
         let browse = self.browsing.as_ref()?;
-        let total = self.history.len();
+        let total = self.recalled().len();
         (self.draft.text() == browse.entry)
             .then(|| format!("History {}/{total}", total + 1 - browse.index))
     }

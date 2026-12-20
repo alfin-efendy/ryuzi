@@ -231,7 +231,7 @@ impl Conversation {
         }
     }
 
-    /// With no Turn running and no panel open, the end of a background command the Actions
+    /// With no Turn running and no unrelated panel open, the end of a background command the Actions
     /// started draws its summary as a row of its own and sends its notification as the next
     /// prompt, on its own (fixtures/authorization/bash-failures-120x40.json and
     /// bash-process-control-120x40.json, the wait for the command's end): '● Background command
@@ -240,7 +240,10 @@ impl Conversation {
     /// row. Without a Model, or with a journal that cannot record it, only the row is drawn.
     /// Reports whether it drew a row.
     pub(super) fn notify(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
-        if self.panel.is_some() && !matches!(self.panel, Some(Panel::Background(_))) {
+        if !matches!(
+            self.panel,
+            None | Some(Panel::Background(_) | Panel::BackgroundExit(_))
+        ) {
             return false;
         }
         let Some((actions, _)) = &self.actions else {
@@ -255,7 +258,11 @@ impl Conversation {
             return false;
         };
         let hooks = self.turn_hooks();
-        self.panel = None;
+        // The reply arrives while the exit dialog stays open
+        // (fixtures/terminal/composer-shell-background-120x40.json, wait-exit).
+        if !self.background_exit_open() {
+            self.panel = None;
+        }
         self.shells_changed(transcript);
         let at = transcript.len();
         for ended in &batch {
@@ -267,10 +274,13 @@ impl Conversation {
                 }
                 self.agents.finish(ended.ended.clone(), elapsed);
             }
-            transcript.push(Entry::Row(summary));
+            transcript.push(Entry::Wrapped(summary));
         }
         self.placeholder = None;
-        let recorded = if batch.len() == 1 {
+        // A notice following only a local shell command joins the command's
+        // blocks. It is not the first typed prompt (composer-shell-background).
+        let shell_first = !self.chat.history().is_empty() && self.only_local_commands();
+        let recorded = if batch.len() == 1 && !shell_first {
             Message::User(first.prompt.clone())
         } else {
             Message::UserBlocks(
@@ -280,11 +290,11 @@ impl Conversation {
                     .collect(),
             )
         };
-        let outgoing = match &recorded {
-            Message::User(prompt) => self.chat.submit(prompt),
-            _ => self
-                .chat
-                .submit_message(recorded.clone(), &Mentioned::default()),
+        let outgoing = if shell_first {
+            self.shell_request(recorded.clone())
+        } else {
+            self.chat
+                .submit_message(recorded.clone(), &Mentioned::default())
         };
         let Ok(outgoing) = outgoing else {
             return true;
@@ -856,7 +866,7 @@ impl Conversation {
 /// answer, and reports each call as it runs and ends, with the Turn's tool hooks around each call
 /// when it has any. The Turn's messages go to the journal as they come (ADR 0010, part 4).
 #[allow(clippy::too_many_arguments)]
-fn start(
+pub(super) fn start(
     turns: &mut Turns,
     outgoing: Outgoing,
     fallback: Option<&ModelRef>,

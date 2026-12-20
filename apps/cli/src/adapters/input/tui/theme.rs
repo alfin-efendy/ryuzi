@@ -108,8 +108,35 @@ pub struct Colours {
 }
 
 impl Colours {
+    /// Inline frames write strings directly, outside the fullscreen buffer.
+    pub(super) fn classic_guide(&self, row: &mut String) {
+        let Some(mut colour) = self
+            .panel_palette()
+            .and_then(|palette| palette.secondary.fg)
+        else {
+            return;
+        };
+        if self.level == Level::Palette256 {
+            colour = palette_256(colour);
+        }
+        let code = match colour {
+            Color::Rgb(r, g, b) => format!("2;{r};{g};{b}"),
+            Color::Indexed(index) => format!("5;{index}"),
+            _ => return,
+        };
+        if let Some(guide) = row.strip_prefix("  ") {
+            *row = format!("  \x1b[38;{code}m{guide}\x1b[39m");
+        }
+    }
+
     pub fn panel_palette(&self) -> Option<&Palette> {
         self.palette.as_ref().filter(|_| self.level != Level::None)
+    }
+
+    /// The name of the theme the colours are of, a custom theme's base and `auto` as the
+    /// terminal shows it, as the reference's `currentTheme` gives it to its reply highlighter.
+    pub fn theme_name(&self) -> &'static str {
+        self.palette.map_or(DEFAULT, |palette| palette.name)
     }
 
     /// The theme's error colour, including any override (misspelled words take it by default:
@@ -839,6 +866,10 @@ pub(super) struct Picker {
 }
 
 impl Picker {
+    pub(super) fn on_list(&self) -> bool {
+        self.screen == Screen::List
+    }
+
     pub fn new(theme: &Theme, folder: String) -> Picker {
         let customs = theme.customs().to_vec();
         let setting = theme.setting();
@@ -909,7 +940,6 @@ impl Picker {
                         return Some(Decision::Save(theme));
                     }
                     Key::Esc => self.screen = Screen::List,
-                    Key::CtrlC => return Some(Decision::Cancel),
                     _ => {}
                 }
                 None
@@ -1547,6 +1577,7 @@ fn paint_roles(
                         (Mark::Code, Some(code)) => set(from, to, fg(code)),
                         (Mark::Code, None) => {}
                         (Mark::Language, _) => set(from, to, DIM),
+                        (Mark::Syntax(style), _) => set(from, to, style),
                         (Mark::Struck, _) => {
                             set(from, to, Style::new().add_modifier(Modifier::CROSSED_OUT));
                         }
@@ -1640,7 +1671,6 @@ fn content_row(text: &str) -> Option<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::patch::Kind;
 
     #[test]
     fn auto_follows_the_last_field_of_colorfgbg() {
@@ -2380,8 +2410,8 @@ mod tests {
 
     /// Case (f) of custom-themes-and-highlighting-120x40.json: the rows of each Update under
     /// `dark`, `light`, `dark-ansi`, `custom` and `off`, cell by cell, a blank cell by its
-    /// background. With highlighting on, the foregrounds of context and added code wait for their
-    /// syntax colours (ticket 66); every other cell is compared, removed lines whole.
+    /// background: with highlighting on, context and added code in its syntax colours, removed
+    /// lines whole.
     #[test]
     fn edit_results_take_the_styles_case_f_records() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
@@ -2420,7 +2450,8 @@ mod tests {
                     1,
                 );
                 let hunk = crate::domain::patch::hunks(before, &after).remove(0);
-                let mut rows = vec!["  ⎿ \u{a0}Added 1 line, removed 1 line".to_owned()];
+                let mut rows = vec![format!("● Update({})", edit["file"].as_str().unwrap())];
+                rows.push("  ⎿ \u{a0}Added 1 line, removed 1 line".to_owned());
                 let lines = edit::edit_base(
                     &hunk,
                     &edit::Theme {
@@ -2449,10 +2480,10 @@ mod tests {
                 let recorded = &step["rows"];
                 let first = (0..40)
                     .rev()
-                    .find(|at| recorded[at.to_string()].as_str() == Some(rows[0].as_str()))
+                    .find(|at| recorded[at.to_string()].as_str() == Some(rows[1].as_str()))
                     .unwrap_or_else(|| panic!("{context}: the result row"));
                 let marks = edit_marks(&rows, colours, plain, 120);
-                for (offset, (row, line)) in rows[1..].iter().zip(&lines).enumerate() {
+                for (offset, row) in rows[2..].iter().enumerate() {
                     let index = first + 1 + offset;
                     assert_eq!(
                         recorded[index.to_string()].as_str(),
@@ -2460,7 +2491,7 @@ mod tests {
                         "{context}: row {index}"
                     );
                     let mut actual = vec![Vec::new(); 120];
-                    for &(from, to, mark) in &marks[offset + 1] {
+                    for &(from, to, mark) in &marks[offset + 2] {
                         let Mark::Edit(style) = mark else { panic!() };
                         for cell in &mut actual[from..to] {
                             *cell = attributes(style);
@@ -2484,17 +2515,12 @@ mod tests {
                         }
                     }
                     let text: Vec<char> = row.chars().collect();
-                    let code = 5 + line.gutter.len() + 1;
                     for (column, (actual, expected)) in
                         actual.iter_mut().zip(&mut expected).enumerate()
                     {
                         let blank = matches!(text.get(column), None | Some(' '));
-                        let syntax = !plain && line.kind != Kind::Removed && column >= code;
                         for cell in [&mut *actual, &mut *expected] {
-                            cell.retain(|attribute| {
-                                !(blank && !attribute.starts_with("bg="))
-                                    && !(syntax && attribute.starts_with("fg="))
-                            });
+                            cell.retain(|attribute| !(blank && !attribute.starts_with("bg=")));
                         }
                     }
                     assert_eq!(

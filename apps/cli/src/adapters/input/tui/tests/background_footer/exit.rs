@@ -112,7 +112,7 @@ fn exit_and_stop_tasks() {
 
 #[test]
 fn stay_keeps_shells_and_draft() {
-    for close in [Key::Esc, Key::CtrlC, Key::Enter] {
+    for close in [Key::Esc, Key::Enter] {
         let mut boot = Boot::default();
         let (mut shell, record, steps) = replay(&mut boot, TWO);
         for key in [Key::CtrlC, Key::Char('a'), Key::CtrlC, Key::Down] {
@@ -133,11 +133,25 @@ fn stay_keeps_shells_and_draft() {
             HEIGHT,
         );
         assert_eq!(shell.screen(), screen);
-        assert!(shell.key(close).is_empty());
+        let at = Instant::now();
+        assert!(shell
+            .input(Input::Key(Key::CtrlC), at, WIDTH, HEIGHT)
+            .is_empty());
+        assert_eq!(shell.screen()[39], "  Press Ctrl-C again to exit");
+        assert!(shell.conversation.background_exit_open());
+        let later = at + Duration::from_millis(800);
+        shell.tick(later);
+        shell.composer.expire(later);
+        assert_eq!(shell.screen(), screen);
+        assert!(shell
+            .input(Input::Key(close), later, WIDTH, HEIGHT)
+            .is_empty());
         assert!(!shell.conversation.modal());
         assert_eq!(shell.composer.draft().text(), "a");
         assert!(record.ended.lock().unwrap().is_empty());
-        assert!(shell.key(Key::CtrlC).is_empty());
+        assert!(shell
+            .input(Input::Key(Key::CtrlC), later, WIDTH, HEIGHT)
+            .is_empty());
         assert_eq!(shell.screen()[39], footer(CONTROL, 8));
     }
 }
@@ -196,7 +210,7 @@ fn running_turn_stops_at_the_first_ctrl_c() {
 }
 
 #[test]
-fn shell_panel_closes_then_asks_about_background_tasks() {
+fn dialog_cancellation_keeps_background_tasks_separate_from_exit() {
     let mut boot = Boot::default();
     for delay in [799, 801] {
         let (mut shell, _, _) = started(&mut boot, 1);
@@ -205,17 +219,21 @@ fn shell_panel_closes_then_asks_about_background_tasks() {
         let first = Instant::now();
         let key = Input::Key(Key::CtrlC);
         assert!(shell.input(key.clone(), first, WIDTH, HEIGHT).is_empty());
-        assert!(!shell.conversation.modal());
-        assert_eq!(
-            shell.composer.footer(),
-            Some("  Press Ctrl-C again to exit")
-        );
+        assert!(shell.conversation.modal());
+        assert_eq!(shell.screen()[39], "  Press Ctrl-C again to close");
         let second = first + Duration::from_millis(delay);
         assert!(shell.input(key, second, WIDTH, HEIGHT).is_empty());
-        assert_eq!(shell.conversation.modal(), delay < 800);
-        if delay < 800 {
-            shell.key(Key::CtrlC);
-            assert!(!shell.conversation.modal());
+        assert_eq!(shell.conversation.modal(), delay > 800);
+        if delay > 800 {
+            assert_eq!(shell.screen()[39], "  Press Ctrl-C again to close");
+            shell.key(Key::Esc);
         }
+        assert!(!shell.composer.exit_armed(second));
+        assert!(shell.key(Key::CtrlC).is_empty());
+        assert_eq!(shell.screen()[39], "  Press Ctrl-C again to exit");
+        assert!(shell.key(Key::CtrlC).is_empty());
+        assert!(shell.conversation.background_exit_open());
+        assert!(shell.key(Key::CtrlC).is_empty());
+        assert_eq!(shell.screen()[39], "  Press Ctrl-C again to exit");
     }
 }

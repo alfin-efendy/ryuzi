@@ -341,12 +341,13 @@ fn turn_keys_permission_stalled_paste() {
     deliver(&console, "\x1b[200~unfinished");
     assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
     let interrupt = stalled_paste_interrupt(&mut console);
+    let before = shell.screen();
     shell.console_input(&console, interrupt, Instant::now(), 120, 40);
+    assert!(shell.conversation.modal());
+    assert_eq!(shell.screen(), before);
+    assert!(!shell.composer.exit_armed(Instant::now()));
+    shell.console_input(&console, Input::Key(Key::Esc), Instant::now(), 120, 40);
     assert!(!shell.conversation.modal());
-    assert_eq!(
-        shell.composer.footer(),
-        Some("  Press Ctrl-C again to exit")
-    );
 }
 
 #[test]
@@ -1751,6 +1752,12 @@ fn interrupt_read_before_deadline_exits_even_after_late_dispatch() {
     assert!(take(&mut console, &mut shell).is_empty());
     shell.composer.expire(Instant::now());
     shell.conversation.show_rewind();
+    // Rewind takes its own pair without consuming the composer's first read.
+    for n in [1, 2] {
+        send_at(&console, 0, "\x03", at + READ_GAP * n / 3);
+        assert!(take(&mut console, &mut shell).is_empty());
+        assert_eq!(shell.conversation.modal(), n == 1);
+    }
     send_at(&console, 0, "\x03", at + READ_GAP);
     assert_eq!(take(&mut console, &mut shell), [Effect::Exit]);
 
@@ -1759,6 +1766,40 @@ fn interrupt_read_before_deadline_exits_even_after_late_dispatch() {
     send_at(&console, 0, "\x03", at + Duration::from_millis(801));
     assert!(take(&mut console, &mut shell).is_empty());
     assert!(take(&mut console, &mut shell).is_empty());
+}
+
+/// A dialog's second Ctrl+C read 300 ms after the first still cancels when the
+/// wake that takes the hint off runs before it is dispatched. One read at the
+/// window's end is late whether or not that wake has run.
+#[test]
+fn dialog_pair_compares_read_times_across_a_wake() {
+    let hint = "  Press Ctrl-C again to cancel".to_owned();
+    for (gap, wake, dismissed) in [
+        (300, true, true),
+        (800, false, false),
+        (800, true, false),
+        (801, false, false),
+    ] {
+        let mut boot = Boot::default();
+        let (mut shell, _) = history_shell(&mut boot, false);
+        let mut console = console();
+        shell.conversation.show_theme();
+        let at = Instant::now() + Duration::from_secs(5);
+        send_at(&console, 0, "\x03", at);
+        send_at(&console, 0, "\x03", at + Duration::from_millis(gap));
+        assert!(take(&mut console, &mut shell).is_empty());
+        assert!(shell.screen().contains(&hint), "{gap} ms, wake {wake}");
+        if wake {
+            shell.tick(at + Duration::from_millis(800));
+            assert!(!shell.screen().contains(&hint), "{gap} ms, wake {wake}");
+        }
+        assert!(take(&mut console, &mut shell).is_empty());
+        assert_eq!(
+            shell.conversation.modal(),
+            !dismissed,
+            "{gap} ms, wake {wake}"
+        );
+    }
 }
 
 #[test]
@@ -1783,6 +1824,11 @@ fn rewind_and_history_accept_only_early_cancellation() {
             }
             close_later(&console);
             take(&mut console, &mut shell);
+            if rewind && key == "\x03" {
+                assert_eq!(shell.screen()[39], "  Press Ctrl-C again to cancel");
+                send_at(&console, 0, key, Instant::now());
+                assert!(take(&mut console, &mut shell).is_empty());
+            }
             assert!(!shell.conversation.modal());
             assert!(recipient.requests().is_empty());
         }
@@ -1804,9 +1850,14 @@ fn turn_keys_permission_batch() {
         })
         .unwrap());
     shell.conversation.drawn();
-    deliver(&console, "\x031\r");
+    // Ctrl+C leaves a published permission open. Esc cancels it and the
+    // remaining digit and Enter still belong to the composer.
+    deliver(&console, "\x03\x1b[27u1\r");
     take(&mut console, &mut shell);
     assert_eq!(shell.composer.draft().text(), "1");
+    take(&mut console, &mut shell);
+    assert!(shell.conversation.modal());
+    assert!(!shell.composer.exit_armed(Instant::now()));
     take(&mut console, &mut shell);
     assert!(!shell.conversation.modal());
     take(&mut console, &mut shell);
@@ -2007,7 +2058,7 @@ fn encoded_cancels_close_rewind_and_history_early() {
     // As rewind_and_history_accept_only_early_cancellation for the bytes: the question's quiet
     // time lets a cancel through.
     for rewind in [true, false] {
-        for (key, _) in ENCODED_CANCELS {
+        for (key, decoded) in ENCODED_CANCELS {
             let mut boot = Boot::default();
             let (mut shell, recipient) = history_shell(&mut boot, false);
             let mut console = console();
@@ -2022,6 +2073,11 @@ fn encoded_cancels_close_rewind_and_history_early() {
             }
             close_later(&console);
             take(&mut console, &mut shell);
+            if rewind && decoded == Key::CtrlC {
+                assert_eq!(shell.screen()[39], "  Press Ctrl-C again to cancel");
+                send_at(&console, 0, key, Instant::now());
+                assert!(take(&mut console, &mut shell).is_empty());
+            }
             assert!(!shell.conversation.modal(), "{key:?} rewind={rewind}");
             assert!(recipient.requests().is_empty());
         }

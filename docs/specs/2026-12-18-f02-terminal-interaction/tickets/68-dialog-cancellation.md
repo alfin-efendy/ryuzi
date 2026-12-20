@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/68
 type: story
 title: "Ctrl+C asks before cancelling a dialog and Esc cancels at once"
-status: ready-for-agent
+status: done
 blocked_by: [04]
 covers: [R57]
 areas: [input/dialog-cancellation]
