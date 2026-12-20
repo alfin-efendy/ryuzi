@@ -241,10 +241,7 @@ const NAMED: [(&str, &str); 5] = [
 /// by its first line after a byte order mark: a `#!` line naming `bash` or `/sh`, `python`,
 /// `node`, `ruby` or `perl`, in that order, or a line starting `<?php` or `<?xml`. None leaves the
 /// code plain.
-pub(in crate::adapters::input::tui) fn language(
-    file: &str,
-    first_line: Option<&str>,
-) -> Option<&'static str> {
+fn language(file: &str, first_line: Option<&str>) -> Option<&'static str> {
     let base = file.rsplit(['/', '\\']).next().unwrap_or(file);
     let stem = base.split('.').next().unwrap_or(base);
     let named = |name: &str| NAMED.iter().find(|(known, _)| *known == name);
@@ -254,14 +251,10 @@ pub(in crate::adapters::input::tui) fn language(
     {
         return Some(grammar);
     }
-    // The extension as Node's `extname` reads it: after the last dot, and none for a name whose
-    // only dots start it.
-    let dots = base.len() - base.trim_start_matches('.').len();
-    let extension = base[dots..]
-        .rfind('.')
-        .map_or("", |at| &base[dots + at + 1..]);
-    if let Some(grammar) = Some(extension)
-        .filter(|extension| !extension.is_empty())
+    // As in extname, the first dot of a hidden file cannot start an extension. A later one can.
+    if let Some(grammar) = std::path::Path::new(base)
+        .extension()
+        .and_then(|extension| extension.to_str())
         .and_then(registry::resolve)
     {
         return Some(grammar);
@@ -522,15 +515,17 @@ pub(in crate::adapters::input::tui) fn runs(
     let mut out = vec![Vec::new(); rows.len()];
     let mut at = 0;
     while at < rows.len() {
-        let changed = result_header(&rows[at]);
+        if !result_header(&rows[at]) {
+            at += 1;
+            continue;
+        }
         let file = at
             .checked_sub(1)
             .and_then(|above| updated_file(&rows[above]))
             .unwrap_or_default();
         at += 1;
-        if !changed {
-            continue;
-        }
+        // The first line belongs to the file. Each hunk starts its own tokenizer state.
+        let mut hint = None;
         loop {
             let first = at;
             let mut lines = Vec::new();
@@ -549,7 +544,10 @@ pub(in crate::adapters::input::tui) fn runs(
                     .collect(),
             };
             let lines = if highlighting {
-                edit_rows(&hunk, file, first_line(&hunk), theme, level, false)
+                if hint.is_none() {
+                    hint = first_line(&hunk).map(str::to_owned);
+                }
+                edit_rows(&hunk, file, hint.as_deref(), theme, level, false)
             } else {
                 edit_base(&hunk, theme, level, false, false)
             };

@@ -627,7 +627,7 @@ use super::super::runtime::{bounded_starts, Bound, Child};
 /// its first line after a byte order mark; nothing else names a grammar.
 #[test]
 fn the_grammar_follows_the_name_then_the_extension_then_the_first_line() {
-    let cases: [(&str, Option<&str>, Option<&str>); 31] = [
+    let cases: [(&str, Option<&str>, Option<&str>); 33] = [
         ("Dockerfile", None, Some("dockerfile")),
         ("src/Dockerfile.dev", None, Some("dockerfile")),
         ("Makefile", None, Some("makefile")),
@@ -645,6 +645,8 @@ fn the_grammar_follows_the_name_then_the_extension_then_the_first_line() {
         ("dockerfile", None, None),
         ("archive.tar.gz", None, None),
         (".bashrc", None, None),
+        (".rs", Some("#!/bin/bash"), Some("bash")),
+        ("..rs", Some("#!/bin/bash"), Some("rust")),
         ("notes.", None, None),
         ("README", None, None),
         ("README", Some(""), None),
@@ -670,6 +672,28 @@ fn the_grammar_follows_the_name_then_the_extension_then_the_first_line() {
             "{file} {first_line:?}"
         );
     }
+}
+
+/// Every hunk of one Update gets the file's first line. The next Update starts afresh.
+#[test]
+fn a_shebang_in_the_first_hunk_colours_the_later_hunks_of_that_file() {
+    let rows = [
+        "● Update(run)",
+        "  ⎿ \u{a0}Added 2 lines",
+        "      1  #!/usr/bin/env python3",
+        "      2 +pass",
+        "     ...",
+        "      9 +pass",
+        "● Update(other)",
+        "  ⎿ \u{a0}Added 1 line",
+        "      9 +pass",
+    ]
+    .map(String::from);
+    let marks = runs(&rows, &theme("dark"), Level::TrueColour, true, 40);
+    let keyword = (9, 13, on(rgb(0xf92672), rgb(0x022800)));
+    assert_eq!(marks[3][1], keyword);
+    assert_eq!(marks[5][1], keyword);
+    assert_eq!(marks[8][1].2.fg, Some(rgb(0xf8f8f2)));
 }
 
 /// A scope tree of `pieces`: text leaves, each in a node of its scope if it has one.
@@ -752,6 +776,18 @@ fn each_context_and_added_line_is_highlighted_alone() {
     let (called, rows) = calls(&traced(), None, &[], |_, _| unreachable!());
     assert!(called.is_empty());
     assert!(rows.iter().all(|row| row.syntax.is_empty()));
+}
+
+/// Edit results use whole lines. A missing final newline makes no backslash note, and a
+/// literal "[line break] " on an added line is code, not a broken-row continuation.
+#[test]
+fn a_long_addition_without_a_final_newline_is_one_call() {
+    let added = format!("[line break] {}", "x".repeat(2001));
+    let hunk = patch::hunks("old", &added).remove(0);
+    let (called, _) = calls(&hunk, Some("rust"), &[], |_, text| {
+        Tokens::Tree(tree(&[(text, None)]))
+    });
+    assert_eq!(called, [("rust".to_owned(), format!("{added}\n"))]);
 }
 
 /// A call that throws, runs out of a bound or loses text leaves its line and every later line of
