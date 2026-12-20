@@ -1,0 +1,100 @@
+//! A stand-in for `powershell.exe` that answers the clipboard commands of the image paste
+//! without reading a clipboard or starting PowerShell. See README.md.
+
+use std::env;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::process::ExitCode;
+
+/// The exit code of the reference's image command when the clipboard holds no image.
+const NO_IMAGE: u8 = 2;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let command = args
+        .iter()
+        .position(|arg| arg.eq_ignore_ascii_case("-Command"))
+        .and_then(|at| args.get(at + 1))
+        .cloned()
+        .unwrap_or_default();
+    let setting = env::var("CLIPBOARD_STAND_IN").unwrap_or_default();
+    let (code, answer) = answer(&setting, &command);
+    if let Ok(log) = env::var("CLIPBOARD_STAND_IN_LOG") {
+        let line = format!(
+            "{{\"args\":[{}],\"exit\":{code},\"answer\":{}}}\n",
+            args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(","),
+            quote(&answer)
+        );
+        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(log) {
+            let _ = file.write_all(line.as_bytes());
+        }
+    }
+    ExitCode::from(code)
+}
+
+/// The exit code and what was done for `command` under `setting`.
+fn answer(setting: &str, command: &str) -> (u8, String) {
+    let (kind, value) = setting.split_once('=').unwrap_or((setting, ""));
+    if command.contains("Clipboard]::GetImage()") {
+        if kind != "image" {
+            return (NO_IMAGE, "no image".into());
+        }
+        let Some(target) = save_target(command) else {
+            return (1, "no save path".into());
+        };
+        return match fs::copy(value, &target) {
+            Ok(_) => (0, "image saved".into()),
+            Err(error) => (1, format!("copy failed: {error}")),
+        };
+    }
+    if command.contains("Get-Clipboard") {
+        if kind == "slow-empty" {
+            // Simulate the time spent starting the shell and reading the clipboard.
+            std::thread::sleep(std::time::Duration::from_millis(700));
+        }
+        if kind == "text" {
+            let mut out = std::io::stdout();
+            let _ = out.write_all(value.as_bytes());
+            let _ = out.write_all(b"\r\n");
+            return (0, "text".into());
+        }
+        return (0, "no text".into());
+    }
+    (1, "unknown command".into())
+}
+
+/// The path in `$img.Save('<path>', ...)`, a PowerShell single-quoted literal.
+fn save_target(command: &str) -> Option<String> {
+    let start = command.find(".Save('")? + ".Save('".len();
+    let mut path = String::new();
+    let mut chars = command[start..].chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\'' {
+            if chars.peek() == Some(&'\'') {
+                chars.next();
+                path.push('\'');
+                continue;
+            }
+            return Some(path);
+        }
+        path.push(c);
+    }
+    None
+}
+
+fn quote(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}

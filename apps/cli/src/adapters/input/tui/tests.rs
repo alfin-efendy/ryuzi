@@ -74,6 +74,7 @@ mod menu_recordings;
 mod model_picker;
 mod panel;
 mod permission_recordings;
+mod powerup;
 mod project_mcp;
 mod question_recordings;
 mod session_recordings;
@@ -460,6 +461,7 @@ fn saved(saved: &Saved) -> Vec<String> {
 fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
     Shell {
         first_composer: true,
+        announcement_layout: None,
         session_data: None,
         plugin_failures: Arc::default(),
         plugin_hooks: Vec::new(),
@@ -483,6 +485,8 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         boot,
         status: None,
         status_line: None,
+        images: Default::default(),
+        spelling: super::spelling::Spelling::new(&Default::default()),
     }
 }
 

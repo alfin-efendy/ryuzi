@@ -368,6 +368,12 @@ fn block(content: &Content) -> Value {
             json!({"type": "tool_use", "id": call.id, "name": call.name, "input": echoed(call)})
         }
         Content::ToolResult(result) => tool_result(result),
+        // A pasted image: {type, source: {type, media_type, data}}
+        // (fixtures/terminal/image-paste-120x40.json, request).
+        Content::Image(image) => json!({
+            "type": "image",
+            "source": {"type": "base64", "media_type": image.media_type, "data": image.data},
+        }),
     }
 }
 
@@ -723,6 +729,54 @@ mod tests {
         assert_eq!(body["max_tokens"], 128000);
         assert_eq!(body["thinking"]["type"], "disabled");
         assert_eq!(body["stream"], true);
+    }
+
+    /// fixtures/terminal/image-paste-120x40.json, request: the prompt's text, then its pasted
+    /// images, then the texts that name where each is stored, in one user message.
+    #[test]
+    fn a_prompts_pasted_images_join_its_message() {
+        use crate::domain::action::Image;
+        let image = |data: &str| {
+            Content::Image(Image {
+                media_type: "image/png".into(),
+                data: data.into(),
+            })
+        };
+        let messages = [
+            Message::User("[Image #1] [Image #2]Describe it.".into()),
+            Message::UserBlocks(vec![
+                image("AAA"),
+                image("BBB"),
+                Content::Text(r"[Image: source: C:\t\1.png]".into()),
+                Content::Text(r"[Image: source: C:\t\2.png]".into()),
+            ]),
+        ];
+        let body: Value = serde_json::from_str(&request_body(
+            &outbound("m", &messages),
+            None,
+            Streaming::On,
+        ))
+        .unwrap();
+        assert_eq!(body["messages"].as_array().unwrap().len(), 1);
+        let source = |data: &str| serde_json::json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}});
+        assert_eq!(
+            body["messages"][0]["content"],
+            serde_json::json!([
+                {"type": "text", "text": "[Image #1] [Image #2]Describe it."},
+                source("AAA"),
+                source("BBB"),
+                {"type": "text", "text": r"[Image: source: C:\t\1.png]"},
+                {"type": "text", "text": r"[Image: source: C:\t\2.png]"},
+            ])
+        );
+        // The source's members are in the comparator's order.
+        let block = body["messages"][0]["content"][1]["source"]
+            .as_object()
+            .unwrap();
+        assert_eq!(
+            block.keys().collect::<Vec<_>>(),
+            ["type", "media_type", "data"]
+        );
     }
 
     /// fixtures/print/no-content-block-follow-up.json: the follow-up's prompt block gains a LF

@@ -550,6 +550,7 @@ pub(super) fn session<P: Profile>(
     .with_fallback(fallback)
     .with_effort(launch.models.effort)
     .with_reduced_motion(settings::reduced_motion(&workspace))
+    .with_announcement(&settings::company_announcements(&workspace))
     .with_actions(assembled.actions, rule_saver(&workspace))
     .with_attach(Box::new(move |prompt| {
         files::attachments(prompt, &mentioned)
@@ -626,6 +627,7 @@ pub(super) fn session<P: Profile>(
     }
     let mut shell = Shell {
         first_composer: true,
+        announcement_layout: None,
         session_data: profile::data_dir(),
         plugin_hooks: plugins::hooks(&loaded),
         plugin_failures: loaded.failures.into(),
@@ -649,6 +651,8 @@ pub(super) fn session<P: Profile>(
         boot,
         status: None,
         status_line: None,
+        images: Default::default(),
+        spelling: super::spelling::Spelling::new(&Default::default()),
     };
     shell.run(console, renderer, picked, initial_prompt)
 }
@@ -681,7 +685,8 @@ fn public() -> Arc<dyn Provider> {
 /// (fixtures/terminal/model-origin-display.json); the comparator shows none for `--model` or
 /// `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json). A source that names no Model
 /// leaves it unset, and the shell still opens: a prompt is refused with why (ADR 0036).
-fn conversation(conversation: Conversation, selected: Selection) -> Conversation {
+fn conversation(mut conversation: Conversation, selected: Selection) -> Conversation {
+    conversation.footer = super::footer::Footer::load();
     let error = selected.refusal.map(|refusal| match refusal {
         Refusal::Combo(message) => message,
         Refusal::Model(refused) => selection::refused(&refused),

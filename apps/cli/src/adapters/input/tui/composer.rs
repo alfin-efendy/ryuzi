@@ -25,12 +25,12 @@ pub(super) use editor_helpers::{command_name, editor_command, editor_name, norma
 pub use types::{Effect, Paths, Resume, EXIT_WINDOW};
 use types::{
     ExitKey, Files, List, Look, Reading, CHOICE_COLUMN, CHORD_NOTICE, COMMAND_FORM, EDITOR_HINT,
-    EFFORT_NOTICE, ESC_WINDOW, INDEX_FAILED, KILL_AGENTS_CONFIRM, KILL_AGENTS_WINDOW, PASTE_BREAKS,
-    PASTE_HINT, PASTE_LIMIT, PASTE_ROWS_KEPT,
+    EFFORT_NOTICE, ESC_WINDOW, INDEX_FAILED, KILL_AGENTS_CONFIRM, KILL_AGENTS_WINDOW,
+    NO_IMAGE_NOTICE, PASTE_BREAKS, PASTE_HINT, PASTE_LIMIT, PASTE_ROWS_KEPT,
 };
 pub(super) use vim::indicated;
 
-use super::draft::Draft;
+use super::draft::{Draft, PastedImage};
 use super::keybindings::{self, Chords, Context, Resolved};
 use super::keys::{Decoded, Input, Key};
 use super::mentions::{self, Token};
@@ -48,8 +48,10 @@ pub struct Composer {
     draft: Draft,
     pub(super) shortcuts: bool,
     exit: Option<(ExitKey, Instant)>,
-    // The footer can expire while a second interrupt is queued on the reader.
+    // A wake can hide a hint while the second key is queued on the reader.
     last_ctrl_c: Option<Instant>,
+    last_exit: Option<(ExitKey, Instant)>,
+    last_esc: Option<Instant>,
     esc: Option<Instant>,
     empty_esc: Option<Instant>,
     editor_hint: Option<Instant>,
@@ -61,7 +63,7 @@ pub struct Composer {
     key_notice: Option<(Instant, String)>,
     /// When the stop chord last asked for its second press.
     kill_agents: Option<Instant>,
-    /// When the console read the key being handled, for the chord's window.
+    /// When the console read the key being handled.
     pub(super) key_read: Option<Instant>,
     /// The notice of the text `--prefill` put in the draft, shown until the draft is empty.
     prefilled: Option<String>,
@@ -69,6 +71,10 @@ pub struct Composer {
     paste_hint: Option<(usize, Instant)>,
     /// Last number issued this launch, including placeholders since removed or expanded.
     pastes: usize,
+    /// The last edit put an image's chip in the draft, so a typed character that is not a space
+    /// or closing punctuation comes after a space (chunk-7efwbsvy.js `SA`;
+    /// fixtures/terminal/image-paste-120x40.json, follow).
+    follows_chip: bool,
     catalog: Catalog,
     /// The menu's description of `/terminal-setup` for the terminal the shell runs in.
     terminal_setup: Option<String>,
