@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/50
 type: story
 title: "The mouse wheel follows the selected speed and acceleration"
-status: ready-for-agent
+status: done
 blocked_by: [26]
 covers: [R20, R21]
 areas: [screen/wheel]
