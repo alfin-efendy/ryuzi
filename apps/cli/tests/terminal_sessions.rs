@@ -1035,10 +1035,15 @@ fn check_resume_mode(case: &str, expected: &str) {
     } else {
         "Second reply."
     };
+    // Each footer read waits for the restored mode: the transcript can be drawn before the mode,
+    // and the reply before the Turn ends.
+    let mode = expected.trim_end();
     steps.extend([
-        wait_for("chosen", "Saved reply."),
+        quick(wait_for("restored", "Saved reply.")),
+        wait_for("chosen", mode),
         raw("follow up", "Next.\r"),
-        wait_for("done", reply),
+        quick(wait_for("replied", reply)),
+        wait_for("done", mode),
     ]);
     steps.extend(exit_by_ctrl_c_twice());
     let capture = probe.launch_with(second, &ws, SIZE, &steps, &env);
