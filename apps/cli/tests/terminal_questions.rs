@@ -4,8 +4,8 @@
 mod common;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, inverse_cells, keys, raw, row, sleep, text, wait_for, wait_gone, Probe,
-    LOGO, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, inverse_cells, keys, keys_apart, raw, row, sleep, text, wait_for,
+    wait_gone, Probe, LOGO, PRODUCT, VERSION,
 };
 use serde_json::Value;
 use std::fs;
@@ -379,6 +379,12 @@ fn question_edit_ctrlg() {
             wait_for("before-ctrlg", focus),
             keys("edit", &["Ctrl+G"]),
             sleep("after-ctrlg", 2500),
+            // The recording's Ctrl+C pair leaves the dialog open (the harness ended the launch).
+            keys_apart("ctrl-c-pair", &["Ctrl+C", "Ctrl+C"], 300),
+            wait_for("after-pair", focus),
+            keys("dismiss", &["Esc"]),
+            wait_gone("dismissed", focus),
+            wait_for("composer", "? for shortcuts"),
         ];
         steps.extend(exit_by_ctrl_c_twice());
         let cap = probe.launch_with(
@@ -395,6 +401,7 @@ fn question_edit_ctrlg() {
         for i in 0..40 {
             let prior = row(cap.screen("before-ctrlg"), i);
             assert_eq!(row(cap.screen("after-ctrlg"), i), prior, "row {i}");
+            assert_eq!(row(cap.screen("after-pair"), i), prior, "row {i}");
             if i >= 6 {
                 let expected = before["rows"][i.to_string()]
                     .as_str()
