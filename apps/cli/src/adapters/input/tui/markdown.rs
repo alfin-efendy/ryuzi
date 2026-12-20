@@ -61,6 +61,8 @@ pub enum Mark {
     Language,
     Struck,
     Syntax(Style),
+    /// A hidden character's marker (RYUZI_SHOW_HIDDEN_CHARACTERS).
+    Hidden,
     Edit(Style),
 }
 

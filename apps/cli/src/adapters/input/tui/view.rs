@@ -12,6 +12,7 @@ use ratatui::widgets::Widget;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::draft::{self, Draft};
+use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
 use super::theme::{self, Colours, Role, Span};
@@ -1599,6 +1600,22 @@ impl Frame<'_> {
         Vec<Role>,
         Vec<Vec<Marked>>,
     ) {
+        self.above_with(width, hidden::shown())
+    }
+
+    /// [`Frame::above`], with a reply's hidden characters shown as markers when `reveal`.
+    #[allow(clippy::type_complexity)]
+    fn above_with(
+        &self,
+        width: usize,
+        reveal: bool,
+    ) -> (
+        Vec<String>,
+        Vec<usize>,
+        Vec<usize>,
+        Vec<Role>,
+        Vec<Vec<Marked>>,
+    ) {
         let mut above = vec![String::new()];
         let header = header(width, self.workspace, self.model.as_deref());
         let mut roles: Vec<Role> = std::iter::once(Role::Plain)
@@ -1658,15 +1675,27 @@ impl Frame<'_> {
                         let padding = width.saturating_sub(1 + wrap::cells(label));
                         above.push(format!("{}{label}", " ".repeat(padding)));
                     }
-                    // A reply's rows with the marks of their cells, two cells in.
+                    // A reply's rows with the marks of their cells, two cells in; with hidden
+                    // characters shown, each as its marker in inverse video.
                     let width = width.saturating_sub(2);
                     let prose = MAX_PROSE_WIDTH.get().unwrap_or(width);
+                    let revealed = reveal.then(|| hidden::reveal(text));
+                    let text = revealed.as_deref().unwrap_or(text);
                     let code = markdown::Code {
                         theme: (!self.plain_code).then(|| self.colours.theme_name()),
                         level: self.colours.level,
                     };
-                    let (rows, row_marks) =
+                    let (rows, mut row_marks) =
                         markdown::marked_with(text, width, prose, self.colours.struck, code);
+                    if revealed.is_some() {
+                        for (row, runs) in rows.iter().zip(&mut row_marks) {
+                            runs.extend(
+                                hidden::marker_cells(row)
+                                    .into_iter()
+                                    .map(|(from, to)| (from, to, markdown::Mark::Hidden)),
+                            );
+                        }
+                    }
                     roles.resize(above.len(), Role::Plain);
                     marks.resize(above.len(), Vec::new());
                     for (index, (row, runs)) in
@@ -1946,7 +1975,8 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             transcript: &frame.transcript[start..],
             ..frame.clone()
         };
-        let (mut rows, ..) = capped.above(width);
+        // The classic renderer's hidden characters are not measured: no markers there.
+        let (mut rows, ..) = capped.above_with(width, false);
         rows.remove(0);
         if hidden > 0 {
             let action = if frame.show_all { "hide" } else { "show" };
@@ -2021,6 +2051,12 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     }
     rows.extend(frame.status_rows.iter().map(super::status_line::classic));
     let left = frame.footer.as_deref().unwrap_or_default();
+    // The agent panel's rows follow the footer's first row and the notice beside or under it
+    // (fixtures/terminal/subagent-status-line-120x40.json `classic`).
+    let (left, panel) = left.split_once('\n').unwrap_or((left, ""));
+    let panel = panel
+        .split_terminator('\n')
+        .map(|row| row.chars().take(width).collect::<String>());
     let left_only = || manual_row(left, width).unwrap_or_else(|| left.to_owned());
     let footer = match &frame.notice {
         Some(notice) => {
@@ -2038,6 +2074,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         None => left_only(),
     };
     rows.push(footer);
+    rows.extend(panel);
     rows
 }
 
