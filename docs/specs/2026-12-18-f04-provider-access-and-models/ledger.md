@@ -58,8 +58,8 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R57 | unmeasured | gap: added by the final review of 2026-12-18; nothing records the reference's behaviour yet, and Ryuzi has no proof of it | f04-provider-access-and-models/06 |
 | R58 | delivered | `apps/cli/tests/terminal_access.rs::go_keys_are_masked_reopened_and_removed_individually; apps/cli/src/adapters/input/tui/conversation/sign_in.rs::go_key_blank_and_cancel_keep_both_accounts_and_the_session_choice; crates/ryuzi-engine/src/adapters/output/credentials.rs::go_key_protection_failure_preserves_existing_accounts; apps/cli/src/adapters/input/tui/conversation/sign_in.rs::go_key_removal_clears_the_dependent_model_without_substituting_the_default; apps/cli/src/adapters/input/tui/conversation/sign_in.rs::go_key_logout_with_nothing_in_use_spares_the_saved_default; apps/cli/tests/cli_auth.rs::go_key_requires_ryuzi_access_even_with_environment_and_foreign_profile` (offline Windows DPAPI and terminal replay, ADR 0084). The owner's live Go check remains outstanding under R63. | — |
 | R59 | unmeasured | gap: no Go catalog is listed or reloaded | f04-provider-access-and-models/33 |
-| R60 | unmeasured | gap: no Go request or streamed reply is recorded for any API | f04-provider-access-and-models/38 |
-| R61 | unmeasured | gap: no Go refusal is shown or checked for redaction | f04-provider-access-and-models/40 |
+| R60 | unmeasured | gap: no Go request or streamed reply is recorded for any API | f04-provider-access-and-models/44 |
+| R61 | unmeasured | gap: no Go refusal is shown or checked for redaction | f04-provider-access-and-models/44 |
 | R62 | unmeasured | gap: neither usage surface reads Go meters | f04-provider-access-and-models/42 |
 | R63 | unmeasured | gap: no conditional Go replay or failure report is proven | f04-provider-access-and-models/43 |
 | R64 | unmeasured | gap: no device login or organization selection is proven | f04-provider-access-and-models/34 |

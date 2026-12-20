@@ -3,8 +3,8 @@ id: f04-provider-access-and-models/00
 type: epic
 title: "Cut the open work of F04 Provider access and models into tickets"
 status: approved
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: the OpenCode Go Provider, its account sign-in and the live lane's fallback, owner 2026-12-20, ADR 0084)"
-approved_digest: "sha256:990da2dd7668dfca2933f7f24916ed9d40d1753634b6f37b3eaa7fa93551d8e6"
+approved: "2026-12-20 by alfin-efendy (owner 2026-12-20: \"pecah saja tiketnya biar bisa pararel\"; key and account work split into tickets 44 and 45 by the orchestrator)"
+approved_digest: "sha256:e8ccbced48d834355acc8b69a45269b3701b0b78dadc3fbe8ccc2ef6cbe71f00"
 spec: docs/specs/2026-12-18-f04-provider-access-and-models/spec.md
 spec_digest: "sha256:c13a0a98d16c002b0490609c830bb032d0b222bde01f27c9b9639a4b988bd84e"
 method: flow
@@ -74,18 +74,20 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | 2 | 19 A Model the account cannot use falls back along the recorded ladder | story | 10 | M | low | review |
 | 2 | 26 modelPricing prices the reported spend at contracted rates | story | 25 | S | low | review |
 | 2 | 33 List Go Models and resolve their advertised APIs | story | 32 | M | medium | review |
+| 2 | 45 Show three Go usage windows for a personal key | story | 32 | M | medium | review |
 | 3 | 34 Sign in to OpenCode Go with a device code | story | 33 | M | high | review |
+| 3 | 37 Stream Go Chat Completions, Responses and Messages with a personal key | story | 33 | M | high | review |
 | 4 | 35 Renew the OpenCode Go account before expiry | story | 34 | M | high | review |
+| 4 | 38 Stream Go GenerateContent for a Google Model | story | 37 | M | high | review |
+| 4 | 40 Explain Go authentication, entitlement and limit refusals | story | 37 | S | medium | review |
 | 5 | 36 Sign out of the selected OpenCode Go account locally | story | 35 | S | high | review |
-| 5 | 37 Stream Go Chat Completions, Responses and Messages | story | 35 | M | high | review |
-| 6 | 38 Stream Go GenerateContent for a Google Model | story | 37 | M | high | review |
-| 6 | 40 Explain Go authentication, entitlement and limit refusals | story | 37 | S | medium | review |
-| 7 | 39 Stream Go Interactions and verify all five Model routes | story | 38 | M | high | review |
-| 7 | 41 Ask for a new OpenCode login after revocation | story | 36, 40 | S | high | review |
-| 7 | 43 Replay a Free-limited terminal scenario once on Go | story | 38, 40 | M | high | review |
-| 8 | 42 Show three Go usage windows for each account | story | 41 | M | high | review |
+| 5 | 39 Stream Go Interactions and verify all five Model routes | story | 38 | M | high | review |
+| 5 | 43 Replay a Free-limited terminal scenario once on Go | story | 38, 40 | M | high | review |
+| 5 | 44 Stream Go requests with a signed-in OpenCode account | story | 35, 38, 40 | M | high | review |
+| 6 | 41 Ask for a new OpenCode login after revocation | story | 36, 44 | S | high | review |
+| 7 | 42 Show three Go usage windows for a signed-in account | story | 41, 45 | M | high | review |
 
-8 waves; at most 25 tickets to build at the same time.
+7 waves; at most 25 tickets to build at the same time.
 
 ## Coverage
 
@@ -146,9 +148,9 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | R57 | 06 |
 | R58 | 32 |
 | R59 | 33 |
-| R60 | 37, 38, 39 |
-| R61 | 40 |
-| R62 | 42 |
+| R60 | 37, 38, 39, 44 |
+| R61 | 40, 44 |
+| R62 | 42, 45 |
 | R63 | 43 |
 | R64 | 34 |
 | R65 | 35 |
