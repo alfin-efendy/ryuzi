@@ -146,11 +146,20 @@ impl Dialog {
     }
 
     fn focus_visible(&self, width: usize, height: usize) -> bool {
+        // Review and multi-select keep a fixed pointer except on "Chat about this".
+        let pointer = if self.on_review()
+            || (self.items[self.page].multi_select
+                && self.states[self.page].focus != self.items[self.page].options.len() + 2)
+        {
+            "❯"
+        } else {
+            glyphs().pointer
+        };
         width > 0
             && super::view::fitted(self.rows(width, None), height)
                 .0
                 .iter()
-                .any(|row| row.starts_with(glyphs().pointer))
+                .any(|row| row.starts_with(pointer))
     }
 
     pub fn on_other(&self) -> bool {
@@ -606,6 +615,29 @@ mod tests {
                 vec!["A".into(), "D E".into()]
             )])
         );
+    }
+
+    #[test]
+    fn fallback_enter_selects_and_submits_a_multi_select_answer() {
+        let (tx, rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&[sample_items().remove(1)], tx);
+        let mut transcript = Vec::new();
+        super::super::glyphs::with_fallback(|| {
+            dialog.drawn = true;
+            assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
+            assert!(dialog.rows(120, None).iter().any(|r| r == "❯ 1. [✔] A"));
+            for _ in 0..4 {
+                assert!(!dialog.key(Key::Down, (120, 40), &mut transcript));
+            }
+            assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
+            assert!(dialog.on_review());
+            dialog.drawn = true;
+            assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+            assert_eq!(
+                rx.try_recv().unwrap(),
+                Answer::Selected(vec![("Which parts?".into(), vec!["A".into()])])
+            );
+        });
     }
 
     /// chunk-7efwbsvy.js, the question dialog's We uses: the tabs' checkboxOn and checkboxOff,
