@@ -160,6 +160,16 @@ impl<E: Effects> Actions<E> {
         (self.taken.iter()).any(|notification| notification.ended.launched.is_some())
     }
 
+    /// The result of a background agent waiting for its notification Turn.
+    pub fn pending_agent(&self, id: &str) -> Option<&agent::Launched> {
+        self.taken
+            .iter()
+            .find(|n| n.ended.task.id == id)?
+            .ended
+            .launched
+            .as_ref()
+    }
+
     /// Read the same file supplied in the Bash result. Bound the preview even
     /// when a command produces one very long line or keeps writing during a read.
     pub fn shell_output(&mut self, id: &str, lines: usize) -> Option<Vec<String>> {

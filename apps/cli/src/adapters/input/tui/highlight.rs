@@ -4,12 +4,14 @@
 //! unchanged under `apps/cli/vendor/highlight.js/`; [`registry`] resolves the names a caller asks
 //! for and registers each grammar with the grammars it depends on. [`edit`] gives an Edit result's
 //! rows their gutters, markers, line backgrounds and changed words, with highlighting on or off.
+//! [`reply`] draws a reply's code block in the reference's reply colours.
 
 pub(super) mod edit;
-// Ticket 64 draws replies with the tokenizer; until then only its tests call it.
+// Only the tests call the unbounded tokenizer and the line costs of Edit results (ticket 66).
 #[cfg_attr(not(test), allow(dead_code))]
 mod grammars;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(super) mod registry;
+pub(super) mod reply;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(super) mod runtime;

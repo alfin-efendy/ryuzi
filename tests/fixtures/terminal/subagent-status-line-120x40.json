@@ -1,0 +1,2781 @@
+{
+  "case": "subagent-status-line-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "365febbb-2589-48b4-9d50-7b39ebcf1cc1",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost with WT_SESSION set",
+  "conditions": [
+    "The comparator 2.1.337, SHA-256 prefix 22c67de30d21ccd5. Fresh trusted workspace per case with onboarding complete. Loopback mock Provider with the queue below; the main Turn and the two sub-agents use claude-opus-5-5. No leftovers or non-loopback connections. All exits 0.",
+    "Paths use Windows backslashes. <run> masks each launch root, <project> its encoded workspace, <session> and <prompt> the generated IDs, <task-1> and <task-2> the two Task ids (a followed by 16 hex digits) in launch order. startTime is relative to the first Task's. <python> is the harness interpreter. sub.py runs in <run>\\ws. No environment values are logged. NO_COLOR is set, so no cell styles were kept. The classic case uses tui default.",
+    "elapsedMs is relative to the first invocation, sinceLaunchMs to the later Task's startTime. Snapshot times are from launch. Each snapshot keeps the panel, footer and notice rows (zero-based).",
+    "The command prints, per call: a line that is not JSON, an unknown id, then for each Task in reverse launch order a line without content, a STALE content and the DECO content, so the last valid line per id wins. Beta's content is longer than the row."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "prompt": "Run two agents.",
+  "queue": [
+    {
+      "reply": "tool_use",
+      "calls": [
+        {
+          "id": "toolu_f31_a",
+          "name": "Agent",
+          "input": {
+            "description": "Alpha task",
+            "prompt": "Say ALPHA.",
+            "subagent_type": "general-purpose",
+            "run_in_background": true
+          }
+        },
+        {
+          "id": "toolu_f31_b",
+          "name": "Agent",
+          "input": {
+            "description": "Beta task",
+            "prompt": "Say BETA.",
+            "subagent_type": "general-purpose",
+            "run_in_background": true
+          }
+        }
+      ]
+    },
+    {
+      "reply": "text",
+      "text": "LAUNCHED"
+    },
+    {
+      "reply": "text",
+      "text": "AGENT-ONE-DONE",
+      "heldMs": 14000,
+      "answers": "<task-1>"
+    },
+    {
+      "reply": "text",
+      "text": "AGENT-TWO-DONE",
+      "heldMs": 26000,
+      "answers": "<task-2>"
+    },
+    {
+      "reply": "text",
+      "text": "NOTIFIED-ONE"
+    },
+    {
+      "reply": "text",
+      "text": "NOTIFIED-TWO"
+    }
+  ],
+  "commandFile": [
+    "import os,sys,time,json",
+    "from pathlib import Path",
+    "raw=sys.stdin.read()",
+    "data=json.loads(raw)",
+    "p=Path(\"subruns.jsonl\")",
+    "n=len(p.read_text().splitlines())+1 if p.exists() else 1",
+    "with p.open(\"a\") as f:",
+    "    print(json.dumps(dict(ms=time.time_ns()//1000000,cwd=os.getcwd(),env=sorted(os.environ),stdin=data)),file=f)",
+    "kind=sys.argv[1]",
+    "if kind==\"fail\":",
+    "    print(json.dumps(dict(id=data[\"tasks\"][0][\"id\"],content=\"FAILED-ROW\")))",
+    "    sys.exit(3)",
+    "tasks=data.get(\"tasks\",[])",
+    "print(\"this is not json\")",
+    "print(json.dumps(dict(id=\"ghost-task\",content=\"GHOST-ROW\")))",
+    "for t in reversed(tasks):",
+    "    print(json.dumps(dict(id=t[\"id\"])))",
+    "    print(json.dumps(dict(id=t[\"id\"],content=\"STALE\")))",
+    "    text=\"DECO-%d %s\"%(n,t[\"label\"])",
+    "    if \"Beta\" in t[\"label\"]:",
+    "        text+=\" \"+\"0123456789\"*12",
+    "    print(json.dumps(dict(id=t[\"id\"],content=text)))"
+  ],
+  "coverage": {
+    "main, classic": "Both renderers draw the same rows. A decorated row is the pointer, the circle and the content truncated to columns (114) cells with an ellipsis. Completed Tasks stay in tasks with status completed and their tokenCount; their rows leave the panel after the notification, and calls go on every 5 s while any Task is known.",
+    "focus": "The pointer of a focused row stays before the circle; the footer hint of the focused row belongs to the agent panel tickets.",
+    "fail": "Exit code 3: no decoration, the rows keep their own columns.",
+    "hooks": "disableAllHooks: no invocation and no deprecation notice (chunk-7efwbsvy.js VMe, Sm).",
+    "D17": "The reference shows 'subagentStatusLine is deprecated in favor of mods and will stop working in a future release' at startup (chunk-7efwbsvy.js D9t, chunk-de30x3em.js Hko). Ryuzi omits it.",
+    "chunk-7efwbsvy.js Xht": "name (agentNameRegistry) and effort are absent for these unnamed Tasks without an effort. Plugin sources, CLAUDE_PLUGIN_ROOT and CLAUDE_PLUGIN_DATA are not exercised.",
+    "chunk-7efwbsvy.js VMe": "An untrusted workspace skips the command (TY); the harness only starts trusted workspaces, so this is source-only. A settings command that uses a plugin directory variable without an owning plugin is also skipped (source-only).",
+    "chunk-7efwbsvy.js GMe": "The first call comes 300 ms (qHo) after the Task set or the width changes, then every 5000 ms (Zht); a call never overlaps the previous one. Stale decorations are dropped on each result. Width changes and a Task set falling to none are source-only.",
+    "chunk-7efwbsvy.js Mg": "Empty content hides the matching row. The command still receives the Task (KMe). No recording covers empty content.",
+    "chunk-7efwbsvy.js axe": "Content is drawn through the ANSI text component; no content with escape sequences was recorded.",
+    "chunk-s8tbmrxs.js DXr": "tokenSamples holds the token count at 5000 ms marks from startTime + 300 ms, at most 16, then the current count; a mark less than 2500 ms old is replaced by it."
+  },
+  "expected": {
+    "cwd": "<run>\\ws",
+    "environmentNames": [
+      "AI_AGENT",
+      "ANTHROPIC_API_KEY",
+      "ANTHROPIC_BASE_URL",
+      "APPDATA",
+      "CLAUDECODE",
+      "CLAUDE_CODE_CHILD_SESSION",
+      "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
+      "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+      "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL",
+      "CLAUDE_CODE_ENTRYPOINT",
+      "CLAUDE_CODE_MESSAGING_SOCKET",
+      "CLAUDE_CODE_MESSAGING_TOKEN",
+      "CLAUDE_CODE_SESSION_ATTENDED",
+      "CLAUDE_CODE_SESSION_ID",
+      "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+      "CLAUDE_CONFIG_DIR",
+      "CLAUDE_PID",
+      "CLAUDE_PROJECT_DIR",
+      "COMSPEC",
+      "COREPACK_ENABLE_AUTO_PIN",
+      "DISABLE_AUTOUPDATER",
+      "DISABLE_TELEMETRY",
+      "EXEPATH",
+      "GIT_ALLOW_PROTOCOL",
+      "GIT_SSH_COMMAND",
+      "GIT_TERMINAL_PROMPT",
+      "HOME",
+      "HOMEDRIVE",
+      "HOMEPATH",
+      "HTTPS_PROXY",
+      "HTTP_PROXY",
+      "LOCALAPPDATA",
+      "MSYSTEM",
+      "NODEFAULTCURRENTDIRECTORYINEXEPATH",
+      "NO_COLOR",
+      "NO_PROXY",
+      "NUMBER_OF_PROCESSORS",
+      "OS",
+      "PATH",
+      "PATHEXT",
+      "PLINK_PROTOCOL",
+      "PROCESSOR_ARCHITECTURE",
+      "PWD",
+      "SHELL",
+      "SHLVL",
+      "SYSTEMDRIVE",
+      "SYSTEMROOT",
+      "TEMP",
+      "TERM",
+      "TMP",
+      "USERPROFILE",
+      "WINDIR",
+      "WT_SESSION",
+      "_"
+    ],
+    "cases": {
+      "main": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "subagentStatusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I sub.py main"
+          }
+        },
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "for shortcuts",
+              "/effort",
+              "shift+tab to cycle"
+            ],
+            "timeoutMs": 90000,
+            "required": true
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "type-run",
+            "text": "Run two agents."
+          },
+          {
+            "label": "submit-run",
+            "keys": [
+              "Enter"
+            ]
+          },
+          {
+            "label": "wait-run",
+            "waitFor": "LAUNCHED",
+            "timeoutMs": 20000,
+            "required": false
+          },
+          {
+            "label": "two-idle",
+            "sleepMs": 1000
+          },
+          {
+            "label": "two",
+            "snapshot": true
+          },
+          {
+            "label": "tick-idle",
+            "sleepMs": 4500
+          },
+          {
+            "label": "tick",
+            "snapshot": true
+          },
+          {
+            "label": "one-idle",
+            "sleepMs": 9000
+          },
+          {
+            "label": "one",
+            "snapshot": true
+          },
+          {
+            "label": "one-tick-idle",
+            "sleepMs": 5500
+          },
+          {
+            "label": "one-tick",
+            "snapshot": true
+          },
+          {
+            "label": "none-idle",
+            "sleepMs": 7000
+          },
+          {
+            "label": "none",
+            "snapshot": true
+          },
+          {
+            "label": "after-idle",
+            "sleepMs": 6000
+          },
+          {
+            "label": "after",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "sinceLaunchMs": 452,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 38,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 4695,
+            "sinceLaunchMs": 5147,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 38,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 9702,
+            "sinceLaunchMs": 10154,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 38,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 14707,
+            "sinceLaunchMs": 15159,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 38,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 19718,
+            "sinceLaunchMs": 20170,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 38,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 24720,
+            "sinceLaunchMs": 25172,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 38,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 29722,
+            "sinceLaunchMs": 30174,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 38,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 34740,
+            "sinceLaunchMs": 35192,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17,
+                    17,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 38,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 3525,
+            "rows": {
+              "35": "                           subagentStatusLine is deprecated in favor of mods and will stop working in a future release",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            }
+          },
+          {
+            "after": "two",
+            "atMs": 7038,
+            "rows": {
+              "31": "                           subagentStatusLine is deprecated in favor of mods and will stop working in a future release",
+              "35": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+              "37": "  ● main",
+              "38": "  ◯ DECO-1 Alpha task",
+              "39": "  ◯ DECO-1 Beta task 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345…"
+            }
+          },
+          {
+            "after": "tick",
+            "atMs": 12336,
+            "rows": {
+              "31": "                                                                                                    ◐ medium · /effort",
+              "35": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+              "37": "  ● main",
+              "38": "  ◯ DECO-2 Alpha task",
+              "39": "  ◯ DECO-2 Beta task 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345…"
+            }
+          },
+          {
+            "after": "one",
+            "atMs": 21945,
+            "rows": {
+              "36": "  ⏸ manual mode on · /tasks to see subagents · ↓ to manage",
+              "38": "  ● main",
+              "39": "  ◯ DECO-4 Beta task 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345…"
+            }
+          },
+          {
+            "after": "one-tick",
+            "atMs": 27872,
+            "rows": {
+              "36": "  ⏸ manual mode on · /tasks to see subagents · ↓ to manage",
+              "38": "  ● main",
+              "39": "  ◯ DECO-5 Beta task 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345…"
+            }
+          },
+          {
+            "after": "none",
+            "atMs": 35298,
+            "rows": {
+              "39": "  ⏸ manual mode on · /tasks to see subagents"
+            }
+          },
+          {
+            "after": "after",
+            "atMs": 41721,
+            "rows": {
+              "39": "  ⏸ manual mode on · /tasks to see subagents"
+            }
+          }
+        ]
+      },
+      "focus": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "subagentStatusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I sub.py main"
+          }
+        },
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "for shortcuts",
+              "/effort",
+              "shift+tab to cycle"
+            ],
+            "timeoutMs": 90000,
+            "required": true
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "type-run",
+            "text": "Run two agents."
+          },
+          {
+            "label": "submit-run",
+            "keys": [
+              "Enter"
+            ]
+          },
+          {
+            "label": "wait-run",
+            "waitFor": "LAUNCHED",
+            "timeoutMs": 20000,
+            "required": false
+          },
+          {
+            "label": "two-idle",
+            "sleepMs": 1000
+          },
+          {
+            "label": "two",
+            "snapshot": true
+          },
+          {
+            "label": "key-down-1",
+            "keys": [
+              "Down"
+            ]
+          },
+          {
+            "label": "key-down-2",
+            "keys": [
+              "Down"
+            ]
+          },
+          {
+            "label": "focused-idle",
+            "sleepMs": 600
+          },
+          {
+            "label": "focused",
+            "snapshot": true
+          },
+          {
+            "label": "key-esc",
+            "keys": [
+              "Escape"
+            ]
+          },
+          {
+            "label": "unfocused-idle",
+            "sleepMs": 600
+          },
+          {
+            "label": "unfocused",
+            "snapshot": true
+          },
+          {
+            "label": "tick-idle",
+            "sleepMs": 1800
+          },
+          {
+            "label": "tick",
+            "snapshot": true
+          },
+          {
+            "label": "one-idle",
+            "sleepMs": 9000
+          },
+          {
+            "label": "one",
+            "snapshot": true
+          },
+          {
+            "label": "one-tick-idle",
+            "sleepMs": 5500
+          },
+          {
+            "label": "one-tick",
+            "snapshot": true
+          },
+          {
+            "label": "none-idle",
+            "sleepMs": 7000
+          },
+          {
+            "label": "none",
+            "snapshot": true
+          },
+          {
+            "label": "after-idle",
+            "sleepMs": 6000
+          },
+          {
+            "label": "after",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "sinceLaunchMs": 454,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 41,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 4666,
+            "sinceLaunchMs": 5120,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 41,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 9679,
+            "sinceLaunchMs": 10133,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 41,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 14672,
+            "sinceLaunchMs": 15126,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 41,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 19681,
+            "sinceLaunchMs": 20135,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 41,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 24687,
+            "sinceLaunchMs": 25141,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 41,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 29690,
+            "sinceLaunchMs": 30144,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 41,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 34710,
+            "sinceLaunchMs": 35164,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17,
+                    17,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 41,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 4295,
+            "rows": {
+              "35": "                           subagentStatusLine is deprecated in favor of mods and will stop working in a future release",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            }
+          },
+          {
+            "after": "two",
+            "atMs": 7818,
+            "rows": {
+              "31": "                           subagentStatusLine is deprecated in favor of mods and will stop working in a future release",
+              "35": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+              "37": "  ● main",
+              "38": "  ◯ DECO-1 Alpha task",
+              "39": "  ◯ DECO-1 Beta task 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345…"
+            }
+          },
+          {
+            "after": "focused",
+            "atMs": 10535,
+            "rows": {
+              "31": "                                                                                                    ◐ medium · /effort",
+              "35": "  enter to view · x to stop · ctrl+x ctrl+k to stop all agents",
+              "37": "  ● main",
+              "38": "❯ ◯ DECO-2 Alpha task",
+              "39": "  ◯ DECO-2 Beta task 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345…"
+            }
+          },
+          {
+            "after": "unfocused",
+            "atMs": 12211,
+            "rows": {
+              "31": "                                                                                                    ◐ medium · /effort",
+              "35": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+              "37": "  ● main",
+              "38": "  ◯ DECO-2 Alpha task",
+              "39": "  ◯ DECO-2 Beta task 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345…"
+            }
+          },
+          {
+            "after": "tick",
+            "atMs": 14438,
+            "rows": {
+              "31": "                                                                                                    ◐ medium · /effort",
+              "35": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+              "37": "  ● main",
+              "38": "  ◯ DECO-2 Alpha task",
+              "39": "  ◯ DECO-2 Beta task 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345…"
+            }
+          },
+          {
+            "after": "one",
+            "atMs": 23858,
+            "rows": {
+              "36": "  ⏸ manual mode on · /tasks to see subagents · ↓ to manage",
+              "38": "  ● main",
+              "39": "  ◯ DECO-4 Beta task 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345…"
+            }
+          },
+          {
+            "after": "one-tick",
+            "atMs": 29771,
+            "rows": {
+              "36": "  ⏸ manual mode on · /tasks to see subagents · ↓ to manage",
+              "38": "  ● main",
+              "39": "  ◯ DECO-5 Beta task 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345…"
+            }
+          },
+          {
+            "after": "none",
+            "atMs": 37190,
+            "rows": {
+              "39": "  ⏸ manual mode on · /tasks to see subagents"
+            }
+          },
+          {
+            "after": "after",
+            "atMs": 43608,
+            "rows": {
+              "39": "  ⏸ manual mode on · /tasks to see subagents"
+            }
+          }
+        ]
+      },
+      "fail": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "subagentStatusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I sub.py fail"
+          }
+        },
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "for shortcuts",
+              "/effort",
+              "shift+tab to cycle"
+            ],
+            "timeoutMs": 90000,
+            "required": true
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "type-run",
+            "text": "Run two agents."
+          },
+          {
+            "label": "submit-run",
+            "keys": [
+              "Enter"
+            ]
+          },
+          {
+            "label": "wait-run",
+            "waitFor": "LAUNCHED",
+            "timeoutMs": 20000,
+            "required": false
+          },
+          {
+            "label": "two-idle",
+            "sleepMs": 1000
+          },
+          {
+            "label": "two",
+            "snapshot": true
+          },
+          {
+            "label": "tick-idle",
+            "sleepMs": 4500
+          },
+          {
+            "label": "tick",
+            "snapshot": true
+          },
+          {
+            "label": "one-idle",
+            "sleepMs": 9000
+          },
+          {
+            "label": "one",
+            "snapshot": true
+          },
+          {
+            "label": "one-tick-idle",
+            "sleepMs": 5500
+          },
+          {
+            "label": "one-tick",
+            "snapshot": true
+          },
+          {
+            "label": "none-idle",
+            "sleepMs": 7000
+          },
+          {
+            "label": "none",
+            "snapshot": true
+          },
+          {
+            "label": "after-idle",
+            "sleepMs": 6000
+          },
+          {
+            "label": "after",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "sinceLaunchMs": 427,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 29,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 4699,
+            "sinceLaunchMs": 5126,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 29,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 9714,
+            "sinceLaunchMs": 10141,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 29,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 14715,
+            "sinceLaunchMs": 15142,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 29,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 19730,
+            "sinceLaunchMs": 20157,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 29,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 24718,
+            "sinceLaunchMs": 25145,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 29,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 29721,
+            "sinceLaunchMs": 30148,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 29,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 34744,
+            "sinceLaunchMs": 35171,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17,
+                    17,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 29,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 3515,
+            "rows": {
+              "35": "                           subagentStatusLine is deprecated in favor of mods and will stop working in a future release",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            }
+          },
+          {
+            "after": "two",
+            "atMs": 6589,
+            "rows": {
+              "31": "                           subagentStatusLine is deprecated in favor of mods and will stop working in a future release",
+              "35": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+              "37": "  ● main",
+              "38": "  ◯ general-purpose  Alpha task                                                                                     2s",
+              "39": "  ◯ general-purpose  Beta task                                                                                      2s"
+            }
+          },
+          {
+            "after": "tick",
+            "atMs": 11591,
+            "rows": {
+              "31": "                                                                                                    ◐ medium · /effort",
+              "35": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+              "37": "  ● main",
+              "38": "  ◯ general-purpose  Alpha task                                                                                     7s",
+              "39": "  ◯ general-purpose  Beta task                                                                                      7s"
+            }
+          },
+          {
+            "after": "one",
+            "atMs": 21017,
+            "rows": {
+              "36": "  ⏸ manual mode on · /tasks to see subagents · ↓ to manage",
+              "38": "  ● main",
+              "39": "  ◯ general-purpose  Beta task                                                                                     16s"
+            }
+          },
+          {
+            "after": "one-tick",
+            "atMs": 26942,
+            "rows": {
+              "36": "  ⏸ manual mode on · /tasks to see subagents · ↓ to manage",
+              "38": "  ● main",
+              "39": "  ◯ general-purpose  Beta task                                                                                     22s"
+            }
+          },
+          {
+            "after": "none",
+            "atMs": 34363,
+            "rows": {
+              "39": "  ⏸ manual mode on · /tasks to see subagents"
+            }
+          },
+          {
+            "after": "after",
+            "atMs": 40786,
+            "rows": {
+              "39": "  ⏸ manual mode on · /tasks to see subagents"
+            }
+          }
+        ]
+      },
+      "hooks": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "subagentStatusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I sub.py main"
+          },
+          "disableAllHooks": true
+        },
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "for shortcuts",
+              "/effort",
+              "shift+tab to cycle"
+            ],
+            "timeoutMs": 90000,
+            "required": true
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "type-run",
+            "text": "Run two agents."
+          },
+          {
+            "label": "submit-run",
+            "keys": [
+              "Enter"
+            ]
+          },
+          {
+            "label": "wait-run",
+            "waitFor": "LAUNCHED",
+            "timeoutMs": 20000,
+            "required": false
+          },
+          {
+            "label": "two-idle",
+            "sleepMs": 1000
+          },
+          {
+            "label": "two",
+            "snapshot": true
+          },
+          {
+            "label": "tick-idle",
+            "sleepMs": 4500
+          },
+          {
+            "label": "tick",
+            "snapshot": true
+          },
+          {
+            "label": "one-idle",
+            "sleepMs": 9000
+          },
+          {
+            "label": "one",
+            "snapshot": true
+          },
+          {
+            "label": "one-tick-idle",
+            "sleepMs": 5500
+          },
+          {
+            "label": "one-tick",
+            "snapshot": true
+          },
+          {
+            "label": "none-idle",
+            "sleepMs": 7000
+          },
+          {
+            "label": "none",
+            "snapshot": true
+          },
+          {
+            "label": "after-idle",
+            "sleepMs": 6000
+          },
+          {
+            "label": "after",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 4127,
+            "rows": {
+              "35": "                                                                                                    ◐ medium · /effort",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            }
+          },
+          {
+            "after": "two",
+            "atMs": 7129,
+            "rows": {
+              "31": "                                                                                                    ◐ medium · /effort",
+              "35": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+              "37": "  ● main",
+              "38": "  ◯ general-purpose  Alpha task                                                                                     2s",
+              "39": "  ◯ general-purpose  Beta task                                                                                      2s"
+            }
+          },
+          {
+            "after": "tick",
+            "atMs": 12131,
+            "rows": {
+              "35": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+              "37": "  ● main",
+              "38": "  ◯ general-purpose  Alpha task                                                                                     7s",
+              "39": "  ◯ general-purpose  Beta task                                                                                      7s"
+            }
+          },
+          {
+            "after": "one",
+            "atMs": 21552,
+            "rows": {
+              "36": "  ⏸ manual mode on · /tasks to see subagents · ↓ to manage",
+              "38": "  ● main",
+              "39": "  ◯ general-purpose  Beta task                                                                                     16s"
+            }
+          },
+          {
+            "after": "one-tick",
+            "atMs": 27475,
+            "rows": {
+              "36": "  ⏸ manual mode on · /tasks to see subagents · ↓ to manage",
+              "38": "  ● main",
+              "39": "  ◯ general-purpose  Beta task                                                                                     22s"
+            }
+          },
+          {
+            "after": "none",
+            "atMs": 34895,
+            "rows": {
+              "39": "  ⏸ manual mode on · /tasks to see subagents"
+            }
+          },
+          {
+            "after": "after",
+            "atMs": 41322,
+            "rows": {
+              "39": "  ⏸ manual mode on · /tasks to see subagents"
+            }
+          }
+        ]
+      },
+      "classic": {
+        "run": 1,
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "subagentStatusLine": {
+            "type": "command",
+            "command": "\"<python>\" -I sub.py main"
+          },
+          "tui": "default"
+        },
+        "steps": [
+          {
+            "label": "composer",
+            "waitFor": [
+              "for shortcuts",
+              "/effort",
+              "shift+tab to cycle"
+            ],
+            "timeoutMs": 90000,
+            "required": true
+          },
+          {
+            "label": "start-idle",
+            "sleepMs": 1500
+          },
+          {
+            "label": "start",
+            "snapshot": true
+          },
+          {
+            "label": "type-run",
+            "text": "Run two agents."
+          },
+          {
+            "label": "submit-run",
+            "keys": [
+              "Enter"
+            ]
+          },
+          {
+            "label": "wait-run",
+            "waitFor": "LAUNCHED",
+            "timeoutMs": 20000,
+            "required": false
+          },
+          {
+            "label": "two-idle",
+            "sleepMs": 1000
+          },
+          {
+            "label": "two",
+            "snapshot": true
+          },
+          {
+            "label": "tick-idle",
+            "sleepMs": 4500
+          },
+          {
+            "label": "tick",
+            "snapshot": true
+          },
+          {
+            "label": "one-idle",
+            "sleepMs": 9000
+          },
+          {
+            "label": "one",
+            "snapshot": true
+          },
+          {
+            "label": "one-tick-idle",
+            "sleepMs": 5500
+          },
+          {
+            "label": "one-tick",
+            "snapshot": true
+          },
+          {
+            "label": "none-idle",
+            "sleepMs": 7000
+          },
+          {
+            "label": "none",
+            "snapshot": true
+          },
+          {
+            "label": "after-idle",
+            "sleepMs": 6000
+          },
+          {
+            "label": "after",
+            "snapshot": true
+          },
+          {
+            "label": "exit-1",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "exit-2",
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          {
+            "label": "wait-exit",
+            "waitExit": true,
+            "timeoutMs": 20000
+          }
+        ],
+        "calls": [
+          {
+            "elapsedMs": 0,
+            "sinceLaunchMs": 574,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 62,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 4587,
+            "sinceLaunchMs": 5161,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 62,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 9597,
+            "sinceLaunchMs": 10171,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 62,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 14595,
+            "sinceLaunchMs": 15169,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 62,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 19590,
+            "sinceLaunchMs": 20164,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 62,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 24616,
+            "sinceLaunchMs": 25190,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "running",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 62,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 0,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 29622,
+            "sinceLaunchMs": 30196,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 62,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          {
+            "elapsedMs": 34612,
+            "sinceLaunchMs": 35186,
+            "stdin": {
+              "session_id": "<session>",
+              "transcript_path": "<run>\\profile\\projects\\<project>\\<session>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<prompt>",
+              "columns": 114,
+              "tasks": [
+                {
+                  "id": "<task-1>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Alpha task",
+                  "label": "Alpha task",
+                  "startTime": 0,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    17,
+                    17,
+                    17,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                },
+                {
+                  "id": "<task-2>",
+                  "type": "local_agent",
+                  "agentType": "general-purpose",
+                  "status": "completed",
+                  "description": "Beta task",
+                  "label": "Beta task",
+                  "startTime": 62,
+                  "model": "claude-opus-5-5",
+                  "contextWindowSize": 1000000,
+                  "tokenCount": 17,
+                  "tokenSamples": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    17,
+                    17
+                  ],
+                  "cwd": "<run>\\ws"
+                }
+              ]
+            }
+          }
+        ],
+        "snapshots": [
+          {
+            "after": "start",
+            "atMs": 2995,
+            "rows": {
+              "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+              "9": "                           subagentStatusLine is deprecated in favor of mods and will stop working in a future release"
+            }
+          },
+          {
+            "after": "two",
+            "atMs": 6131,
+            "rows": {
+              "18": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+              "19": "                           subagentStatusLine is deprecated in favor of mods and will stop working in a future release",
+              "21": "  ● main",
+              "22": "  ◯ DECO-1 Alpha task",
+              "23": "  ◯ DECO-1 Beta task 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345…"
+            }
+          },
+          {
+            "after": "tick",
+            "atMs": 11055,
+            "rows": {
+              "18": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage                                                  ◐ medium · /effort",
+              "20": "  ● main",
+              "21": "  ◯ DECO-2 Alpha task",
+              "22": "  ◯ DECO-2 Beta task 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345…"
+            }
+          },
+          {
+            "after": "one",
+            "atMs": 20519,
+            "rows": {
+              "24": "  ⏸ manual mode on · /tasks to see subagents · ↓ to manage",
+              "26": "  ● main",
+              "27": "  ◯ DECO-4 Beta task 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345…"
+            }
+          },
+          {
+            "after": "one-tick",
+            "atMs": 26435,
+            "rows": {
+              "24": "  ⏸ manual mode on · /tasks to see subagents · ↓ to manage",
+              "26": "  ● main",
+              "27": "  ◯ DECO-5 Beta task 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345…"
+            }
+          },
+          {
+            "after": "none",
+            "atMs": 33861,
+            "rows": {
+              "30": "  ⏸ manual mode on · /tasks to see subagents"
+            }
+          },
+          {
+            "after": "after",
+            "atMs": 40283,
+            "rows": {
+              "30": "  ⏸ manual mode on · /tasks to see subagents"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
