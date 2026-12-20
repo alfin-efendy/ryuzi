@@ -1,0 +1,2249 @@
+{
+  "case": "composer-kill-yank-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "1a3c02fe-e992-45ca-b8c0-2f27e976b64f",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, using the alternate screen",
+  "conditions": [
+    "Pin 22c67de30d21ccd5 (the reference build 2.1.337). One interactive launch per case with a fresh home, onboarded profile, app data and temporary directory. The trusted workspace {ws} starts empty. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Fullscreen with a loopback mock Provider, dead loopback proxy and telemetry off. No non-loopback connections or leftover processes recorded. Recorded on the host, outside a command sandbox.",
+    "HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile}, TEMP and TMP to {temp}, APPDATA to {home}\\AppData\\Roaming and LOCALAPPDATA to {home}\\AppData\\Local. WT_SESSION={wtSession} and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. HTTP_PROXY and HTTPS_PROXY point to http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost. DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1.",
+    "After the composer appeared, a 1500 ms wait preceded the start snapshot. Keys use win32-input-mode records; text is typed one UTF-16 unit per key press; the paste is bracketed. Each step's input is sent in one write when it lists several keys, and a 900 ms wait precedes its snapshot (1500 ms after the paste). A submit is Enter, a wait for the reply and 1200 ms. After the last snapshot Ctrl+C twice and a wait for exit.",
+    "The draft of the two-line cases is typed as `one two, three`, Ctrl+J and `four-five  six.seven` (snapshot draft). The hint the reference posts for Ctrl+U lasts 5000 ms from the key (chunk-vd2jpngb.js Sn); yank-first's u-abc-later is a snapshot 5000 ms after u-abc."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-N.sse"
+    ],
+    "replies": "Each case queues one text reply per submit, in order: the names under cases[].replies."
+  },
+  "cases": [
+    {
+      "name": "yank-first",
+      "steps": [
+        {
+          "after": "y-empty",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "abc",
+          "input": [
+            {
+              "text": "abc"
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ abc",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 5
+          }
+        },
+        {
+          "after": "y-no-kill",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ abc",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 5
+          }
+        },
+        {
+          "after": "u-abc",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+U"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo90}ctrl+y to paste deleted text",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "u-abc-later",
+          "input": [],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "ab",
+          "input": [
+            {
+              "text": "ab"
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ab",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 4
+          }
+        },
+        {
+          "after": "u-ab",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+U"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "emoji",
+          "input": [
+            {
+              "text": "😀a"
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ 😀a",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 5
+          }
+        },
+        {
+          "after": "u-emoji",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+U"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo90}ctrl+y to paste deleted text",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "y-emoji",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo90}ctrl+y to paste deleted text",
+            "36": "{ruleFullWidth}",
+            "37": "❯ 😀a",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 5
+          }
+        },
+        {
+          "after": "sent-1",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "y-after-submit",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ 😀a",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 5
+          }
+        },
+        {
+          "after": "sent-2",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "😀a",
+          "😀a"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      },
+      "replies": [
+        "YANK_ONE",
+        "YANK_TWO"
+      ]
+    },
+    {
+      "name": "ctrl-k",
+      "steps": [
+        {
+          "after": "draft",
+          "input": [
+            {
+              "text": "one two, three"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "four-five  six.seven"
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 22
+          }
+        },
+        {
+          "after": "up",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 16
+          }
+        },
+        {
+          "after": "ctrl-a",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+A"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 2
+          }
+        },
+        {
+          "after": "right4",
+          "input": [
+            {
+              "keys": [
+                "Right",
+                "Right",
+                "Right",
+                "Right"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 6
+          }
+        },
+        {
+          "after": "k-mid",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+K"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 6
+          }
+        },
+        {
+          "after": "k-end",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+K"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ one four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          }
+        },
+        {
+          "after": "y-1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "y-2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "33": "{padTo93}ctrl+g to edit in Notepad",
+            "34": "{ruleFullWidth}",
+            "35": "❯ one two, three",
+            "36": "  two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "one two, three\ntwo, three\nfour-five  six.seven"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      },
+      "replies": [
+        "KILL_K"
+      ]
+    },
+    {
+      "name": "ctrl-w",
+      "steps": [
+        {
+          "after": "draft",
+          "input": [
+            {
+              "text": "one two, three"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "four-five  six.seven"
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 22
+          }
+        },
+        {
+          "after": "w-1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+W"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          }
+        },
+        {
+          "after": "w-2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+W"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "w-3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+W"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ one two,",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "y-1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 22
+          }
+        },
+        {
+          "after": "left",
+          "input": [
+            {
+              "keys": [
+                "Left"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 21
+          }
+        },
+        {
+          "after": "w-4",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+W"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  n",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          }
+        },
+        {
+          "after": "y-2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 21
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "one two, three\nfour-five  six.seven"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      },
+      "replies": [
+        "KILL_W"
+      ]
+    },
+    {
+      "name": "ctrl-u",
+      "steps": [
+        {
+          "after": "draft",
+          "input": [
+            {
+              "text": "one two, three"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "four-five  six.seven"
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 22
+          }
+        },
+        {
+          "after": "left5",
+          "input": [
+            {
+              "keys": [
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 17
+          }
+        },
+        {
+          "after": "u-1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+U"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo90}ctrl+y to paste deleted text",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "u-2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+U"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo90}ctrl+y to paste deleted text",
+            "36": "{ruleFullWidth}",
+            "37": "❯ one two, threeseven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 16
+          }
+        },
+        {
+          "after": "u-3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+U"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo98}Tip: ctrl+s to stash",
+            "36": "{ruleFullWidth}",
+            "37": "❯ seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "y-1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 17
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "one two, three\nfour-five  six.seven"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      },
+      "replies": [
+        "KILL_U"
+      ]
+    },
+    {
+      "name": "mixed",
+      "steps": [
+        {
+          "after": "draft",
+          "input": [
+            {
+              "text": "one two, three"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "four-five  six.seven"
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 22
+          }
+        },
+        {
+          "after": "up",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 16
+          }
+        },
+        {
+          "after": "ctrl-a",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+A"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 2
+          }
+        },
+        {
+          "after": "right4",
+          "input": [
+            {
+              "keys": [
+                "Right",
+                "Right",
+                "Right",
+                "Right"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 6
+          }
+        },
+        {
+          "after": "k",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+K"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 6
+          }
+        },
+        {
+          "after": "u",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+U"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo90}ctrl+y to paste deleted text",
+            "35": "{ruleFullWidth}",
+            "36": "❯",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 2
+          }
+        },
+        {
+          "after": "y-1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo90}ctrl+y to paste deleted text",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 16
+          }
+        },
+        {
+          "after": "w",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+W"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two,",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 11
+          }
+        },
+        {
+          "after": "y-2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 16
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "one two, three\nfour-five  six.seven"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      },
+      "replies": [
+        "KILL_MIXED"
+      ]
+    },
+    {
+      "name": "between",
+      "steps": [
+        {
+          "after": "draft",
+          "input": [
+            {
+              "text": "one two, three"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "four-five  six.seven"
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 22
+          }
+        },
+        {
+          "after": "w-1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+W"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          }
+        },
+        {
+          "after": "z",
+          "input": [
+            {
+              "text": "Z"
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  Z",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 14
+          }
+        },
+        {
+          "after": "w-2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+W"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          }
+        },
+        {
+          "after": "y-1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  Z",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 14
+          }
+        },
+        {
+          "after": "chord",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+X",
+                "Ctrl+K"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo90}No background agents running",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  Z",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 14
+          }
+        },
+        {
+          "after": "y-2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  ZZ",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 15
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "one two, three\nfour-five  ZZ"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      },
+      "replies": [
+        "KILL_BETWEEN"
+      ]
+    },
+    {
+      "name": "empty",
+      "steps": [
+        {
+          "after": "draft",
+          "input": [
+            {
+              "text": "one two, three"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "four-five  six.seven"
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  six.seven",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 22
+          }
+        },
+        {
+          "after": "w-1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+W"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo93}ctrl+g to edit in Notepad",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          }
+        },
+        {
+          "after": "k-empty",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+K"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          }
+        },
+        {
+          "after": "w-2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+W"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "y-1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          }
+        },
+        {
+          "after": "queued",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+W",
+                "Ctrl+Y",
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ one two, three",
+            "37": "  four-five  four-five",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 24
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "one two, three\nfour-five  four-five"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      },
+      "replies": [
+        "KILL_EMPTY"
+      ]
+    },
+    {
+      "name": "paste",
+      "steps": [
+        {
+          "after": "pasted",
+          "input": [
+            {
+              "text": "pre "
+            },
+            {
+              "paste": "p000-p001-p002-p003-p004-p005-p006-p007-p008-p009-p010-p011-p012-p013-p014-p015-p016-p017-p018-p019-p020-p021-p022-p023-p024-p025-p026-p027-p028-p029-p030-p031-p032-p033-p034-p035-p036-p037-p038-p039-p040-p041-p042-p043-p044-p045-p046-p047-p048-p049-p050-p051-p052-p053-p054-p055-p056-p057-p058-p059-p060-p061-p062-p063-p064-p065-p066-p067-p068-p069-p070-p071-p072-p073-p074-p075-p076-p077-p078-p079-p080-p081-p082-p083-p084-p085-p086-p087-p088-p089-p090-p091-p092-p093-p094-p095-p096-p097-p098-p099-p100-p101-p102-p103-p104-p105-p106-p107-p108-p109-p110-p111-p112-p113-p114-p115-p116-p117-p118-p119-p120-p121-p122-p123-p124-p125-p126-p127-p128-p129-p130-p131-p132-p133-p134-p135-p136-p137-p138-p139-p140-p141-p142-p143-p144-p145-p146-p147-p148-p149-p150-p151-p152-p153-p154-p155-p156-p157-p158-p159-p160-p161-p162-p163-p164-p165-p166-p167-p168-p169-p170-p171-p172-p173-p174-p175-p176-p177-p178-p179-p180-p181-p182-p183-p184-p185-p186-p187-p188-p189-p190-p191-p192-p193-p194-p195-p196-p197-p198-p199-"
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ pre [Pasted text #1]",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 22
+          }
+        },
+        {
+          "after": "w",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+W"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ pre",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          }
+        },
+        {
+          "after": "y",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ pre [Pasted text #1]",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 22
+          }
+        },
+        {
+          "after": "post",
+          "input": [
+            {
+              "text": " post"
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ pre [Pasted text #1] post",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 27
+          }
+        },
+        {
+          "after": "ctrl-a",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+A"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ pre [Pasted text #1] post",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "k",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+K"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "y-2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ pre [Pasted text #1] post",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 27
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "pre \n\n<pasted_content id=\"{pasteId}\">\np000-p001-p002-p003-p004-p005-p006-p007-p008-p009-p010-p011-p012-p013-p014-p015-p016-p017-p018-p019-p020-p021-p022-p023-p024-p025-p026-p027-p028-p029-p030-p031-p032-p033-p034-p035-p036-p037-p038-p039-p040-p041-p042-p043-p044-p045-p046-p047-p048-p049-p050-p051-p052-p053-p054-p055-p056-p057-p058-p059-p060-p061-p062-p063-p064-p065-p066-p067-p068-p069-p070-p071-p072-p073-p074-p075-p076-p077-p078-p079-p080-p081-p082-p083-p084-p085-p086-p087-p088-p089-p090-p091-p092-p093-p094-p095-p096-p097-p098-p099-p100-p101-p102-p103-p104-p105-p106-p107-p108-p109-p110-p111-p112-p113-p114-p115-p116-p117-p118-p119-p120-p121-p122-p123-p124-p125-p126-p127-p128-p129-p130-p131-p132-p133-p134-p135-p136-p137-p138-p139-p140-p141-p142-p143-p144-p145-p146-p147-p148-p149-p150-p151-p152-p153-p154-p155-p156-p157-p158-p159-p160-p161-p162-p163-p164-p165-p166-p167-p168-p169-p170-p171-p172-p173-p174-p175-p176-p177-p178-p179-p180-p181-p182-p183-p184-p185-p186-p187-p188-p189-p190-p191-p192-p193-p194-p195-p196-p197-p198-p199-\n</pasted_content id=\"{pasteId}\">\n\n post"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      },
+      "replies": [
+        "KILL_PASTE"
+      ]
+    },
+    {
+      "name": "combining",
+      "steps": [
+        {
+          "after": "x-acute",
+          "input": [
+            {
+              "text": "ab x́"
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ab x́",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          }
+        },
+        {
+          "after": "left",
+          "input": [
+            {
+              "keys": [
+                "Left"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ab x́",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 5
+          }
+        },
+        {
+          "after": "k",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+K"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ab",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 5
+          }
+        },
+        {
+          "after": "y-1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ ab x́",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          }
+        },
+        {
+          "after": "w",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+W"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ ab",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 5
+          }
+        },
+        {
+          "after": "y-2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ ab x́",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          }
+        },
+        {
+          "after": "sent-1",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "space-acute",
+          "input": [
+            {
+              "text": "ab ́"
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ ab ́",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 5
+          }
+        },
+        {
+          "after": "w-2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+W"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "y-3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ ab ́",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 5
+          }
+        },
+        {
+          "after": "sent-2",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "ab x́",
+          "ab ́"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      },
+      "replies": [
+        "KILL_MARK_1",
+        "KILL_MARK_2"
+      ]
+    },
+    {
+      "name": "wrap",
+      "steps": [
+        {
+          "after": "long",
+          "input": [
+            {
+              "text": "word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21"
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 43
+          }
+        },
+        {
+          "after": "u",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+U"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo90}ctrl+y to paste deleted text",
+            "36": "{ruleFullWidth}",
+            "37": "❯ word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 114
+          }
+        },
+        {
+          "after": "y-1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo90}ctrl+y to paste deleted text",
+            "35": "{ruleFullWidth}",
+            "36": "❯ word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 43
+          }
+        },
+        {
+          "after": "ctrl-a",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+A"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 2
+          }
+        },
+        {
+          "after": "k",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+K"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ word16 word17 word18 word19 word20 word21",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "y-2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "34": "{padTo100}◐ medium · /effort",
+            "35": "{ruleFullWidth}",
+            "36": "❯ word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+            "37": "  word16 word17 word18 word19 word20 word21",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      },
+      "replies": [
+        "KILL_WRAP"
+      ]
+    },
+    {
+      "name": "meta",
+      "steps": [
+        {
+          "after": "words",
+          "input": [
+            {
+              "text": "one two three four"
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ one two three four",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 20
+          }
+        },
+        {
+          "after": "ctrl-a",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+A"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ one two three four",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "d-1",
+          "input": [
+            {
+              "keys": [
+                "Alt+d"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯  two three four",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "d-2",
+          "input": [
+            {
+              "keys": [
+                "Alt+d"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯  three four",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "y-1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ one two three four",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 9
+          }
+        },
+        {
+          "after": "end",
+          "input": [
+            {
+              "keys": [
+                "End"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ one two three four",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 20
+          }
+        },
+        {
+          "after": "bs-1",
+          "input": [
+            {
+              "keys": [
+                "Alt+Backspace"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ one two three",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 16
+          }
+        },
+        {
+          "after": "w",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+W"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ one two",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          }
+        },
+        {
+          "after": "y-2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+Y"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ one two three four",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 20
+          }
+        },
+        {
+          "after": "sent",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "one two three four"
+        ],
+        "exitCode": 0,
+        "stepFailures": []
+      },
+      "replies": [
+        "KILL_META"
+      ]
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "header": "Claude Code v2.1.337 and Opus 5.5 in the opening header (not among the recorded rows).",
+      "request": "Only the prompt text of each main request is recorded."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile subdirectory and {temp} its temp subdirectory. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the API key, loopback ports and terminal identifier.",
+    "Rows and columns start at zero. Only rows 33 to 38 are recorded, and of those only the ones that are not blank. U+00A0 is a space and trailing spaces are trimmed. {padToN} pads to column N and {ruleFullWidth} is 120 horizontal strokes. drawnCursor is the one inverse cell.",
+    "requestTexts are the last prompt text block of each main request (one that offers tools), in order. {pasteId} replaces the four hex digits of a pasted block's id.",
+    "steps[].input lists what was sent since the previous snapshot: keys, text or paste."
+  ],
+  "coverage": "One run of each case, each in its own launch: yank-first (Ctrl+Y before any deletion, the Ctrl+U hint for 2 and 3 UTF-16 units and its end after 5000 ms, the kept text across a submit), ctrl-k (mid-line, then at the line break, appended; Ctrl+Y twice), ctrl-w (three in a row across the line break, prepended; a motion between deletions), ctrl-u (mid-line, the line break, the row above), mixed (Ctrl+K then Ctrl+U; a deletion after Ctrl+Y starts a new text), between (typing between deletions; the stop chord Ctrl+X Ctrl+K with a draft), empty (an empty Ctrl+K at the end between two deletions; Ctrl+W Ctrl+Y Ctrl+Y in one write), paste (Ctrl+W and Ctrl+K over a paste placeholder and Ctrl+Y putting it back with its paste), combining (x and a space with U+0301), wrap (Ctrl+U and Ctrl+K on a line wrapped over two rows) and meta (Alt+D appends and Alt+Backspace prepends to the same text). In ctrl-u at u-3 the reference showed `Tip: ctrl+s to stash` on row 35 in place of the Ctrl+U hint; the rule of that tip is not recorded here and it is not built (no requirement of this family names it). Meta+Y, which cycles to older texts, the Vim registers and a Model offer on Ctrl+Y (chat:defaultToNewerModel) are not recorded: no launch had a Model offer, so Ctrl+Y reached the draft. The classic renderer and 80x24 are not recorded."
+}

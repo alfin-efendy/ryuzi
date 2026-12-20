@@ -1,3 +1,4 @@
+use super::super::highlight::edit::cut_hunks;
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -1244,7 +1245,8 @@ impl Call {
     /// 1 line, removed 1 line'; settings/add-dir-120x40-and-print.json: 'Wrote 1 line to …';
     /// evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-yes: the 86 rows of a 40-line
     /// Edit and the 120 of a 60-line Overwrite). The hunks are the proposal's, unless the change
-    /// made differs from it, as for a file that changed while its prompt was open.
+    /// made differs from it, as for a file that changed while its prompt was open. A line past
+    /// 2,000 UTF-16 units is cut as the Edit renderer cuts it ([`cut_hunks`]).
     pub(super) fn done(
         &self,
         change: &tools::Change,
@@ -1277,7 +1279,7 @@ impl Call {
                     usage.removed += removed;
                 }
                 let mut rows = vec![format!("  ⎿ \u{a0}{}", changed_lines(added, removed))];
-                rows.extend(diff_rows(hunks, DIFF_INDENT, None));
+                rows.extend(diff_rows(&cut_hunks(hunks), DIFF_INDENT, None));
                 rows
             }
             None => {
@@ -1332,7 +1334,7 @@ impl Call {
             }
             _ => {
                 let mut rows = vec![format!("  ⎿ \u{a0}Rejected update to {file}")];
-                rows.extend(diff_rows(&self.hunks, DIFF_INDENT, None));
+                rows.extend(diff_rows(&cut_hunks(&self.hunks), DIFF_INDENT, None));
                 rows
             }
         })
