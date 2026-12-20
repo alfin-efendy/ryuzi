@@ -213,7 +213,8 @@ pub fn marked_with(
                 .filter_map(|line| quote(line))
                 .collect();
             let rows = quoted(held, 1, &mut fences);
-            reply.nested(trim_quote(rows), Drawn::Block, "▎ ");
+            let rows = trim_quote(rows).into_iter().map(|row| (row, true));
+            reply.nested(rows.collect(), Drawn::Block, "▎ ");
             end
         } else if item(line).is_some() {
             let (rows, next) = list(&lines, at, reply.width, &mut fences);
@@ -333,11 +334,16 @@ impl Reply {
     }
 
     /// Prefix each wrapped row of a quotation, shifting its syntax colours by the same width.
-    fn nested(&mut self, lines: Vec<Chars>, drawn: Drawn, prefix: &str) {
+    /// A line that does not wrap is a list's text row, unmarked and drawn as the list wrapped it.
+    fn nested(&mut self, lines: Vec<(Chars, bool)>, drawn: Drawn, prefix: &str) {
         self.block(Vec::new(), drawn);
         let offset = prefix.width();
-        for line in lines {
-            for (row, runs) in wrapped_marked(&line, self.width.saturating_sub(offset)) {
+        for (line, wraps) in lines {
+            let rows = match wraps {
+                true => wrapped_marked(&line, self.width.saturating_sub(offset)),
+                false => vec![(line.iter().map(|&(c, _)| c).collect(), Vec::new())],
+            };
+            for (row, runs) in rows {
                 let at = self.rows.len();
                 for (from, to, mark) in runs {
                     self.marks.push((at, (from + offset, to + offset, mark)));
@@ -596,8 +602,14 @@ struct Open {
 /// or past the text of the item before it starts a list nested in that item, drawn one column
 /// past that item's marker; a numbered item is drawn with its list's first number and its place
 /// in the list, as a letter in a list nested once and a roman numeral in one nested twice
-/// (chunk-8ztk2q1k.js, x4i; reply-wrap-and-markdown.json, md-lists).
-fn list(lines: &[&str], at: usize, width: usize, fences: &mut Fences) -> (Vec<Chars>, usize) {
+/// (chunk-8ztk2q1k.js, x4i; reply-wrap-and-markdown.json, md-lists). Each row says whether it
+/// is a fence's code, which the reply wraps, or text the list wrapped.
+fn list(
+    lines: &[&str],
+    at: usize,
+    width: usize,
+    fences: &mut Fences,
+) -> (Vec<(Chars, bool)>, usize) {
     let mut open: Vec<Open> = Vec::new();
     let mut rows = Vec::new();
     let mut next = at;
@@ -639,16 +651,18 @@ fn list(lines: &[&str], at: usize, width: usize, fences: &mut Fences) -> (Vec<Ch
         let hanging = list.column + list.marker + 1;
         let starts_code = fences.highlighting.is_some() && fence(text).is_some() && !indented(text);
         if starts_code {
-            rows.push(unmarked(&format!("{}{marker}", " ".repeat(list.column))));
+            let row = format!("{}{marker}", " ".repeat(list.column));
+            rows.push((unmarked(&row), false));
         } else {
             for (index, row) in wrapped(&inline(text), width.saturating_sub(hanging))
                 .into_iter()
                 .enumerate()
             {
-                rows.push(unmarked(&match index {
+                let row = match index {
                     0 => format!("{}{marker} {row}", " ".repeat(list.column)),
                     _ => format!("{}{row}", " ".repeat(hanging)),
-                }));
+                };
+                rows.push((unmarked(&row), false));
             }
             next += 1;
         }
@@ -666,10 +680,11 @@ fn list(lines: &[&str], at: usize, width: usize, fences: &mut Fences) -> (Vec<Ch
                     break;
                 };
                 if start > next {
-                    rows.push(Vec::new());
+                    rows.push((Vec::new(), false));
                 }
                 let (body, end) = list_code(lines, start, list.content, line, marker);
-                rows.extend(fences.nested(&info(line, marker), &body));
+                let code = fences.nested(&info(line, marker), &body);
+                rows.extend(code.into_iter().map(|row| (row, true)));
                 next = end;
             }
         }
@@ -851,7 +866,8 @@ fn quoted(mut lines: Vec<&str>, mut quotes: usize, fences: &mut Fences) -> Vec<C
             at = next;
             continue;
         } else if item(line).is_some() {
-            list(&lines, at, usize::MAX, fences)
+            let (rows, next) = list(&lines, at, usize::MAX, fences);
+            (rows.into_iter().map(|(row, _)| row).collect(), next)
         } else {
             plain(paragraph(&lines, at))
         };
@@ -1281,6 +1297,17 @@ mod tests {
                 "      iv. LIST_DEEP",
             ]
         );
+    }
+
+    /// A list's text rows are drawn as the list wraps them, also when the column is narrower
+    /// than an item's marker and when an item is empty.
+    #[test]
+    fn list_rows_are_drawn_as_the_list_wraps_them() {
+        assert_eq!(
+            rows("2) second", 3),
+            ["2. s", "   e", "   c", "   o", "   n", "   d"]
+        );
+        assert_eq!(rows("- \n- b", 20), ["- ", "- b"]);
     }
 
     #[test]
