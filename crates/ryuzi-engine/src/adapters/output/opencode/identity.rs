@@ -130,6 +130,16 @@ pub(super) const DEVICE_TOKEN: &str = "/auth/device/token";
 pub(super) const USER: &str = "/api/user";
 pub(super) const ORGS: &str = "/api/orgs";
 pub(super) const CONFIG: &str = "/api/v2/config";
+pub(super) const GO_WORKSPACE_USAGE: &str = "/zen/go/v1/usage";
+
+pub(super) fn workspace_usage_headers<'a>(
+    bearer: &'a str,
+    org: &'a str,
+) -> Vec<(&'static str, &'a str)> {
+    let mut headers = console_headers(Some(bearer), None);
+    headers.push(("x-opencode-org-id", org));
+    headers
+}
 
 pub(super) fn console_headers<'a>(
     bearer: Option<&'a str>,

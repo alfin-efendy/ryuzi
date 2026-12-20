@@ -93,6 +93,7 @@ fn go_device_reload_revokes_stale_ids_and_explains_a_missing_grant() {
     effort.go_loopback(server.local_addr().unwrap().port());
     let worker = thread::spawn(move || {
         for (path, status, data) in [
+            ("/zen/go/v1/usage", 200, json!({})),
             (
                 "/console/api/v2/config",
                 200,
@@ -104,8 +105,8 @@ fn go_device_reload_revokes_stale_ids_and_explains_a_missing_grant() {
                 json!({"object":"list","data":[{"id":"denied"},{"id":"allowed"}]}),
             ),
             (
-                "/console/api/v2/config",
-                404,
+                "/zen/go/v1/usage",
+                403,
                 json!({"message":"private@example.invalid"}),
             ),
         ] {
@@ -158,12 +159,14 @@ fn go_device_reload_reports_a_failed_catalog_as_the_catalog() {
     let config = json!({"providers":{"opencode-go":{"models":{"allowed":{}}}}});
     let worker = thread::spawn(move || {
         for (path, status, data) in [
+            ("/zen/go/v1/usage", 200, json!({})),
             ("/console/api/v2/config", 200, config.clone()),
             (
                 "/inference/go/v1/models",
                 200,
                 json!({"object":"list","data":[{"id":"allowed"}]}),
             ),
+            ("/zen/go/v1/usage", 200, json!({})),
             ("/console/api/v2/config", 200, config),
             ("/inference/go/v1/models", 503, json!({})),
         ] {

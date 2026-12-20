@@ -433,13 +433,19 @@ mod tests {
         key.revision = Some("first".into());
         let public = json!({"object":"list","data":[{"id":"one"},{"id":"two"}]});
         let (server, worker) = serve(vec![
+            ("200 OK", "application/json", "{}".into()),
             (
                 "200 OK",
                 "application/json",
                 json!({"providers":{"opencode-go":{"models":{"two":{}}}}}).to_string(),
             ),
             ("200 OK", "application/json", public.to_string()),
-            ("404 Not Found", "application/json", "{}".into()),
+            ("200 OK", "application/json", "{}".into()),
+            (
+                "200 OK",
+                "application/json",
+                json!({"providers":{"opencode-go":{"models":{}}}}).to_string(),
+            ),
         ]);
         effort.go_loopback(
             server
@@ -479,7 +485,7 @@ mod tests {
         effort.refresh_go(decode(&public).unwrap());
         assert!(ids(&key).is_empty());
         let requests = worker.join().unwrap();
-        for i in [0, 2] {
+        for i in [1, 4] {
             assert_eq!(requests[i].line, "GET /console/api/v2/config HTTP/1.1\r\n");
             assert!(requests[i].head.contains("x-org-id: test-org\r\n"));
         }
