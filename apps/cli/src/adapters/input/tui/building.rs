@@ -374,6 +374,7 @@ pub(super) fn session<P: Profile>(
         ..launch.permissions
     };
     view::set_max_prose_width(settings::max_prose_width(&workspace));
+    super::hidden::set_shown(super::hidden::from_env());
     let user_file = settings::user_settings_file();
     let (settings, consent) = settings::tool_settings(&workspace, user_file.as_deref());
     let sources: Vec<_> = settings
@@ -651,6 +652,9 @@ pub(super) fn session<P: Profile>(
         boot,
         status: None,
         status_line: None,
+        subagent_line: None,
+        images: Default::default(),
+        spelling: super::spelling::Spelling::new(&Default::default()),
     };
     shell.run(console, renderer, picked, initial_prompt)
 }

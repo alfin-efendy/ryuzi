@@ -844,7 +844,8 @@ pub fn footer_links() -> Vec<Value> {
 static FLAG_SETTINGS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
 
 /// Keeps the settings the shell was launched with in `--settings`, a file or an inline JSON
-/// object, as the `--settings` source of the spinner's settings. The first call wins.
+/// object, as the `--settings` source of the spinner's and spellcheck settings. The first call
+/// wins.
 pub fn set_flag_settings(input: &str) {
     if let Some(value) = flag_settings_value(input) {
         let _ = FLAG_SETTINGS.set(value);
@@ -866,7 +867,7 @@ fn flag_settings_value(input: &str) -> Option<Value> {
 }
 
 /// Whether `input`, the value of `--settings`, a file or an inline JSON object, sets only the
-/// spinner and footer settings, which the shell reads from it.
+/// spinner, footer and `spellcheck` settings, which the shell reads from it.
 pub fn shell_only_settings(input: &str) -> bool {
     flag_settings_value(input).is_some_and(|value| {
         value.as_object().is_some_and(|members| {
@@ -878,6 +879,7 @@ pub fn shell_only_settings(input: &str) -> bool {
                             | "spinnerTipsEnabled"
                             | "spinnerTipsOverride"
                             | "footerLinksRegexes"
+                            | "spellcheck"
                     )
                 })
         })
@@ -1210,10 +1212,15 @@ impl StatusLine {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalSettings {
     pub status_line: Option<StatusLine>,
+    /// `subagentStatusLine.command` when its `type` is `command`; none while all hooks are off.
+    pub subagent_status_line: Option<String>,
     /// `terminalTitleFromRename`: whether `/rename` sets the terminal title; true unless false.
     pub title_from_rename: bool,
     /// `terminalProgressBarEnabled`: whether progress sequences are written; true unless false.
     pub progress_bar: bool,
+    /// `respondToBashCommands`: whether a command run in the composer's shell mode is sent to the
+    /// Model at once; true unless false.
+    pub respond_to_bash: bool,
 }
 
 pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
@@ -1232,16 +1239,76 @@ pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
             .find_map(|value| value[key].as_bool())
             .unwrap_or(true)
     };
+    let hooks_off = values.iter().find_map(|v| v["disableAllHooks"].as_bool()) == Some(true);
     TerminalSettings {
-        status_line: if values.iter().find_map(|v| v["disableAllHooks"].as_bool()) == Some(true) {
+        status_line: if hooks_off {
             None
         } else {
             values
                 .iter()
                 .find_map(|v| StatusLine::read(&v["statusLine"]))
         },
+        subagent_status_line: values
+            .iter()
+            .filter(|_| !hooks_off)
+            .map(|v| &v["subagentStatusLine"])
+            .find(|line| line["type"] == "command")
+            .and_then(|line| Some(line["command"].as_str()?.to_owned())),
         title_from_rename: flag("terminalTitleFromRename"),
         progress_bar: flag("terminalProgressBarEnabled"),
+        respond_to_bash: flag("respondToBashCommands"),
+    }
+}
+
+/// The `spellcheck` block that applies to the draft.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Spellcheck {
+    /// `enabled` is true. Any other value, or no block, leaves spell checking off.
+    pub enabled: bool,
+    /// `checker`, trimmed, when it is a string with more than spaces.
+    pub checker: Option<String>,
+    /// `language`, trimmed, when it is a string with more than spaces.
+    pub language: Option<String>,
+    /// `color` as written, when it is a string.
+    pub color: Option<String>,
+}
+
+/// The `spellcheck` block of managed settings (none are read yet: f09-settings-and-policy builds
+/// that source), `--settings` and the user settings file, as [`spellcheck_in`] picks it. A block
+/// in a project or local settings file is never read
+/// (fixtures/terminal/draft-spelling-120x40.json, project and local).
+pub fn spellcheck() -> Spellcheck {
+    spellcheck_in(&[
+        None,
+        flag_settings().cloned(),
+        read_settings(user_settings_file().as_deref()),
+    ])
+}
+
+/// The block of the first of `sources`, each the whole settings of one source in the order
+/// managed, `--settings`, user, whose `spellcheck` is an object. It applies as a whole, over any
+/// lower tier: a block without `enabled: true` turns spell checking off. A value that is not an
+/// object is skipped (chunk-3ttvc3vm.js `xoe`, chunk-w5hzhzjk.js `spellcheck`).
+pub fn spellcheck_in(sources: &[Option<Value>]) -> Spellcheck {
+    let Some(block) = sources
+        .iter()
+        .flatten()
+        .find_map(|settings| settings.get("spellcheck").filter(|block| block.is_object()))
+    else {
+        return Spellcheck::default();
+    };
+    let text = |key: &str| {
+        block[key]
+            .as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    Spellcheck {
+        enabled: block["enabled"] == true,
+        checker: text("checker"),
+        language: text("language"),
+        color: block["color"].as_str().map(str::to_owned),
     }
 }
 
@@ -2050,6 +2117,66 @@ mod tests {
             read(&[(TipSource::Project, source(&project, "Project"))]),
             []
         );
+    }
+
+    /// The first of managed settings, `--settings` and the user file whose `spellcheck` is an
+    /// object applies as a whole, over any lower tier; any other value is skipped
+    /// (chunk-3ttvc3vm.js `xoe`; fixtures/terminal/draft-spelling-120x40.json, flag,
+    /// flag-over-user, flag-precedence and flag-invalid). Managed settings are not recorded: the
+    /// harness writes no machine-wide file.
+    #[test]
+    fn the_first_spellcheck_block_of_managed_flag_and_user_settings_applies_whole() {
+        let block = |text: &str| Some(serde_json::from_str::<Value>(text).unwrap());
+        let on = block(
+            r#"{"spellcheck":{"enabled":true,"checker":" hunspell ","language":"en_GB","color":" red"}}"#,
+        );
+        assert_eq!(
+            spellcheck_in(&[None, None, on.clone()]),
+            Spellcheck {
+                enabled: true,
+                checker: Some("hunspell".into()),
+                language: Some("en_GB".into()),
+                color: Some(" red".into()),
+            }
+        );
+        let without_enabled = block(r#"{"spellcheck":{"checker":"ispell"}}"#);
+        assert_eq!(
+            spellcheck_in(&[None, without_enabled.clone(), on.clone()]),
+            Spellcheck {
+                enabled: false,
+                checker: Some("ispell".into()),
+                ..Spellcheck::default()
+            }
+        );
+        assert!(spellcheck_in(&[on.clone(), without_enabled, None]).enabled);
+        let invalid = block(r#"{"spellcheck":true}"#);
+        assert!(spellcheck_in(&[None, invalid, on]).enabled);
+        for text in [
+            r#"{"spellcheck":{"enabled":"true"}}"#,
+            r#"{"spellcheck":{"enabled":false}}"#,
+            r#"{"theme":"dark"}"#,
+        ] {
+            assert!(!spellcheck_in(&[None, None, block(text)]).enabled, "{text}");
+        }
+        let blank = block(r#"{"spellcheck":{"enabled":true,"checker":"  ","language":7}}"#);
+        assert_eq!(
+            spellcheck_in(&[None, None, blank]),
+            Spellcheck {
+                enabled: true,
+                ..Spellcheck::default()
+            }
+        );
+    }
+
+    /// A `--settings` value with a spellcheck block is one the shell reads (flag).
+    #[test]
+    fn a_settings_option_with_a_spellcheck_block_is_read() {
+        assert!(shell_only_settings(
+            r#"{"spellcheck":{"enabled":true},"spinnerVerbs":{"verbs":["Go"]}}"#
+        ));
+        assert!(!shell_only_settings(
+            r#"{"spellcheck":{"enabled":true},"theme":"dark"}"#
+        ));
     }
 
     #[test]
