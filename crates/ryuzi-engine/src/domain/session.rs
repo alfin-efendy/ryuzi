@@ -197,6 +197,13 @@ impl Session {
         &self.history
     }
 
+    /// Keeps `message` in the history at once, sent with the next request: a command the user ran
+    /// in the composer's shell mode that no request answered.
+    pub fn append(&mut self, message: Message) {
+        self.history.push(message);
+        self.revision += 1;
+    }
+
     /// Sends `message` after the next submitted prompt, and keeps it there in the history.
     pub fn note(&mut self, message: Message) {
         self.notes.push(message);

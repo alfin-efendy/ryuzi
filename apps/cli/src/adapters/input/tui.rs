@@ -39,6 +39,7 @@ mod plan;
 mod plugin_panel;
 mod powerup;
 mod question;
+mod reader;
 mod resume;
 mod rewind;
 mod shell;

@@ -17,6 +17,7 @@ mod spinner;
 mod submit;
 mod summarize;
 mod usage;
+mod user_shell;
 
 #[cfg(test)]
 mod sign_in;
@@ -196,6 +197,10 @@ pub struct Conversation {
     /// How many prompts were started on this journal, the next [`Point::index`].
     prompts: usize,
     pub(super) restored_prompt: Option<String>,
+    /// A command typed in shell mode that runs.
+    user_shell: Option<user_shell::UserShell>,
+    /// The command Esc stopped, to come back as a shell draft.
+    pub(super) restored_shell: Option<String>,
     pub(super) blocked_draft: Option<Draft>,
     pub(super) summary_notice: Option<&'static str>,
     /// The answer to the fullscreen offer, until the shell acts on it.
@@ -1720,6 +1725,8 @@ impl Conversation {
             omitted: Vec::new(),
             prompts: 0,
             restored_prompt: None,
+            user_shell: None,
+            restored_shell: None,
             blocked_draft: None,
             summary_notice: None,
             offer_answer: None,
@@ -2238,7 +2245,7 @@ impl Conversation {
 
     /// Whether a Turn is running.
     pub fn busy(&self) -> bool {
-        self.running.is_some() || self.operation.is_some()
+        self.running.is_some() || self.operation.is_some() || self.user_shell.is_some()
     }
 
     /// A finished task stays in Actions until its notification starts a Turn, also when its
@@ -2344,6 +2351,32 @@ impl Conversation {
 
     pub fn rewind_open(&self) -> bool {
         matches!(self.panel, Some(Panel::Rewind(_)))
+    }
+
+    /// The running Turn's tool call as the screen-reader mode names it, `Bash (mkdir made)`, and
+    /// its state: `Waiting…` until it runs, `Running…` and `Done`
+    /// (fixtures/terminal/screen-reader-120x40.json).
+    pub fn reader_call(&self) -> Option<(String, &'static str)> {
+        let call = self.running.as_ref()?.call.as_ref()?;
+        let state = match call.phase {
+            Phase::Running => "Running…",
+            Phase::Ran => "Done",
+            Phase::Streaming | Phase::Stopped | Phase::Asking | Phase::PlanEntered => "Waiting…",
+            _ => return None,
+        };
+        Some((call.reader_name(), state))
+    }
+
+    /// Whether the open panel answers with a numbered choice: a permission prompt, whose lines
+    /// above its question the screen-reader mode quotes, or the plan dialog.
+    pub fn numbered_panel(&self) -> Option<bool> {
+        match &self.panel {
+            Some(Panel::Permission(prompt)) if prompt.call.name != tools::plan::ENTER.name => {
+                Some(true)
+            }
+            Some(Panel::Plan(_)) => Some(false),
+            _ => None,
+        }
     }
 
     pub fn undrawn_prompt(&self) -> bool {

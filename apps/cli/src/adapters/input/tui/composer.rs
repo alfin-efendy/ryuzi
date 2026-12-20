@@ -125,6 +125,11 @@ pub struct Composer {
     owed: Option<String>,
     /// The Vim modes of the draft, with `editorMode` set to `vim`.
     vim: Option<vim::Vim>,
+    /// A leading '!' put the draft in shell mode: Enter runs it as a command.
+    shell: bool,
+    /// The shell commands of the prompt history file for this Workspace, newest first, which a
+    /// shell draft is completed from.
+    shell_commands: Vec<String>,
 }
 
 /// A history entry shown in place of the draft: its place counted from the newest (1), its

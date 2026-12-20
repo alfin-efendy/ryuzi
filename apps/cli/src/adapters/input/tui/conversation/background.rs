@@ -33,7 +33,9 @@ impl Conversation {
         if self.footer_shells.is_empty() {
             return false;
         }
-        self.panel = Some(Panel::BackgroundExit(Default::default()));
+        self.panel = Some(Panel::BackgroundExit(
+            super::super::background_exit::Dialog::open(&self.footer_shells),
+        ));
         true
     }
 
