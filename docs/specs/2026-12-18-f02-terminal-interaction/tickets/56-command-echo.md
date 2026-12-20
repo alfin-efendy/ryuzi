@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/56
 type: story
 title: "Submitted command backgrounds end at the recorded cell"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R76]
 areas: [screen/command-echo]
