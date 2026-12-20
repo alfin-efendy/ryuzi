@@ -701,9 +701,18 @@ impl Composer {
         }
     }
 
-    /// Whether a change made by a key read in the mode `before` is an undo step of its own,
-    /// however soon after the last (chunk-7efwbsvy.js `immediate`): with Vim on, every change
-    /// outside INSERT and the first in each INSERT.
+    /// A draft saved in INSERT can have its cursor past the last character of a line.
+    /// NORMAL rests on that character unless it belongs to a placeholder (chunk-7efwbsvy.js `_v`).
+    pub(super) fn vim_rest_after_undo(&mut self) {
+        if self.vim_mode() == Some(Mode::Normal.name()) {
+            let chars = self.draft.chars();
+            let rest = Text::new(chars).rest(self.draft.cursor());
+            if objects::placeholder(chars, rest).is_none() {
+                self.draft.set_cursor(rest);
+            }
+        }
+    }
+
     /// Whether the key just read was a `.` that changed the draft on its way to a text equal to
     /// the one before it: the reference keeps the text before the key as an undo step then too.
     pub(super) fn vim_repeat_edited(&mut self) -> bool {
@@ -712,6 +721,8 @@ impl Composer {
             .is_some_and(|vim| std::mem::take(&mut vim.repeat_edited))
     }
 
+    /// Whether the edit is an immediate undo step (chunk-7efwbsvy.js `immediate`).
+    /// With Vim on, every change outside INSERT and the first in each INSERT qualify.
     pub(super) fn vim_undo_step(&mut self, before: Option<&str>) -> bool {
         let Some(vim) = self.vim.as_mut() else {
             return false;
@@ -1915,6 +1926,70 @@ x
             assert_eq!(composer.draft().cursor(), cursor, "{keys}");
             assert_eq!(composer.vim_mode(), Some("NORMAL"), "{keys}");
         }
+    }
+
+    #[test]
+    fn register_review_undo_after_a_burst_of_insert_keys() {
+        // FIe keeps the draft before the last quick key after a pause. An earlier undo
+        // cancels that pending step, as does an intervening NORMAL edit.
+        for (pause, edit, expected) in [(1500, false, "ab"), (300, false, ""), (300, true, "abc")] {
+            let mut composer = composer_for(&serde_json::json!({"editorMode":"vim"}));
+            let mut now = Instant::now();
+            for c in "abc".chars() {
+                press(&mut composer, Key::Char(c), now);
+                now += Duration::from_millis(50);
+            }
+            press(&mut composer, Key::Esc, now);
+            now += Duration::from_millis(pause);
+            if edit {
+                press(&mut composer, Key::Char('x'), now);
+                now += Duration::from_secs(2);
+            }
+            press(&mut composer, Key::Char('u'), now);
+            assert_eq!(composer.draft().text(), expected);
+            press(&mut composer, Key::Char('u'), now + Duration::from_secs(2));
+            assert_eq!(composer.draft().text(), "");
+        }
+    }
+
+    #[test]
+    fn register_review_undo_an_append_rests_on_the_last_grapheme() {
+        let mut composer = operated("abc", "AX");
+        let now = Instant::now();
+        press(&mut composer, Key::Esc, now);
+        press(&mut composer, Key::Char('u'), now);
+        assert_eq!(composer.draft().text(), "abc");
+        assert_eq!(composer.draft().cursor(), 2);
+    }
+
+    #[test]
+    fn register_review_repeat_a_visual_line_change_on_an_empty_draft() {
+        // Mt permits an empty span for VISUAL LINE. Undo only the text typed in INSERT.
+        let mut composer = operated("abc", "VcX");
+        let now = Instant::now();
+        press(&mut composer, Key::Esc, now);
+        press(&mut composer, Key::Char('u'), now);
+        assert_eq!(composer.draft().text(), "");
+        press(&mut composer, Key::Char('.'), now);
+        assert_eq!(composer.draft().text(), "X");
+        assert_eq!(composer.vim_mode(), Some("NORMAL"));
+    }
+
+    #[test]
+    fn register_review_counted_dot_after_a_join_and_an_object_change() {
+        // Fn keeps the join's count. An inner word change on an empty draft enters
+        // INSERT only with count one (Le), so a counted dot must leave it empty.
+        let composer = operated("a\nb\nc\nd\ne", "ggJ3.");
+        assert_eq!(composer.draft().text(), "a b c\nd\ne");
+        let mut composer = operated("abc", "0ciwX");
+        let now = Instant::now();
+        press(&mut composer, Key::Esc, now);
+        for key in "u2.".chars() {
+            press(&mut composer, Key::Char(key), now);
+        }
+        assert_eq!(composer.draft().text(), "");
+        press(&mut composer, Key::Char('.'), now);
+        assert_eq!(composer.draft().text(), "X");
     }
 
     #[test]

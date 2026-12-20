@@ -285,10 +285,12 @@ impl Vim {
                 draft.set_cursor(Text::new(draft.chars()).rest(range.start));
             }
             _ => {
-                if range.is_empty() && !(linewise && !chars.is_empty()) {
+                let op = if "csCSR".contains(key) { 'c' } else { 'd' };
+                // Mt can change an empty last line even in an empty draft. Vt needs
+                // some text in the draft for a linewise delete.
+                if range.is_empty() && (!linewise || (op == 'd' && chars.is_empty())) {
                     return;
                 }
-                let op = if "csCSR".contains(key) { 'c' } else { 'd' };
                 let target = Target {
                     yank_at: range.start,
                     range,

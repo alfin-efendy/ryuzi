@@ -114,6 +114,8 @@ pub struct Composer {
     /// The drafts Ctrl+_ goes back to, oldest first, and when the last was kept.
     undo: Vec<Draft>,
     undo_kept: Option<Instant>,
+    /// A quick Vim INSERT edit becomes a separate undo step if no edit or undo intervenes.
+    undo_pending: Option<(Instant, Draft)>,
     /// The draft before the change being typed, kept as an undo step once the change ends.
     undo_owed: Option<Draft>,
     /// The history entry shown in place of the draft.
