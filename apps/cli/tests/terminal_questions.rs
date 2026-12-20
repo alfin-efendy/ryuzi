@@ -4,8 +4,8 @@
 mod common;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, inverse_cells, keys, keys_apart, raw, row, sleep, text, wait_for,
-    wait_gone, Probe, LOGO, PRODUCT, VERSION,
+    clipboard_stand_in, exit_by_ctrl_c_twice, inverse_cells, inverse_runs, keys, keys_apart, raw,
+    row, sleep, text, wait_for, wait_gone, Probe, LOGO, PRODUCT, VERSION,
 };
 use serde_json::Value;
 use std::fs;
@@ -1170,4 +1170,264 @@ fn replay(case: &Value) {
         }
         prev_messages = Some(messages.to_vec());
     }
+}
+
+/// The bytes of standard base64 `text`.
+fn base64_bytes(text: &str) -> Vec<u8> {
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => c - b'A',
+        b'a'..=b'z' => c - b'a' + 26,
+        b'0'..=b'9' => c - b'0' + 52,
+        b'+' => 62,
+        b'/' => 63,
+        _ => panic!("not base64: {c}"),
+    };
+    let digits: Vec<u8> = text.bytes().filter(|c| *c != b'=').map(value).collect();
+    let mut bytes = Vec::new();
+    for chunk in digits.chunks(4) {
+        let bits = (chunk.iter().enumerate())
+            .fold(0u32, |bits, (i, d)| bits | (u32::from(*d) << (18 - 6 * i)));
+        bytes.extend(&bits.to_be_bytes()[1..chunk.len()]);
+    }
+    bytes
+}
+
+/// Replays one case of question-attachments-120x40.json in the pseudo console: the stand-in
+/// clipboard answers the recorded images in turn, every recorded key is pressed, and after each
+/// the dialog's rows and inverse cells, the transcript or the composer's row are the recorded
+/// ones; the request after the dialog carries the recorded answers and images in order.
+fn attachments(name: &str) {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/terminal/question-attachments-120x40.json"
+    ))
+    .unwrap();
+    let case = &data["expected"]["cases"][name];
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    let assets = probe.dir("assets");
+    let files: Vec<String> = ["first", "second"]
+        .iter()
+        .map(|image| {
+            let path = assets.join(format!("{image}.png"));
+            let png = data["images"][image]["pngBase64"].as_str().unwrap();
+            fs::write(&path, base64_bytes(png)).unwrap();
+            path.display().to_string()
+        })
+        .collect();
+    let steps_of = case["steps"].as_array().unwrap();
+    let reply = (steps_of.iter())
+        .filter_map(|step| step["transcript"].as_array())
+        .flatten()
+        .filter_map(Value::as_str)
+        .find(|row| row.ends_with("-DONE"))
+        .map_or("UNUSED", |row| row.trim_start_matches("● "));
+    let root = probe.dir("mock");
+    let question = tool_use_script(
+        "msg_0",
+        "toolu_q",
+        "AskUserQuestion",
+        &data["questions"][case["questions"].as_str().unwrap()].to_string(),
+    );
+    fs::write(root.join("0.sse"), question).unwrap();
+    fs::write(root.join("1.sse"), text_script("msg_1", reply)).unwrap();
+    let queue: Vec<String> = ["0.sse", "1.sse"]
+        .iter()
+        .flat_map(|file| {
+            [
+                "--queue-events".to_owned(),
+                root.join(file).display().to_string(),
+            ]
+        })
+        .collect();
+    let mock =
+        MockProvider::start_with(&root, &queue.iter().map(String::as_str).collect::<Vec<_>>());
+    let env = [
+        (
+            "PATH",
+            format!(
+                r"{};C:\Windows\System32;C:\Windows",
+                clipboard_stand_in().display()
+            ),
+        ),
+        ("CLIPBOARD_STAND_IN", format!("images={}", files.join(";"))),
+        (
+            "CLIPBOARD_STAND_IN_LOG",
+            probe
+                .dir("clipboard")
+                .join("calls.jsonl")
+                .display()
+                .to_string(),
+        ),
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    for step in steps_of {
+        let label = step["label"].as_str().unwrap();
+        for (i, input) in step["input"].as_array().unwrap().iter().enumerate() {
+            let id = format!("{label}-{i}");
+            steps.push(match input["text"].as_str() {
+                Some(words) => text(&id, words),
+                None => {
+                    let key = input["keys"][0].as_str().unwrap();
+                    keys(&id, &[if key == "Escape" { "Esc" } else { key }])
+                }
+            });
+        }
+        // What the step's screen must show: the image row, else the focused row of the dialog,
+        // the reply or the declined row, or the composer's chip.
+        let target = if let Some(dialog) = step["dialog"].as_object() {
+            let rows: Vec<&str> = dialog.values().filter_map(Value::as_str).collect();
+            (rows.iter().find(|row| row.contains("[Image #")))
+                .or_else(|| rows.iter().rfind(|row| row.starts_with('❯')))
+                .map(|row| row.trim_start_matches('❯').trim().to_owned())
+                .unwrap_or_else(|| rows[rows.len() / 2].trim().to_owned())
+        } else if let Some(rows) = step["transcript"].as_array() {
+            let rows: Vec<&str> = rows.iter().filter_map(Value::as_str).collect();
+            (rows.iter().find(|row| row.ends_with("-DONE")))
+                .unwrap_or(&"Declined to answer")
+                .to_string()
+        } else {
+            let composer = step["composer"].as_object().unwrap();
+            let row = composer.values().next().unwrap().as_str().unwrap();
+            row.trim_start_matches('❯').trim().to_owned()
+        };
+        steps.push(wait_for(label, &target));
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&[], &ws, (120, 40), &steps, &env);
+    for step in steps_of {
+        let label = step["label"].as_str().unwrap();
+        let screen = capture.screen(label);
+        if let Some(dialog) = step["dialog"].as_object() {
+            let top: usize = dialog.keys().map(|k| k.parse().unwrap()).min().unwrap();
+            for (index, want) in dialog {
+                let index: usize = index.parse().unwrap();
+                assert_eq!(
+                    row(screen, index),
+                    want.as_str().unwrap(),
+                    "{name} {label} row {index}"
+                );
+            }
+            let recorded: Vec<(usize, usize, usize)> = (step["inverse"].as_array().unwrap().iter())
+                .map(|span| serde_json::from_value(span.clone()).unwrap())
+                .collect();
+            let drawn: Vec<(usize, usize, usize)> = (inverse_runs(screen).into_iter())
+                .filter(|(row, ..)| *row >= top)
+                .collect();
+            assert_eq!(drawn, recorded, "{name} {label} inverse");
+        } else if let Some(rows) = step["transcript"].as_array() {
+            let rows: Vec<String> = (rows.iter())
+                .map(|row| {
+                    row.as_str()
+                        .unwrap()
+                        .replace("Claude's", &format!("{PRODUCT}'s"))
+                })
+                .collect();
+            let first = (0..40).find(|&i| row(screen, i) == rows[0]).expect(label);
+            for (offset, want) in rows.iter().enumerate() {
+                let drawn = row(screen, first + offset).replace('\u{a0}', " ");
+                assert_eq!(
+                    drawn,
+                    want.replace('\u{a0}', " "),
+                    "{name} {label} transcript"
+                );
+            }
+        } else {
+            for (index, want) in step["composer"].as_object().unwrap() {
+                let index: usize = index.parse().unwrap();
+                let drawn = row(screen, index).replace('\u{a0}', " ");
+                assert_eq!(
+                    drawn,
+                    want.as_str().unwrap().replace('\u{a0}', " "),
+                    "{name} {label}"
+                );
+            }
+        }
+    }
+    let bodies: Vec<Value> = (mock.finish().iter())
+        .filter(|item| item["type"].str() == "request")
+        .map(|item| serde_json::from_str::<Value>(item["bodyUtf8"].str()).unwrap())
+        .filter(|body| body.get("tools").is_some())
+        .collect();
+    let sent = &case["request"]["afterDialog"];
+    if sent.is_null() {
+        assert_eq!(bodies.len(), 1, "{name}: no request after the dialog");
+        return;
+    }
+    assert_eq!(bodies.len(), 2, "{name}");
+    let last = bodies[1]["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    let blocks = last["content"].as_array().unwrap();
+    let recorded = sent["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), recorded.len(), "{name}: blocks");
+    // The answers are the recorded ones; the guidance around them is Ryuzi's (ADR 0025, 0079).
+    let content = recorded[0]["content"].as_str().unwrap();
+    let answers = &content[content.find('"').unwrap()..content.rfind('"').unwrap() + 1];
+    assert_eq!(blocks[0]["type"], "tool_result");
+    assert!(
+        blocks[0]["content"].as_str().unwrap().contains(answers),
+        "{name}: {answers} in {}",
+        blocks[0]["content"]
+    );
+    for (block, want) in blocks[1..].iter().zip(&recorded[1..]) {
+        let image = want["source"]["data"]
+            .as_str()
+            .unwrap()
+            .trim_matches(['{', '}']);
+        let mut want = want.clone();
+        want["source"]["data"] = data["images"][image]["pngBase64"].clone();
+        assert_eq!(block, &want, "{name}: image");
+    }
+}
+
+/// question-attachments-120x40.json, one: one image selected, the keys of a single image, both
+/// exits, Delete, Backspace with empty text, and an answer of an image alone.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_attachments_one() {
+    attachments("one");
+}
+
+/// question-attachments-120x40.json, two: both ends wrap, removals clamp and leave the selection,
+/// a paste while an image is selected, and the text's keys after.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_attachments_two() {
+    attachments("two");
+}
+
+/// question-attachments-120x40.json, keep2: two images sent after the result, in order.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_attachments_keep2() {
+    attachments("keep2");
+}
+
+/// question-attachments-120x40.json, revisit2: a revisit, the selection after it, the review.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_attachments_revisit() {
+    attachments("revisit2");
+}
+
+/// question-attachments-120x40.json, after-composer and after-dialog: the dialog's numbers
+/// follow the composer's pastes, and the composer's follow the dialog's.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_attachments_numbers() {
+    attachments("after-composer");
+    attachments("after-dialog");
+}
+
+/// question-attachments-120x40.json, esc: Esc while an image is selected declines the dialog.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_attachments_esc() {
+    attachments("esc");
 }

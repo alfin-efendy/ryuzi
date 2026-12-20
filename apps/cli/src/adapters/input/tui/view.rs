@@ -958,9 +958,19 @@ impl Entry {
                     echo.chain(result_rows(result, width)).collect()
                 }
             }
-            Entry::Answered { row, result } => std::iter::once(row.clone())
-                .chain(result_rows(result, width))
-                .collect(),
+            Entry::Answered { row, result } => {
+                // The images an answer sent follow it, each chip with its own marker
+                // (fixtures/terminal/question-attachments-120x40.json, keep2).
+                let text = result.iter().take_while(|line| !image_chip(line)).count();
+                std::iter::once(row.clone())
+                    .chain(result_rows(&result[..text], width))
+                    .chain(
+                        result[text..]
+                            .chunks(1)
+                            .flat_map(|chip| result_rows(chip, width)),
+                    )
+                    .collect()
+            }
             Entry::Shell { line, result } => line
                 .split('\n')
                 .flat_map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)))
@@ -1012,6 +1022,14 @@ fn expand_result_row(row: &str, width: usize) -> Vec<String> {
 /// The rows of a `result` under the row it belongs to, the first after '⎿', a space and a
 /// no-break space, the others five cells in, each wrapping in a column that starts
 /// [`RESULT_INDENT`] cells in and ends at the right edge.
+/// Whether `line` is an image's chip, `[Image #N]`.
+fn image_chip(line: &str) -> bool {
+    (line
+        .strip_prefix("[Image #")
+        .and_then(|rest| rest.strip_suffix(']')))
+    .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+}
+
 fn result_rows(result: &[String], width: usize) -> impl Iterator<Item = String> + '_ {
     result
         .iter()

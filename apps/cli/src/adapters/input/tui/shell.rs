@@ -698,6 +698,22 @@ impl Shell<'_> {
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
         }
+        // The question dialog's Other input takes the image paste key and, with images, the
+        // Attachments keys (chunk-mj5w9p1s.js `svt`; question-attachments-120x40.json). The key
+        // reads only an image there: without one it does nothing.
+        if let Some(action) = self.conversation.question_action(decoded) {
+            match action {
+                "chat:imagePaste" => {
+                    if let clipboard::Clipboard::Image(bytes) = clipboard::read() {
+                        let number = self.composer.next_paste();
+                        let image = clipboard::image(&bytes);
+                        self.conversation.paste_question_image(number, image);
+                    }
+                }
+                action => self.conversation.question_attachments(action),
+            }
+            return None;
+        }
         let resolved = self.composer.bind(&focused, decoded, read);
         if let Some(dialog) = self.dismissal() {
             let action = match resolved {
