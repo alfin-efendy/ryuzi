@@ -1311,7 +1311,23 @@ fn compared(cell: &str, blank: bool) -> String {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn replies_take_their_recorded_colours() {
-    let fixture = custom_fixture();
+    assert_replies_as_recorded(&custom_fixture());
+}
+
+/// AC4 of ticket 77: the Cedar policy of fixtures/terminal/cedar-highlighting-120x40.json in its
+/// `cedar` and its `cedarpolicy` fence, under `dark`, `light` and `dark` with
+/// `syntaxHighlightingDisabled`, as [`replies_take_their_recorded_colours`] compares case (f):
+/// text and cell styles from the bullet to the last code row, spaces included (AS2).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn cedar_replies_take_their_recorded_colours() {
+    assert_replies_as_recorded(&common::fixture("terminal/cedar-highlighting-120x40.json"));
+}
+
+/// Each reply of `fixture`'s `codeHighlighting`, one launch per variant, from its bullet to its
+/// last code row against the latest reply of its step: text and cell styles, a blank cell by
+/// its background and inverse video.
+fn assert_replies_as_recorded(fixture: &Json) {
     let code = &fixture["codeHighlighting"];
     let mut differences: Vec<String> = Vec::new();
     for variant in code["variants"].array() {

@@ -418,7 +418,9 @@ fn edit_text(draft: &mut Draft, key: Key) {
         Key::Right => draft.right(),
         Key::Home => draft.home(usize::MAX),
         Key::End => draft.end(usize::MAX),
-        Key::MetaBackspace => draft.delete_word_before(),
+        Key::MetaBackspace => {
+            draft.delete_word_before();
+        }
         _ => {}
     }
 }

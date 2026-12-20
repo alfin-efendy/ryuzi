@@ -8,6 +8,7 @@
 //! mention-keys-120x40.json and agent-mentions-120x40.json). Submitting a draft that is not a
 //! command, and the commands Ryuzi does not run yet, wait for M2 (ADR 0007).
 
+mod cleaning;
 mod completion;
 mod editor_helpers;
 mod emoji;
@@ -15,6 +16,7 @@ mod enter_run_menu;
 mod hints_paste;
 mod history_search;
 mod keys_history;
+mod kill_ring;
 mod setup;
 mod types;
 mod vim;
@@ -116,8 +118,12 @@ pub struct Composer {
     /// The drafts Ctrl+_ goes back to, oldest first, and when the last was kept.
     undo: Vec<Draft>,
     undo_kept: Option<Instant>,
+    /// A quick Vim INSERT edit becomes a separate undo step if no edit or undo intervenes.
+    undo_pending: Option<(Instant, Draft)>,
     /// The draft before the change being typed, kept as an undo step once the change ends.
     undo_owed: Option<Draft>,
+    /// The text the deleting keys kept for Ctrl+Y.
+    killed: kill_ring::KillRing,
     /// The history entry shown in place of the draft.
     browsing: Option<Browse>,
     /// More characters typed in the same write follow the next key.

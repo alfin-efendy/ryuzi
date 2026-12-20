@@ -2590,9 +2590,28 @@ fn notebook_more_case(fixture: &Json, case: &Json) {
             let pressed: Vec<&str> = pressed.iter().map(String::as_str).collect();
             steps.push(keys(&format!("{label}-keys"), &pressed));
         }
-        steps.push(match step.get("waitFor") {
-            Some(shown) => wait_for(label, shown.str()),
-            None => sleep(label, 1500),
+        // The step's text first, then what its frame settles on: the completion row of a turn
+        // that ends, else the selected option of an open prompt, else the footer.
+        if let Some(shown) = step.get("waitFor") {
+            steps.push(quick(wait_for(&format!("{label}-shown"), shown.str())));
+        }
+        let Json::Object(rows) = &step["rows"] else {
+            panic!("{name}, {label}: rows")
+        };
+        let texts: Vec<&str> = rows.iter().map(|(_, text)| text.str()).collect();
+        let selected = texts.iter().find(|text| {
+            text.strip_prefix(" ❯ ")
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+        });
+        steps.push(if texts.iter().any(|text| text.contains("{pastVerb}")) {
+            wait_for(label, " · done ")
+        } else if let Some(option) = selected {
+            wait_for(label, &format!("\n{}\n", option.trim_end()))
+        } else {
+            wait_for(
+                label,
+                &step["rows"]["39"].str().replace("{agentsSuffix}", ""),
+            )
         });
     }
     steps.extend(common::shell::exit_by_ctrl_c_twice());
@@ -3137,11 +3156,23 @@ fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
         quick(wait_for("bullet", "● Waiting forty seconds")),
         quick(wait_gone("blink", "● Waiting forty seconds")),
         quick(keys("move", &["Ctrl+B"])),
-        wait_for("moved", "● Moved.\n\n✻ Worked for "),
-        keys("focus", &["Down"]),
-        keys("detail", &["Enter"]),
-        keys_apart("back", &["Esc", "Esc"], 150),
-        wait_for_within("done", "● Notified.\n\n✻ Worked for ", 60_000),
+        quick(wait_for("moved-reply", "● Moved.\n\n✻ Worked for ")),
+        wait_for("moved", steps[1]["rows"]["39"].str()),
+        quick(keys("focus-key", &["Down"])),
+        wait_for("focus", steps[2]["rows"]["39"].str()),
+        quick(keys("detail-key", &["Enter"])),
+        wait_for("detail", steps[3]["rows"]["37"].str()),
+        quick(keys_apart("back-keys", &["Esc", "Esc"], 150)),
+        wait_for("back", steps[4]["rows"]["39"].str()),
+        quick(wait_for_within(
+            "done-reply",
+            "● Notified.\n\n✻ Worked for ",
+            60_000,
+        )),
+        wait_for(
+            "done",
+            &steps[5]["rows"]["39"].str().replace("{agentsSuffix}", ""),
+        ),
         text("again", "Start the background wait."),
         quick(keys("send-again", &["Enter"])),
         quick(wait_for(
@@ -3152,12 +3183,16 @@ fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
         quick(wait_gone("second-blink", "● Waiting for exit")),
         quick(keys("move-again", &["Ctrl+B"])),
         wait_for("second", "● Moved again.\n\n✻ Worked for "),
-        keys_apart("refocus", &["Esc", "Down", "Esc"], 150),
+        quick(keys_apart("refocus-down", &["Esc", "Down"], 150)),
+        wait_for("refocus-tasks", steps[2]["rows"]["39"].str()),
+        quick(keys("refocus-esc", &["Esc"])),
+        wait_for("refocus", steps[7]["rows"]["39"].str()),
         keys_apart("ask", &["Ctrl+C", "Ctrl+C"], 100),
         wait_for("dialog", steps[9]["rows"]["30"].str().trim()),
         keys("cancel", &["Esc"]),
         wait_for("stayed", steps[10]["rows"]["39"].str().trim()),
-        text("draft", "still here"),
+        quick(text("draft-text", "still here")),
+        wait_for("draft", "❯\u{a0}still here"),
         keys_apart("exit-ryuzi", &["Ctrl+C", "Ctrl+C"], 100),
         wait_for("again-dialog", steps[9]["rows"]["30"].str().trim()),
         keys("confirm", &["Enter"]),

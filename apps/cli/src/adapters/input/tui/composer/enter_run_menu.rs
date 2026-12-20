@@ -21,11 +21,14 @@ impl Composer {
     /// keep its line in the history as typed, without its trailing spaces, unless the text after
     /// '/' holds secret-like text (fixtures/discovery/history-line-as-typed-120x40.json,
     /// slash-args-row-120x40.json). The shell queues prompts while a Turn runs.
-    pub(super) fn enter(&mut self) -> Vec<Effect> {
+    pub(super) fn enter(&mut self, now: Instant) -> Vec<Effect> {
         if self.draft.before_cursor() == Some('\\') {
             self.draft.backspace();
             self.draft.insert("\n");
             return vec![Effect::BackslashReturn];
+        }
+        if let Some(held) = self.clean_prompt(now) {
+            return held;
         }
         let typed = self.draft.text();
         let text = typed.trim();
