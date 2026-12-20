@@ -1016,6 +1016,21 @@ mod tests {
     }
 
     #[test]
+    fn visual_line_motions_and_cancelled_commands_replay_the_recording() {
+        replay_case(&motions_fixture(), "vline");
+    }
+
+    #[test]
+    fn counted_visual_motions_and_cancelled_commands_replay_the_recording() {
+        replay_case(&motions_fixture(), "vcount");
+    }
+
+    #[test]
+    fn counted_normal_motions_and_cancelled_commands_replay_the_recording() {
+        replay_case(&motions_fixture(), "ncount");
+    }
+
+    #[test]
     fn counts_stop_at_ten_thousand() {
         let mut composer = composer_for(&serde_json::json!({"editorMode": "vim"}));
         let at = Instant::now();

@@ -28,11 +28,11 @@
       "start": "Each case but history starts with its prefill text as the draft, in INSERT with the cursor at its end, and Esc enters NORMAL one grapheme left.",
       "cursor": "In NORMAL the drawn cursor is the inverse cell of the grapheme under the cursor. A NORMAL cursor never rests on a line break that ends a nonempty line or past the text's end: such a target moves back one grapheme (chunk-d3cxpte3.js WXe).",
       "words": "w b e W B E move as chunk-vd2jpngb.js nextVimWord, prevVimWord, endOfVimWord, nextWORD, prevWORD and endOfWORD define them: a word is a run of letters, numbers, marks and _, punctuation a run of other non-blank graphemes; they cross line breaks and stop on an empty line.",
-      "line": "0 goes to the line's start, ^ to its first non-blank and $ to its last grapheme; h and l stop at the line's ends; Space and Backspace cross to the next or previous line; a count repeats a motion until it stops moving, and counts stop at 10000 (gt).",
+      "line": "0 goes to the line's start, ^ to its first non-blank and $ to its last grapheme, also after a count; h and l stop at the line's ends; Space and Backspace cross to the next or previous line; a count repeats a motion until it stops moving, and counts stop at 10000 (gt).",
       "column": "j and k move by line to the column kept since the last j, k or $ while the cursor stays where they put it, else the cursor's cell column on its line, a tab counted at its last cell; past a shorter line's end they land on its last grapheme; $ keeps the column past every end. G goes to the start of the last line or of line N; gg and Ngg to the first or line N.",
       "edges": "With no command waiting, k on the first line and j on the last recall the history as Up and Down do; Up and Down are the composer's own keys, and with a count they are k and j.",
       "screen": "gj and gk move by drawn row at the same cell column; only between two rows that each start a line do they aim for the kept column (Ce).",
-      "find": "f F t T find the Nth grapheme on the line; a miss does not move. ; repeats the last find and , repeats it the other way; t and T next to their grapheme look for the one after. Esc ends a waiting find, count or g. Backspace and an arrow end a waiting find without changing the last find.",
+      "find": "f F t T find the Nth grapheme on the line; a miss does not move. ; repeats the last find and , repeats it the other way; t and T next to their grapheme look for the one after. Esc ends a waiting find, count or g. Backspace and an arrow end a waiting find without changing the last find. In NORMAL Backspace leaves a waiting g waiting and an arrow ends it; in VISUAL and VISUAL LINE Backspace ends it. After a count an arrow is the counted motion.",
       "percent": "% pairs the first bracket among ()[]{} from the cursor to the line's end; a count before % does nothing.",
       "visual": "In VISUAL and VISUAL LINE the motions move the cursor and the selection runs from the anchor; $ and j or k past a line's end may stand on its line break or the text's end, and l stops there. The arrows, Enter (as j) and Backspace move. Esc with a command waiting only ends it; Esc or v again returns to NORMAL with the cursor moved off a line break.",
       "cells": "A selected line break that ends a nonempty line draws no inverse cell, nor does the text's end; an empty line draws one.",
@@ -7167,6 +7167,2024 @@
             "mode": "NORMAL"
           }
         ]
+      },
+      "vline": {
+        "run": "run-1",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "editorMode": "vim"
+        },
+        "prefill": "top (one) line\nw00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57 w58 w59\nend [x] here",
+        "exitCode": 0,
+        "providerRequests": 0,
+        "steps": [
+          {
+            "after": "start",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- INSERT -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                36,
+                14,
+                15
+              ]
+            ],
+            "mode": "INSERT"
+          },
+          {
+            "after": "esc",
+            "keys": "Escape",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                36,
+                13,
+                14
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "gg",
+            "keys": "g, g",
+            "gapsMs": [
+              45
+            ],
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                3
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "V",
+            "keys": "V",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-gj",
+            "keys": "g, j",
+            "gapsMs": [
+              55
+            ],
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ],
+              [
+                33,
+                2,
+                118
+              ],
+              [
+                34,
+                2,
+                118
+              ],
+              [
+                35,
+                2,
+                9
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-gj2",
+            "keys": "g, j",
+            "gapsMs": [
+              41
+            ],
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ],
+              [
+                33,
+                2,
+                118
+              ],
+              [
+                34,
+                2,
+                118
+              ],
+              [
+                35,
+                2,
+                9
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-gk",
+            "keys": "g, k",
+            "gapsMs": [
+              46
+            ],
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ],
+              [
+                33,
+                2,
+                118
+              ],
+              [
+                34,
+                2,
+                118
+              ],
+              [
+                35,
+                2,
+                9
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-gk2",
+            "keys": "g, k",
+            "gapsMs": [
+              45
+            ],
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-%",
+            "keys": "%",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-h",
+            "keys": "h",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-fe",
+            "keys": "f, e",
+            "gapsMs": [
+              46
+            ],
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-space",
+            "keys": "Space",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-bs",
+            "keys": "Backspace",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-v",
+            "keys": "v",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "V-V",
+            "keys": "V",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-3",
+            "keys": "3",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-3-esc",
+            "keys": "Escape",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-3-esc-j",
+            "keys": "j",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ],
+              [
+                33,
+                2,
+                118
+              ],
+              [
+                34,
+                2,
+                118
+              ],
+              [
+                35,
+                2,
+                9
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-g",
+            "keys": "g",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ],
+              [
+                33,
+                2,
+                118
+              ],
+              [
+                34,
+                2,
+                118
+              ],
+              [
+                35,
+                2,
+                9
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-g-bs",
+            "keys": "Backspace",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ],
+              [
+                33,
+                2,
+                118
+              ],
+              [
+                34,
+                2,
+                118
+              ],
+              [
+                35,
+                2,
+                9
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-g-bs-G",
+            "keys": "G",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ],
+              [
+                33,
+                2,
+                118
+              ],
+              [
+                34,
+                2,
+                118
+              ],
+              [
+                35,
+                2,
+                9
+              ],
+              [
+                36,
+                2,
+                14
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-f",
+            "keys": "f",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ],
+              [
+                33,
+                2,
+                118
+              ],
+              [
+                34,
+                2,
+                118
+              ],
+              [
+                35,
+                2,
+                9
+              ],
+              [
+                36,
+                2,
+                14
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-f-left",
+            "keys": "Left",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ],
+              [
+                33,
+                2,
+                118
+              ],
+              [
+                34,
+                2,
+                118
+              ],
+              [
+                35,
+                2,
+                9
+              ],
+              [
+                36,
+                2,
+                14
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-f-left-gk",
+            "keys": "g, k",
+            "gapsMs": [
+              47
+            ],
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL LINE -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                32,
+                2,
+                16
+              ],
+              [
+                33,
+                2,
+                118
+              ],
+              [
+                34,
+                2,
+                118
+              ],
+              [
+                35,
+                2,
+                9
+              ]
+            ],
+            "mode": "VISUAL LINE"
+          },
+          {
+            "after": "V-esc",
+            "keys": "Escape",
+            "rows": {
+              "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "32": "❯ top (one) line",
+              "33": "  w00 w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28",
+              "34": "  w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57",
+              "35": "  w58 w59",
+              "36": "  end [x] here",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                2,
+                3
+              ]
+            ],
+            "mode": "NORMAL"
+          }
+        ]
+      },
+      "vcount": {
+        "run": "run-1",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "editorMode": "vim"
+        },
+        "prefill": "alpha beta (gamma) delta\ntwo words\nthree a words and more",
+        "exitCode": 0,
+        "providerRequests": 0,
+        "steps": [
+          {
+            "after": "start",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- INSERT -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                36,
+                24,
+                25
+              ]
+            ],
+            "mode": "INSERT"
+          },
+          {
+            "after": "esc",
+            "keys": "Escape",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                36,
+                23,
+                24
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "gg",
+            "keys": "g, g",
+            "gapsMs": [
+              46
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                3
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "v",
+            "keys": "v",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                3
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "3l",
+            "keys": "3, l",
+            "gapsMs": [
+              46
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                6
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "2w",
+            "keys": "2, w",
+            "gapsMs": [
+              46
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                14
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "2fa",
+            "keys": "2, f, a",
+            "gapsMs": [
+              47,
+              47
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                19
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "2j",
+            "keys": "2, j",
+            "gapsMs": [
+              45
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                26
+              ],
+              [
+                35,
+                2,
+                11
+              ],
+              [
+                36,
+                2,
+                19
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "2k",
+            "keys": "2, k",
+            "gapsMs": [
+              47
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                19
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "c2",
+            "keys": "2",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                19
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "c2-left",
+            "keys": "Left",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                17
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "c2-left-l",
+            "keys": "l",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                18
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "cg",
+            "keys": "g",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                18
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "cg-bs",
+            "keys": "Backspace",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                18
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "cg-bs-l",
+            "keys": "l",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                19
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "G",
+            "keys": "G",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                26
+              ],
+              [
+                35,
+                2,
+                11
+              ],
+              [
+                36,
+                2,
+                3
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "ct",
+            "keys": "t",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                26
+              ],
+              [
+                35,
+                2,
+                11
+              ],
+              [
+                36,
+                2,
+                3
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "ct-bs",
+            "keys": "Backspace",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                26
+              ],
+              [
+                35,
+                2,
+                11
+              ],
+              [
+                36,
+                2,
+                3
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "ct-bs-;",
+            "keys": ";",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                26
+              ],
+              [
+                35,
+                2,
+                11
+              ],
+              [
+                36,
+                2,
+                9
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "cf",
+            "keys": "f",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                26
+              ],
+              [
+                35,
+                2,
+                11
+              ],
+              [
+                36,
+                2,
+                9
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "cf-right",
+            "keys": "Right",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                26
+              ],
+              [
+                35,
+                2,
+                11
+              ],
+              [
+                36,
+                2,
+                9
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "cf-right-;",
+            "keys": ";",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- VISUAL -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                26
+              ],
+              [
+                35,
+                2,
+                11
+              ],
+              [
+                36,
+                2,
+                17
+              ]
+            ],
+            "mode": "VISUAL"
+          },
+          {
+            "after": "esc-v",
+            "keys": "Escape",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ alpha beta (gamma) delta",
+              "35": "  two words",
+              "36": "  three a words and more",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                36,
+                16,
+                17
+              ]
+            ],
+            "mode": "NORMAL"
+          }
+        ]
+      },
+      "ncount": {
+        "run": "run-1",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "editorMode": "vim"
+        },
+        "prefill": "first line here\n  second (line) is\nthird",
+        "exitCode": 0,
+        "providerRequests": 0,
+        "steps": [
+          {
+            "after": "start",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  -- INSERT -- ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                36,
+                7,
+                8
+              ]
+            ],
+            "mode": "INSERT"
+          },
+          {
+            "after": "esc",
+            "keys": "Escape",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                36,
+                6,
+                7
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "6bs",
+            "keys": "6, Backspace",
+            "gapsMs": [
+              45
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                18,
+                19
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "2^",
+            "keys": "2, ^",
+            "gapsMs": [
+              45
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                4,
+                5
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "2$",
+            "keys": "2, $",
+            "gapsMs": [
+              46
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                19,
+                20
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "gg",
+            "keys": "g, g",
+            "gapsMs": [
+              45
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                3
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "9$",
+            "keys": "9, $",
+            "gapsMs": [
+              44
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                16,
+                17
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "0",
+            "keys": "0",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                3
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "3bs",
+            "keys": "3, Backspace",
+            "gapsMs": [
+              44
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                3
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "gg2",
+            "keys": "g, g",
+            "gapsMs": [
+              58
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                3
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "2bs",
+            "keys": "2, Backspace",
+            "gapsMs": [
+              43
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                34,
+                2,
+                3
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "j",
+            "keys": "j",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                2,
+                3
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "3^",
+            "keys": "3, ^",
+            "gapsMs": [
+              43
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                4,
+                5
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "fe",
+            "keys": "f, e",
+            "gapsMs": [
+              56
+            ],
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                5,
+                6
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "c2",
+            "keys": "2",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                5,
+                6
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "c2-esc",
+            "keys": "Escape",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                5,
+                6
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "c2-esc-l",
+            "keys": "l",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                6,
+                7
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "cg",
+            "keys": "g",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                6,
+                7
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "cg-bs",
+            "keys": "Backspace",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                6,
+                7
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "cg-bs-l",
+            "keys": "l",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                6,
+                7
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "cg2",
+            "keys": "g",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                6,
+                7
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "cg2-left",
+            "keys": "Left",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                6,
+                7
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "cg2-left-l",
+            "keys": "l",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                7,
+                8
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "cf",
+            "keys": "f",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                7,
+                8
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "cf-esc",
+            "keys": "Escape",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                7,
+                8
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "cf-esc-;",
+            "keys": ";",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                15,
+                16
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "ct",
+            "keys": "t",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                15,
+                16
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "ct-right",
+            "keys": "Right",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                15,
+                16
+              ]
+            ],
+            "mode": "NORMAL"
+          },
+          {
+            "after": "ct-right-,",
+            "keys": ",",
+            "rows": {
+              "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "34": "❯ first line here",
+              "35": "    second (line) is",
+              "36": "  third",
+              "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "38": "  ⚠ Pre-filled prompt · review before pressing Enter",
+              "39": "  ⏸ manual mode on"
+            },
+            "inverse": [
+              [
+                35,
+                5,
+                6
+              ]
+            ],
+            "mode": "NORMAL"
+          }
+        ]
       }
     }
   },
@@ -7184,5 +9202,5 @@
     "inverse lists the runs of inverse cells between the rule above the draft and the footer as [row, first column, column after the last]. The drawn cursor is such a cell.",
     "mode is read from the footer: the indicator's mode, or NORMAL where no indicator shows (chunk-7efwbsvy.js vimIndicatorShown leaves NORMAL out)."
   ],
-  "coverage": "Seven launches, one run each that is kept: run-2 of words and tab, run-1 of the others. Recorded: in NORMAL h l Space Backspace and the arrows, w b e W B E with and without counts across lines and an empty line, 0 ^ $, a count at the cap (99999l), j k with a kept column over shorter, empty and longer lines and after $, counted j k past the ends, G gg 3G 2gg 9G 9gg 1G, Up and Down, j and k at the draft's edges with an empty history and with one entry (history), gj gk with and without counts on a line wider than the draft and between whole lines, g then Esc and g then x, f F t T with ; and , repeats, counted f and ;, misses, a find ended by Esc, Backspace and Left, a count ended by Esc, % on and between brackets and 3%. VISUAL covers h l 2l w e $ j k 0 b G gg f( % ; t) Space Backspace arrows Enter gj gk W B E ^, Esc during a count, find or g, and exits by Esc and v. VISUAL LINE covers j w $ G k gg 3l, f cancelled by Esc and exit by Esc. The tab case includes j k h l w 0 ^ $ and finds, and combining marks at a line's end with h l w b e E Space Backspace F. Multi-key steps have a single snapshot after the sequence. Other count and mode combinations follow Ht, qt, wn, En, Rn, Mn and zt in chunk-d3cxpte3.js. Leading spaces on continuation rows for gj and gk are source-only (chunk-vd2jpngb.js Qt, getPositionFromOffset, getOffsetFromPosition). Unrecorded cases include a selected tab, a tab after a wrap, the INSERT cursor on a tab, Shift with the arrows, classic rendering, other sizes and a combining mark mid-line (conhost shifts later cells by one column). Not implemented here are motions over a paste placeholder as one unit (od.placeholderStartingAt), operators (45), text objects (46), registers, repeat and undo (47), ? and /."
+  "coverage": "Ten launches, one run each that is kept: run-2 of words and tab, run-1 of the others. vline, vcount and ncount were added in a second round for the combinations the first seven lacked. Recorded: in NORMAL h l Space Backspace and the arrows, w b e W B E with and without counts across lines and an empty line, 0 ^ $, a count at the cap (99999l), j k with a kept column over shorter, empty and longer lines and after $, counted j k past the ends, G gg 3G 2gg 9G 9gg 1G, Up and Down, j and k at the draft's edges with an empty history and with one entry (history), gj gk with and without counts on a line wider than the draft and between whole lines, g then Esc and g then x, f F t T with ; and , repeats, counted f and ;, misses, a find ended by Esc, Backspace and Left, a count ended by Esc, % on and between brackets and 3%, and counted Backspace across a line and at the text's start, ^ and $ (ncount). VISUAL covers h l 2l w e $ j k 0 b G gg f( % ; t) Space Backspace arrows Enter gj gk W B E ^, Esc during a count, find or g, and exits by Esc and v, and one counted motion of each family: 3l, 2w, 2fa, 2j and 2k (vcount). VISUAL LINE covers j w $ G k gg 3l, f cancelled by Esc and exit by Esc, and h Space Backspace gj gk % and a completed find (f e), with v and V once between them to show the cursor (vline). The tab case includes j k h l w 0 ^ $ and finds, and combining marks at a line's end with h l w b e E Space Backspace F. One snapshot for each command is enough: 'after each key' is read as after each command, where a count with its motion, g with its second key and f or t with its character are one command. A step that cancels a pending count, g or find with Esc, Backspace or an arrow is two observations: in the added launches (vline, vcount, ncount) a snapshot is taken before and after the cancelling key, and the step after it shows what was left waiting; the 89 existing steps stay as they are, with one snapshot after their keys. Other count and mode combinations follow Ht, qt, wn, En, Rn, Mn and zt in chunk-d3cxpte3.js. Leading spaces on continuation rows for gj and gk are source-only (chunk-vd2jpngb.js Qt, getPositionFromOffset, getOffsetFromPosition). Unrecorded cases include a selected tab, a tab after a wrap, the INSERT cursor on a tab, Shift with the arrows, classic rendering, other sizes and a combining mark mid-line (conhost shifts later cells by one column). Not implemented here are motions over a paste placeholder as one unit (od.placeholderStartingAt), operators (45), text objects (46), registers, repeat and undo (47), ? and /."
 }

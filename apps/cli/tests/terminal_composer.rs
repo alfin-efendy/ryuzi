@@ -1839,3 +1839,27 @@ fn vim_motions_over_tabs_and_marks_follow_the_recording() {
 fn vim_k_and_j_at_the_edges_recall_the_history() {
     replay_motion_case("history");
 }
+
+/// fixtures/terminal/vim-motions-120x40.json, vline: h, Space, Backspace, gj, gk, % and a find
+/// in VISUAL LINE, and a count, g and find cancelled there, before and after the cancelling key.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_visual_line_motions_follow_the_recording() {
+    replay_motion_case("vline");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, vcount: a counted character, word, find and line
+/// motion in VISUAL, and a count, g and finds cancelled there, before and after the cancelling key.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_counted_visual_motions_follow_the_recording() {
+    replay_motion_case("vcount");
+}
+
+/// fixtures/terminal/vim-motions-120x40.json, ncount: counted Backspace, ^ and $ in NORMAL, and
+/// a count, g and finds cancelled there, before and after the cancelling key.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_counted_normal_motions_follow_the_recording() {
+    replay_motion_case("ncount");
+}
