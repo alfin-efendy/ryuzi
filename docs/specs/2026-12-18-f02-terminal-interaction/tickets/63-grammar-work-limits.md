@@ -55,7 +55,7 @@ Out of scope: Per-message and cumulative hunk budgets, display and notices.
 
 ## Hints (may be stale)
 
-Read [highlighting-engine.md](../research/highlighting-engine.md) and [highlighting-measurements.md](../research/highlighting-measurements.md) with [ADR 0084](../../../adr/0084-run-highlight-js-in-quickjs.md). Read `chunk-zy0nrb0r.js` for Registry and the inventory’s “Limits” section. Measurements section 7 tests individual upstream expressions only.
+Read [highlighting-engine.md](../research/highlighting-engine.md) and [highlighting-measurements.md](../research/highlighting-measurements.md) with [ADR 0085](../../../adr/0085-run-highlight-js-in-quickjs.md). Read `chunk-zy0nrb0r.js` for Registry and the inventory’s “Limits” section. Measurements section 7 tests individual upstream expressions only.
 
 ## Open questions
 

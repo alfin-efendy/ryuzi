@@ -139,6 +139,28 @@ pub fn identity(var: impl Fn(&str) -> Option<String>) -> Option<String> {
     None
 }
 
+/// Whether the variables `var` give mark a terminal that shows Unicode glyphs, as the reference
+/// tests them before it chooses its glyph table (chunk-hek8j1zg.js;
+/// fixtures/terminal/terminal-glyphs.json). A value that is empty counts as unset; the others are
+/// compared whole and by case.
+pub fn unicode(var: impl Fn(&str) -> Option<String>) -> bool {
+    let var = |name: &str| var(name).filter(|value| !value.is_empty());
+    let is = |name: &str, values: &[&str]| var(name).is_some_and(|value| values.contains(&&*value));
+    is(
+        "TERM",
+        &[
+            "alacritty",
+            "rxvt-unicode",
+            "rxvt-unicode-256color",
+            "xterm-256color",
+        ],
+    ) || is("TERM_PROGRAM", &["Terminus-Sublime", "vscode"])
+        || is("TERMINAL_EMULATOR", &["JetBrains-JediTerm"])
+        || is("ConEmuTask", &["{cmd::Cmder}"])
+        || var("TERMINUS_SUBLIME").is_some()
+        || var("WT_SESSION").is_some()
+}
+
 /// Whether the askpass helper's path is Devin Desktop's, or Windsurf's before it.
 fn names_devin(askpass: &str) -> bool {
     if ["windsurf", "devin.app", "devin desktop", "devin-desktop"]
@@ -280,6 +302,57 @@ mod tests {
             assert_eq!(
                 identity_of(&case).as_deref(),
                 case["identity"].as_str(),
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    fn unicode_of(variables: &Value) -> bool {
+        let variables = variables.as_object().unwrap().clone();
+        unicode(|name| {
+            variables
+                .get(name)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+    }
+
+    /// Every case of the recording, absent, empty and conflicting markers included: the menu's
+    /// pointer and the echo row's are '❯' exactly where the variables mark a Unicode terminal.
+    #[test]
+    fn the_recorded_pointer_follows_the_unicode_markers() {
+        let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+        let cases = fixture["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), 70);
+        for case in cases {
+            let pointer = case["menu"]["pointer"].as_str().unwrap();
+            assert_eq!(
+                case["result"]["rows"][0].as_str().unwrap(),
+                format!("{pointer} /terminal-setup"),
+                "{}",
+                case["name"]
+            );
+            let expected = match pointer {
+                "❯" => true,
+                ">" => false,
+                other => panic!("pointer {other}"),
+            };
+            assert_eq!(unicode_of(&case["variables"]), expected, "{}", case["name"]);
+        }
+    }
+
+    /// The variable tests read from the source that no recording shows.
+    #[test]
+    fn the_source_only_markers_follow_the_reference() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/terminal/terminal-glyphs.json"
+        ))
+        .unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            assert_eq!(
+                unicode_of(&case["variables"]),
+                case["unicode"].as_bool().unwrap(),
                 "{}",
                 case["name"]
             );

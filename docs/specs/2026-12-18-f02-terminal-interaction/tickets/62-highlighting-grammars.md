@@ -55,7 +55,7 @@ Out of scope: Theme and file selection, drawing, reference pattern changes and w
 
 ## Hints (may be stale)
 
-Read [highlighting-engine.md](../research/highlighting-engine.md) and [highlighting-measurements.md](../research/highlighting-measurements.md) with [ADR 0084](../../../adr/0084-run-highlight-js-in-quickjs.md). Use Names `q5t`, `kVn`, `VXd` and Registry `ept`, `ensureLanguage` in the inventory. Under `D:/ryuzi-probes/orchestrator/tmp/f02-highlight/measure/out/versions/11.11.2/`, join `inputs.json` to `batch-quickjs.jsonl` in input order. The batch also contains Edit lines.
+Read [highlighting-engine.md](../research/highlighting-engine.md) and [highlighting-measurements.md](../research/highlighting-measurements.md) with [ADR 0085](../../../adr/0085-run-highlight-js-in-quickjs.md). Use Names `q5t`, `kVn`, `VXd` and Registry `ept`, `ensureLanguage` in the inventory. Under `D:/ryuzi-probes/orchestrator/tmp/f02-highlight/measure/out/versions/11.11.2/`, join `inputs.json` to `batch-quickjs.jsonl` in input order. The batch also contains Edit lines.
 
 ## Open questions
 

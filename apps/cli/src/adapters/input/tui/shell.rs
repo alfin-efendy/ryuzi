@@ -11,7 +11,7 @@ use ratatui::Terminal;
 
 use super::boot::{count_offer, Boot};
 use super::building::Housekeeping;
-use super::composer::{Composer, Effect, Resume};
+use super::composer::{self, Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
 use super::joined::Joined;
@@ -530,7 +530,8 @@ impl Shell<'_> {
 
     /// The contexts whose bindings a key is read against: Global always; Chat, with
     /// Autocomplete while a list is open and Task while a Turn runs, when the composer has the
-    /// keys (no panel, export dialog or detailed transcript stands in its place).
+    /// keys (no panel, export dialog or detailed transcript stands in its place); Transcript
+    /// while the detailed transcript has them.
     fn focused_contexts(&self) -> Vec<Context> {
         let mut focused = vec![Context::Global];
         if self.export.is_none() && !self.conversation.modal() {
@@ -541,6 +542,11 @@ impl Shell<'_> {
             if self.conversation.turn_running() {
                 focused.push(Context::Task);
             }
+        } else if self.export.is_none()
+            && !self.conversation.panel_open()
+            && self.conversation.detailed()
+        {
+            focused.push(Context::Transcript);
         }
         focused
     }
@@ -569,7 +575,7 @@ impl Shell<'_> {
         match self.composer.bind(&focused, decoded, read) {
             Resolved::Started | Resolved::Cancelled => None,
             Resolved::Unbound => pass(key),
-            Resolved::Action { action, chord } => match self.run_action(action, chord, now) {
+            Resolved::Action { action, chord } => match self.run_action(action, key, chord, now) {
                 Ran::Done => None,
                 Ran::Key(bound) => pass(bound),
                 Ran::Nothing if chord => None,
@@ -578,8 +584,8 @@ impl Shell<'_> {
         }
     }
 
-    /// The effect of `action`: the handler of the key it is run as, or its own.
-    fn run_action(&mut self, action: &str, chord: bool, now: Instant) -> Ran {
+    /// The effect of `action`, bound to `key`: the handler of the key it is run as, or its own.
+    fn run_action(&mut self, action: &str, key: Key, chord: bool, now: Instant) -> Ran {
         Ran::Key(match action {
             // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
             // with a draft waiting, the Turn keeps its prompt and shows its interruption row
@@ -596,6 +602,14 @@ impl Shell<'_> {
             "app:interrupt" => Key::CtrlC,
             "app:exit" => Key::CtrlD,
             "app:toggleTranscript" => Key::CtrlO,
+            // Ctrl+C leaves the detailed transcript as it did (it arms the exit); Esc and q leave
+            // it with the draft kept. The reference's cancel keys are inactive on its transcript
+            // screen (chunk-7efwbsvy.js), so a running Turn runs on.
+            "transcript:exit" if key == Key::CtrlC => Key::CtrlC,
+            "transcript:exit" => {
+                self.conversation.leave_detailed();
+                return Ran::Done;
+            }
             "chat:cancel" => Key::Esc,
             "autocomplete:dismiss" => {
                 self.composer.dismiss_list(now);
@@ -1875,7 +1889,8 @@ impl Shell<'_> {
                 agent_hint = Some(format!("Message @{kind}…"));
                 let prompt = conversation::web_permission_text(&child.prompt, true);
                 let mut rows = vec!["› From main".into()];
-                rows.extend(wrap::hard(&format!("❯ {prompt}"), width));
+                let pointer = super::glyphs::glyphs().pointer;
+                rows.extend(wrap::hard(&format!("{pointer} {prompt}"), width));
                 if let Some(end) = &child.end {
                     spinner = None;
                     rows.push(String::new());
@@ -1898,6 +1913,7 @@ impl Shell<'_> {
             size: (width, height),
             transcript: self.transcript.len(),
             draft: DraftView::new(self.composer.draft(), width)
+                .with_selection(self.composer.draft(), width, self.composer.vim_selection())
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
                 .with_name(self.conversation.session_name.clone())
@@ -1998,12 +2014,19 @@ impl Shell<'_> {
     /// (fixtures/authorization/mode-cycle-no-auto-120x40.json,
     /// settings/permission-default-mode-and-bypass-120x40.json,
     /// terminal/classic-stream-and-esc-120x40.json).
+    /// With Vim on, the indicator of every mode but NORMAL comes first
+    /// (fixtures/terminal/vim-modes-120x40.json); the other permission modes' rows with it were
+    /// not recorded.
     fn mode_footer(&self, width: usize, switching: bool) -> Option<String> {
+        let indicator = self.composer.vim_indicator();
         let empty = self.composer.draft().is_empty();
         let busy = (switching || self.conversation.busy()) && empty;
         let footer = match (self.conversation.mode(), busy) {
             (Mode::Default, true) if switching => "  ⏸ manual mode on · esc to interrupt",
-            (Mode::Default, _) => return Some(self.conversation.shell_footer(empty, width)),
+            (Mode::Default, _) => {
+                let footer = self.conversation.shell_footer(empty, width);
+                return Some(composer::indicated(&footer, indicator));
+            }
             (Mode::BypassPermissions, false) => "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
             (Mode::BypassPermissions, true) => {
                 "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt"
@@ -2017,7 +2040,7 @@ impl Shell<'_> {
             (Mode::DontAsk, false) => "  ⏵⏵ don't ask on (shift+tab to cycle)",
             (Mode::DontAsk, true) => "  ⏵⏵ don't ask on (shift+tab to cycle) · esc to interrupt",
         };
-        Some(footer.to_owned())
+        Some(composer::indicated(footer, indicator))
     }
 
     /// Draws the composer when anything it shows changed. The screen then shows any open panel,
