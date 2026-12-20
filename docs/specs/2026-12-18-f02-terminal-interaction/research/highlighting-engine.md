@@ -487,3 +487,12 @@ The embedded candidate uses V8 in the process. It needs no Node.js host at run t
 | Cell mismatches | Per step and variant, count differing cells once each. Report the first row, column, expected and actual text and style. Record fallback and disabled cases separately. |
 
 The owner or delegated orchestrator decides after the measurements under [ticket 55](../tickets/55-highlighting-engine.md).
+
+### Narrowed by the orchestrator, 2026-12-20
+
+Two parts of the proposal above are settled before anything is measured.
+
+- **The embedded way cannot run the reference's bundle.** Its files are the vendor's and are not redistributed (the headers quoted above, and [ticket 55](../tickets/55-highlighting-engine.md)). Ryuzi may ship upstream highlight.js under that project's own licence, once that licence is read. So the embedded candidate is a small script engine that runs upstream highlight.js, and the Rust candidate reads grammar data exported from upstream highlight.js. The reference's own changes (the pattern replacements of Registry `ce`, the work limits) are behaviour that Ryuzi rebuilds in its own code on either way.
+- **V8 is not a candidate.** Building it from the Node.js sources is out of proportion for the highlighter of a terminal program. The embedded candidates are QuickJS through the `rquickjs` crate and the Rust engine `boa_engine`.
+
+The measurement therefore compares, in a project of its own outside the workspace: the plain baseline; upstream highlight.js on each of the two script engines; and for the Rust way, before any engine is written, how many patterns of the upstream grammars `fancy-regex` compiles and matches as the script engine matches them. The numbers are those of the table above. No trace is taken from the reference: parity is judged on the cells of case (f), with the colour maps of this document.
