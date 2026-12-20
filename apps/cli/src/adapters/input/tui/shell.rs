@@ -855,10 +855,11 @@ impl Shell<'_> {
             Resolved::Action { action, .. }
                 if self.selection.shown() && action.starts_with("selection:extend") =>
             {
+                let action = action.to_owned();
                 let (_, frame) = self.frame(None, width, height);
                 if let Some((rows, limit)) = frame.scroll_bounds(width, height) {
                     let first = frame.scroll_start(limit);
-                    if let Some(next) = self.selection.extend(action, first, rows, limit) {
+                    if let Some(next) = self.selection.extend(&action, first, rows, limit) {
                         if first != next {
                             self.set_scroll(limit - next, limit);
                         }
