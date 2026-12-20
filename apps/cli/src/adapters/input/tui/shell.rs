@@ -26,6 +26,7 @@ use super::subagent_line::SubagentLine;
 use super::terminal::{self, Console, Event};
 use super::theme;
 use super::view::{self, DraftView, Entry, Frame};
+use super::wheel::{self, Wheel};
 use super::{
     draft, editor, export, fullscreen_offer, help, hooks_panel, plugin_panel, quit, reader, resume,
     skill_panel, terminal_setup, wrap, Ending,
@@ -225,6 +226,7 @@ pub(super) struct Shown {
     detailed: bool,
     show_all: bool,
     scroll: usize,
+    scroll_test: Option<bool>,
     group: Option<Vec<String>>,
     /// The whole seconds a command typed in shell mode has run, whose row changes with them.
     shell: Option<u64>,
@@ -303,9 +305,16 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let dialog = self.dismissal();
+        let testing = self.conversation.scroll_test().is_some();
         let effects = self.dispatch(before_prompt, input, now, width, height);
         if dialog != self.dismissal() {
             self.cancellation = Cancellation::default();
+        }
+        // Closing /scroll-speed brings the transcript back to its bottom, under the dialog's row
+        // (fixtures/terminal/wheel-scroll-120x40.json, ruler close).
+        if testing && self.conversation.scroll_test().is_none() {
+            self.scroll = 0;
+            self.anchor = None;
         }
         effects
     }
@@ -403,7 +412,7 @@ impl Shell<'_> {
                 if matches!(key, Key::WheelUp | Key::WheelDown) {
                     return Vec::new();
                 }
-            } else if self.page(key, width, height) {
+            } else if self.page(key, read, width, height) {
                 return Vec::new();
             }
         } else {
@@ -502,7 +511,7 @@ impl Shell<'_> {
                 return Vec::new();
             }
             Input::Key(key @ (Key::PageUp | Key::PageDown | Key::CtrlEnd)) => {
-                self.page(key, width, height);
+                self.page(key, now, width, height);
                 return Vec::new();
             }
             Input::Key(Key::BackTab) => {
@@ -634,6 +643,7 @@ impl Shell<'_> {
                 | Effect::Context { .. }
                 | Effect::Memory
                 | Effect::Theme
+                | Effect::ScrollSpeed
                 | Effect::Help(..)
                 | Effect::PluginPanel(_)
                 | Effect::Hooks
@@ -1011,6 +1021,12 @@ impl Shell<'_> {
                 }
                 Effect::Memory => self.conversation.show_memory(),
                 Effect::Theme => self.conversation.show_theme(),
+                // The dialog opens at the transcript's bottom, its scroll test under it.
+                Effect::ScrollSpeed => {
+                    self.scroll = 0;
+                    self.anchor = None;
+                    self.conversation.show_scroll_speed(&self.transcript);
+                }
                 Effect::Help(commands, classic) => self.conversation.show_help(help::Panel::new(
                     commands,
                     view::SHORTCUTS,
@@ -1441,9 +1457,10 @@ impl Shell<'_> {
     /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
     /// than its top; Ctrl+End goes back to its bottom (fixtures/terminal/reply-rendering-120x40.json,
     /// reply-rendering-80x24.json and three-prompts-120x40.json).
-    fn page(&mut self, key: Key, width: usize, height: usize) -> bool {
+    fn page(&mut self, key: Key, read: Instant, width: usize, height: usize) -> bool {
         let (_, frame) = self.frame(None, width, height);
-        let panel = frame.panel.is_some();
+        // While /scroll-speed is open the wheel scrolls the transcript above it.
+        let panel = frame.panel.is_some() && frame.scroll_test.is_none();
         let Some((rows, limit)) = frame.scroll_bounds(width, height) else {
             let Some(full) = self.conversation.list_rows(width, self.composer.classic) else {
                 return false;
@@ -1462,7 +1479,20 @@ impl Shell<'_> {
             return true;
         };
         let start = frame.scroll_start(limit);
-        let offset = limit - key.scroll(start, rows, limit).unwrap_or(limit);
+        // A notch moves the rows the wheel's speed and acceleration give
+        // (fixtures/terminal/wheel-scroll-120x40.json).
+        let moved = match key {
+            Key::WheelUp | Key::WheelDown if !panel => {
+                let rows = self.conversation.wheel.rows(key == Key::WheelUp, read);
+                Some(if key == Key::WheelUp {
+                    start.min(limit).saturating_sub(rows)
+                } else {
+                    start.saturating_add(rows).min(limit)
+                })
+            }
+            _ => key.scroll(start, rows, limit),
+        };
+        let offset = limit - moved.unwrap_or(limit);
         if panel {
             self.panel_scroll = offset;
         } else {
@@ -1890,6 +1920,13 @@ impl Shell<'_> {
             .map(SubagentLine::new);
         self.spelling = Spelling::new(&settings::spellcheck());
         self.conversation.title_from_rename = terminal_settings.title_from_rename;
+        // A value in a settings file's env wins over the shell's, as the reference applies those
+        // values over its environment (fixtures/terminal/wheel-scroll-120x40.json, persisted).
+        self.conversation.wheel = Wheel::new(
+            settings::settings_variable(&self.workspace, wheel::VARIABLE)
+                .or_else(|| std::env::var(wheel::VARIABLE).ok()),
+            terminal_settings.wheel_acceleration,
+        );
         self.status = Some(terminal::Status::start(
             terminal_settings.progress_bar,
             &self.workspace,
@@ -1993,6 +2030,7 @@ impl Shell<'_> {
                         | Effect::Context { .. }
                         | Effect::Memory
                         | Effect::Theme
+                        | Effect::ScrollSpeed
                         | Effect::Help(..)
                         | Effect::Usage
                         | Effect::Status
@@ -2392,6 +2430,7 @@ impl Shell<'_> {
             }
             None => Default::default(),
         };
+        let scroll_test = self.conversation.scroll_test();
         let mut shown = Shown {
             status_rows: self
                 .status_line
@@ -2433,11 +2472,12 @@ impl Shell<'_> {
             startup: self.conversation.startup(),
             spinner,
             tip,
-            scroll: if panel.is_some() {
+            scroll: if panel.is_some() && scroll_test.is_none() {
                 self.panel_scroll
             } else {
                 self.scroll
             },
+            scroll_test,
             panel,
             panel_cursor,
             panel_inverse,
@@ -2492,6 +2532,7 @@ impl Shell<'_> {
             bar: shown.bar.clone(),
             plain_code: shown.plain_code,
             panel_styles: shown.panel_styles.clone(),
+            scroll_test: shown.scroll_test,
         };
         (shown, frame)
     }

@@ -154,6 +154,8 @@ impl Composer {
             ("memory", _) => Effect::Memory,
             ("powerup", "") => Effect::Powerup,
             ("theme", "") => Effect::Theme,
+            // The dialog takes no arguments and opens with any (chunk-8zjhzam1.js `call`).
+            ("scroll-speed", _) => Effect::ScrollSpeed,
             ("help", "") => Effect::Help(menu::help_commands(&self.catalog), self.classic),
             ("usage", "") => Effect::Usage,
             ("status", "") => Effect::Status,

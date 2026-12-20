@@ -1,0 +1,1570 @@
+{
+  "case": "wheel-scroll-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "5b0e2f1c-50a1-4c2e-9d3b-f02050ee1201",
+  "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost with WT_SESSION set",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default"
+  ],
+  "conditions": [
+    "Stock f02-50, launch 1 of run 1 of each named case (driver/f02_50_cases.py). Fresh trusted workspace and seeded profile with theme auto. Default fullscreen renderer. Loopback scripted Provider. NO_COLOR is set, so no cell carries a colour.",
+    "A notch is one SGR mouse report written to the console input with a raw step: wheel up \\u001b[<64;60;20M, wheel down \\u001b[<65;60;20M (column 60, row 20). Several reports in one raw write arrive in one read.",
+    "The reply numbers its lines LineNNN, joined by LF. 'top' is the transcript line at the viewport's first row: the first LineNNN row's number less its row. Rows are zero based with trailing spaces removed. {completion} is the completion row with its verb, time and clock. {userSettings} is the user settings file as the reference names it: ~\\profile\\settings.json, its home folder shown as ~.",
+    "Times are the harness's writes in ms after the first notch of a step. The reference reads each notch a moment later; its own clock is not recorded."
+  ],
+  "notch": {
+    "prompt": "Number the lines.",
+    "lines": [
+      1,
+      200
+    ],
+    "sent": [
+      "\u001b[<64;60;20M",
+      "\u001b[<65;60;20M"
+    ],
+    "mouseModes": [
+      1000,
+      1002,
+      1003,
+      1006
+    ],
+    "baseline": {
+      "top": 168,
+      "rows": {
+        "0": "  Line168",
+        "32": "  Line200",
+        "34": "{completion}"
+      }
+    },
+    "up": {
+      "top": 165,
+      "rows": {
+        "0": "❯ Number the lines.",
+        "1": "  Line166",
+        "33": "  Line198",
+        "34": "  Line199                                      Jump to bottom (ctrl+End) ↓"
+      }
+    },
+    "down": {
+      "top": 168,
+      "rows": {
+        "0": "  Line168",
+        "32": "  Line200",
+        "34": "{completion}"
+      }
+    }
+  },
+  "series": {
+    "prompt": "Number the lines.",
+    "lines": [
+      1,
+      900
+    ],
+    "steps": [
+      {
+        "label": "s1",
+        "notches": [
+          "up"
+        ],
+        "gapMs": []
+      },
+      {
+        "label": "s2",
+        "notches": [
+          "up",
+          "up",
+          "up",
+          "up",
+          "up"
+        ],
+        "gapMs": [
+          30,
+          30,
+          30,
+          30
+        ]
+      },
+      {
+        "label": "s3",
+        "notches": [
+          "up",
+          "up",
+          "up",
+          "up",
+          "up"
+        ],
+        "gapMs": [
+          120,
+          120,
+          120,
+          120
+        ]
+      },
+      {
+        "label": "s4",
+        "notches": [
+          "up",
+          "up",
+          "down",
+          "down"
+        ],
+        "gapMs": [
+          40,
+          40,
+          40
+        ]
+      },
+      {
+        "label": "s5",
+        "notches": [
+          "up up up"
+        ],
+        "gapMs": []
+      },
+      {
+        "label": "s6",
+        "notches": [
+          "down"
+        ],
+        "gapMs": []
+      },
+      {
+        "label": "s7",
+        "notches": [
+          "down",
+          "down",
+          "down",
+          "down",
+          "down"
+        ],
+        "gapMs": [
+          30,
+          30,
+          30,
+          30
+        ]
+      }
+    ],
+    "stepNote": "Each step starts after a snapshot 1500 ms after the last one. A gap is a sleep between two raw writes; the harness's own work makes the real gaps longer, as 'at' shows. 's5' writes three reports in one write. 'delta' is the change of 'top' over the step.",
+    "variants": [
+      {
+        "name": "absent",
+        "env": null,
+        "settings": {},
+        "baseline": 868,
+        "steps": {
+          "s1": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              -1
+            ],
+            "delta": -3
+          },
+          "s2": {
+            "at": [
+              0,
+              48,
+              96,
+              144,
+              192
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -57
+          },
+          "s3": {
+            "at": [
+              0,
+              127,
+              254,
+              382,
+              509
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -15
+          },
+          "s4": {
+            "at": [
+              0,
+              48,
+              95,
+              143
+            ],
+            "dirs": [
+              -1,
+              -1,
+              1,
+              1
+            ],
+            "delta": 0
+          },
+          "s5": {
+            "at": [
+              0,
+              0,
+              0
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -5
+          },
+          "s6": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              1
+            ],
+            "delta": 3
+          },
+          "s7": {
+            "at": [
+              0,
+              48,
+              96,
+              143,
+              191
+            ],
+            "dirs": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "delta": 57
+          }
+        },
+        "dialogSpeed": "  Speed: 3 lines per notch (auto)",
+        "close": "Enter",
+        "result": "  ⎿  Scroll speed reset to auto (3 lines per notch) · removed from {userSettings}",
+        "settingsFile": "{\n  \"theme\": \"auto\",\n  \"env\": {}\n}\n"
+      },
+      {
+        "name": "absent-off",
+        "env": null,
+        "settings": {
+          "wheelScrollAccelerationEnabled": false
+        },
+        "baseline": 868,
+        "steps": {
+          "s1": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              -1
+            ],
+            "delta": -3
+          },
+          "s2": {
+            "at": [
+              0,
+              48,
+              96,
+              143,
+              190
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -15
+          },
+          "s3": {
+            "at": [
+              0,
+              127,
+              255,
+              382,
+              508
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -15
+          },
+          "s4": {
+            "at": [
+              0,
+              48,
+              96,
+              144
+            ],
+            "dirs": [
+              -1,
+              -1,
+              1,
+              1
+            ],
+            "delta": 0
+          },
+          "s5": {
+            "at": [
+              0,
+              0,
+              0
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -5
+          },
+          "s6": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              1
+            ],
+            "delta": 3
+          },
+          "s7": {
+            "at": [
+              0,
+              47,
+              94,
+              142,
+              190
+            ],
+            "dirs": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "delta": 15
+          }
+        },
+        "dialogSpeed": "  Speed: 3 lines per notch (auto)",
+        "close": "Escape",
+        "result": "  ⎿  Scroll speed unchanged",
+        "settingsFile": "{\n  \"theme\": \"auto\",\n  \"wheelScrollAccelerationEnabled\": false\n}"
+      },
+      {
+        "name": "env1",
+        "env": "1",
+        "settings": {},
+        "baseline": 868,
+        "steps": {
+          "s1": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              -1
+            ],
+            "delta": -2
+          },
+          "s2": {
+            "at": [
+              0,
+              47,
+              95,
+              143,
+              191
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -54
+          },
+          "s3": {
+            "at": [
+              0,
+              127,
+              254,
+              381,
+              508
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -14
+          },
+          "s4": {
+            "at": [
+              0,
+              47,
+              94,
+              142
+            ],
+            "dirs": [
+              -1,
+              -1,
+              1,
+              1
+            ],
+            "delta": 0
+          },
+          "s5": {
+            "at": [
+              0,
+              0,
+              0
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -4
+          },
+          "s6": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              1
+            ],
+            "delta": 2
+          },
+          "s7": {
+            "at": [
+              0,
+              49,
+              96,
+              143,
+              191
+            ],
+            "dirs": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "delta": 54
+          }
+        },
+        "dialogSpeed": "  Speed: 1 line per notch (auto is 3)",
+        "close": "Escape",
+        "result": "  ⎿  Scroll speed unchanged",
+        "settingsFile": "{\n  \"theme\": \"auto\"\n}"
+      },
+      {
+        "name": "env1-off",
+        "env": "1",
+        "settings": {
+          "wheelScrollAccelerationEnabled": false
+        },
+        "baseline": 868,
+        "steps": {
+          "s1": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              -1
+            ],
+            "delta": -1
+          },
+          "s2": {
+            "at": [
+              0,
+              48,
+              95,
+              141,
+              189
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -5
+          },
+          "s3": {
+            "at": [
+              0,
+              127,
+              254,
+              380,
+              508
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -5
+          },
+          "s4": {
+            "at": [
+              0,
+              47,
+              94,
+              142
+            ],
+            "dirs": [
+              -1,
+              -1,
+              1,
+              1
+            ],
+            "delta": 0
+          },
+          "s5": {
+            "at": [
+              0,
+              0,
+              0
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -3
+          },
+          "s6": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              1
+            ],
+            "delta": 1
+          },
+          "s7": {
+            "at": [
+              0,
+              47,
+              95,
+              142,
+              189
+            ],
+            "dirs": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "delta": 5
+          }
+        },
+        "dialogSpeed": "  Speed: 1 line per notch (auto is 3)",
+        "close": "Escape",
+        "result": "  ⎿  Scroll speed unchanged",
+        "settingsFile": "{\n  \"theme\": \"auto\",\n  \"wheelScrollAccelerationEnabled\": false\n}"
+      },
+      {
+        "name": "env5",
+        "env": "5",
+        "settings": {},
+        "baseline": 868,
+        "steps": {
+          "s1": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              -1
+            ],
+            "delta": -5
+          },
+          "s2": {
+            "at": [
+              0,
+              48,
+              95,
+              143,
+              189
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -64
+          },
+          "s3": {
+            "at": [
+              0,
+              139,
+              265,
+              388,
+              514
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -17
+          },
+          "s4": {
+            "at": [
+              0,
+              45,
+              92,
+              137
+            ],
+            "dirs": [
+              -1,
+              -1,
+              1,
+              1
+            ],
+            "delta": 0
+          },
+          "s5": {
+            "at": [
+              0,
+              0,
+              0
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -7
+          },
+          "s6": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              1
+            ],
+            "delta": 5
+          },
+          "s7": {
+            "at": [
+              0,
+              46,
+              94,
+              141,
+              188
+            ],
+            "dirs": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "delta": 64
+          }
+        },
+        "dialogSpeed": "  Speed: 5 lines per notch (auto is 3)",
+        "close": "Escape",
+        "result": "  ⎿  Scroll speed unchanged",
+        "settingsFile": "{\n  \"theme\": \"auto\"\n}"
+      },
+      {
+        "name": "env5-off",
+        "env": "5",
+        "settings": {
+          "wheelScrollAccelerationEnabled": false
+        },
+        "baseline": 868,
+        "steps": {
+          "s1": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              -1
+            ],
+            "delta": -5
+          },
+          "s2": {
+            "at": [
+              0,
+              48,
+              96,
+              143,
+              190
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -25
+          },
+          "s3": {
+            "at": [
+              0,
+              125,
+              252,
+              380,
+              507
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -25
+          },
+          "s4": {
+            "at": [
+              0,
+              47,
+              96,
+              143
+            ],
+            "dirs": [
+              -1,
+              -1,
+              1,
+              1
+            ],
+            "delta": 0
+          },
+          "s5": {
+            "at": [
+              0,
+              0,
+              0
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -7
+          },
+          "s6": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              1
+            ],
+            "delta": 5
+          },
+          "s7": {
+            "at": [
+              0,
+              47,
+              94,
+              142,
+              188
+            ],
+            "dirs": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "delta": 25
+          }
+        },
+        "dialogSpeed": "  Speed: 5 lines per notch (auto is 3)",
+        "close": "Escape",
+        "result": "  ⎿  Scroll speed unchanged",
+        "settingsFile": "{\n  \"theme\": \"auto\",\n  \"wheelScrollAccelerationEnabled\": false\n}"
+      },
+      {
+        "name": "env0",
+        "env": "0",
+        "settings": {},
+        "baseline": 868,
+        "steps": {
+          "s1": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              -1
+            ],
+            "delta": -3
+          },
+          "s2": {
+            "at": [
+              0,
+              48,
+              96,
+              143,
+              191
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -57
+          },
+          "s3": {
+            "at": [
+              0,
+              127,
+              253,
+              379,
+              505
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -15
+          },
+          "s4": {
+            "at": [
+              0,
+              46,
+              94,
+              141
+            ],
+            "dirs": [
+              -1,
+              -1,
+              1,
+              1
+            ],
+            "delta": 0
+          },
+          "s5": {
+            "at": [
+              0,
+              0,
+              0
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -5
+          },
+          "s6": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              1
+            ],
+            "delta": 3
+          },
+          "s7": {
+            "at": [
+              0,
+              48,
+              97,
+              143,
+              190
+            ],
+            "dirs": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "delta": 57
+          }
+        },
+        "dialogSpeed": "  Speed: 3 lines per notch (auto is 3)",
+        "close": "Escape",
+        "result": "  ⎿  Scroll speed unchanged",
+        "settingsFile": "{\n  \"theme\": \"auto\"\n}"
+      },
+      {
+        "name": "envabc",
+        "env": "abc",
+        "settings": {},
+        "baseline": 868,
+        "steps": {
+          "s1": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              -1
+            ],
+            "delta": -3
+          },
+          "s2": {
+            "at": [
+              0,
+              48,
+              94,
+              142,
+              191
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -58
+          },
+          "s3": {
+            "at": [
+              0,
+              127,
+              253,
+              379,
+              504
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -15
+          },
+          "s4": {
+            "at": [
+              0,
+              47,
+              94,
+              142
+            ],
+            "dirs": [
+              -1,
+              -1,
+              1,
+              1
+            ],
+            "delta": 0
+          },
+          "s5": {
+            "at": [
+              0,
+              0,
+              0
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -5
+          },
+          "s6": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              1
+            ],
+            "delta": 3
+          },
+          "s7": {
+            "at": [
+              0,
+              48,
+              95,
+              144,
+              190
+            ],
+            "dirs": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "delta": 57
+          }
+        },
+        "dialogSpeed": "  Speed: 3 lines per notch (auto is 3)",
+        "close": "Enter",
+        "result": "  ⎿  Scroll speed set to 3 lines per notch · saved to {userSettings}",
+        "settingsFile": "{\n  \"theme\": \"auto\",\n  \"env\": {\n    \"{prefix}SCROLL_SPEED\": \"3\"\n  }\n}\n"
+      },
+      {
+        "name": "env30",
+        "env": "30",
+        "settings": {},
+        "baseline": 868,
+        "steps": {
+          "s1": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              -1
+            ],
+            "delta": -20
+          },
+          "s2": {
+            "at": [
+              0,
+              48,
+              96,
+              144,
+              191
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -114
+          },
+          "s3": {
+            "at": [
+              0,
+              128,
+              255,
+              380,
+              506
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -32
+          },
+          "s4": {
+            "at": [
+              0,
+              47,
+              95,
+              142
+            ],
+            "dirs": [
+              -1,
+              -1,
+              1,
+              1
+            ],
+            "delta": 0
+          },
+          "s5": {
+            "at": [
+              0,
+              0,
+              0
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -22
+          },
+          "s6": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              1
+            ],
+            "delta": 20
+          },
+          "s7": {
+            "at": [
+              0,
+              48,
+              97,
+              143,
+              191
+            ],
+            "dirs": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "delta": 115
+          }
+        },
+        "dialogSpeed": "  Speed: 10 lines per notch (auto is 3)",
+        "close": "Escape",
+        "result": "  ⎿  Scroll speed unchanged",
+        "settingsFile": "{\n  \"theme\": \"auto\"\n}"
+      },
+      {
+        "name": "env30-off",
+        "env": "30",
+        "settings": {
+          "wheelScrollAccelerationEnabled": false
+        },
+        "baseline": 868,
+        "steps": {
+          "s1": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              -1
+            ],
+            "delta": -20
+          },
+          "s2": {
+            "at": [
+              0,
+              48,
+              96,
+              143,
+              191
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -100
+          },
+          "s3": {
+            "at": [
+              0,
+              127,
+              253,
+              379,
+              506
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -100
+          },
+          "s4": {
+            "at": [
+              0,
+              48,
+              96,
+              143
+            ],
+            "dirs": [
+              -1,
+              -1,
+              1,
+              1
+            ],
+            "delta": 0
+          },
+          "s5": {
+            "at": [
+              0,
+              0,
+              0
+            ],
+            "dirs": [
+              -1,
+              -1,
+              -1
+            ],
+            "delta": -22
+          },
+          "s6": {
+            "at": [
+              0
+            ],
+            "dirs": [
+              1
+            ],
+            "delta": 20
+          },
+          "s7": {
+            "at": [
+              0,
+              48,
+              95,
+              143,
+              191
+            ],
+            "dirs": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "delta": 100
+          }
+        },
+        "dialogSpeed": "  Speed: 10 lines per notch (auto is 3)",
+        "close": "Escape",
+        "result": "  ⎿  Scroll speed unchanged",
+        "settingsFile": "{\n  \"theme\": \"auto\",\n  \"wheelScrollAccelerationEnabled\": false\n}"
+      }
+    ]
+  },
+  "dialog": {
+    "typed": "/scroll-sp",
+    "menu": {
+      "35": "  ❯ /scroll-speed               Adjust mouse wheel scroll speed",
+      "37": "❯ /scroll-sp"
+    },
+    "menuFull": {
+      "35": "  ❯ /scroll-speed               Adjust mouse wheel scroll speed",
+      "37": "❯ /scroll-speed"
+    },
+    "open": {
+      "0": "  173  sequamur antecedentium gregem pergentes non quo eundum est",
+      "1": "  174  sed quo itur atqui nulla res nos maioribus malis implicat",
+      "2": "  175  quam quod ad rumorem componimur",
+      "3": "  176",
+      "4": "  177  optima rati ea",
+      "5": "  178",
+      "6": "  179  quae magno adsensu recepta sunt quodque exempla nobis pro",
+      "7": "  180  bonis multa sunt nec ad rationem sed ad similitudinem vivimus",
+      "8": "  181  Vivere omnes beate volunt sed ad pervidendum quid sit quod",
+      "9": "  182  beatam vitam efficiat caligant et adeo non est facile consequi",
+      "10": "  183  beatam vitam ut eo quisque",
+      "11": "  184",
+      "12": "  185    ab ea longius recedat quo ad illam concitatius fertur si",
+      "13": "  186    via lapsus est quae ubi in contrarium ducit ipsa velocitas",
+      "14": "  187    maioris intervalli causa fit proponendum",
+      "15": "  188",
+      "16": "  189  est itaque primum quid sit quod adpetamus tunc circumspiciendum",
+      "17": "  190  qua contendere illo",
+      "18": "  191",
+      "19": "  192  celerrime possimus intellecturi in ipso itinere si modo",
+      "20": "  193  rectum erit quantum cotidie profligetur quantoque propius",
+      "21": "  194  ab eo simus ad quod nos cupiditas naturalis inpellit quam",
+      "22": "  195  diu quidem passim vagamur non ducem secuti sed fremitum",
+      "23": "  196  et clamorem dissonum in diversa vocantium conteretur vita",
+      "24": "  197  inter errores brevis etiam si dies noctesque bonae menti",
+      "25": "  198  laboremus decernatur itaque et",
+      "26": "  199",
+      "27": "  200    quo tendamus et qua non sine perito aliquo cui explorata",
+      "28": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+      "29": "  Scroll speed",
+      "30": "",
+      "31": "  Speed: 3 lines per notch (auto)",
+      "32": "  ────────────▲───────────────────────────────────────────",
+      "33": "  1     2     3     4     5     6     7     8     9     10",
+      "34": "",
+      "35": "  Terminal:  Windows console · Windows · Windows Terminal",
+      "36": "",
+      "37": "  Scroll to feel it",
+      "38": "",
+      "39": "  ←/→ to adjust · r to reset to auto · Enter to save · Esc to cancel"
+    },
+    "cursor": {
+      "col": 68,
+      "pendingWrap": false,
+      "row": 39,
+      "visible": false
+    }
+  },
+  "save": {
+    "keys": [
+      "Right",
+      "Right",
+      "wheel up",
+      "wheel down",
+      "Enter",
+      "wheel up",
+      "wheel down",
+      "/scroll-speed Enter",
+      "Escape"
+    ],
+    "right1": {
+      "31": "  Speed: 4 lines per notch (auto is 3)",
+      "32": "  ──────────────────▲─────────────────────────────────────",
+      "33": "  1     2     3     4     5     6     7     8     9     10"
+    },
+    "right2": {
+      "31": "  Speed: 5 lines per notch (auto is 3)",
+      "32": "  ────────────────────────▲───────────────────────────────",
+      "33": "  1     2     3     4     5     6     7     8     9     10"
+    },
+    "feel": {
+      "0": "❯ Number the lines.",
+      "1": "  169",
+      "27": "  195  diu quidem passim vagamur non ducem secuti sed fremitum"
+    },
+    "feel2": {
+      "0": "  173  sequamur antecedentium gregem pergentes non quo eundum est",
+      "27": "  200    quo tendamus et qua non sine perito aliquo cui explorata"
+    },
+    "save": {
+      "top": 171,
+      "rows": {
+        "33": "❯ /scroll-speed",
+        "34": "  ⎿  Scroll speed set to 5 lines per notch · saved to {userSettings}"
+      }
+    },
+    "afterUp": {
+      "top": 166,
+      "rows": {
+        "34": "  Line200                                      Jump to bottom (ctrl+End) ↓"
+      }
+    },
+    "afterDown": {
+      "top": 171
+    },
+    "reopen": {
+      "31": "  Speed: 5 lines per notch (auto is 3)",
+      "32": "  ────────────────────────▲───────────────────────────────"
+    },
+    "escape": {
+      "30": "❯ /scroll-speed",
+      "31": "  ⎿  Scroll speed set to 5 lines per notch · saved to {userSettings}",
+      "33": "❯ /scroll-speed",
+      "34": "  ⎿  Scroll speed unchanged"
+    },
+    "settingsFile": "{\n  \"theme\": \"auto\",\n  \"env\": {\n    \"{prefix}SCROLL_SPEED\": \"5\"\n  }\n}\n"
+  },
+  "cancel": {
+    "keys": [
+      "Left",
+      "Left",
+      "Escape",
+      "wheel up"
+    ],
+    "left1": {
+      "31": "  Speed: 2 lines per notch (auto is 3)",
+      "32": "  ──────▲─────────────────────────────────────────────────"
+    },
+    "left2": {
+      "31": "  Speed: 1 line per notch (auto is 3)",
+      "32": "  ▲───────────────────────────────────────────────────────"
+    },
+    "cancel": {
+      "top": 171,
+      "rows": {
+        "33": "❯ /scroll-speed",
+        "34": "  ⎿  Scroll speed unchanged"
+      }
+    },
+    "afterUp": {
+      "top": 168
+    },
+    "settingsFile": "{\n  \"theme\": \"auto\"\n}"
+  },
+  "reset": {
+    "keys": [
+      "Right",
+      "Enter",
+      "/scroll-speed Enter",
+      "r",
+      "Enter",
+      "wheel up"
+    ],
+    "save1": {
+      "33": "❯ /scroll-speed",
+      "34": "  ⎿  Scroll speed set to 4 lines per notch · saved to {userSettings}"
+    },
+    "reopen": {
+      "31": "  Speed: 4 lines per notch (auto is 3)",
+      "32": "  ──────────────────▲─────────────────────────────────────"
+    },
+    "reset": {
+      "31": "  Speed: 3 lines per notch (auto)",
+      "32": "  ────────────▲───────────────────────────────────────────"
+    },
+    "save2": {
+      "top": 174,
+      "rows": {
+        "30": "❯ /scroll-speed",
+        "31": "  ⎿  Scroll speed set to 4 lines per notch · saved to {userSettings}",
+        "33": "❯ /scroll-speed",
+        "34": "  ⎿  Scroll speed reset to auto (3 lines per notch) · removed from {userSettings}"
+      }
+    },
+    "afterUp": {
+      "top": 171
+    },
+    "settingsFile": "{\n  \"env\": {},\n  \"theme\": \"auto\"\n}\n"
+  },
+  "ruler": {
+    "env": {
+      "{prefix}SCROLL_SPEED": "20"
+    },
+    "lines": [
+      1,
+      30
+    ],
+    "keys": [
+      "/scroll-speed Enter",
+      "10 wheel up notches 600 ms apart",
+      "1 more",
+      "Escape",
+      "wheel up"
+    ],
+    "open": {
+      "27": "  200    quo tendamus et qua non sine perito aliquo cui explorata",
+      "31": "  Speed: 10 lines per notch (auto is 3)"
+    },
+    "up10": {
+      "0": "❯ Number the lines.",
+      "1": "  Line008",
+      "23": "  Line030",
+      "24": "",
+      "25": "{completion}",
+      "26": "",
+      "27": "── scroll test — disappears when you close the dialog ──"
+    },
+    "up11": {
+      "0": "",
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "4": "",
+      "5": "",
+      "6": "❯ Number the lines.",
+      "7": "",
+      "8": "● Line001",
+      "27": "  Line020"
+    },
+    "close": {
+      "top": 1,
+      "rows": {
+        "33": "❯ /scroll-speed",
+        "34": "  ⎿  Scroll speed unchanged"
+      }
+    },
+    "after": {
+      "top": -7,
+      "rows": {
+        "6": "❯ Number the lines.",
+        "34": "  Line027                                      Jump to bottom (ctrl+End) ↓"
+      }
+    }
+  },
+  "turns": {
+    "note": "k prompts, each answered by 'Reply k.', then /scroll-speed. 'ruler' is whether the ruler stands above the dialog.",
+    "launches": {
+      "3": {
+        "ruler": true,
+        "rows": {
+          "25": "  198  laboremus decernatur itaque et",
+          "26": "  199",
+          "27": "  200    quo tendamus et qua non sine perito aliquo cui explorata"
+        }
+      },
+      "4": {
+        "ruler": false,
+        "rows": {
+          "25": "● Reply 4.",
+          "26": "",
+          "27": "{completion}"
+        }
+      },
+      "5": {
+        "ruler": false,
+        "rows": {
+          "25": "● Reply 5.",
+          "26": "",
+          "27": "{completion}"
+        }
+      },
+      "6": {
+        "ruler": false,
+        "rows": {
+          "25": "● Reply 6.",
+          "26": "",
+          "27": "{completion}"
+        }
+      },
+      "7": {
+        "ruler": false,
+        "rows": {
+          "25": "● Reply 7.",
+          "26": "",
+          "27": "{completion}"
+        }
+      }
+    }
+  },
+  "persisted": {
+    "persist": {
+      "env": null,
+      "settings": {
+        "env": {
+          "{prefix}SCROLL_SPEED": "5"
+        }
+      },
+      "baseline": 168,
+      "up": 163,
+      "dialogSpeed": "  Speed: 5 lines per notch (auto is 3)"
+    },
+    "override": {
+      "env": {
+        "{prefix}SCROLL_SPEED": "1"
+      },
+      "settings": {
+        "env": {
+          "{prefix}SCROLL_SPEED": "5"
+        }
+      },
+      "baseline": 168,
+      "up": 163,
+      "dialogSpeed": "  Speed: 5 lines per notch (auto is 3)"
+    }
+  },
+  "coverage": [
+    "AC1: SGR wheel reports written to the console input reach the reference on conhost. It sets DEC 1000, 1002, 1003 and 1006 from start, and one notch moves the transcript three rows.",
+    "Recorded: single notches, bursts 30 ms and 120 ms apart as written, three reports in one write, a direction change 40 ms apart, wheelScrollAccelerationEnabled true (absent) and false, and the variable absent, 1, 5, 0, abc and 30. The decay curve of chunk-7efwbsvy.js (eio) on the harness's write times gives 68 of the 70 step deltas; envabc s2 and env30 s2 differ by one row, from the reference's own read times, which are not recorded.",
+    "Recorded: the menu row, /scroll-speed's dialog, Right and Left, r, Enter (save, reset to auto, and a variable read as auto saved as its number), Esc, notches while the dialog is open, the next notch after it, the scroll test above the dialog with three Turns and its absence with four to seven, a saved speed at the next launch and a settings env value over the shell's.",
+    "The variable is recorded under the reference's name; {prefix} stands for CLAUDE_CODE_ there and RYUZI_ in Ryuzi (ADR 0004).",
+    "NO_COLOR is set, so no colour or weight is recorded. The dialog's bold, dim and suggestion cells (gTn in chunk-8de4fs3x.js) are source only.",
+    "Source only, not recorded: the one-row slider below 22 rows or when the track does not fit, the screen-reader slider row, the Editor row from VS Code's wheel sensitivity (only inside VS Code), clicks and hover on the slider's stops, terminals that flood wheel events (Cursor, VS Code 1.92 to 1.104, XTVERSION xterm.js: speed 1 and another curve) and JetBrains terminals (speed 2, no /scroll-speed), the wheel inside other dialogs and lists, Ctrl+C in the dialog and a failed write ('Couldn't save scroll speed: ...')."
+  ]
+}

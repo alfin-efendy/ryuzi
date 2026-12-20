@@ -103,6 +103,8 @@ pub enum Effect {
     Memory,
     /// Opens the theme picker of /theme.
     Theme,
+    /// Opens the /scroll-speed dialog.
+    ScrollSpeed,
     Help(Vec<menu::HelpCommand>, bool),
     Usage,
     Status,
