@@ -31,7 +31,7 @@ use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
 use crate::adapters::input::session::{self as sessions, Opened};
 use crate::adapters::output::frame_timing::{self, Phases};
-use crate::adapters::output::{commands, history, process, profile, settings};
+use crate::adapters::output::{clipboard, commands, history, process, profile, settings};
 use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
 use crate::application::tools::bash::AfterMove;
@@ -94,6 +94,8 @@ pub(super) struct Shell<'a> {
     /// The terminal title and progress state, written once the composer runs.
     pub(super) status: Option<terminal::Status>,
     pub(super) status_line: Option<StatusLine>,
+    /// The images pasted this launch, removed when it ends.
+    pub(super) images: clipboard::StoredImages,
 }
 
 pub(super) type Queue = std::collections::VecDeque<Effect>;
@@ -104,6 +106,8 @@ enum Ran {
     Done,
     /// The handler of this key is the action's effect.
     Key(Key),
+    /// The handlers get this input in the key's place.
+    Input(Input),
     /// The action has no effect here.
     Nothing,
 }
@@ -589,6 +593,7 @@ impl Shell<'_> {
             Resolved::Action { action, chord } => match self.run_action(action, key, chord, now) {
                 Ran::Done => None,
                 Ran::Key(bound) => pass(bound),
+                Ran::Input(input) => Some(input),
                 Ran::Nothing if chord => None,
                 Ran::Nothing => pass(key),
             },
@@ -675,6 +680,7 @@ impl Shell<'_> {
                 self.composer.undo(now);
                 return Ran::Done;
             }
+            "chat:imagePaste" => return self.paste_image(now),
             // The picker /model opens (fixtures/terminal/composer-model-key-120x40.json).
             "chat:modelPicker" => {
                 if self.queue.is_empty()
@@ -704,6 +710,31 @@ impl Shell<'_> {
             }
             _ => return Ran::Nothing,
         })
+    }
+
+    /// The image paste key (fixtures/terminal/image-paste-120x40.json): the clipboard's image
+    /// goes into the draft as a chip and is stored for the Session, its text is pasted as a
+    /// paste is, and with neither the notice row says so.
+    fn paste_image(&mut self, now: Instant) -> Ran {
+        match clipboard::read() {
+            clipboard::Clipboard::Image(bytes) => {
+                let (workspace, session) = (&self.workspace, &self.session);
+                let images = &mut self.images;
+                self.composer.paste_image(now, |number| draft::PastedImage {
+                    number,
+                    image: Arc::new(clipboard::image(&bytes)),
+                    source: images
+                        .store(workspace, session, number, &bytes)
+                        .map(|path| path.display().to_string()),
+                });
+                Ran::Done
+            }
+            clipboard::Clipboard::Text(text) => Ran::Input(Input::Paste(text)),
+            clipboard::Clipboard::Nothing => {
+                self.composer.post_no_image(now);
+                Ran::Done
+            }
+        }
     }
 
     pub(super) fn sync_effort_levels(&mut self) {

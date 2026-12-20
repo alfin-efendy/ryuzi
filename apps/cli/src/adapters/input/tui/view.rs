@@ -717,6 +717,9 @@ pub enum Entry {
     ToolError(Vec<String>),
     /// A tool refusal shown directly below the preceding entry.
     Refusal(String),
+    /// The chip of an image a submitted prompt carries, as a result row directly below the
+    /// prompt's entry, one for each image (fixtures/terminal/image-paste-120x40.json).
+    Pasted(String),
     /// A notice, drawn after [`NOTICE`] (fixtures/discovery/unknown-command.json).
     Notice(String),
     /// A row drawn as it is.
@@ -817,7 +820,9 @@ impl Entry {
                 rows
             }
             Entry::ToolError(lines) => result_rows(lines, width).collect(),
-            Entry::Refusal(line) => result_rows(std::slice::from_ref(line), width).collect(),
+            Entry::Refusal(line) | Entry::Pasted(line) => {
+                result_rows(std::slice::from_ref(line), width).collect()
+            }
             Entry::Summary(summary) => summary
                 .lines()
                 .flat_map(|line| wrap::hard(line, width))
@@ -989,6 +994,7 @@ pub fn export(
             Entry::Summary(_) | Entry::ToolError(_) => continue,
             Entry::Notice(text) => Entry::Notice(redact(text)),
             Entry::Refusal(text) => Entry::Refusal(redact(text)),
+            Entry::Pasted(text) => Entry::Pasted(redact(text)),
             Entry::Tool { .. } => {
                 Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
             }
@@ -1578,7 +1584,10 @@ impl Frame<'_> {
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
                 continue;
             }
-            if !matches!(entry, Entry::ToolError(_) | Entry::Refusal(_)) {
+            if !matches!(
+                entry,
+                Entry::ToolError(_) | Entry::Refusal(_) | Entry::Pasted(_)
+            ) {
                 above.push(agent_label.take().unwrap_or_default());
             }
             if let Entry::Submitted { .. } = entry {
