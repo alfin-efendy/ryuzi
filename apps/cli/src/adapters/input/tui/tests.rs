@@ -633,6 +633,30 @@ fn model_row(label: &str) -> String {
     format!("{} {label}", view::LOGO[1])
 }
 
+/// fixtures/terminal/vim-motions-120x40.json, visual: through the shell's key table, Enter in
+/// VISUAL moves as j and the arrows as h j k l; no prompt is sent.
+#[test]
+fn vim_visual_keys_reach_the_draft_through_the_shell() {
+    let provider = anthropic().shared();
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
+    let mut shell = shell(&mut boot, conversation);
+    shell.composer.set_vim(&serde_json::Map::new());
+    shell.composer.prefill(
+        "alpha beta (gamma) delta\ntwo\nthree words here",
+        Instant::now(),
+    );
+    for key in [Key::Esc, Key::Char('g'), Key::Char('g'), Key::Char('v')] {
+        shell.key(key);
+    }
+    for key in [Key::Right, Key::Down, Key::Up, Key::Enter] {
+        assert!(shell.key(key).is_empty(), "{key:?}");
+        assert_eq!(shell.composer.vim_mode(), Some("VISUAL"), "{key:?}");
+    }
+    assert_eq!(shell.composer.draft().cursor(), 26);
+    assert!(provider.requests().is_empty());
+}
+
 #[test]
 fn effort_without_model_or_capabilities_stays_local() {
     let provider = anthropic().shared();

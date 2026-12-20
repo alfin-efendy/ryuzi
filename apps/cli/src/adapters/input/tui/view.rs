@@ -611,7 +611,7 @@ pub struct DraftView {
 impl DraftView {
     pub fn new(draft: &Draft, width: usize) -> DraftView {
         let rows = draft.rows(text_width(width));
-        let (row, column) = draft.position(&rows);
+        let (row, column) = draft.drawn_position(&rows);
         let rows = rows
             .iter()
             .enumerate()

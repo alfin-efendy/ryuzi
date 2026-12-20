@@ -34,7 +34,7 @@ impl Composer {
                 {
                     self.replaced_prompt = old;
                 }
-                if let Some(effects) = self.vim_key(key, now) {
+                if let Some(effects) = self.vim_key(key, now, width) {
                     (effects, true)
                 } else {
                     let taken = match self.list_key(key, now) {
@@ -238,7 +238,7 @@ impl Composer {
 
     /// Up on the draft's first row: the next older entry of this launch's history in place of the
     /// draft, with the cursor at its end; the draft is kept to come back to.
-    fn history_up(&mut self) {
+    pub(super) fn history_up(&mut self) {
         let index = self.browsing.as_ref().map_or(0, |browse| browse.index) + 1;
         let Some(entry) = self
             .history
@@ -269,7 +269,7 @@ impl Composer {
 
     /// Down on the draft's last row while an entry is shown: the next newer entry, or the kept
     /// draft after the newest, with the cursor at its start.
-    fn history_down(&mut self) {
+    pub(super) fn history_down(&mut self) {
         let Some(browse) = self.browsing.take() else {
             return;
         };
