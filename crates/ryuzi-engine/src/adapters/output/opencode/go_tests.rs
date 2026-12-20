@@ -428,6 +428,81 @@ fn interrupted_turn_sends_nothing() {
     );
 }
 
+/// A signed-in OpenCode account that the profile has never saved.
+fn signed_in() -> Credential {
+    let mut account = Credential::oauth(
+        json!({
+            "plan_provider":OpenCodeGo::ID,"client_id":"opencode-cli","access_token":"test-go-access",
+            "refresh_token":"test-go-refresh","expires_at":u64::MAX,
+            "server":"https://opencode.ai/console","org_id":"test-org"
+        }),
+        Some("test-go-account".into()),
+    )
+    .unwrap();
+    account.revision = Some("test-revision".into());
+    account
+}
+
+// `send` reads the listing unscoped, so only the Provider's scope check keeps a personal key off
+// a listing that belongs to a signed-in account.
+#[test]
+fn a_personal_key_never_streams_on_a_signed_in_accounts_listing() {
+    let (go, worker) = provider(json!([{"id":"m"}]), vec![sse(CHAT)]);
+    let rows = vec![go.effort.go_model("m").unwrap()];
+    go.effort.refresh_go_for(&signed_in(), rows.clone());
+    let result = go.stream(
+        &request("m"),
+        &key(),
+        &mut |_| {},
+        &mut |_| {},
+        &Interrupt::default(),
+    );
+    assert_eq!(
+        result.map(|reply| reply.text),
+        Err(TurnError::Invalid(
+            "OpenCode Go model unavailable. Reload /model.".into()
+        ))
+    );
+    go.effort.refresh_go_for(&key(), rows);
+    stream(&go, "m");
+    let requests = worker.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    check_post(
+        &requests[1],
+        "openai/v1/chat/completions",
+        "m",
+        "Authorization: Bearer ",
+    );
+}
+
+// A signed-in account renews its grant before its inference is deferred to ticket 44. The profile
+// holds no such account, so renewal refuses it and forgets its listing.
+#[test]
+fn a_signed_in_account_renews_before_its_inference_is_deferred() {
+    let (go, worker) = provider(json!([{"id":"m"}]), vec![]);
+    worker.join().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    go.effort.go_loopback(listener.local_addr().unwrap().port());
+    let account = signed_in();
+    go.effort
+        .refresh_go_for(&account, vec![go.effort.go_model("m").unwrap()]);
+    let result = go.stream(
+        &request("m"),
+        &account,
+        &mut |_| {},
+        &mut |_| {},
+        &Interrupt::default(),
+    );
+    assert_eq!(
+        result.map(|reply| reply.text),
+        Err(TurnError::Invalid(
+            "Could not renew OpenCode Go access. Try again.".into()
+        ))
+    );
+    assert!(go.connect(&account).unwrap().models.unwrap().is_empty());
+    no_connection(&listener);
+}
+
 #[test]
 fn cancelling_at_first_text_stops_before_the_next_delta() {
     let (go, worker) = provider(json!([{"id":"m"}]), vec![sse(CHAT)]);
