@@ -13364,7 +13364,7 @@ fn an_edit_results_long_line_is_cut_with_its_marker() {
         .transcript
         .iter()
         .filter_map(|entry| match entry {
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows)
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. }
                 if rows
                     .first()
                     .is_some_and(|first| first == "● Update(existing.txt)") =>
