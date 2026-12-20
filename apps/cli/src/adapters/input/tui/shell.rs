@@ -94,6 +94,7 @@ pub(super) struct Shell<'a> {
     pub(super) info: Option<String>,
     /// How many rows the fullscreen transcript is scrolled up from its bottom.
     pub(super) scroll: usize,
+    pub(super) anchor: Option<view::ScrollAnchor>,
     pub(super) panel_scroll: usize,
     pub(super) list_start: Option<usize>,
     pub(super) boot: &'a mut Boot,
@@ -234,6 +235,39 @@ pub(super) struct Shown {
 }
 
 impl Shell<'_> {
+    fn toggle_focus(&mut self, line: String) {
+        let prefs = &mut self.conversation.preferences;
+        let classic = self.composer.classic;
+        let configured = prefs.mode == settings::transcript::ViewMode::Focus;
+        let advice = "Focus view needs the fullscreen renderer. Run /tui fullscreen to switch (this restarts and resumes your session), or set RYUZI_NO_FLICKER=1 and restart.";
+        let result = if classic && configured {
+            vec![format!(
+                r#"Focus view is set by "viewMode": "focus" in settings.json — remove it there and restart Ryuzi to turn it off. {advice}"#
+            )]
+        } else if classic && !prefs.focus {
+            vec![advice.into()]
+        } else {
+            prefs.focus = !prefs.focus;
+            if let Some(path) = profile::state_file() {
+                let _ = profile::update_object(&path, |state| {
+                    if prefs.focus {
+                        state.insert("briefTranscript".into(), true.into());
+                    } else {
+                        state.remove("briefTranscript");
+                    }
+                });
+            }
+            if classic {
+                vec![format!("Focus view disabled. {advice}")]
+            } else if prefs.focus {
+                vec!["Focus view enabled".into()]
+            } else {
+                vec!["Focus view disabled".into()]
+            }
+        };
+        self.transcript.push(Entry::Submitted { line, result });
+    }
+
     pub(super) fn can_resume(&self) -> bool {
         self.queue.is_empty() && !self.checking_skills() && self.conversation.can_resume()
     }
@@ -285,7 +319,7 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let read = self.composer.key_read.take().unwrap_or(now);
-        let mut input = match self.bind(input, read, now) {
+        let mut input = match self.bind(input, read, now, width, height) {
             Ok(input) => input,
             Err(effects) => return effects,
         };
@@ -533,6 +567,7 @@ impl Shell<'_> {
                     | Effect::Permissions { .. }
                     | Effect::AddDirectory { .. }
                     | Effect::TerminalSetup(_)
+                    | Effect::Focus(_)
                     | Effect::Switch(..)
                     | Effect::Transcript(_)
             ) {
@@ -541,6 +576,7 @@ impl Shell<'_> {
             match effect {
                 Effect::Exit if ctrl_c && self.conversation.ask_background_exit() => {}
                 Effect::Transcript(entry) => self.transcript.push(entry),
+                Effect::Focus(line) => self.toggle_focus(line),
                 Effect::Resume(Resume::Picker(line) | Resume::Argument { line, .. })
                     if !self.can_resume() =>
                 {
@@ -658,7 +694,8 @@ impl Shell<'_> {
     }
 
     /// Shared dialogs take Confirmation ahead of panel fallbacks. The composer
-    /// and Transcript regain their contexts as soon as the dialog closes.
+    /// and Transcript regain their contexts as soon as the dialog closes. Both fullscreen views
+    /// also use Scroll.
     fn focused_contexts(&self) -> Vec<Context> {
         let mut focused = vec![Context::Global];
         if self.dismissal().is_some() {
@@ -679,6 +716,11 @@ impl Shell<'_> {
         {
             focused.push(Context::Transcript);
         }
+        if !self.composer.classic
+            && (focused.contains(&Context::Chat) || focused.contains(&Context::Transcript))
+        {
+            focused.push(Context::Scroll);
+        }
         focused
     }
 
@@ -688,7 +730,14 @@ impl Shell<'_> {
     /// its own handler, as in the reference (chunk-b91r404j.js); a key that starts, ends or
     /// completes a chord goes no further (fixtures/terminal/key-chords-120x40.json). A paste ends
     /// a waiting chord.
-    fn bind(&mut self, input: Input, read: Instant, now: Instant) -> Result<Input, Vec<Effect>> {
+    fn bind(
+        &mut self,
+        input: Input,
+        read: Instant,
+        now: Instant,
+        width: usize,
+        height: usize,
+    ) -> Result<Input, Vec<Effect>> {
         let Input::Key(key) = input else {
             self.composer.cancel_chord();
             return Ok(input);
@@ -727,6 +776,15 @@ impl Shell<'_> {
         match resolved {
             Resolved::Started | Resolved::Cancelled => Err(Vec::new()),
             Resolved::Unbound => pass(key),
+            // Page keys and wheel events also serve panels and keep their existing route.
+            Resolved::Action { action, .. }
+                if focused.contains(&Context::Scroll)
+                    && action.starts_with("scroll:")
+                    && !Input::Key(key).paging() =>
+            {
+                self.scroll_transcript(action, width, height);
+                Err(Vec::new())
+            }
             Resolved::Action { action, chord } => {
                 match self.run_action(action, key, chord, read, now) {
                     Ran::Done => Err(Vec::new()),
@@ -1346,6 +1404,40 @@ impl Shell<'_> {
         format!("Reloaded skills: {count} {noun} available ({changes}).")
     }
 
+    fn scroll_transcript(&mut self, action: &str, width: usize, height: usize) {
+        let (_, frame) = self.frame(None, width, height);
+        let Some((rows, limit)) = frame.scroll_bounds(width, height) else {
+            return;
+        };
+        let offset = limit - frame.scroll_start(limit);
+        // A full page keeps one row of overlap (transcript-keys-120x40.json).
+        let full = rows.saturating_sub(1);
+        let offset = match action {
+            "scroll:top" => limit,
+            "scroll:bottom" => 0,
+            "scroll:lineUp" => offset.saturating_add(1).min(limit),
+            "scroll:lineDown" => offset.saturating_sub(1),
+            "scroll:halfPageUp" => offset.saturating_add(rows / 2).min(limit),
+            "scroll:halfPageDown" => offset.saturating_sub(rows / 2),
+            "scroll:fullPageUp" => offset.saturating_add(full).min(limit),
+            "scroll:fullPageDown" => offset.saturating_sub(full),
+            _ => offset,
+        };
+        self.set_scroll(offset, limit);
+    }
+
+    fn set_scroll(&mut self, offset: usize, limit: usize) {
+        let entries = self
+            .anchor
+            .filter(|_| self.scroll > 0)
+            .map_or(self.transcript.len(), |anchor| anchor.entries);
+        self.scroll = offset;
+        self.anchor = (offset > 0 && !self.conversation.detailed()).then_some(view::ScrollAnchor {
+            first: limit - offset,
+            entries,
+        });
+    }
+
     /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
     /// than its top; Ctrl+End goes back to its bottom (fixtures/terminal/reply-rendering-120x40.json,
     /// reply-rendering-80x24.json and three-prompts-120x40.json).
@@ -1369,13 +1461,13 @@ impl Shell<'_> {
             self.list_start = key.scroll(first, height, limit);
             return true;
         };
-        let offset = if panel {
-            &mut self.panel_scroll
+        let start = frame.scroll_start(limit);
+        let offset = limit - key.scroll(start, rows, limit).unwrap_or(limit);
+        if panel {
+            self.panel_scroll = offset;
         } else {
-            &mut self.scroll
-        };
-        let start = limit.saturating_sub(*offset);
-        *offset = limit - key.scroll(start, rows, limit).unwrap_or(limit);
+            self.set_scroll(offset, limit);
+        }
         true
     }
 
@@ -1920,6 +2012,7 @@ impl Shell<'_> {
                         | Effect::Logout { .. }
                         | Effect::Model { .. }
                         | Effect::Permissions { .. }
+                        | Effect::Focus(_)
                         | Effect::TerminalSetup(_)
                         | Effect::AddDirectory { .. } => {}
                     }
@@ -2387,8 +2480,13 @@ impl Shell<'_> {
             panel_inverse: shown.panel_inverse,
             detailed: shown.detailed,
             show_all: shown.show_all,
-            verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose,
+            focus: !self.composer.classic && self.conversation.preferences.focus,
+            verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose
+                && !self.conversation.preferences.focus,
             scroll: shown.scroll,
+            anchor: self
+                .anchor
+                .filter(|_| self.scroll > 0 && shown.panel.is_none() && !shown.detailed),
             group: shown.group.clone(),
             colours: shown.colours,
             bar: shown.bar.clone(),

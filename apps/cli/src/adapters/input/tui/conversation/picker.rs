@@ -1,15 +1,14 @@
-//! Adapt the shell's in-memory catalogs to /model. Only a completed command
+//! Adapt the shell's catalogs to /model. Only a completed command
 //! reaches the journal, including when the existing switch question intervenes.
 use std::collections::{BTreeMap, HashSet};
 
 use super::super::combo_builder::Choices;
-use super::super::model_picker::{Decision, Model, Picker};
+use super::super::model_picker::{Decision, Model, Picker, NOT_LOADED};
 use super::super::{Composer, ModelSources};
-use super::{
-    Conversation, Entry, Interrupt, Levels, ModelRef, Panel, PromptFrame, Switch, SwitchReason,
-};
+use super::{Conversation, Entry, Interrupt, ModelRef, Panel, PromptFrame, Switch, SwitchReason};
+use crate::adapters::output::catalog::cache::{safe_id, Listing};
 use crate::adapters::output::{catalog, credentials::Protected};
-use crate::application::chat::{Chat, Source};
+use crate::application::chat::{Catalog, Chat, Source};
 
 #[derive(Default)]
 pub(super) struct State {
@@ -17,6 +16,8 @@ pub(super) struct State {
     pub(super) listed: BTreeMap<String, Vec<String>>,
     pub(super) pending: Option<Decision>,
     failed: HashSet<String>,
+    // A disk hit still needs a refresh, even if Esc stopped the first attempt.
+    cached: HashSet<String>,
     reload: Option<Reload>,
     pub(super) post: Option<String>,
     pub(super) picked_default: Option<bool>,
@@ -37,13 +38,8 @@ impl Conversation {
     }
 }
 
-struct Listing {
-    options: Vec<String>,
-    effort: BTreeMap<String, Levels>,
-    codex_account: Option<String>,
-}
-
 struct Reload {
+    providers: Vec<String>,
     stop: Interrupt,
     results: std::sync::mpsc::Receiver<Vec<(String, Option<Listing>)>>,
 }
@@ -99,20 +95,23 @@ fn alias(id: &str) -> Option<&str> {
     matches!(family, "opus" | "fable" | "sonnet" | "haiku").then_some(family)
 }
 
+// Public access leaves the single-account profile's aliases and effort keys intact.
+fn sole_anthropic_catalog(chat: &Chat) -> Option<&Catalog> {
+    let mut accounts = chat.catalogs().iter().filter(|(p, _)| p != "opencode-free");
+    let (provider, catalog) = accounts.next()?;
+    (provider == "anthropic" && accounts.next().is_none()).then_some(catalog)
+}
+
 fn compatible(chat: &Chat, family: &str) -> Option<String> {
-    let [(p, catalog)] = chat.catalogs() else {
-        return None;
-    };
-    if p != "anthropic" || catalog.default.is_none() {
-        return None;
-    }
+    let catalog = sole_anthropic_catalog(chat)?;
+    catalog.default.as_ref()?;
     let ids = catalog.models.as_ref()?;
     if ids.iter().any(|id| id == family) {
         return None;
     }
     let mut matches = ids.iter().filter(|id| alias(id) == Some(family));
     let id = matches.next()?;
-    matches.next().is_none().then(|| format!("{p}::{id}"))
+    matches.next().is_none().then(|| format!("anthropic::{id}"))
 }
 
 impl Conversation {
@@ -129,8 +128,8 @@ impl Conversation {
     }
 
     pub(super) fn effort_key(&self, model: &ModelRef) -> String {
-        if self.chat.catalogs().len() == 1
-            && model.provider == "anthropic"
+        if model.provider == "anthropic"
+            && sole_anthropic_catalog(&self.chat).is_some()
             && model.id.starts_with("claude-")
             && !model.id.contains("::")
         {
@@ -171,12 +170,12 @@ impl Conversation {
     }
 
     pub(in crate::adapters::input::tui) fn open_model_picker(&mut self) {
-        self.open_models(None);
+        self.reload_catalogs(true);
     }
 
     /// `chat:modelPicker`: the picker of /model, which Esc closes without a command result.
     pub(in crate::adapters::input::tui) fn open_model_picker_by_key(&mut self) {
-        self.open_models(None);
+        self.open_model_picker();
         self.picker.by_key = true;
     }
 
@@ -225,12 +224,7 @@ impl Conversation {
                 .chain(extra);
             for id in ids {
                 let selector = format!("{prefix}{id}");
-                if id.is_empty()
-                    || id.contains('@')
-                    || id.chars().any(char::is_control)
-                    || !seen.insert(selector.clone())
-                    || self.credential_mask().redact(id) != id
-                {
+                if !safe_id(id, self.credential_mask()) || !seen.insert(selector.clone()) {
                     continue;
                 }
                 if current.is_some_and(|m| m.provider == *p && m.id == id) {
@@ -292,7 +286,7 @@ impl Conversation {
                 } else if self.picker.listed.contains_key(p) {
                     "No eligible models listed."
                 } else {
-                    "Catalog not loaded · r to reload"
+                    NOT_LOADED
                 };
                 models.push(Model {
                     heading,
@@ -322,6 +316,7 @@ impl Conversation {
         }
         models.extend(combos);
         let mut picker = Picker::new(models, choices, active);
+        picker.loading = self.picker.reloading();
         if let Some(p) = provider {
             picker.focus_provider(p);
         }
@@ -332,8 +327,9 @@ impl Conversation {
         let codex =
             provider == "openai" && (account.is_some() || self.effort.active_codex().is_some());
         self.effort.refresh(provider, BTreeMap::new());
-        if codex {
+        if codex || !self.chat.catalogs().iter().any(|(p, _)| p == provider) {
             self.picker.listed.remove(provider);
+            self.picker.cached.remove(provider);
             self.picker.failed.remove(provider);
             if let Some(options) = account.and_then(|id| self.effort.activate_codex(id)) {
                 self.picker.listed.insert(provider.to_owned(), options);
@@ -341,19 +337,83 @@ impl Conversation {
         }
     }
 
-    fn reload_catalogs(&mut self) {
-        let Some(Panel::ModelPicker(panel)) = &mut self.panel else {
+    fn apply_listing(&mut self, provider: String, listing: Listing) {
+        let Listing {
+            options,
+            effort,
+            codex_account,
+        } = listing;
+        if provider == "antigravity" {
+            self.chat.update_listing(
+                &provider,
+                options
+                    .iter()
+                    .filter_map(|s| s.strip_prefix("antigravity::").map(str::to_owned))
+                    .collect(),
+            );
+        }
+        if let Some(account) = codex_account {
+            self.effort.refresh_codex(account, options.clone(), effort);
+        } else {
+            self.effort.refresh(&provider, effort);
+        }
+        self.picker.listed.insert(provider, options);
+    }
+
+    fn reload_catalogs(&mut self, on_open: bool) {
+        // Recording Providers have no network adapter. Only a scripted listing
+        // can drive the worker in shell unit tests.
+        #[cfg(test)]
+        if self.picker.scripted.is_none() {
+            self.open_models(None);
             return;
-        };
+        }
         let jobs: Vec<_> = self
             .chat
             .catalogs()
             .iter()
-            .map(|(p, _)| (p.clone(), self.chat.catalog_credential(p)))
+            .filter(|(p, _)| {
+                !on_open
+                    || (!self.picker.failed.contains(p)
+                        && (!self.picker.listed.contains_key(p) || self.picker.cached.contains(p)))
+            })
+            .map(|(p, _)| {
+                let selected = self.chat.catalog_credential(p);
+                let codex = selected
+                    .as_ref()
+                    .ok()
+                    .and_then(Option::as_ref)
+                    .filter(|_| p == "openai")
+                    .and_then(catalog::codex_account)
+                    .map(str::to_owned);
+                (p.clone(), selected, codex)
+            })
             .collect();
+        if on_open {
+            if let Some(cache) = self.sign_in_store().catalog_cache() {
+                for (p, selected, codex) in &jobs {
+                    if matches!(selected, Ok(Some(_))) {
+                        if let Some(listing) =
+                            cache.read(p, codex.as_deref(), self.credential_mask())
+                        {
+                            self.apply_listing(p.clone(), listing);
+                            self.picker.cached.insert(p.clone());
+                        }
+                    }
+                }
+            }
+            self.open_models(None);
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        let Some(Panel::ModelPicker(panel)) = &mut self.panel else {
+            return;
+        };
         let (tx, results) = std::sync::mpsc::channel();
         let stop = Interrupt::default();
         self.picker.reload = Some(Reload {
+            providers: jobs.iter().map(|(p, _, _)| p.clone()).collect(),
             stop: stop.clone(),
             results,
         });
@@ -362,17 +422,10 @@ impl Conversation {
         let scripted = self.picker.scripted;
         std::thread::spawn(move || {
             let mut batch = Vec::new();
-            for (provider, selected) in jobs {
+            for (provider, selected, codex_account) in jobs {
                 if stop.is_set() {
                     return;
                 }
-                let codex_account = selected
-                    .as_ref()
-                    .ok()
-                    .and_then(Option::as_ref)
-                    .filter(|_| provider == "openai")
-                    .and_then(catalog::codex_account)
-                    .map(str::to_owned);
                 #[cfg(test)]
                 if let Some(list) = scripted {
                     let listing = list(&provider, &stop).map(|options| Listing {
@@ -418,46 +471,28 @@ impl Conversation {
         let batch = match worker.results.try_recv() {
             Ok(batch) => batch,
             Err(super::TryRecvError::Empty) => return false,
-            Err(_) => self
-                .chat
-                .catalogs()
-                .iter()
-                .map(|(p, _)| (p.clone(), None))
-                .collect(),
+            Err(_) => worker.providers.iter().map(|p| (p.clone(), None)).collect(),
         };
         self.picker.reload = None;
         for (provider, listing) in batch {
-            let Some(Listing {
-                options,
-                effort,
-                codex_account,
-            }) = listing
-            else {
+            let Some(listing) = listing else {
                 self.picker.failed.insert(provider);
                 continue;
             };
             self.picker.failed.remove(&provider);
-            if provider == "antigravity" {
-                self.chat.update_listing(
-                    &provider,
-                    options
-                        .iter()
-                        .filter_map(|s| s.strip_prefix("antigravity::").map(str::to_owned))
-                        .collect(),
-                );
+            self.picker.cached.remove(&provider);
+            if let Some(cache) = self.sign_in_store().catalog_cache() {
+                cache.save(&provider, &listing, self.credential_mask());
             }
-            if let Some(account) = codex_account {
-                self.effort.refresh_codex(account, options.clone(), effort);
-            } else {
-                self.effort.refresh(&provider, effort);
-            }
-            self.picker.listed.insert(provider, options);
+            self.apply_listing(provider, listing);
         }
         self.effort.switch(self.chat.active());
         let Some(Panel::ModelPicker(old)) = self.panel.take() else {
             return false;
         };
-        self.open_model_picker();
+        let by_key = self.picker.by_key;
+        self.open_models(None);
+        self.picker.by_key = by_key;
         if let Some(Panel::ModelPicker(panel)) = &mut self.panel {
             panel.restore(old);
         }
@@ -468,7 +503,7 @@ impl Conversation {
         match decision {
             Decision::Changed(action) => {
                 let by_key = self.picker.by_key;
-                self.open_model_picker();
+                self.open_models(None);
                 self.picker.by_key = by_key;
                 if let Some(Panel::ModelPicker(panel)) = &mut self.panel {
                     panel.combo_changed(action, self.chat.combo_name());
@@ -476,17 +511,11 @@ impl Conversation {
                 return;
             }
             Decision::Reload => {
-                self.reload_catalogs();
+                self.reload_catalogs(false);
                 return;
             }
-            Decision::Stop => {
-                self.picker.reload = None;
-                if let Some(Panel::ModelPicker(panel)) = &mut self.panel {
-                    panel.loading = false;
-                }
-                return;
-            }
-            _ => {}
+            Decision::Cancel => self.picker.reload = None,
+            Decision::Choose { .. } => {}
         }
         let line = "/model".to_owned();
         if std::mem::take(&mut self.picker.by_key) && matches!(decision, Decision::Cancel) {
@@ -504,7 +533,9 @@ impl Conversation {
             }
             Some(Decision::Choose { selector, .. }) => {
                 let selector = if selector.is_empty() {
-                    let Some(id) = self.chat.catalogs()[0].1.default.as_ref() else {
+                    let Some(id) =
+                        sole_anthropic_catalog(&self.chat).and_then(|c| c.default.as_ref())
+                    else {
                         return;
                     };
                     format!("anthropic::{id}")
@@ -538,6 +569,9 @@ impl Conversation {
                     }));
                 } else {
                     self.model(&selector, line, transcript);
+                }
+                if !matches!(self.panel, Some(Panel::ModelPicker(_))) {
+                    self.picker.reload = None;
                 }
             }
             _ => unreachable!(),
