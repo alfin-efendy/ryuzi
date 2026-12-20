@@ -508,16 +508,26 @@ fn go_usage_signed_in_401_refuses_authentication_without_key_advice() {
 
 #[test]
 fn go_usage_refusals_show_only_safe_details() {
-    let (probe, _) = profile();
-    let (code, text) = read(&probe, FILTER, 403, HOME, &[Key(HOME)]);
+    check_safe_details(&profile().0, Key(HOME), HOME);
+}
+
+#[test]
+fn go_usage_signed_in_refusals_show_only_safe_details() {
+    let signed_in = profile_with(grant(ACCESS, ORG, u64::MAX));
+    check_safe_details(&signed_in.0, Account(ACCESS, ORG), ACCESS);
+}
+
+// The secret the account sends comes back in each refusal body.
+fn check_safe_details(probe: &Probe, request: Request, secret: &str) {
+    let (code, text) = read(probe, FILTER, 403, secret, &[request]);
     assert_eq!(code, 1);
     assert!(
         text.contains("HTTP 403") && !text.contains("subscription required"),
         "{text}"
     );
-    text_block(&probe, Key(HOME));
-    let limit = json!({"error":{"type":"GoUsageLimitError","limitName":"weekly","message":HOME}});
-    let (code, text) = read(&probe, FILTER, 429, &limit.to_string(), &[Key(HOME)]);
+    text_block(probe, request);
+    let limit = json!({"error":{"type":"GoUsageLimitError","limitName":"weekly","message":secret}});
+    let (code, text) = read(probe, FILTER, 429, &limit.to_string(), &[request]);
     assert_eq!(code, 1);
     for part in [
         "Last usage (stale)",
@@ -531,7 +541,16 @@ fn go_usage_refusals_show_only_safe_details() {
 
 #[test]
 fn go_usage_refusals_forget_reading_and_keep_key() {
-    let (probe, _) = profile();
+    check_forget(&profile().0, Key(HOME));
+}
+
+#[test]
+fn go_usage_signed_in_refusals_forget_reading_and_keep_grant() {
+    let signed_in = profile_with(grant(ACCESS, ORG, u64::MAX));
+    check_forget(&signed_in.0, Account(ACCESS, ORG));
+}
+
+fn check_forget(probe: &Probe, request: Request) {
     for (status, reason) in [
         (401, "invalid"),
         (
@@ -539,8 +558,8 @@ fn go_usage_refusals_forget_reading_and_keep_key() {
             r#"{"error":{"type":"EntitlementError","message":"OpenCode Go subscription required."}}"#,
         ),
     ] {
-        text_block(&probe, Key(HOME));
-        let (code, text) = read(&probe, FILTER, status, reason, &[Key(HOME)]);
+        text_block(probe, request);
+        let (code, text) = read(probe, FILTER, status, reason, &[request]);
         assert_eq!(code, 1);
         assert!(
             text.contains("unavailable") && !text.contains("% used"),
@@ -553,7 +572,7 @@ fn go_usage_refusals_forget_reading_and_keep_key() {
             "OpenCode Go subscription required."
         }));
         assert_eq!(
-            read(&probe, FILTER, 500, "busy", &[Key(HOME)]),
+            read(probe, FILTER, 500, "busy", &[request]),
             (
                 1,
                 "OpenCode Go subscription · home\nunavailable\n".to_string()
