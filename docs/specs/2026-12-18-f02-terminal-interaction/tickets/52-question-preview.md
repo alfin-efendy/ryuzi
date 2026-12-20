@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/52
 type: story
 title: "The question dialog shows option previews and takes notes"
-status: ready-for-agent
+status: done
 blocked_by: [38]
 covers: [R65]
 areas: [screen/question-dialog]
