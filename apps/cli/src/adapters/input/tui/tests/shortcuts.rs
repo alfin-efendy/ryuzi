@@ -331,6 +331,35 @@ fn other_keys_keep_their_handlers_and_detailed_view_owns_its_keys() {
     assert_eq!(shell.composer.draft().text(), "?");
 }
 
+/// The detailed view's Transcript context takes Esc from Chat: while a Turn runs, Esc leaves the
+/// view and the Turn runs on, as the reference's cancel keys are inactive on its transcript
+/// screen (chunk-7efwbsvy.js, `ge!=="transcript"`).
+#[test]
+fn escape_leaves_the_detailed_view_while_a_turn_runs() {
+    let mut boot = Boot::default();
+    let (mut shell, _hold) = scripted(&mut boot, vec![Delta::Text("late".into())], None);
+    shell.enter("Say hi.");
+    send(&mut shell, "\x0f");
+    assert!(shell.conversation.detailed());
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.detailed());
+    assert!(shell.conversation.turn_running());
+    assert!(!shell.screen().iter().any(|row| row.contains("Interrupted")));
+}
+
+/// `agents:find` is Ctrl+F only in the agents view, which the shell does not have: in the
+/// composer Ctrl+F leaves the draft and the screen as they are.
+#[test]
+fn ctrl_f_without_the_agents_view_changes_nothing() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    send(&mut shell, "find me");
+    let before = shell.screen();
+    send(&mut shell, "\x06");
+    assert_eq!(shell.composer.draft().text(), "find me");
+    assert_eq!(shell.screen(), before);
+}
+
 #[test]
 fn stays_open_through_the_reply() {
     let (provider, release) = anthropic().gated(&["TURN-DONE"]);

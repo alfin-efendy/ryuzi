@@ -196,6 +196,25 @@ impl Composer {
         self.restart_effort(now);
     }
 
+    /// Whether the stop chord at `now` is the second press, at most 3 s after the one that asked
+    /// for it; then its question goes. Otherwise it asks for another press for 3 s.
+    pub(in super::super) fn confirm_kill_agents(&mut self, now: Instant) -> bool {
+        if self
+            .kill_agents
+            .is_some_and(|asked| now.saturating_duration_since(asked) <= KILL_AGENTS_WINDOW)
+        {
+            self.kill_agents = None;
+            self.key_notice = self
+                .key_notice
+                .take()
+                .filter(|(_, text)| text != KILL_AGENTS_CONFIRM);
+            return true;
+        }
+        self.kill_agents = Some(now);
+        self.post_key_notice(KILL_AGENTS_CONFIRM, now, KILL_AGENTS_WINDOW);
+        false
+    }
+
     /// Whether a list (the command menu, the @ list or a command's choices) is open under the
     /// draft: the Autocomplete context.
     pub(in super::super) fn list_open(&self) -> bool {

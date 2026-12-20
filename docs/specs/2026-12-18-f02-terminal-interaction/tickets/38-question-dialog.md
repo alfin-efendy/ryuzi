@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/38
 type: story
 title: "The question dialog pages through its questions"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R65]
 areas: [screen/question-dialog]

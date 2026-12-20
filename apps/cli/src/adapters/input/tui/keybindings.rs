@@ -1,4 +1,4 @@
-//! The key action table: the reference's default bindings of the contexts the shell has
+//! The key action table: the reference's default bindings of every context it gives keys
 //! (chunk-z0vtgbmd.js `g8`), the lookup that gives a decoded key at most one action of the
 //! focused contexts, and the chords that wait for their next key (chunk-xp3vtj82.js `Mse`,
 //! chunk-b91r404j.js). A binding is written as the reference writes it: a key pattern such as
@@ -13,7 +13,7 @@ use super::keys::{Decoded, Name};
 pub const CHORD_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// A context of the action table. The reference names 32 (chunk-z0vtgbmd.js `R8t`); these are
-/// the ones whose default keys this table holds.
+/// the 29 that `g8` gives default keys, all but ProactivityMenu, MessageSelector and SessionTabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Context {
     Global,
@@ -22,12 +22,60 @@ pub enum Context {
     HistorySearch,
     Attachments,
     Task,
+    DiffPanel,
+    FeedbackSurvey,
+    Settings,
+    Confirmation,
+    HeldMessage,
+    PermissionPrompt,
+    Tabs,
+    Transcript,
+    ThemePicker,
+    Scroll,
+    Help,
+    Footer,
+    AbovePrompt,
+    AbovePromptInput,
+    AbovePromptSelect,
+    Pane,
+    PaneField,
+    DiffDialog,
+    ModelPicker,
+    EffortSlider,
+    Select,
+    Plugin,
+    Agents,
 }
 
 impl Context {
     /// The order in which the focused contexts are tried: a later one only when no earlier one
-    /// binds the key.
-    pub const ORDER: [Context; 6] = [
+    /// binds the key. A screen's own context comes before the composer's contexts, Chat and
+    /// Global, as in the reference a later block of `g8` wins over an earlier one; the screens
+    /// keep that order among themselves, and the six contexts of the composer theirs.
+    pub const ORDER: [Context; 29] = [
+        Context::Agents,
+        Context::Plugin,
+        Context::Select,
+        Context::EffortSlider,
+        Context::ModelPicker,
+        Context::DiffDialog,
+        Context::PaneField,
+        Context::Pane,
+        Context::AbovePromptSelect,
+        Context::AbovePromptInput,
+        Context::AbovePrompt,
+        Context::Footer,
+        Context::Help,
+        Context::Scroll,
+        Context::ThemePicker,
+        Context::Transcript,
+        Context::Tabs,
+        Context::PermissionPrompt,
+        Context::HeldMessage,
+        Context::Confirmation,
+        Context::Settings,
+        Context::FeedbackSurvey,
+        Context::DiffPanel,
         Context::Autocomplete,
         Context::HistorySearch,
         Context::Attachments,
@@ -42,6 +90,7 @@ impl Context {
 pub enum Platform {
     Windows,
     Wsl,
+    MacOs,
     Other,
 }
 
@@ -49,6 +98,8 @@ impl Platform {
     pub fn current() -> Platform {
         if cfg!(windows) {
             Platform::Windows
+        } else if cfg!(target_os = "macos") {
+            Platform::MacOs
         } else if std::env::var_os("WSL_DISTRO_NAME").is_some() {
             Platform::Wsl
         } else {
@@ -65,21 +116,23 @@ pub struct Binding {
     pub action: &'static str,
 }
 
-/// The default bindings of the six contexts, in the reference's order. `voice:pushToTalk` on
+/// The default bindings of every context, in the reference's order. `voice:pushToTalk` on
 /// `space` (R68) and `app:openArtifact` on `ctrl+]` (R69) are left out: a Space types a space
 /// and Ctrl+] does nothing. `chat:cycleMode` is `shift+tab`, as on a terminal with VT input.
 pub fn defaults(platform: Platform) -> Vec<Binding> {
     use Context::*;
     let image_paste = match platform {
         Platform::Windows | Platform::Wsl => "alt+v",
-        Platform::Other => "ctrl+v",
+        Platform::MacOs | Platform::Other => "ctrl+v",
     };
+    // `chat:cycleMode` and `confirm:cycleMode` share one key (`d` in chunk-z0vtgbmd.js).
+    let cycle_mode = "shift+tab";
     let mut chat = vec![
         ("escape", "chat:cancel"),
         ("ctrl+l", "chat:clearInput"),
         ("cmd+k", "chat:clearScreen"),
         ("ctrl+x ctrl+k", "chat:killAgents"),
-        ("shift+tab", "chat:cycleMode"),
+        (cycle_mode, "chat:cycleMode"),
         ("meta+p", "chat:modelPicker"),
         ("ctrl+x ctrl+=", "chat:increaseEffort"),
         ("ctrl+x ctrl+-", "chat:decreaseEffort"),
@@ -113,7 +166,65 @@ pub fn defaults(platform: Platform) -> Vec<Binding> {
     if platform == Platform::Wsl {
         chat.push(("ctrl+v", "chat:imagePaste"));
     }
-    let blocks: [(Context, Vec<(&'static str, &'static str)>); 6] = [
+    let scroll_keys = [
+        ("ctrl+u", "scroll:halfPageUp"),
+        ("ctrl+d", "scroll:halfPageDown"),
+        ("ctrl+b", "scroll:fullPageUp"),
+        ("ctrl+f", "scroll:fullPageDown"),
+        ("ctrl+n", "scroll:lineDown"),
+        ("ctrl+p", "scroll:lineUp"),
+        ("g", "scroll:top"),
+        ("shift+g", "scroll:bottom"),
+        ("j", "scroll:lineDown"),
+        ("k", "scroll:lineUp"),
+        ("space", "scroll:fullPageDown"),
+        ("b", "scroll:fullPageUp"),
+        ("up", "scroll:lineUp"),
+        ("down", "scroll:lineDown"),
+        ("home", "scroll:top"),
+        ("end", "scroll:bottom"),
+    ];
+    let mut transcript = vec![
+        ("ctrl+e", "transcript:toggleShowAll"),
+        ("ctrl+c", "transcript:exit"),
+        ("escape", "transcript:exit"),
+        ("q", "transcript:exit"),
+    ];
+    transcript.extend(scroll_keys);
+    let pane_scroll = [
+        ("up", "pane:scrollUp"),
+        ("down", "pane:scrollDown"),
+        ("pageup", "pane:pageUp"),
+        ("pagedown", "pane:pageDown"),
+        ("home", "pane:top"),
+        ("end", "pane:bottom"),
+    ];
+    let mut above_prompt = vec![
+        ("tab", "abovePrompt:next"),
+        ("right", "abovePrompt:next"),
+        ("shift+tab", "abovePrompt:previous"),
+        ("left", "abovePrompt:previous"),
+        ("enter", "abovePrompt:press"),
+        ("space", "abovePrompt:press"),
+        ("escape", "abovePrompt:leave"),
+    ];
+    above_prompt.extend(pane_scroll);
+    let mut pane = vec![
+        ("tab", "abovePrompt:next"),
+        ("shift+tab", "abovePrompt:previous"),
+        ("enter", "abovePrompt:press"),
+        ("escape", "abovePrompt:leave"),
+    ];
+    pane.extend(pane_scroll);
+    pane.extend([
+        ("ctrl+x left", "pane:grow"),
+        ("ctrl+x up", "pane:grow"),
+        ("ctrl+x right", "pane:shrink"),
+        ("ctrl+x down", "pane:shrink"),
+        ("ctrl+x x", "pane:close"),
+    ]);
+    // The context blocks of `g8`, in its order.
+    let blocks: Vec<(Context, Vec<(&'static str, &'static str)>)> = vec![
         (
             Global,
             vec![
@@ -129,6 +240,15 @@ pub fn defaults(platform: Platform) -> Vec<Binding> {
                 ("meta+down", "app:diffFileListDown"),
             ],
         ),
+        (DiffPanel, vec![("ctrl+x b", "app:cycleDiffBase")]),
+        (
+            FeedbackSurvey,
+            vec![
+                ("ctrl+x 1", "feedbackSurvey:bad"),
+                ("ctrl+x 2", "feedbackSurvey:fine"),
+                ("ctrl+x 3", "feedbackSurvey:good"),
+            ],
+        ),
         (Chat, chat),
         (
             Autocomplete,
@@ -139,6 +259,62 @@ pub fn defaults(platform: Platform) -> Vec<Binding> {
                 ("down", "autocomplete:next"),
             ],
         ),
+        (
+            Settings,
+            vec![
+                ("escape", "confirm:no"),
+                ("up", "select:previous"),
+                ("down", "select:next"),
+                ("k", "select:previous"),
+                ("j", "select:next"),
+                ("ctrl+p", "select:previous"),
+                ("ctrl+n", "select:next"),
+                ("home", "select:first"),
+                ("end", "select:last"),
+                ("pageup", "select:pageUp"),
+                ("pagedown", "select:pageDown"),
+                ("space", "select:accept"),
+                ("enter", "select:accept"),
+                ("/", "settings:search"),
+                ("r", "settings:retry"),
+                ("d", "settings:periodDay"),
+                ("w", "settings:periodWeek"),
+                ("f", "settings:fixUsage"),
+                ("t", "settings:sortByTokens"),
+                ("ctrl+u", "scroll:halfPageUp"),
+                ("ctrl+d", "scroll:halfPageDown"),
+            ],
+        ),
+        (
+            Confirmation,
+            vec![
+                ("enter", "confirm:yes"),
+                ("escape", "confirm:no"),
+                ("up", "confirm:previous"),
+                ("down", "confirm:next"),
+                ("tab", "confirm:nextField"),
+                ("space", "confirm:toggle"),
+                (cycle_mode, "confirm:cycleMode"),
+            ],
+        ),
+        (HeldMessage, vec![("ctrl+x a", "heldMessage:alwaysDeliver")]),
+        (
+            PermissionPrompt,
+            vec![
+                ("ctrl+x ctrl+r", "permissionPrompt:reportUnwanted"),
+                ("ctrl+x r", "permissionPrompt:reportUnwanted"),
+            ],
+        ),
+        (
+            Tabs,
+            vec![
+                ("tab", "tabs:next"),
+                ("shift+tab", "tabs:previous"),
+                ("right", "tabs:next"),
+                ("left", "tabs:previous"),
+            ],
+        ),
+        (Transcript, transcript),
         (
             HistorySearch,
             vec![
@@ -158,6 +334,33 @@ pub fn defaults(platform: Platform) -> Vec<Binding> {
             ],
         ),
         (
+            ThemePicker,
+            vec![
+                ("ctrl+t", "theme:toggleSyntaxHighlighting"),
+                ("ctrl+e", "theme:editCustom"),
+            ],
+        ),
+        (
+            Scroll,
+            vec![
+                ("pageup", "scroll:pageUp"),
+                ("pagedown", "scroll:pageDown"),
+                ("wheelup", "scroll:lineUp"),
+                ("wheeldown", "scroll:lineDown"),
+                ("ctrl+home", "scroll:top"),
+                ("ctrl+end", "scroll:bottom"),
+                ("ctrl+shift+c", "selection:copy"),
+                ("cmd+c", "selection:copy"),
+                ("shift+left", "selection:extendLeft"),
+                ("shift+right", "selection:extendRight"),
+                ("shift+up", "selection:extendUp"),
+                ("shift+down", "selection:extendDown"),
+                ("shift+home", "selection:extendLineStart"),
+                ("shift+end", "selection:extendLineEnd"),
+            ],
+        ),
+        (Help, vec![("escape", "help:dismiss")]),
+        (
             Attachments,
             vec![
                 ("right", "attachments:next"),
@@ -166,6 +369,127 @@ pub fn defaults(platform: Platform) -> Vec<Binding> {
                 ("delete", "attachments:remove"),
                 ("down", "attachments:exit"),
                 ("escape", "attachments:exit"),
+            ],
+        ),
+        (
+            Footer,
+            vec![
+                ("up", "footer:up"),
+                ("ctrl+p", "footer:up"),
+                ("down", "footer:down"),
+                ("ctrl+n", "footer:down"),
+                ("right", "footer:next"),
+                ("left", "footer:previous"),
+                ("enter", "footer:openSelected"),
+                ("escape", "footer:clearSelection"),
+                ("x", "footer:close"),
+            ],
+        ),
+        (AbovePrompt, above_prompt),
+        (
+            AbovePromptInput,
+            vec![
+                ("tab", "abovePrompt:next"),
+                ("shift+tab", "abovePrompt:previous"),
+                ("enter", "abovePrompt:press"),
+                ("escape", "abovePrompt:leave"),
+            ],
+        ),
+        (
+            AbovePromptSelect,
+            vec![
+                ("tab", "abovePrompt:next"),
+                ("shift+tab", "abovePrompt:previous"),
+                ("down", "abovePrompt:highlightNext"),
+                ("up", "abovePrompt:highlightPrevious"),
+                ("enter", "abovePrompt:press"),
+                ("escape", "abovePrompt:leave"),
+            ],
+        ),
+        (Pane, pane),
+        (
+            PaneField,
+            vec![
+                ("pageup", "pane:pageUp"),
+                ("pagedown", "pane:pageDown"),
+                ("ctrl+x x", "pane:close"),
+            ],
+        ),
+        (
+            DiffDialog,
+            vec![
+                ("escape", "diff:dismiss"),
+                ("left", "diff:previousSource"),
+                ("right", "diff:nextSource"),
+                ("up", "diff:previousFile"),
+                ("down", "diff:nextFile"),
+                ("j", "diff:nextFile"),
+                ("k", "diff:previousFile"),
+                ("pageup", "scroll:pageUp"),
+                ("pagedown", "scroll:pageDown"),
+                ("space", "scroll:fullPageDown"),
+                ("shift+space", "scroll:fullPageUp"),
+                ("b", "scroll:fullPageUp"),
+                ("g", "scroll:top"),
+                ("shift+g", "scroll:bottom"),
+                ("home", "scroll:top"),
+                ("end", "scroll:bottom"),
+            ],
+        ),
+        (
+            ModelPicker,
+            vec![
+                ("left", "modelPicker:decreaseEffort"),
+                ("right", "modelPicker:increaseEffort"),
+                ("s", "modelPicker:thisSessionOnly"),
+            ],
+        ),
+        (
+            EffortSlider,
+            vec![
+                ("left", "effortSlider:decreaseEffort"),
+                ("right", "effortSlider:increaseEffort"),
+                ("tab", "effortSlider:toggleUltracode"),
+                ("s", "effortSlider:thisSessionOnly"),
+            ],
+        ),
+        (
+            Select,
+            vec![
+                ("up", "select:previous"),
+                ("down", "select:next"),
+                ("j", "select:next"),
+                ("k", "select:previous"),
+                ("ctrl+n", "select:next"),
+                ("ctrl+p", "select:previous"),
+                ("pageup", "select:pageUp"),
+                ("pagedown", "select:pageDown"),
+                ("home", "select:first"),
+                ("end", "select:last"),
+                ("enter", "select:accept"),
+                ("escape", "select:cancel"),
+            ],
+        ),
+        (
+            Plugin,
+            vec![
+                ("space", "plugin:toggle"),
+                ("i", "plugin:install"),
+                ("f", "plugin:favorite"),
+                ("ctrl+s", "plugin:cycleMarketplace"),
+            ],
+        ),
+        (
+            Agents,
+            vec![
+                ("ctrl+s", "agents:switchView"),
+                ("ctrl+t", "agents:togglePin"),
+                ("ctrl+f", "agents:find"),
+                ("ctrl+r", "agents:rename"),
+                ("ctrl+up", "agents:previousGroup"),
+                ("meta+up", "agents:previousGroup"),
+                ("ctrl+down", "agents:nextGroup"),
+                ("meta+down", "agents:nextGroup"),
             ],
         ),
     ];
@@ -177,6 +501,86 @@ pub fn defaults(platform: Platform) -> Vec<Binding> {
                 keys,
                 action,
             })
+        })
+        .collect()
+}
+
+/// How the reference treats a binding of a reserved key.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+/// A key the reference refuses to rebind, with its reason.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reserved {
+    pub key: &'static str,
+    pub reason: &'static str,
+    pub severity: Severity,
+}
+
+/// The keys the reference refuses to rebind (chunk-z0vtgbmd.js `yit` and `qml`, and `Yml` on
+/// macOS), for the keybindings file to check a binding against (ticket 05).
+#[allow(dead_code)]
+pub fn reserved(platform: Platform) -> Vec<Reserved> {
+    use Severity::*;
+    let mut keys = vec![
+        (
+            "ctrl+c",
+            "Cannot be rebound - used for interrupt/exit (hardcoded)",
+            Error,
+        ),
+        (
+            "ctrl+d",
+            "Cannot be rebound - used for exit (hardcoded)",
+            Error,
+        ),
+        (
+            "ctrl+m",
+            "Cannot be rebound - identical to Enter in terminals (both send CR)",
+            Error,
+        ),
+        (
+            "ctrl+[",
+            "Cannot be rebound - identical to Escape in terminals",
+            Error,
+        ),
+        (
+            "ctrl+i",
+            "Cannot be rebound - identical to Tab in terminals",
+            Error,
+        ),
+        (
+            "ctrl+h",
+            "Cannot be rebound - identical to Backspace in terminals",
+            Error,
+        ),
+        (
+            "capslock",
+            "Caps Lock is not delivered to terminal applications",
+            Error,
+        ),
+        ("ctrl+z", "Unix process suspend (SIGTSTP)", Warning),
+        ("ctrl+\\", "Terminal quit signal (SIGQUIT)", Error),
+    ];
+    if platform == Platform::MacOs {
+        keys.extend([
+            ("cmd+v", "macOS system paste", Error),
+            ("cmd+x", "macOS system cut", Error),
+            ("cmd+q", "macOS quit application", Error),
+            ("cmd+w", "macOS close window/tab", Error),
+            ("cmd+tab", "macOS app switcher", Error),
+            ("cmd+space", "macOS Spotlight", Error),
+        ]);
+    }
+    keys.into_iter()
+        .map(|(key, reason, severity)| Reserved {
+            key,
+            reason,
+            severity,
         })
         .collect()
 }
@@ -251,6 +655,8 @@ impl Stroke {
             "end" => Name::End,
             "pageup" => Name::PageUp,
             "pagedown" => Name::PageDown,
+            "wheelup" => Name::WheelUp,
+            "wheeldown" => Name::WheelDown,
             _ => {
                 let mut chars = key.chars();
                 match (chars.next(), chars.next()) {
@@ -393,27 +799,20 @@ mod tests {
         }
     }
 
-    /// The context's name in the reference's binding blocks.
-    fn name(context: Context) -> &'static str {
-        match context {
-            Context::Global => "Global",
-            Context::Chat => "Chat",
-            Context::Autocomplete => "Autocomplete",
-            Context::HistorySearch => "HistorySearch",
-            Context::Attachments => "Attachments",
-            Context::Task => "Task",
-        }
+    /// The context's name in the reference's binding blocks (`R8t`), as its variant is named.
+    fn name(context: Context) -> String {
+        format!("{context:?}")
     }
 
-    fn entries(platform: Platform) -> Vec<(&'static str, &'static str, &'static str)> {
+    fn entries(platform: Platform) -> Vec<(String, &'static str, &'static str)> {
         defaults(platform)
             .into_iter()
             .map(|binding| (name(binding.context), binding.keys, binding.action))
             .collect()
     }
 
-    /// The default bindings of the six contexts, each context's list as chunk-z0vtgbmd.js `g8`
-    /// holds it, on Windows.
+    /// Every context block of chunk-z0vtgbmd.js `g8`, in its order and each block's entries in
+    /// theirs, on Windows, without `app:openArtifact` (R69) and `voice:pushToTalk` (R68).
     const WINDOWS: &[(&str, &str, &str)] = &[
         ("Global", "ctrl+c", "app:interrupt"),
         ("Global", "ctrl+d", "app:exit"),
@@ -425,6 +824,10 @@ mod tests {
         ("Global", "ctrl+down", "app:diffFileListDown"),
         ("Global", "meta+up", "app:diffFileListUp"),
         ("Global", "meta+down", "app:diffFileListDown"),
+        ("DiffPanel", "ctrl+x b", "app:cycleDiffBase"),
+        ("FeedbackSurvey", "ctrl+x 1", "feedbackSurvey:bad"),
+        ("FeedbackSurvey", "ctrl+x 2", "feedbackSurvey:fine"),
+        ("FeedbackSurvey", "ctrl+x 3", "feedbackSurvey:good"),
         ("Chat", "escape", "chat:cancel"),
         ("Chat", "ctrl+l", "chat:clearInput"),
         ("Chat", "cmd+k", "chat:clearScreen"),
@@ -463,6 +866,69 @@ mod tests {
         ("Autocomplete", "escape", "autocomplete:dismiss"),
         ("Autocomplete", "up", "autocomplete:previous"),
         ("Autocomplete", "down", "autocomplete:next"),
+        ("Settings", "escape", "confirm:no"),
+        ("Settings", "up", "select:previous"),
+        ("Settings", "down", "select:next"),
+        ("Settings", "k", "select:previous"),
+        ("Settings", "j", "select:next"),
+        ("Settings", "ctrl+p", "select:previous"),
+        ("Settings", "ctrl+n", "select:next"),
+        ("Settings", "home", "select:first"),
+        ("Settings", "end", "select:last"),
+        ("Settings", "pageup", "select:pageUp"),
+        ("Settings", "pagedown", "select:pageDown"),
+        ("Settings", "space", "select:accept"),
+        ("Settings", "enter", "select:accept"),
+        ("Settings", "/", "settings:search"),
+        ("Settings", "r", "settings:retry"),
+        ("Settings", "d", "settings:periodDay"),
+        ("Settings", "w", "settings:periodWeek"),
+        ("Settings", "f", "settings:fixUsage"),
+        ("Settings", "t", "settings:sortByTokens"),
+        ("Settings", "ctrl+u", "scroll:halfPageUp"),
+        ("Settings", "ctrl+d", "scroll:halfPageDown"),
+        ("Confirmation", "enter", "confirm:yes"),
+        ("Confirmation", "escape", "confirm:no"),
+        ("Confirmation", "up", "confirm:previous"),
+        ("Confirmation", "down", "confirm:next"),
+        ("Confirmation", "tab", "confirm:nextField"),
+        ("Confirmation", "space", "confirm:toggle"),
+        ("Confirmation", "shift+tab", "confirm:cycleMode"),
+        ("HeldMessage", "ctrl+x a", "heldMessage:alwaysDeliver"),
+        (
+            "PermissionPrompt",
+            "ctrl+x ctrl+r",
+            "permissionPrompt:reportUnwanted",
+        ),
+        (
+            "PermissionPrompt",
+            "ctrl+x r",
+            "permissionPrompt:reportUnwanted",
+        ),
+        ("Tabs", "tab", "tabs:next"),
+        ("Tabs", "shift+tab", "tabs:previous"),
+        ("Tabs", "right", "tabs:next"),
+        ("Tabs", "left", "tabs:previous"),
+        ("Transcript", "ctrl+e", "transcript:toggleShowAll"),
+        ("Transcript", "ctrl+c", "transcript:exit"),
+        ("Transcript", "escape", "transcript:exit"),
+        ("Transcript", "q", "transcript:exit"),
+        ("Transcript", "ctrl+u", "scroll:halfPageUp"),
+        ("Transcript", "ctrl+d", "scroll:halfPageDown"),
+        ("Transcript", "ctrl+b", "scroll:fullPageUp"),
+        ("Transcript", "ctrl+f", "scroll:fullPageDown"),
+        ("Transcript", "ctrl+n", "scroll:lineDown"),
+        ("Transcript", "ctrl+p", "scroll:lineUp"),
+        ("Transcript", "g", "scroll:top"),
+        ("Transcript", "shift+g", "scroll:bottom"),
+        ("Transcript", "j", "scroll:lineDown"),
+        ("Transcript", "k", "scroll:lineUp"),
+        ("Transcript", "space", "scroll:fullPageDown"),
+        ("Transcript", "b", "scroll:fullPageUp"),
+        ("Transcript", "up", "scroll:lineUp"),
+        ("Transcript", "down", "scroll:lineDown"),
+        ("Transcript", "home", "scroll:top"),
+        ("Transcript", "end", "scroll:bottom"),
         ("HistorySearch", "ctrl+r", "historySearch:next"),
         ("HistorySearch", "escape", "historySearch:accept"),
         ("HistorySearch", "tab", "historySearch:accept"),
@@ -471,17 +937,149 @@ mod tests {
         ("HistorySearch", "ctrl+s", "historySearch:cycleScope"),
         ("Task", "ctrl+x ctrl+b", "task:background"),
         ("Task", "ctrl+b", "task:background"),
+        ("ThemePicker", "ctrl+t", "theme:toggleSyntaxHighlighting"),
+        ("ThemePicker", "ctrl+e", "theme:editCustom"),
+        ("Scroll", "pageup", "scroll:pageUp"),
+        ("Scroll", "pagedown", "scroll:pageDown"),
+        ("Scroll", "wheelup", "scroll:lineUp"),
+        ("Scroll", "wheeldown", "scroll:lineDown"),
+        ("Scroll", "ctrl+home", "scroll:top"),
+        ("Scroll", "ctrl+end", "scroll:bottom"),
+        ("Scroll", "ctrl+shift+c", "selection:copy"),
+        ("Scroll", "cmd+c", "selection:copy"),
+        ("Scroll", "shift+left", "selection:extendLeft"),
+        ("Scroll", "shift+right", "selection:extendRight"),
+        ("Scroll", "shift+up", "selection:extendUp"),
+        ("Scroll", "shift+down", "selection:extendDown"),
+        ("Scroll", "shift+home", "selection:extendLineStart"),
+        ("Scroll", "shift+end", "selection:extendLineEnd"),
+        ("Help", "escape", "help:dismiss"),
         ("Attachments", "right", "attachments:next"),
         ("Attachments", "left", "attachments:previous"),
         ("Attachments", "backspace", "attachments:remove"),
         ("Attachments", "delete", "attachments:remove"),
         ("Attachments", "down", "attachments:exit"),
         ("Attachments", "escape", "attachments:exit"),
+        ("Footer", "up", "footer:up"),
+        ("Footer", "ctrl+p", "footer:up"),
+        ("Footer", "down", "footer:down"),
+        ("Footer", "ctrl+n", "footer:down"),
+        ("Footer", "right", "footer:next"),
+        ("Footer", "left", "footer:previous"),
+        ("Footer", "enter", "footer:openSelected"),
+        ("Footer", "escape", "footer:clearSelection"),
+        ("Footer", "x", "footer:close"),
+        ("AbovePrompt", "tab", "abovePrompt:next"),
+        ("AbovePrompt", "right", "abovePrompt:next"),
+        ("AbovePrompt", "shift+tab", "abovePrompt:previous"),
+        ("AbovePrompt", "left", "abovePrompt:previous"),
+        ("AbovePrompt", "enter", "abovePrompt:press"),
+        ("AbovePrompt", "space", "abovePrompt:press"),
+        ("AbovePrompt", "escape", "abovePrompt:leave"),
+        ("AbovePrompt", "up", "pane:scrollUp"),
+        ("AbovePrompt", "down", "pane:scrollDown"),
+        ("AbovePrompt", "pageup", "pane:pageUp"),
+        ("AbovePrompt", "pagedown", "pane:pageDown"),
+        ("AbovePrompt", "home", "pane:top"),
+        ("AbovePrompt", "end", "pane:bottom"),
+        ("AbovePromptInput", "tab", "abovePrompt:next"),
+        ("AbovePromptInput", "shift+tab", "abovePrompt:previous"),
+        ("AbovePromptInput", "enter", "abovePrompt:press"),
+        ("AbovePromptInput", "escape", "abovePrompt:leave"),
+        ("AbovePromptSelect", "tab", "abovePrompt:next"),
+        ("AbovePromptSelect", "shift+tab", "abovePrompt:previous"),
+        ("AbovePromptSelect", "down", "abovePrompt:highlightNext"),
+        ("AbovePromptSelect", "up", "abovePrompt:highlightPrevious"),
+        ("AbovePromptSelect", "enter", "abovePrompt:press"),
+        ("AbovePromptSelect", "escape", "abovePrompt:leave"),
+        ("Pane", "tab", "abovePrompt:next"),
+        ("Pane", "shift+tab", "abovePrompt:previous"),
+        ("Pane", "enter", "abovePrompt:press"),
+        ("Pane", "escape", "abovePrompt:leave"),
+        ("Pane", "up", "pane:scrollUp"),
+        ("Pane", "down", "pane:scrollDown"),
+        ("Pane", "pageup", "pane:pageUp"),
+        ("Pane", "pagedown", "pane:pageDown"),
+        ("Pane", "home", "pane:top"),
+        ("Pane", "end", "pane:bottom"),
+        ("Pane", "ctrl+x left", "pane:grow"),
+        ("Pane", "ctrl+x up", "pane:grow"),
+        ("Pane", "ctrl+x right", "pane:shrink"),
+        ("Pane", "ctrl+x down", "pane:shrink"),
+        ("Pane", "ctrl+x x", "pane:close"),
+        ("PaneField", "pageup", "pane:pageUp"),
+        ("PaneField", "pagedown", "pane:pageDown"),
+        ("PaneField", "ctrl+x x", "pane:close"),
+        ("DiffDialog", "escape", "diff:dismiss"),
+        ("DiffDialog", "left", "diff:previousSource"),
+        ("DiffDialog", "right", "diff:nextSource"),
+        ("DiffDialog", "up", "diff:previousFile"),
+        ("DiffDialog", "down", "diff:nextFile"),
+        ("DiffDialog", "j", "diff:nextFile"),
+        ("DiffDialog", "k", "diff:previousFile"),
+        ("DiffDialog", "pageup", "scroll:pageUp"),
+        ("DiffDialog", "pagedown", "scroll:pageDown"),
+        ("DiffDialog", "space", "scroll:fullPageDown"),
+        ("DiffDialog", "shift+space", "scroll:fullPageUp"),
+        ("DiffDialog", "b", "scroll:fullPageUp"),
+        ("DiffDialog", "g", "scroll:top"),
+        ("DiffDialog", "shift+g", "scroll:bottom"),
+        ("DiffDialog", "home", "scroll:top"),
+        ("DiffDialog", "end", "scroll:bottom"),
+        ("ModelPicker", "left", "modelPicker:decreaseEffort"),
+        ("ModelPicker", "right", "modelPicker:increaseEffort"),
+        ("ModelPicker", "s", "modelPicker:thisSessionOnly"),
+        ("EffortSlider", "left", "effortSlider:decreaseEffort"),
+        ("EffortSlider", "right", "effortSlider:increaseEffort"),
+        ("EffortSlider", "tab", "effortSlider:toggleUltracode"),
+        ("EffortSlider", "s", "effortSlider:thisSessionOnly"),
+        ("Select", "up", "select:previous"),
+        ("Select", "down", "select:next"),
+        ("Select", "j", "select:next"),
+        ("Select", "k", "select:previous"),
+        ("Select", "ctrl+n", "select:next"),
+        ("Select", "ctrl+p", "select:previous"),
+        ("Select", "pageup", "select:pageUp"),
+        ("Select", "pagedown", "select:pageDown"),
+        ("Select", "home", "select:first"),
+        ("Select", "end", "select:last"),
+        ("Select", "enter", "select:accept"),
+        ("Select", "escape", "select:cancel"),
+        ("Plugin", "space", "plugin:toggle"),
+        ("Plugin", "i", "plugin:install"),
+        ("Plugin", "f", "plugin:favorite"),
+        ("Plugin", "ctrl+s", "plugin:cycleMarketplace"),
+        ("Agents", "ctrl+s", "agents:switchView"),
+        ("Agents", "ctrl+t", "agents:togglePin"),
+        ("Agents", "ctrl+f", "agents:find"),
+        ("Agents", "ctrl+r", "agents:rename"),
+        ("Agents", "ctrl+up", "agents:previousGroup"),
+        ("Agents", "meta+up", "agents:previousGroup"),
+        ("Agents", "ctrl+down", "agents:nextGroup"),
+        ("Agents", "meta+down", "agents:nextGroup"),
     ];
 
     #[test]
     fn every_context_holds_exactly_the_reference_bindings() {
-        assert_eq!(entries(Platform::Windows), WINDOWS);
+        let windows = entries(Platform::Windows);
+        let listed: Vec<(&str, &str, &str)> = windows
+            .iter()
+            .map(|(context, keys, action)| (context.as_str(), *keys, *action))
+            .collect();
+        assert_eq!(listed, WINDOWS);
+        // Every context of `g8` has a block, and no other: the 29 of `R8t` but ProactivityMenu,
+        // MessageSelector and SessionTabs, which `g8` gives no default keys.
+        let mut contexts: Vec<String> = Vec::new();
+        for (context, ..) in entries(Platform::Windows) {
+            if !contexts.contains(&context) {
+                contexts.push(context);
+            }
+        }
+        assert_eq!(contexts.len(), 29);
+        assert_eq!(Context::ORDER.len(), 29);
+        for context in Context::ORDER {
+            assert!(contexts.contains(&name(context)), "{context:?}");
+        }
         // The image paste key: Alt+V on Windows and WSL, Ctrl+V elsewhere, and Ctrl+V too on WSL.
         let paste = |platform| -> Vec<&str> {
             entries(platform)
@@ -493,11 +1091,13 @@ mod tests {
         assert_eq!(paste(Platform::Windows), ["alt+v"]);
         assert_eq!(paste(Platform::Wsl), ["alt+v", "ctrl+v"]);
         assert_eq!(paste(Platform::Other), ["ctrl+v"]);
-        // Space and Ctrl+] are bound to nothing (R68, R69).
+        // Space is not push-to-talk and Ctrl+] is bound to nothing (R68, R69).
         for platform in [Platform::Windows, Platform::Wsl, Platform::Other] {
-            assert!(entries(platform)
-                .iter()
-                .all(|(_, keys, _)| *keys != "space" && *keys != "ctrl+]"));
+            assert!(entries(platform).iter().all(|(context, keys, action)| {
+                *action != "voice:pushToTalk"
+                    && *keys != "ctrl+]"
+                    && !(context == "Chat" && *keys == "space")
+            }));
         }
         // Every pattern reads as keys.
         for binding in defaults(Platform::Wsl) {
@@ -571,6 +1171,191 @@ mod tests {
             Some("chat:clearScreen")
         );
         assert_eq!(lookup(&table, &[Chat], key("ctrl+k")), None);
+    }
+
+    #[test]
+    fn a_focused_screen_takes_its_keys_from_chat_and_global() {
+        let table = defaults(Platform::Windows);
+        use Context::*;
+        // The detailed transcript takes Ctrl+C from Global, and Esc from Chat.
+        assert_eq!(
+            lookup(&table, &[Global, Chat, Transcript], key("ctrl+c")),
+            Some("transcript:exit")
+        );
+        assert_eq!(
+            lookup(&table, &[Global, Transcript], key("escape")),
+            Some("transcript:exit")
+        );
+        assert_eq!(
+            lookup(&table, &[Global, Transcript], key("q")),
+            Some("transcript:exit")
+        );
+        assert_eq!(
+            lookup(&table, &[Global, Transcript], key("ctrl+e")),
+            Some("transcript:toggleShowAll")
+        );
+        assert_eq!(
+            lookup(&table, &[Global, Transcript], key("shift+g")),
+            Some("scroll:bottom")
+        );
+        // Its Ctrl+O is still Global's.
+        assert_eq!(
+            lookup(&table, &[Global, Transcript], key("ctrl+o")),
+            Some("app:toggleTranscript")
+        );
+        // A focused footer takes Up and Down from Chat's history.
+        assert_eq!(
+            lookup(&table, &[Global, Chat, Footer], key("up")),
+            Some("footer:up")
+        );
+        assert_eq!(
+            lookup(&table, &[Global, Chat, Footer], key("ctrl+n")),
+            Some("footer:down")
+        );
+        assert_eq!(
+            lookup(&table, &[Global, Chat], key("up")),
+            Some("history:previous")
+        );
+        // Esc with every context that binds it focused: one action, the first context's.
+        let every_escape = [
+            Global,
+            Chat,
+            Autocomplete,
+            Settings,
+            Confirmation,
+            Transcript,
+            HistorySearch,
+            Help,
+            Attachments,
+            Footer,
+            AbovePrompt,
+            Select,
+            DiffDialog,
+        ];
+        assert_eq!(
+            lookup(&table, &every_escape, key("escape")),
+            Some("select:cancel")
+        );
+        // A context that is not focused does nothing: q and Ctrl+E are not the transcript's in
+        // the composer, Ctrl+F is not the agents view's, Space is not the scroll's.
+        assert_eq!(lookup(&table, &[Global, Chat], key("q")), None);
+        assert_eq!(lookup(&table, &[Global, Chat], key("ctrl+e")), None);
+        assert_eq!(lookup(&table, &[Global, Chat], key("ctrl+f")), None);
+        assert_eq!(lookup(&table, &[Global, Chat], key("space")), None);
+        assert_eq!(lookup(&table, &[Global], key("escape")), None);
+        assert_eq!(
+            lookup(&table, &[Global, Chat], key("ctrl+c")),
+            Some("app:interrupt")
+        );
+        // The confirmation's mode key is the composer's.
+        assert_eq!(
+            lookup(&table, &[Confirmation], key("shift+tab")),
+            Some("confirm:cycleMode")
+        );
+        // Wheel and Ctrl+Home are keys of the table.
+        assert_eq!(
+            lookup(&table, &[Scroll], key("wheelup")),
+            Some("scroll:lineUp")
+        );
+        assert_eq!(
+            lookup(&table, &[Scroll], key("ctrl+home")),
+            Some("scroll:top")
+        );
+        assert_eq!(
+            lookup(&table, &[DiffDialog], key("shift+space")),
+            Some("scroll:fullPageUp")
+        );
+        // The screen contexts' chords wait only while they are focused.
+        assert_eq!(
+            chords_at(&[("ctrl+x", 0), ("x", 100)], &[Pane, Global]),
+            [
+                Resolved::Started,
+                Resolved::Action {
+                    action: "pane:close",
+                    chord: true
+                }
+            ]
+        );
+        assert_eq!(
+            chords_at(&[("ctrl+x", 0)], &[Transcript, Global]),
+            [Resolved::Unbound]
+        );
+    }
+
+    /// The keys the reference refuses to rebind (chunk-z0vtgbmd.js `yit` and `qml` everywhere,
+    /// `Yml` on macOS), with its reasons.
+    #[test]
+    fn reserved_keys_hold_the_reference_reasons() {
+        use Severity::*;
+        let everywhere = [
+            (
+                "ctrl+c",
+                "Cannot be rebound - used for interrupt/exit (hardcoded)",
+                Error,
+            ),
+            (
+                "ctrl+d",
+                "Cannot be rebound - used for exit (hardcoded)",
+                Error,
+            ),
+            (
+                "ctrl+m",
+                "Cannot be rebound - identical to Enter in terminals (both send CR)",
+                Error,
+            ),
+            (
+                "ctrl+[",
+                "Cannot be rebound - identical to Escape in terminals",
+                Error,
+            ),
+            (
+                "ctrl+i",
+                "Cannot be rebound - identical to Tab in terminals",
+                Error,
+            ),
+            (
+                "ctrl+h",
+                "Cannot be rebound - identical to Backspace in terminals",
+                Error,
+            ),
+            (
+                "capslock",
+                "Caps Lock is not delivered to terminal applications",
+                Error,
+            ),
+            ("ctrl+z", "Unix process suspend (SIGTSTP)", Warning),
+            ("ctrl+\\", "Terminal quit signal (SIGQUIT)", Error),
+        ];
+        let macos = [
+            ("cmd+v", "macOS system paste", Error),
+            ("cmd+x", "macOS system cut", Error),
+            ("cmd+q", "macOS quit application", Error),
+            ("cmd+w", "macOS close window/tab", Error),
+            ("cmd+tab", "macOS app switcher", Error),
+            ("cmd+space", "macOS Spotlight", Error),
+        ];
+        let listed = |platform| -> Vec<(&str, &str, Severity)> {
+            reserved(platform)
+                .into_iter()
+                .map(|r| (r.key, r.reason, r.severity))
+                .collect()
+        };
+        for platform in [Platform::Windows, Platform::Wsl, Platform::Other] {
+            assert_eq!(listed(platform), everywhere, "{platform:?}");
+        }
+        let all: Vec<_> = everywhere.iter().chain(&macos).copied().collect();
+        assert_eq!(listed(Platform::MacOs), all);
+        // Every reserved key reads as a key, and no reason names a product.
+        for platform in [Platform::Windows, Platform::MacOs] {
+            for r in reserved(platform) {
+                assert!(
+                    Stroke::parse(r.key).is_some() || r.key == "capslock",
+                    "{}",
+                    r.key
+                );
+                assert!(!r.reason.contains("Claude") && !r.reason.contains("Ryuzi"));
+            }
+        }
     }
 
     #[test]

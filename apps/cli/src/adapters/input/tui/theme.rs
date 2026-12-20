@@ -1303,6 +1303,8 @@ pub(super) enum Role {
     Header(usize),
     /// A submitted line's rows.
     Submitted,
+    /// The rows of a submitted command whose background ends at the cell given, exclusive.
+    Command(usize),
     /// The rows of a submitted line's result.
     Result,
     /// A reply's first row, with the index of its cells' marks.
@@ -1506,9 +1508,12 @@ fn paint_roles(
                     _ => set(MARK, end, palette.secondary),
                 }
             }
-            Role::Submitted => {
-                let width = cells.len();
-                if text.starts_with("❯ ") {
+            Role::Submitted | Role::Command(_) => {
+                let width = match role {
+                    Role::Command(end) => (*end).min(cells.len()),
+                    _ => cells.len(),
+                };
+                if text.starts_with(&format!("{} ", super::glyphs::glyphs().pointer)) {
                     set(0, 2, palette.subtle.bg(palette.submitted));
                     set(2, width, fg(palette.text).bg(palette.submitted));
                 } else {
@@ -1705,6 +1710,35 @@ mod tests {
         }
     }
 
+    /// colour-levels-120x40.json launch g-none (WT_SESSION unset): the '>' of a submitted line
+    /// takes the colours of '❯', fg #999999 on #373737 in its two cells.
+    #[test]
+    fn a_fallback_echo_row_takes_the_colours_of_the_unicode_one() {
+        let theme = Theme {
+            level: Level::TrueColour,
+            ..theme("dark", Vec::new())
+        };
+        let echo = |line: &str| {
+            let area = Rect::new(0, 0, 20, 1);
+            let mut buf = Buffer::empty(area);
+            buf.set_string(0, 0, line, Style::new());
+            paint(
+                &mut buf,
+                area,
+                &[Role::Submitted],
+                &[],
+                theme.colours(None),
+                None,
+            );
+            (0..20).map(|x| buf[(x, 0)].style()).collect::<Vec<_>>()
+        };
+        let unicode = echo("❯ Show the styles.");
+        let fallback = super::super::glyphs::with_fallback(|| echo("> Show the styles."));
+        assert_eq!(fallback, unicode);
+        assert_eq!(fallback[0].fg, Some(rgb(0x999999)));
+        assert_eq!(fallback[0].bg, Some(rgb(0x373737)));
+    }
+
     fn paint_custom(level: Level) -> Buffer {
         let theme = custom_at(level);
         let area = Rect::new(0, 0, 40, 5);
@@ -1791,6 +1825,36 @@ mod tests {
                 let cell = &buf[(x, y)];
                 assert_eq!((cell.fg, cell.bg), expected, "({x}, {y})");
             }
+        }
+    }
+
+    /// fixtures/terminal/prompt-bar-colour-120x40.json, colors, red, row 6: the line's 12 cells
+    /// and one more take the submitted background, the rest of the row none; a prompt's row
+    /// is filled to the right edge.
+    #[test]
+    fn a_command_row_ends_its_background_at_its_cell() {
+        let area = Rect::new(0, 0, 20, 2);
+        let mut buf = Buffer::empty(area);
+        buf.set_string(0, 0, "❯ /color red", Style::new());
+        buf.set_string(0, 1, "❯ Say it.", Style::new());
+        let colours = Theme {
+            level: Level::TrueColour,
+            ..theme("dark", Vec::new())
+        }
+        .colours(None);
+        paint(
+            &mut buf,
+            area,
+            &[Role::Command(13), Role::Submitted],
+            &[],
+            colours,
+            None,
+        );
+        let grey = rgb(0x373737);
+        for x in 0..20 {
+            let command = if x < 13 { grey } else { Color::Reset };
+            assert_eq!(buf[(x, 0)].bg, command, "command ({x})");
+            assert_eq!(buf[(x, 1)].bg, grey, "prompt ({x})");
         }
     }
 

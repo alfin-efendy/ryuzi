@@ -37,9 +37,15 @@ fn cases(table: &str) -> Vec<Json> {
         .collect()
 }
 
+/// The pointer the recording drew in the menu and the echo row of `case`: '❯' where its
+/// variables mark a Unicode terminal, '>' elsewhere (identity.notThisTicket).
+fn pointer(case: &Json) -> char {
+    case["menu"]["pointer"].str().chars().next().unwrap()
+}
+
 /// The first row of the result at 120 columns, as the steps wait for it, after its lead.
 fn first_result(case: &Json, home: &str) -> String {
-    expected_rows(&case["result"], home, 120)[1]
+    expected_rows(&case["result"], home, 120, '❯')[1]
         .chars()
         .skip(5)
         .collect()
@@ -52,12 +58,12 @@ fn substituted(text: &str, home: &str) -> String {
         .replace("{productName}", PRODUCT)
 }
 
-/// The command's echo row with Ryuzi's '❯', then the rows of the result's lines wrapped at
+/// The command's echo row after `pointer`, then the rows of the result's lines wrapped at
 /// `columns`: the first after the recorded lead ('⎿', a space and a no-break space), the others
 /// five cells in.
-fn expected_rows(result: &Json, home: &str, columns: usize) -> Vec<String> {
+fn expected_rows(result: &Json, home: &str, columns: usize, pointer: char) -> Vec<String> {
     let lead = result["lead"].str().to_owned();
-    let mut rows = vec!["❯ /terminal-setup".to_owned()];
+    let mut rows = vec![format!("{pointer} /terminal-setup")];
     for line in result["lines"].strings() {
         for piece in wrap(&substituted(&line, home), columns - 5) {
             let prefix = match rows.len() {
@@ -70,16 +76,16 @@ fn expected_rows(result: &Json, home: &str, columns: usize) -> Vec<String> {
     rows
 }
 
-/// The rows of the command's echo and result on `screen`: from the echo row to the last
-/// non-blank row before the composer's top rule. When the echo row has scrolled away, the rows
-/// above the rule.
-fn shown_block(screen: &Json) -> Vec<String> {
+/// The rows of the command's echo and result on `screen`: from the echo row after `pointer` to
+/// the last non-blank row before the composer's top rule. When the echo row has scrolled away,
+/// the rows above the rule.
+fn shown_block(screen: &Json, pointer: char) -> Vec<String> {
     let rows: Vec<String> = (0..screen["rows"].array().len())
         .map(|index| row(screen, index))
         .collect();
     let start = rows
         .iter()
-        .position(|row| row == "❯ /terminal-setup")
+        .position(|row| *row == format!("{pointer} /terminal-setup"))
         .unwrap_or(0);
     let mut block: Vec<String> = rows[start..]
         .iter()
@@ -173,23 +179,23 @@ fn menu_rows(description: &str, pointer: char, column: usize) -> Vec<String> {
 fn expected_menu(case: &Json) -> Vec<String> {
     let menu = &case["menu"];
     let description = menu["description"].str();
-    let pointer = menu["pointer"].str().chars().next().unwrap();
+    let pointer = pointer(case);
     assert_eq!(
         menu_rows(description, pointer, COMPARATOR_COLUMN),
         menu["rows"].strings(),
         "{}: the recorded menu rows",
         case["name"].str()
     );
-    menu_rows(description, '❯', COLUMN)
+    menu_rows(description, pointer, COLUMN)
 }
 
-fn shown_menu(screen: &Json, rows: usize) -> Vec<String> {
+fn shown_menu(screen: &Json, rows: usize, pointer: char) -> Vec<String> {
     let all: Vec<String> = (0..screen["rows"].array().len())
         .map(|index| row(screen, index))
         .collect();
     let start = all
         .iter()
-        .position(|row| row.starts_with("  ❯ /terminal-setup "))
+        .position(|row| row.starts_with(&format!("  {pointer} /terminal-setup ")))
         .unwrap_or_else(|| panic!("no menu row: {all:#?}"));
     all[start..start + rows].to_vec()
 }
@@ -275,7 +281,7 @@ fn run_steps(case: &Json, home: &str, second: bool) -> Vec<Step> {
         wait_for("result", &first_result(case, home)),
     ];
     if second {
-        let again = expected_rows(&case["secondRun"], home, 120);
+        let again = expected_rows(&case["secondRun"], home, 120, '❯');
         let again: String = again[1].chars().skip(5).collect();
         steps.extend([
             text("menu-2", "/terminal-setup"),
@@ -296,9 +302,10 @@ fn check_case(case: &Json) {
     let probe = Probe::new();
     let home = probe.home.to_string_lossy().into_owned();
     let capture = launch(&probe, case, &run_steps(case, &home, false));
+    let pointer = pointer(case);
     let menu = expected_menu(case);
     assert_eq!(
-        shown_menu(capture.screen("menu"), menu.len()),
+        shown_menu(capture.screen("menu"), menu.len(), pointer),
         menu,
         "{name}: the menu's description row"
     );
@@ -307,18 +314,23 @@ fn check_case(case: &Json) {
         "{name}: the recording's rows follow the wrap rule"
     );
     assert_eq!(
-        shown_block(capture.screen("result")),
-        expected_rows(&case["result"], &home, 120),
+        case["result"]["rows"][0].str(),
+        format!("{pointer} /terminal-setup"),
+        "{name}: the recorded echo row"
+    );
+    assert_eq!(
+        shown_block(capture.screen("result"), pointer),
+        expected_rows(&case["result"], &home, 120, pointer),
         "{name}: the rows at 120x40"
     );
     // A block taller than the 80x24 screen shows its end, as many rows as the recording does.
-    let mut small = expected_rows(&case["result"], &home, 80);
+    let mut small = expected_rows(&case["result"], &home, 80, pointer);
     if case["resultAt80x24"]["echoRow"] == Json::Null {
         let shown = case["resultAt80x24"]["rows"].array().len();
         small.drain(..small.len() - shown);
     }
     assert_eq!(
-        shown_block(capture.screen("small")),
+        shown_block(capture.screen("small"), pointer),
         small,
         "{name}: the rows at 80x24"
     );
@@ -375,14 +387,15 @@ fn a_second_run_finds_the_binding_installed() {
         let probe = Probe::new();
         let home = probe.home.to_string_lossy().into_owned();
         let capture = launch(&probe, &case, &run_steps(&case, &home, true));
-        let rows = expected_rows(&case["secondRun"], &home, 120);
+        let pointer = pointer(&case);
+        let rows = expected_rows(&case["secondRun"], &home, 120, pointer);
         let screen = capture.screen("result-2");
         let all: Vec<String> = (0..screen["rows"].array().len())
             .map(|index| row(screen, index))
             .collect();
         let second = all
             .iter()
-            .rposition(|row| row == "❯ /terminal-setup")
+            .rposition(|row| *row == format!("{pointer} /terminal-setup"))
             .unwrap_or_else(|| panic!("{name}: no second echo row: {all:#?}"));
         let shown: Vec<String> = all[second..second + rows.len()].to_vec();
         assert_eq!(shown, rows, "{name}: the second run's rows");
@@ -424,7 +437,7 @@ fn remote_editor_gives_local_instructions_without_writing_settings() {
         ],
     );
     assert!(files_under(&probe.home).is_empty());
-    let rows = shown_block(capture.screen("result"));
+    let rows = shown_block(capture.screen("result"), '❯');
     assert!(rows[1].ends_with("Can't install keybindings from a remote VSCode session."));
     assert!(rows
         .iter()
@@ -468,10 +481,10 @@ fn remote_iterm_session_describes_clipboard_access_without_changing_it() {
         ],
     );
     assert_eq!(
-        shown_menu(capture.screen("menu"), 1),
+        shown_menu(capture.screen("menu"), 1, '❯'),
         menu_rows("Turn on iTerm2 clipboard access for /copy", '❯', COLUMN)
     );
-    let rows = shown_block(capture.screen("result"));
+    let rows = shown_block(capture.screen("result"), '❯');
     assert!(rows
         .last()
         .unwrap()

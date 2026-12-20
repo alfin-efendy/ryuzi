@@ -463,11 +463,38 @@ impl Draft {
 
     /// The cursor's row and cell column among `rows`.
     pub fn position(&self, rows: &[Row]) -> (usize, usize) {
-        let row = rows
-            .iter()
-            .rposition(|row| row.start <= self.cursor)
-            .unwrap_or(0);
-        (row, span_cells(&self.text, rows[row].start, self.cursor))
+        self.position_at(rows, self.cursor)
+    }
+
+    /// The row and cell column of the character index `at` among `rows`.
+    fn position_at(&self, rows: &[Row], at: usize) -> (usize, usize) {
+        let row = rows.iter().rposition(|row| row.start <= at).unwrap_or(0);
+        (row, span_cells(&self.text, rows[row].start, at))
+    }
+
+    /// Moves the cursor to the character index `at`, at most the text's end.
+    pub fn set_cursor(&mut self, at: usize) {
+        self.cursor = at.min(self.text.len());
+    }
+
+    /// The cells of the characters `start..end` among the rows the text wraps into at `width`
+    /// cells, grapheme by grapheme, as their row, first column and cells: a line break takes one
+    /// cell at its line's end, and an `end` past the text one cell after it.
+    pub fn cells_of(&self, start: usize, end: usize, width: usize) -> Vec<(usize, usize, usize)> {
+        let rows = self.rows(width);
+        let length = self.text.len();
+        let mut cells: Vec<_> = graphemes(&self.text, start.min(length), end.min(length))
+            .into_iter()
+            .map(|(from, _, size)| {
+                let (row, column) = self.position_at(&rows, from);
+                (row, column, if self.text[from] == '\n' { 1 } else { size })
+            })
+            .collect();
+        if end > length && start <= length {
+            let (row, column) = self.position_at(&rows, length);
+            cells.push((row, column, 1));
+        }
+        cells
     }
 }
 
