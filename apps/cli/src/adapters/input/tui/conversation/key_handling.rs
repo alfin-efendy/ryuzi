@@ -6,7 +6,7 @@ impl Conversation {
     pub fn key(
         &mut self,
         key: Key,
-        read: Instant,
+        _read: Instant,
         size: (usize, usize),
         transcript: &mut Vec<Entry>,
         queue: &mut super::super::shell::Queue,
@@ -41,7 +41,7 @@ impl Conversation {
                 picker,
             }) => {
                 let was_usage = panel.tab == Tab::Usage;
-                if was_usage && first_frame.is_none() && key != Key::Esc {
+                if was_usage && first_frame.is_none() && !matches!(key, Key::Esc | Key::CtrlC) {
                     return true;
                 }
                 if picker.is_some() && plans.iter().any(|plan| plan.redeeming) {
@@ -74,7 +74,7 @@ impl Conversation {
                             plan.send(None);
                         }
                     }
-                } else if panel.key(key) {
+                } else if key == Key::CtrlC || panel.key(key) {
                     if *notify_on_close {
                         self.usage.dismissed_until = Some(Instant::now() + Duration::from_secs(3));
                     }
@@ -240,7 +240,7 @@ impl Conversation {
                 }
             },
             Some(Panel::Help(panel)) => {
-                if panel.key(key) {
+                if key == Key::CtrlC || panel.key(key) {
                     self.panel = None;
                 }
             }
@@ -263,7 +263,7 @@ impl Conversation {
                 }
             }
             Some(Panel::Plugins(panel)) => {
-                if key == Key::Esc {
+                if matches!(key, Key::Esc | Key::CtrlC) {
                     let line = std::mem::take(&mut panel.line);
                     self.panel = None;
                     self.command(&line, &[]);
@@ -286,25 +286,22 @@ impl Conversation {
                     self.pick_model(decision, transcript);
                 }
             }
-            // Ctrl+C closes the panel as Escape does, as it did before the panel had a view of its own.
-            Some(Panel::Effort(panel)) => {
-                match panel.key(if key == Key::CtrlC { Key::Esc } else { key }) {
-                    Some(effort_panel::Decision::Cancel) => {
-                        self.panel = None;
-                        composer.post_effort(None);
-                        transcript.push(Entry::Submitted {
-                            line: "/effort".into(),
-                            result: vec!["Cancelled".into()],
-                        });
-                    }
-                    Some(effort_panel::Decision::Apply(level, notice, save)) => {
-                        self.panel = None;
-                        self.apply_effort(&level, "/effort".into(), transcript, save);
-                        composer.post_effort(notice);
-                    }
-                    None => {}
+            Some(Panel::Effort(panel)) => match panel.key(key) {
+                Some(effort_panel::Decision::Cancel) => {
+                    self.panel = None;
+                    composer.post_effort(None);
+                    transcript.push(Entry::Submitted {
+                        line: "/effort".into(),
+                        result: vec!["Cancelled".into()],
+                    });
                 }
-            }
+                Some(effort_panel::Decision::Apply(level, notice, save)) => {
+                    self.panel = None;
+                    self.apply_effort(&level, "/effort".into(), transcript, save);
+                    composer.post_effort(notice);
+                }
+                None => {}
+            },
             Some(Panel::Theme(picker)) => match picker.key(key) {
                 Some(super::super::theme::Decision::Cancel) => self.panel = None,
                 Some(super::super::theme::Decision::Choose(value)) => {
@@ -555,7 +552,7 @@ impl Conversation {
                 }
                 _ => {}
             },
-            Some(Panel::Switch(switch)) => match switch.key(key, read) {
+            Some(Panel::Switch(switch)) => match key {
                 Key::Up | Key::Down | Key::CtrlN | Key::CtrlP => switch.focus = 1 - switch.focus,
                 Key::Char('1') => self.accept(transcript),
                 Key::Enter if switch.focus == 0 => self.accept(transcript),
@@ -607,6 +604,9 @@ impl Conversation {
                 _ => {}
             },
             None => {
+                if self.user_shell_key(key) {
+                    return true;
+                }
                 if key == Key::CtrlB {
                     if let Some(running) = &mut self.running {
                         if let Some(call) = &mut running.call {

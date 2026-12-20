@@ -1,0 +1,298 @@
+{
+  "case": "composer-shell-tab-and-silent-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "5d0e1f13-2a7c-4c1b-9f02-130000000013",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, using the alternate screen",
+  "conditions": [
+    "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5. One interactive launch per case with a fresh home, profile, temporary directory and trusted workspace {ws}. The default fullscreen renderer starts in manual mode. Both cases ran on the host, outside any command sandbox, so the shell started.",
+    "The harness seeds {profile}\\.claude.json with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved in customApiKeyResponses and hasTrustDialogAccepted true for the workspace.",
+    "The harness inherits no environment variables. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under {home}, TEMP and TMP are {home}\\temp, and CLAUDE_CONFIG_DIR is {profile}. WT_SESSION is set. NO_COLOR=1.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} for the loopback mock Provider. HTTPS_PROXY and HTTP_PROXY point to the closed port at http://127.0.0.1:{proxyPort}. NO_PROXY=127.0.0.1,localhost.",
+    "The driver waits up to 90000 ms for the composer, sleeps 1500 ms and records the start snapshot. Text and keys use win32-input-mode records. The exit sequence is Ctrl+C twice, followed by a wait for exit of up to 20000 ms.",
+    "In tab, {profile}\\settings.json is {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"} and {profile}\\history.jsonl holds one entry before the launch: display !echo first-cmd, pastedContents {}, a timestamp one minute before the launch, project {ws} and an invented sessionId. Type !, wait 400 ms (snapshot bang), type ec, wait 1500 ms (snapshot ec), press Tab, wait 1500 ms (snapshot tab), press Tab again, wait 1500 ms (snapshot tab-2). The mock reply TAB_UNUSED is not used.",
+    "In silent, {profile}\\settings.json is {\"theme\":\"auto\",\"disableAutoMode\":\"disable\",\"respondToBashCommands\":false}. Type !, wait 400 ms, type echo bang-one, wait 400 ms (snapshot type-cmd), press Enter (snapshot submit-cmd), wait for the text '⎿  bang-one' and 2000 ms (snapshot snap-cmd). Type What did I run?, press Enter, wait for NORESP_ and 1500 ms (snapshot ask). The mock replies NORESP_FIRST then NORESP_SECOND to Opus; title requests get ok.",
+    "Recorded with the case file f02_13_cases.py of the measuring harness (cases tab and norespond, the latter named silent here), run-1 of each."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "expected": {
+    "before": {
+      "after": "start",
+      "rows": {
+        "35": "{padTo100}◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "drawnCursor": [
+        37,
+        2
+      ]
+    },
+    "cases": {
+      "tab": {
+        "steps": [
+          {
+            "after": "bang",
+            "rows": {
+              "36": "{ruleFullWidth}",
+              "37": "!",
+              "38": "{ruleFullWidth}",
+              "39": "  ! for shell mode"
+            },
+            "drawnCursor": [
+              37,
+              2
+            ]
+          },
+          {
+            "after": "ec",
+            "rows": {
+              "36": "{ruleFullWidth}",
+              "37": "! echo first-cmd",
+              "38": "{ruleFullWidth}",
+              "39": "  ! for shell mode"
+            },
+            "drawnCursor": [
+              37,
+              4
+            ],
+            "note": "The history entry's remaining text, ho first-cmd, is drawn after the typed ec with no style but the inverse cell on its first character. The draft holds ec."
+          },
+          {
+            "after": "tab",
+            "rows": {
+              "36": "{ruleFullWidth}",
+              "37": "! echo first-cmd",
+              "38": "{ruleFullWidth}",
+              "39": "  ! for shell mode"
+            },
+            "drawnCursor": [
+              37,
+              16
+            ],
+            "note": "Tab takes the suggestion into the draft and the cursor moves to its end."
+          },
+          {
+            "after": "tab-2",
+            "rows": {
+              "37": "! echo first-cmd",
+              "39": "  ! for shell mode"
+            },
+            "drawnCursor": [
+              37,
+              16
+            ],
+            "note": "A second Tab changes nothing. Row 35 no longer shows the effort notice by then."
+          },
+          {
+            "after": "exit-1",
+            "rows": {
+              "37": "!",
+              "39": "  Press Ctrl-C again to exit"
+            },
+            "drawnCursor": [
+              37,
+              2
+            ],
+            "note": "The first Ctrl+C clears the draft and keeps shell mode."
+          }
+        ],
+        "requests": [],
+        "files": {
+          "history": {
+            "path": "{profile}\\history.jsonl",
+            "display": [
+              "!echo first-cmd"
+            ],
+            "note": "Only the seeded entry: nothing was submitted."
+          }
+        },
+        "afterExit": "Exit code 0."
+      },
+      "silent": {
+        "steps": [
+          {
+            "after": "type-cmd",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "! echo bang-one",
+              "39": "  ! for shell mode"
+            },
+            "drawnCursor": [
+              37,
+              15
+            ]
+          },
+          {
+            "after": "submit-cmd",
+            "rows": {
+              "6": "! echo bang-one",
+              "7": "  ⎿  Running…",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+            },
+            "drawnCursor": [
+              37,
+              2
+            ]
+          },
+          {
+            "after": "snap-cmd",
+            "rows": {
+              "6": "! echo bang-one",
+              "7": "  ⎿  bang-one",
+              "8": "",
+              "9": "",
+              "35": "",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "drawnCursor": [
+              37,
+              2
+            ],
+            "note": "No request follows the output, and no reply or completion row is drawn."
+          },
+          {
+            "after": "ask",
+            "rows": {
+              "6": "! echo bang-one",
+              "7": "  ⎿  bang-one",
+              "8": "",
+              "9": "❯ What did I run?",
+              "10": "",
+              "11": "● NORESP_FIRST",
+              "13": "✻ {pastVerb} for 0s · done {clock}",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "drawnCursor": [
+              37,
+              2
+            ]
+          }
+        ],
+        "requests": [
+          {
+            "note": "The session-title request: model and tools as in fixtures/terminal/composer-shell-mode-120x40.json $.expected.cases.cx-bang.requests[1].",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{titlePrompt}"
+                ]
+              }
+            ],
+            "markers": [
+              "What did I run?"
+            ],
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "textCharacters": {
+              "titlePrompt": 216
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "{caveat}",
+                  "<bash-input>echo bang-one</bash-input>\n",
+                  "<bash-stdout>bang-one</bash-stdout><bash-stderr></bash-stderr>\n",
+                  "What did I run?"
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "stream": true,
+            "systemCharacters": [
+              70,
+              57,
+              7382
+            ],
+            "textCharacters": {
+              "systemReminder": 580,
+              "caveat": 218,
+              "environment": 10365
+            },
+            "caveat": {
+              "starts": "<local-command-caveat>",
+              "ends": "</local-command-caveat>\n",
+              "says": [
+                "the command below was run directly in the client",
+                "it was not sent to the Model as a request",
+                "its output went straight to the user",
+                "it is recorded as context for later messages"
+              ]
+            },
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ],
+            "note": "The only main request. The command's blocks wait in the conversation and open the next prompt's message, after the reminder and the caveat. Each block that another follows ends with one LF. No date message is sent."
+          }
+        ],
+        "files": {
+          "history": {
+            "path": "{profile}\\history.jsonl",
+            "keys": [
+              "display",
+              "pastedContents",
+              "timestamp",
+              "project",
+              "sessionId"
+            ],
+            "display": [
+              "!echo bang-one",
+              "What did I run?"
+            ]
+          }
+        },
+        "afterExit": "Exit code 0."
+      }
+    }
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code 2.1.337 is the captured product and version.",
+      "profile": "The seeded profile file is .claude.json. CLAUDE_CONFIG_DIR, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL name the comparator. ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL name its Provider.",
+      "model": "claude-opus-5-5 is the launch Model.",
+      "titleRequest": "claude-haiku-5-5 is the Model on the session-title request.",
+      "caveat": "The caveat's prose names the comparator. Its tags are functional; its words are not copied (ADR 0025)."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws directory and {profile} its profile directory.",
+    "{dummyKey} stands for the offline API key, {mockPort} for the loopback Provider port and {proxyPort} for the unused proxy port. WT_SESSION is recorded only as set.",
+    "Only listed rows are compared. Rows and columns count from zero. The after field names the capture step. The drawnCursor pair gives the row and column of the inverse cell. Compare U+00A0 as a space and ignore trailing spaces. {ruleFullWidth} is 120 copies of ─. {padToN} pads with spaces to column N.",
+    "{pastVerb} is the completion verb and {clock} the local completion time.",
+    "Requests follow mock arrival order. Each history lists messages in wire order. Counts use Unicode code points. {systemReminder} is the attribution reminder, {caveat} the local-command caveat and {environment} the environment message. {titlePrompt} is the session-title instruction containing the prompt in markers."
+  ],
+  "coverage": "tab and silent had one run each. tab: one history entry, one prefix, Tab twice; a prefix that matches several entries, an entry from another project and entries from several Sessions were not measured. silent: one command with exit code 0 and one following prompt; a failing command and a command moved to the background under respondToBashCommands false were not measured. The session journal was not compared."
+}

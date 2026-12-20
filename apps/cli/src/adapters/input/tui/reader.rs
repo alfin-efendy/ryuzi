@@ -1,0 +1,918 @@
+//! The screen-reader mode (f02/R40): flat lines on the main screen, without decorative borders,
+//! glyphs or animations, with the terminal's own cursor, and the timing of what it writes and
+//! announces (fixtures/terminal/screen-reader-120x40.json; the activation and the timing variables
+//! from chunk-74vjqhew.js, the line writer from chunk-jejvrp4j.js, static reading). The
+//! accessibility and native-cursor variables, which show the terminal's cursor in the decorated
+//! renderer, are read here too.
+
+use std::time::{Duration, Instant};
+
+use super::view::{Entry, Frame, COMMAND, PRODUCT, VERSION};
+use super::wrap;
+
+/// The first frame waits this long after the banner unless a key comes first.
+const STARTUP_QUIET: Duration = Duration::from_millis(3_000);
+const MAX_STARTUP_QUIET_MS: u64 = 600_000;
+const MAX_PREPARK_MS: u64 = 5_000;
+/// A held announcement stays this long before anything is drawn over it.
+const HOLD: Duration = Duration::from_millis(1_000);
+const MAX_HOLD_MS: u64 = 10_000;
+/// More new announcement lines than this, or than a quarter of the screen, are written once and
+/// not kept below the frame.
+const KEPT_ANNOUNCEMENT_LINES: usize = 3;
+/// The answer line of a numbered prompt; the typed digits follow it.
+const SELECT: &str = "Then Enter to submit or Escape to cancel:";
+/// The prefix of the draft's line: a dollar sign, a no-break space and a space.
+const DRAFT: &str = "$\u{a0} ";
+
+/// The mode, as it was turned on, and its timing variables (ADR 0004 names them).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Settings {
+    /// `flag` or `env`, as the banner names it.
+    pub(super) source: &'static str,
+    pub(super) quiet: Duration,
+    pub(super) prepark: Duration,
+    pub(super) hold: Duration,
+    /// Keep a held announcement below the lines that are drawn over it.
+    pub(super) rewrite: bool,
+}
+
+impl Settings {
+    /// The mode `--ax-screen-reader` (`flag`) or `RYUZI_AX_SCREEN_READER` turns on; the option
+    /// wins over the variable, which turns it off when it says no.
+    pub(super) fn read(flag: bool, var: impl Fn(&str) -> Option<String>) -> Option<Settings> {
+        let source = match (flag, yes_or_no(var("RYUZI_AX_SCREEN_READER"))) {
+            (true, _) => "flag",
+            (false, Some(true)) => "env",
+            _ => return None,
+        };
+        let millis = |name, default: Duration, max| {
+            whole(var(name)).map_or(default, |ms: u64| Duration::from_millis(ms.min(max)))
+        };
+        Some(Settings {
+            source,
+            quiet: millis(
+                "RYUZI_AX_STARTUP_QUIET_MS",
+                STARTUP_QUIET,
+                MAX_STARTUP_QUIET_MS,
+            ),
+            prepark: millis("RYUZI_AX_PREPARK_MS", Duration::ZERO, MAX_PREPARK_MS),
+            hold: millis("RYUZI_AX_ANNOUNCEMENT_HOLD_MS", HOLD, MAX_HOLD_MS),
+            rewrite: yes_or_no(var("RYUZI_AX_REWRITE_HELD_ANNOUNCEMENT")).unwrap_or(false),
+        })
+    }
+
+    /// The line the mode writes first.
+    pub(super) fn banner(&self) -> String {
+        format!("[Screen Reader Mode: on via {}]", self.source)
+    }
+}
+
+/// Where the decorated renderer shows the caret: in a drawn cell, or with the terminal's own
+/// cursor, which `RYUZI_ACCESSIBILITY` also puts on a prompt's chosen option and
+/// `RYUZI_NATIVE_CURSOR` hides there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Caret {
+    Drawn,
+    Terminal { on_choices: bool },
+}
+
+impl Caret {
+    pub(super) fn read(var: impl Fn(&str) -> Option<String>) -> Caret {
+        if yes(var("RYUZI_ACCESSIBILITY")) {
+            Caret::Terminal { on_choices: true }
+        } else if yes(var("RYUZI_NATIVE_CURSOR")) {
+            Caret::Terminal { on_choices: false }
+        } else {
+            Caret::Drawn
+        }
+    }
+}
+
+/// A true or false value of a variable, or none for any other.
+fn yes_or_no(value: Option<String>) -> Option<bool> {
+    let value = value?.trim().to_ascii_lowercase();
+    match value.as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+fn yes(value: Option<String>) -> bool {
+    yes_or_no(value) == Some(true)
+}
+
+/// A whole number of at least 0: the leading digits of the value, as the reference parses it.
+fn whole(value: Option<String>) -> Option<u64> {
+    let value = value?;
+    let digits: String = value
+        .trim()
+        .trim_start_matches('+')
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
+}
+
+/// What the flat screen shows besides the frame: the tool call of the running Turn and its
+/// state, the digits typed into a numbered prompt and whether the open panel asks for permission.
+#[derive(Default)]
+pub(super) struct Extra<'a> {
+    /// `Bash (mkdir made)` and `Waiting…`, `Running…` or `Done`.
+    pub(super) call: Option<(String, &'static str)>,
+    pub(super) digits: &'a str,
+    /// The open panel is a permission prompt, whose lines above its question are quoted.
+    pub(super) permission: bool,
+    /// The draft's text and the cursor's place in it, in cells.
+    pub(super) draft: (String, usize),
+}
+
+/// The frame's flat lines on a screen `width` columns wide, and the caret, when the frame puts
+/// it somewhere other than the end of the last line.
+pub(super) fn lines(
+    frame: &Frame,
+    extra: &Extra,
+    width: usize,
+) -> (Vec<String>, Option<(usize, usize)>) {
+    let mut lines = vec![format!("{PRODUCT} v{VERSION}")];
+    lines.extend(frame.model.clone());
+    if !frame.workspace.is_empty() {
+        lines.push(frame.workspace.to_owned());
+    }
+    for text in [&frame.info, &frame.startup, &frame.announcement]
+        .into_iter()
+        .flatten()
+    {
+        lines.extend(text.lines().filter_map(flat));
+    }
+    for entry in frame.transcript {
+        lines.extend(entry_lines(entry, width));
+    }
+    match &extra.call {
+        Some((call, state)) => {
+            lines.push(format!("tool: {call}"));
+            lines.push((*state).to_owned());
+        }
+        None => lines.extend(frame.group.iter().flatten().filter_map(|row| live(row))),
+    }
+    let mut caret = None;
+    if let Some(panel) = &frame.panel {
+        let (rows, answer) = panel_lines(panel, extra);
+        caret = answer.map(|(row, column)| (lines.len() + row, column));
+        lines.extend(rows);
+    } else {
+        if let Some(spinner) = &frame.spinner {
+            lines.extend(spinner_line(spinner));
+        }
+        lines.extend(frame.tip.as_deref().and_then(flat));
+        lines.extend(frame.footer.as_deref().and_then(footer));
+        lines.extend(frame.notice.as_deref().and_then(notice));
+        let (text, at) = &extra.draft;
+        if !text.is_empty() {
+            caret = Some((lines.len(), wrap::cells(DRAFT) + at));
+        }
+        lines.push(format!("{DRAFT}{text}").trim_end().to_owned());
+    }
+    let mut wrapped = Vec::with_capacity(lines.len());
+    for (index, line) in lines.into_iter().enumerate() {
+        if let Some((row, column)) = &mut caret {
+            if *row == index {
+                *row = wrapped.len() + *column / width.max(1);
+                *column %= width.max(1);
+            }
+        }
+        if wrap::cells(&line) > width {
+            wrapped.extend(wrap::words(&line, width));
+        } else {
+            wrapped.push(line);
+        }
+    }
+    (wrapped, caret)
+}
+
+/// The lines of an entry of the transcript: the prompt after `you:`, the reply after the
+/// command's name, a tool call after `tool:` with its state, and every other row without its
+/// glyph.
+fn entry_lines(entry: &Entry, width: usize) -> Vec<String> {
+    match entry {
+        Entry::Submitted { line, result } => {
+            let mut lines: Vec<String> = line
+                .split('\n')
+                .enumerate()
+                .map(|(index, line)| match index {
+                    0 => format!("you: {line}"),
+                    _ => line.to_owned(),
+                })
+                .collect();
+            lines.extend(result.iter().filter_map(|row| flat(row)));
+            lines
+        }
+        Entry::Reply { text, .. } => text
+            .split('\n')
+            .filter(|line| !line.trim().is_empty())
+            .enumerate()
+            .map(|(index, line)| match index {
+                0 => format!("{COMMAND}: {line}"),
+                _ => line.trim_end().to_owned(),
+            })
+            .collect(),
+        Entry::Tool { title, .. } => vec![format!("tool: {}", call(title)), "Done".into()],
+        Entry::SuccessfulCall(rows) => {
+            let mut rows = rows.iter();
+            let mut lines: Vec<String> = rows
+                .next()
+                .map(|title| format!("tool: {}", call(title)))
+                .into_iter()
+                .collect();
+            lines.push("Done".into());
+            lines.extend(rows.filter_map(|row| flat(row)));
+            lines
+        }
+        entry => entry
+            .rows(width)
+            .iter()
+            .filter_map(|row| flat(row))
+            .collect(),
+    }
+}
+
+/// A tool call's title row, `● Bash(mkdir made)`, as `Bash (mkdir made)`.
+fn call(title: &str) -> String {
+    let title = flat(title).unwrap_or_default();
+    match title.split_once('(') {
+        Some((name, rest)) if !name.contains(' ') => format!("{name} ({rest}"),
+        _ => title,
+    }
+}
+
+/// A row of the running Turn: a reply's first row after the command's name, any other row
+/// without its glyph.
+fn live(row: &str) -> Option<String> {
+    let trimmed = row.trim_start();
+    match trimmed.strip_prefix("● ") {
+        Some(text) if row.starts_with('●') => Some(format!("{COMMAND}: {}", text.trim_end())),
+        _ => flat(row),
+    }
+}
+
+/// The spinner's verb and its ellipsis, without the glyph, the time or the counts.
+fn spinner_line(spinner: &str) -> Option<String> {
+    let text = flat(spinner)?;
+    Some(match text.find('…') {
+        Some(at) => text[..at + '…'.len_utf8()].to_owned(),
+        None => text,
+    })
+}
+
+/// The footer without its glyph and its key hints, its items set apart by a spaced dot.
+fn footer(text: &str) -> Option<String> {
+    let text = flat(text)?;
+    let items: Vec<&str> = text
+        .split(" · ")
+        .filter(|item| !matches!(*item, "? for shortcuts" | "← for agents"))
+        .collect();
+    Some(items.join("  ·  "))
+}
+
+/// The notice above the draft; the effort notice reads `effort: <level> · /effort`.
+fn notice(text: &str) -> Option<String> {
+    let text = flat(text)?;
+    Some(match text.ends_with("· /effort") {
+        true => format!("effort: {text}"),
+        false => text,
+    })
+}
+
+/// The lines of an open panel without its rules and markers, and the index of the answer line
+/// of a numbered prompt among them. A prompt's title becomes `Permission Required: <title>`;
+/// under a permission prompt the lines before its question are quoted with `> `; each choice is
+/// one line; the answer line with the typed digits follows them, and the hint's first item ends
+/// the prompt.
+fn panel_lines(panel: &[String], extra: &Extra) -> (Vec<String>, Option<(usize, usize)>) {
+    let rows: Vec<String> = panel.iter().filter_map(|row| flat(row)).collect();
+    let Some(first) = rows.iter().position(|row| is_choice(row)) else {
+        return (rows, None);
+    };
+    // A choice wrapped in the panel continues on the rows below its number.
+    let mut choices: Vec<String> = Vec::new();
+    for (_, row) in panel_choice_rows(panel) {
+        if is_choice(&row) {
+            choices.push(row);
+        } else if let Some(choice) = choices.last_mut() {
+            choice.push(' ');
+            choice.push_str(&row);
+        }
+    }
+    let mut lines = Vec::new();
+    let above = &rows[..first];
+    let (question, before) = match above.split_last() {
+        Some((question, before)) => (Some(question.clone()), before),
+        None => (None, above),
+    };
+    for (index, row) in before.iter().enumerate() {
+        lines.push(match (index, extra.permission) {
+            (0, _) => format!("Permission Required: {row}"),
+            (_, true) => format!("> {row}"),
+            _ => row.clone(),
+        });
+    }
+    lines.extend(question);
+    let answer = format!("Select with numbers [1-{}]. {SELECT} ", choices.len());
+    lines.extend(choices);
+    let caret = (
+        lines.len(),
+        wrap::cells(&answer) + wrap::cells(extra.digits),
+    );
+    lines.push(format!("{answer}{}", extra.digits).trim_end().to_owned());
+    let after: Vec<String> = panel_after_choices(panel)
+        .into_iter()
+        .filter_map(|row| flat(&row))
+        .filter_map(|row| row.split(" · ").next().map(str::to_owned))
+        .collect();
+    lines.extend(after);
+    (lines, Some(caret))
+}
+
+/// Whether a flat row starts a numbered choice: `1. Yes`.
+fn is_choice(row: &str) -> bool {
+    row.split_once(". ")
+        .is_some_and(|(number, _)| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// The panel's rows from its first choice to its last, flat, with their indices.
+fn panel_choice_rows(panel: &[String]) -> Vec<(usize, String)> {
+    let mut rows = Vec::new();
+    let mut started = false;
+    for (index, row) in panel.iter().enumerate() {
+        let Some(text) = flat(row) else {
+            if started {
+                break;
+            }
+            continue;
+        };
+        if is_choice(&text) {
+            started = true;
+        }
+        if started {
+            rows.push((index, text));
+        }
+    }
+    rows
+}
+
+/// The panel's rows after its choices.
+fn panel_after_choices(panel: &[String]) -> Vec<String> {
+    let last = panel_choice_rows(panel).last().map(|(index, _)| *index);
+    match last {
+        Some(last) => panel[last + 1..].to_vec(),
+        None => Vec::new(),
+    }
+}
+
+/// A decorated row as a flat line: without its leading glyphs and the spaces around it, or none
+/// for a blank row or a rule.
+fn flat(row: &str) -> Option<String> {
+    const GLYPHS: &[char] = &[
+        '●', '❯', '⎿', '✻', '✽', '✢', '✳', '✶', '*', '·', '⏸', '⏵', '▎', 'ℹ', '◐', '◑', '◒', '◓',
+        '○', '◯', '›', '⚠', '✔', '✘', '│', '▶',
+    ];
+    const RULES: &[char] = &['─', '╌', '▔', '━', '═', '▁'];
+    let mut text = row.trim_matches(|c: char| c.is_whitespace());
+    if text.is_empty() || text.chars().all(|c| RULES.contains(&c)) {
+        return None;
+    }
+    loop {
+        let mut chars = text.chars();
+        match chars.next() {
+            Some(c) if GLYPHS.contains(&c) => {
+                let rest = chars.as_str();
+                if rest.is_empty() || rest.starts_with(char::is_whitespace) {
+                    text = rest.trim_start_matches(char::is_whitespace);
+                } else if c == '⏵' {
+                    text = rest;
+                } else {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    (!text.is_empty()).then(|| text.trim_end().to_owned())
+}
+
+/// What a render does: write `text` now, and wait until `until` before the next render.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Render {
+    pub(super) text: String,
+    pub(super) until: Option<Instant>,
+}
+
+/// The writer of the flat lines: it rewrites only what changed since the lines it wrote last,
+/// from the first changed line down, and keeps the announcements below them.
+pub(super) struct Writer {
+    settings: Settings,
+    /// The lines written last, announcements included.
+    previous: Vec<String>,
+    /// Where the cursor was left: its line and column.
+    park: (usize, usize),
+    /// The startup quiet ends at this time or at the first key.
+    quiet_until: Option<Instant>,
+    prepark_until: Option<Instant>,
+    preparked: bool,
+    hold_until: Option<Instant>,
+    /// Announcements not yet written, and whether one asks to be held.
+    pending: Vec<String>,
+    hold_asked: bool,
+    /// The announcement lines kept below the frame.
+    held: Vec<String>,
+    size: (usize, usize),
+}
+
+impl Writer {
+    /// A writer whose banner was written at `now`.
+    pub(super) fn new(settings: Settings, now: Instant, size: (usize, usize)) -> Writer {
+        Writer {
+            settings,
+            previous: Vec::new(),
+            park: (0, 0),
+            quiet_until: Some(now + settings.quiet),
+            prepark_until: None,
+            preparked: false,
+            hold_until: None,
+            pending: Vec::new(),
+            hold_asked: false,
+            held: Vec::new(),
+            size,
+        }
+    }
+
+    /// A key ends the startup quiet.
+    pub(super) fn end_quiet(&mut self) {
+        self.quiet_until = None;
+    }
+
+    /// A key ends the hold and takes the announcements kept below the frame away at once, before
+    /// the key's own frame (fixtures/terminal/screen-reader-120x40.json: `x` typed after
+    /// `[accept edits on]`, also under `CLAUDE_AX_PREPARK_MS`).
+    pub(super) fn end_announcements(&mut self, now: Instant) -> String {
+        self.hold_until = None;
+        if self.held.is_empty() {
+            return String::new();
+        }
+        let kept = self.previous.len().saturating_sub(self.held.len());
+        self.held.clear();
+        let lines = self.previous[..kept].to_vec();
+        self.render(lines, None, self.size, now).text
+    }
+
+    /// Queues `text` to be written below the frame; `hold` keeps it there for the hold time.
+    pub(super) fn announce(&mut self, text: String, hold: bool) {
+        self.pending.push(text);
+        self.hold_asked |= hold;
+    }
+
+    /// Writes `lines` with the cursor at `caret`, or after the last line, on a screen of `size`
+    /// at `now`.
+    pub(super) fn render(
+        &mut self,
+        mut lines: Vec<String>,
+        caret: Option<(usize, usize)>,
+        size: (usize, usize),
+        now: Instant,
+    ) -> Render {
+        if size != self.size {
+            // The console host reflowed what was written; everything is written again from
+            // where the cursor stands.
+            self.size = size;
+            self.previous.clear();
+            self.park = (0, 0);
+            self.preparked = false;
+        }
+        for timer in [
+            &mut self.quiet_until,
+            &mut self.prepark_until,
+            &mut self.hold_until,
+        ] {
+            match *timer {
+                Some(until) if now < until => {
+                    return Render {
+                        text: String::new(),
+                        until: Some(until),
+                    }
+                }
+                _ => *timer = None,
+            }
+        }
+        let (width, rows) = size;
+        let fresh: Vec<String> = std::mem::take(&mut self.pending)
+            .iter()
+            .flat_map(|text| wrap::hard(text, width))
+            .map(|line| line.trim_end().to_owned())
+            .collect();
+        if !fresh.is_empty() {
+            self.held = fresh.clone();
+        }
+        let frame_lines = lines.len();
+        let announced = (!fresh.is_empty()).then_some(frame_lines);
+        lines.extend(self.held.iter().cloned());
+        let hold = std::mem::take(&mut self.hold_asked);
+        let added = lines.len() - frame_lines;
+        let too_many = added > KEPT_ANNOUNCEMENT_LINES.min(rows / 4);
+        if too_many {
+            self.held.clear();
+        }
+        let previous = &self.previous;
+        if fresh.is_empty()
+            && added > 0
+            && (too_many
+                || !self.settings.rewrite
+                    && (previous.len() != lines.len()
+                        || lines[..frame_lines]
+                            .iter()
+                            .zip(previous)
+                            .any(|(new, old)| new != old)))
+        {
+            self.held.clear();
+            lines.truncate(frame_lines);
+        }
+        let last = lines.len().saturating_sub(1);
+        let target = caret.unwrap_or((last, lines.get(last).map_or(0, |line| wrap::cells(line))));
+        let mut first = lines
+            .iter()
+            .zip(previous)
+            .take_while(|(new, old)| new == old)
+            .count();
+        if let Some(announced) = announced {
+            first = first.min(announced);
+        }
+        let same = first == previous.len() && first == lines.len();
+        if same && target == self.park {
+            let text = match std::mem::take(&mut self.preparked) {
+                true => column(target.1),
+                false => String::new(),
+            };
+            return Render { text, until: None };
+        }
+        if !same && announced.is_none() && !self.preparked && previous.len() == lines.len() {
+            if let Some(text) = self.edit_in_place(&lines, first, caret, target, rows) {
+                self.previous = lines;
+                self.park = target;
+                return Render { text, until: None };
+            }
+        }
+        if !same
+            && first < lines.len()
+            && announced.is_none()
+            && !self.preparked
+            && !self.settings.prepark.is_zero()
+        {
+            self.preparked = true;
+            let until = now + self.settings.prepark;
+            self.prepark_until = Some(until);
+            return Render {
+                text: "\x1b[G".into(),
+                until: Some(until),
+            };
+        }
+        let previous_last = previous.len().saturating_sub(1);
+        let mut text = vertical(self.park.0, previous_last);
+        let erased = (previous.len() - first.min(previous.len())).min(rows);
+        // The line the cursor stands on once the lines are written.
+        let end = if same {
+            previous_last
+        } else if first == previous.len() {
+            if first > 0 {
+                text.push_str("\r\n");
+            }
+            text.push_str(&lines[first..].join("\r\n"));
+            lines.len().saturating_sub(1)
+        } else if first == lines.len() {
+            text.push_str(&erase(erased));
+            if first > 0 {
+                text.push_str("\x1b[1A");
+            }
+            first.saturating_sub(1)
+        } else {
+            text.push_str(&erase(erased));
+            text.push_str(&lines[first..].join("\r\n"));
+            lines.len().saturating_sub(1)
+        };
+        text.push_str(&column(target.1));
+        text.push_str(&vertical(end, target.0));
+        let mut until = None;
+        if announced.is_some() && hold && !self.settings.hold.is_zero() {
+            let at = now + self.settings.hold;
+            self.hold_until = Some(at);
+            until = Some(at);
+        }
+        self.previous = lines;
+        self.park = target;
+        self.preparked = false;
+        Render { text, until }
+    }
+
+    /// Text typed at the end of a line, or taken from its end, written in place: only the
+    /// characters that changed, when every other line is the same.
+    fn edit_in_place(
+        &self,
+        lines: &[String],
+        first: usize,
+        caret: Option<(usize, usize)>,
+        target: (usize, usize),
+        rows: usize,
+    ) -> Option<String> {
+        let previous = &self.previous;
+        let visible = previous.len().saturating_sub(rows);
+        if first < visible || self.park.0 < visible || lines[first + 1..] != previous[first + 1..] {
+            return None;
+        }
+        let (old, new) = (&previous[first], &lines[first]);
+        if new.contains('\t') || old.contains('\t') {
+            return None;
+        }
+        let back = || match first == target.0 {
+            true => column(target.1),
+            false => column(target.1) + &vertical(first, target.0),
+        };
+        if let Some(added) = new
+            .strip_prefix(old.as_str())
+            .filter(|added| !added.is_empty())
+        {
+            let mut text = vertical(self.park.0, first);
+            text.push_str(&column(wrap::cells(old)));
+            text.push_str(added);
+            text.push_str(&back());
+            return Some(text);
+        }
+        let removed = old
+            .strip_prefix(new.as_str())
+            .filter(|removed| !removed.is_empty())?;
+        let spaced = removed.contains(char::is_whitespace);
+        let parked_at_end = self.park == (first, wrap::cells(old));
+        if caret.is_none() || !parked_at_end || spaced && !removed.chars().all(char::is_whitespace)
+        {
+            return None;
+        }
+        Some(format!("{}\x1b[K{}", column(wrap::cells(new)), back()))
+    }
+}
+
+/// Moves the cursor to the 0-based `column` of its line.
+fn column(column: usize) -> String {
+    format!("\x1b[{}G", column + 1)
+}
+
+/// Moves the cursor from line `from` to line `to`.
+fn vertical(from: usize, to: usize) -> String {
+    match to.cmp(&from) {
+        std::cmp::Ordering::Less => format!("\x1b[{}A", from - to),
+        std::cmp::Ordering::Greater => format!("\x1b[{}B", to - from),
+        std::cmp::Ordering::Equal => String::new(),
+    }
+}
+
+/// Erases `count` lines from the cursor's up, and leaves the cursor at the start of the highest.
+fn erase(count: usize) -> String {
+    if count == 0 {
+        return String::new();
+    }
+    let mut text = "\x1b[2K".to_owned();
+    for _ in 1..count {
+        text.push_str("\x1b[1A\x1b[2K");
+    }
+    text.push_str("\x1b[G");
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings(var: &[(&str, &str)], flag: bool) -> Option<Settings> {
+        Settings::read(flag, |name| {
+            var.iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| (*v).to_owned())
+        })
+    }
+
+    #[test]
+    fn the_flag_wins_and_the_variable_turns_the_mode_on_or_off() {
+        assert_eq!(settings(&[], true).unwrap().source, "flag");
+        assert_eq!(
+            settings(&[("RYUZI_AX_SCREEN_READER", "0")], true)
+                .unwrap()
+                .source,
+            "flag"
+        );
+        assert_eq!(
+            settings(&[("RYUZI_AX_SCREEN_READER", "1")], false)
+                .unwrap()
+                .source,
+            "env"
+        );
+        assert_eq!(settings(&[("RYUZI_AX_SCREEN_READER", "0")], false), None);
+        assert_eq!(
+            settings(&[("RYUZI_AX_SCREEN_READER", "maybe")], false),
+            None
+        );
+        assert_eq!(settings(&[], false), None);
+        assert_eq!(
+            settings(&[], true).unwrap().banner(),
+            "[Screen Reader Mode: on via flag]"
+        );
+    }
+
+    #[test]
+    fn the_timing_variables_have_defaults_and_bounds() {
+        let on = settings(&[], true).unwrap();
+        assert_eq!(
+            (on.quiet, on.prepark, on.hold, on.rewrite),
+            (
+                Duration::from_millis(3_000),
+                Duration::ZERO,
+                Duration::from_millis(1_000),
+                false
+            )
+        );
+        let set = settings(
+            &[
+                ("RYUZI_AX_STARTUP_QUIET_MS", "8000"),
+                ("RYUZI_AX_PREPARK_MS", "9000"),
+                ("RYUZI_AX_ANNOUNCEMENT_HOLD_MS", "4000"),
+                ("RYUZI_AX_REWRITE_HELD_ANNOUNCEMENT", "1"),
+            ],
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            (set.quiet, set.prepark, set.hold, set.rewrite),
+            (
+                Duration::from_millis(8_000),
+                Duration::from_millis(5_000),
+                Duration::from_millis(4_000),
+                true
+            )
+        );
+        let bad = settings(&[("RYUZI_AX_STARTUP_QUIET_MS", "-5")], true).unwrap();
+        assert_eq!(bad.quiet, Duration::from_millis(3_000));
+    }
+
+    #[test]
+    fn the_cursor_variables_choose_the_terminal_cursor() {
+        let read = |var: &[(&str, &str)]| {
+            Caret::read(|name| {
+                var.iter()
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, v)| (*v).to_owned())
+            })
+        };
+        assert_eq!(read(&[]), Caret::Drawn);
+        assert_eq!(
+            read(&[("RYUZI_ACCESSIBILITY", "1")]),
+            Caret::Terminal { on_choices: true }
+        );
+        assert_eq!(
+            read(&[("RYUZI_NATIVE_CURSOR", "1")]),
+            Caret::Terminal { on_choices: false }
+        );
+    }
+
+    fn writer(settings: Settings, now: Instant) -> Writer {
+        let mut writer = Writer::new(settings, now, (120, 40));
+        writer.end_quiet();
+        writer
+    }
+
+    fn on() -> Settings {
+        settings(&[], true).unwrap()
+    }
+
+    fn owned(lines: &[&str]) -> Vec<String> {
+        lines.iter().map(|line| (*line).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_first_frame_waits_for_the_quiet_or_a_key() {
+        let now = Instant::now();
+        let mut writer = Writer::new(on(), now, (120, 40));
+        let held = writer.render(owned(&["a", "$"]), None, (120, 40), now);
+        assert_eq!(held.text, "");
+        assert_eq!(held.until, Some(now + Duration::from_millis(3_000)));
+        let later = now + Duration::from_millis(3_000);
+        assert_eq!(
+            writer
+                .render(owned(&["a", "$"]), None, (120, 40), later)
+                .text,
+            "a\r\n$\x1b[2G"
+        );
+        let mut keyed = Writer::new(on(), now, (120, 40));
+        keyed.end_quiet();
+        assert_eq!(
+            keyed.render(owned(&["a", "$"]), None, (120, 40), now).text,
+            "a\r\n$\x1b[2G"
+        );
+    }
+
+    #[test]
+    fn typed_text_is_written_in_place_and_a_change_from_its_line_down() {
+        let now = Instant::now();
+        let mut writer = writer(on(), now);
+        writer.render(owned(&["a", "mode", "$"]), None, (120, 40), now);
+        let typed = writer.render(
+            owned(&["a", "mode", "$\u{a0} hi"]),
+            Some((2, 5)),
+            (120, 40),
+            now,
+        );
+        assert_eq!(typed.text, "\x1b[2G\u{a0} hi\x1b[6G");
+        let changed = writer.render(owned(&["a", "busy", "$"]), None, (120, 40), now);
+        assert_eq!(changed.text, "\x1b[2K\x1b[1A\x1b[2K\x1b[Gbusy\r\n$\x1b[2G");
+    }
+
+    #[test]
+    fn a_rewriting_frame_parks_the_cursor_first() {
+        let now = Instant::now();
+        let set = Settings {
+            prepark: Duration::from_millis(2_000),
+            ..on()
+        };
+        let mut writer = writer(set, now);
+        let first = writer.render(owned(&["a", "$"]), None, (120, 40), now);
+        assert_eq!(first.text, "\x1b[G");
+        let drawn_at = now + Duration::from_millis(2_000);
+        let drawn = writer.render(owned(&["a", "$"]), None, (120, 40), drawn_at);
+        assert_eq!(drawn.text, "a\r\n$\x1b[2G");
+        let parked = writer.render(owned(&["b", "$"]), None, (120, 40), drawn_at);
+        assert_eq!(parked.text, "\x1b[G");
+        assert_eq!(parked.until, Some(drawn_at + Duration::from_millis(2_000)));
+        let held = writer.render(owned(&["b", "$"]), None, (120, 40), drawn_at);
+        assert_eq!(held.text, "");
+        let later = drawn_at + Duration::from_millis(2_000);
+        let drawn = writer.render(owned(&["b", "$"]), None, (120, 40), later);
+        assert_eq!(drawn.text, "\x1b[2K\x1b[1A\x1b[2K\x1b[Gb\r\n$\x1b[2G");
+        // Typed text is written in place at once.
+        let typed = writer.render(owned(&["b", "$\u{a0} x"]), Some((1, 4)), (120, 40), later);
+        assert_eq!(typed.text, "\x1b[2G\u{a0} x\x1b[5G");
+    }
+
+    #[test]
+    fn an_announcement_is_held_then_dropped_or_kept() {
+        for rewrite in [false, true] {
+            let now = Instant::now();
+            let set = Settings {
+                hold: Duration::from_millis(4_000),
+                rewrite,
+                ..on()
+            };
+            let mut writer = writer(set, now);
+            writer.render(owned(&["a", "$"]), None, (120, 40), now);
+            writer.announce("[manual mode on]".into(), true);
+            let shown = writer.render(owned(&["a", "$"]), None, (120, 40), now);
+            assert_eq!(shown.text, "\r\n[manual mode on]\x1b[17G");
+            assert_eq!(shown.until, Some(now + Duration::from_millis(4_000)));
+            let early = writer.render(owned(&["a", "reply", "$"]), None, (120, 40), now);
+            assert_eq!(early.text, "");
+            let later = now + Duration::from_millis(4_000);
+            let after = writer.render(owned(&["a", "reply", "$"]), None, (120, 40), later);
+            assert_eq!(
+                after.text.contains("[manual mode on]"),
+                rewrite,
+                "{rewrite}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_key_takes_the_announcement_away_first() {
+        let now = Instant::now();
+        let set = Settings {
+            prepark: Duration::from_millis(2_000),
+            ..on()
+        };
+        let mut writer = writer(set, now);
+        writer.render(owned(&["a", "$"]), None, (120, 40), now);
+        let later = now + Duration::from_millis(2_000);
+        writer.render(owned(&["a", "$"]), None, (120, 40), later);
+        writer.announce("[accept edits on]".into(), false);
+        writer.render(owned(&["a", "$"]), None, (120, 40), later);
+        assert_eq!(
+            writer.end_announcements(later),
+            "\x1b[2K\x1b[G\x1b[1A\x1b[2G"
+        );
+        let typed = writer.render(owned(&["a", "$\u{a0} x"]), Some((1, 4)), (120, 40), later);
+        assert_eq!(typed.text, "\x1b[2G\u{a0} x\x1b[5G");
+    }
+
+    #[test]
+    fn a_resize_writes_every_line_again_from_the_cursor() {
+        let now = Instant::now();
+        let mut writer = writer(on(), now);
+        writer.render(owned(&["a", "$"]), None, (120, 40), now);
+        assert_eq!(
+            writer.render(owned(&["a", "$"]), None, (80, 24), now).text,
+            "a\r\n$\x1b[2G"
+        );
+    }
+}

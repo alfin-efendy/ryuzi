@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/13
 type: story
 title: "The composer enters shell mode on a leading !"
-status: ready-for-agent
+status: done
 blocked_by: [03]
 covers: [R67]
 areas: [composer/shell-mode]

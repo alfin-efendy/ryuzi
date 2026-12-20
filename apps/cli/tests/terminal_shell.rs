@@ -3940,3 +3940,5 @@ fn command_gutter() {
 
 #[path = "terminal_shell/detailed.rs"]
 mod detailed;
+#[path = "terminal_shell/focus.rs"]
+mod focus;

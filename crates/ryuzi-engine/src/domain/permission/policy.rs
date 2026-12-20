@@ -236,6 +236,9 @@ impl Policy {
         let decision = match call {
             Call::Bash(command) => {
                 let prior = self.decide_bash(command, places);
+                if let Some(decision) = self.compound_bash_rule(command, &prior, places, &resolve) {
+                    return decision;
+                }
                 // Ahead of the mode, the allow rules and a hook's allow; a deny rule keeps its
                 // own refusal (fixtures/extensions/pretooluse-allow-workspace-removal-print.json).
                 if !matches!(prior, Decision::Deny(_)) {
@@ -257,7 +260,7 @@ impl Policy {
                     if self.measured_shell(command) {
                         return prior;
                     }
-                    let mut ask = outside::check(self, command, &prior, places, &resolve);
+                    let mut ask = outside::check(self, command, &prior, places, &resolve, false);
                     if wildcard && ask.is_none() && matches!(prior, Decision::Allow(_)) {
                         // A read such as cat checks only the resolved path. An
                         // incoming link still needs approval for its spelling.
@@ -372,6 +375,131 @@ impl Policy {
 
     fn measured_shell(&self, command: &str) -> bool {
         matches!(&self.hook_shell, Some(HookShell::Measured(text)) if text == command)
+    }
+
+    /// fixtures/settings/bash-whole-line-print.json. An exact rule can answer a
+    /// compound command together. A single outstanding question still wins, as
+    /// do tool-wide questions, denials and questions about the entire line.
+    /// Only reconsider the written command, never a derived reading.
+    fn compound_bash_rule(
+        &self,
+        command: &str,
+        prior: &Decision,
+        places: &Places,
+        resolve: &impl Fn(&Path, bool) -> Option<PathBuf>,
+    ) -> Option<Decision> {
+        let whole = command.trim_matches([' ', '\t', '\n']);
+        if matches!(prior, Decision::Deny(_))
+            || has_wildcard(whole)
+            || !whole.contains([';', '&', '|', '\n'])
+        {
+            return None;
+        }
+        let source = self.allow.iter().find_map(|(rule, source)| {
+            (rule.tool == "Bash" && rule.content.as_deref() == Some(whole)).then_some(*source)
+        })?;
+        let parts = split_command(whole);
+        if parts.len() < 2 {
+            return None;
+        }
+        let deny = || Decision::Deny(Denial::Command(whole.to_owned()));
+        if self.find(Kind::Deny, "Bash", |p| p == whole).is_some() {
+            return Some(deny());
+        }
+        if !matches!(prior, Decision::Ask(_))
+            || self.find(Kind::Ask, "Bash", |p| p == whole).is_some()
+            || self.hook_shell.is_some()
+            || whole
+                .replace("&&", "")
+                .replace("||", "")
+                .contains(['&', '|'])
+            || whole.contains(['(', ')', '`', '\\', '<', '\r'])
+        {
+            return None;
+        }
+
+        let mut questions = 0;
+        let mut has_unclassified = false;
+        let mut assignment = None;
+        let variable_name = |s: &str| {
+            s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        };
+        let simple_word = |s: &str| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"_-./".contains(&c))
+        };
+        let grant = Decision::Allow(Grant::Rule(source));
+        for part in &parts {
+            let text = without_comments(part);
+            let mut text = text.trim_end_matches([' ', '\t']);
+            if let Some((key, value)) = text.split_once('=') {
+                if assignment.is_some() || !variable_name(key) || !simple_word(value) {
+                    return None;
+                }
+                assignment = Some((key.to_owned(), value.to_owned()));
+                continue;
+            }
+            // Only a simple variable used as the directory operand was
+            // measured. Check a known expansion against part rules as well.
+            let expanded;
+            if let Some(key) = text.strip_prefix("mkdir $") {
+                if !variable_name(key) {
+                    return None;
+                }
+                match &assignment {
+                    Some((name, value)) if key == name => {
+                        expanded = format!("mkdir {value}");
+                        text = &expanded;
+                    }
+                    None if self.deny.is_empty() && self.ask.is_empty() => {
+                        questions += 1;
+                        continue;
+                    }
+                    _ => return None,
+                }
+            }
+            let plain = match text.split_once(" > ") {
+                Some((left, path)) if simple_word(path) => left,
+                _ => text,
+            };
+            if !matches!(
+                plain.split_ascii_whitespace().next()?,
+                "mkdir"
+                    | "touch"
+                    | "cp"
+                    | "echo"
+                    | "sleep"
+                    | "ls"
+                    | "sh"
+                    | "pwd"
+                    | "printf"
+                    | "true"
+            ) || certain_reading(plain).is_none()
+            {
+                return None;
+            }
+            let decision = self.decide_bash_reading(text, command, places);
+            match decision {
+                Decision::Deny(_) => return Some(deny()),
+                Decision::Allow(_) => {}
+                Decision::Ask(Ask::Command(_)) if text == plain && !text.contains('>') => {
+                    match text.split_ascii_whitespace().next()? {
+                        "pwd" | "true" | "printf" => {}
+                        "ls" if !text.contains("..") => {}
+                        "sh" => has_unclassified = true,
+                        "ls" | "mkdir" | "touch" | "cp" => questions += 1,
+                        _ => return None,
+                    }
+                }
+                Decision::Ask(_) => questions += 1,
+            }
+            if outside::check(self, text, &grant, places, resolve, true).is_some() {
+                return None;
+            }
+        }
+        (questions > 1 || has_unclassified).then_some(grant)
     }
 
     /// The decision for a Bash command: the one of its readings ([`Policy::decide_readings`]),
@@ -3113,6 +3241,109 @@ mod tests {
                 "{command}"
             );
         }
+    }
+
+    /// fixtures/settings/bash-whole-line-print.json, mkdir-seq.
+    #[test]
+    fn an_exact_bash_rule_allows_the_compound_line() {
+        let launch = Launch {
+            allow: vec![rule("Bash(mkdir r-a; mkdir r-b)")],
+            ..Launch::default()
+        };
+        assert_eq!(
+            policy(launch, &[], false).decide(Call::Bash("mkdir r-a; mkdir r-b"), &places()),
+            Decision::Allow(Grant::Rule(Source::CliArg))
+        );
+    }
+
+    /// Replay fixtures/settings/bash-whole-line-print.json at the policy boundary.
+    #[test]
+    #[cfg(windows)]
+    fn bash_whole_line_rules_decide_as_measured() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/settings/bash-whole-line-print.json"
+        ))
+        .unwrap();
+        let mut failures = Vec::new();
+        for case in fixture["cases"].as_array().unwrap() {
+            let mut launch = Launch::default();
+            if let Some(args) = case["caseArguments"].as_array() {
+                let (pairs, rest) = args.as_chunks::<2>();
+                assert!(rest.is_empty());
+                for [option, value] in pairs {
+                    let value = value.as_str().unwrap();
+                    match option.as_str().unwrap() {
+                        "--allowedTools" => launch.allow = Rule::list(value),
+                        "--disallowedTools" => launch.deny = Rule::list(value),
+                        "--permission-mode" => launch.mode = Some(Mode::parse(value).unwrap()),
+                        option => panic!("unknown option {option}"),
+                    }
+                }
+            }
+            let rules = |kind: &str| {
+                case["files"]["user"][kind]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|text| rule(text.as_str().unwrap()))
+                    .collect()
+            };
+            let settings = SourceSettings {
+                allow: rules("allow"),
+                ask: rules("ask"),
+                deny: rules("deny"),
+                ..SourceSettings::default()
+            };
+            let policy = policy(launch, &[(Source::User, settings)], true);
+            let command = case["tools"][0]
+                .as_str()
+                .unwrap()
+                .strip_prefix("Bash ")
+                .unwrap();
+            let decision = policy.decide(Call::Bash(command), &places());
+            // These standalone controls differ on ad043b67, including in print mode.
+            // Pin the existing decisions separately from the comparator's refusals.
+            match case["name"].as_str().unwrap() {
+                "bg" => {
+                    assert_eq!(decision, Decision::Allow(Grant::Workspace));
+                    continue;
+                }
+                "redirect" | "redirect-both" => {
+                    assert_eq!(decision, Decision::Allow(Grant::Rule(Source::CliArg)));
+                    continue;
+                }
+                "paren-bg" => assert_eq!(decision, Decision::Ask(Ask::Command("(sleep 1".into()))),
+                _ => {}
+            }
+            let result = match decision {
+                Decision::Allow(_) => "ran",
+                Decision::Ask(_) => "asked",
+                Decision::Deny(_) => "denied",
+            };
+            let expected = case["result"].as_str().unwrap();
+            if result != expected {
+                failures.push(format!(
+                    "{} expected {expected}, got {decision:?}",
+                    case["name"]
+                ));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn a_compound_rule_does_not_cover_a_link_out_of_the_workspace() {
+        let command = "mkdir r-a; mkdir r-b";
+        let policy = bash_allow(&["Bash(mkdir r-a; mkdir r-b)"]);
+        let decision =
+            policy.decide_with_paths(Call::Bash(command), &places(), Mode::Default, |path, _| {
+                Some(if path.ends_with("r-b") {
+                    PathBuf::from(r"D:\elsewhere\r-b")
+                } else {
+                    path.to_owned()
+                })
+            });
+        assert!(matches!(decision, Decision::Ask(Ask::ShellOutside { .. })));
     }
 
     /// fixtures/authorization/bash-default-deny-print.json, bash-allowed-tools-print.json and

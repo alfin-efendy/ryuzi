@@ -500,11 +500,24 @@ impl Running {
         match (report, header) {
             (Report::Ran { change, grant, .. }, Some(header)) => {
                 let mut rows = vec![format!("● {header}")];
+                let (added, removed) = (usage.added, usage.removed);
                 if let Some(change) = change {
                     if *grant == permission::Grant::PlanFile {
                         rows = vec!["● Updated plan".into(), "  ⎿ \u{a0}/plan to preview".into()];
                     } else {
                         rows.extend(call.done(change, Some(usage)));
+                        if let Some(path) = call.tool_path.take().filter(|_| !failed) {
+                            // A new file counts its final empty line in the focus summary.
+                            let trailing = change.before.is_none() && change.after.ends_with(b"\n");
+                            transcript.push(Entry::FileChange {
+                                rows,
+                                path,
+                                added: usage.added - added + usize::from(trailing),
+                                removed: usage.removed - removed,
+                            });
+                            self.call = None;
+                            return;
+                        }
                     }
                 }
                 transcript.push(if !failed && change.is_some() {
@@ -571,7 +584,11 @@ impl Running {
                     .unwrap_or(content);
                 let row = format!("  ⎿ \u{a0}{}", web_permission_text(error, false));
                 match transcript.last_mut() {
-                    Some(Entry::Rows(rows) | Entry::SuccessfulCall(rows)) => rows.push(row),
+                    Some(
+                        Entry::Rows(rows)
+                        | Entry::SuccessfulCall(rows)
+                        | Entry::FileChange { rows, .. },
+                    ) => rows.push(row),
                     _ => transcript.push(Entry::Rows(vec![row])),
                 }
                 self.call = None;
@@ -727,7 +744,7 @@ pub(super) struct Call {
     command: Option<String>,
     description: Option<String>,
     file: Option<String>,
-    read_path: Option<String>,
+    tool_path: Option<String>,
     cell_id: Option<String>,
     web_target: Option<String>,
     pub(super) pattern: Option<String>,
@@ -746,6 +763,27 @@ pub(super) struct Call {
     pub(super) hunks: Vec<Hunk>,
     /// Whether it ran with an error result.
     pub(super) failed: bool,
+}
+
+impl Call {
+    /// The call's tool and what it acts on, as the screen-reader mode names them.
+    pub(super) fn reader_name(&self) -> String {
+        let target = [
+            &self.command,
+            &self.file,
+            &self.tool_path,
+            &self.pattern,
+            &self.web_target,
+            &self.description,
+        ]
+        .into_iter()
+        .flatten()
+        .next();
+        match target {
+            Some(target) => format!("{} ({target})", self.tool),
+            None => self.tool.clone(),
+        }
+    }
 }
 
 /// The interruption a call that did not end in a result leaves.
@@ -817,7 +855,7 @@ impl Call {
             command: None,
             description: None,
             file: None,
-            read_path: None,
+            tool_path: None,
             cell_id: None,
             web_target: None,
             pattern: None,
@@ -848,8 +886,8 @@ impl Call {
         self.command = call.text("command").map(str::to_owned);
         self.description = call.text("description").map(str::to_owned);
         self.file = call.file_path().map(|path| shown_file(path, places));
-        if call.name == "Read" {
-            self.read_path = call
+        if matches!(call.name.as_str(), "Read" | "Write" | "Edit") {
+            self.tool_path = call
                 .file_path()
                 .map(|path| web_permission_text(path, false).into_owned());
         }
@@ -1258,7 +1296,7 @@ impl Call {
     fn expanded_result(&self) -> Option<(String, Vec<String>)> {
         let result = self.result.as_ref()?;
         let title = match self.tool.as_str() {
-            "Read" => format!("● Read({})", self.read_path.as_ref()?),
+            "Read" => format!("● Read({})", self.tool_path.as_ref()?),
             "Bash" => format!(
                 "● Bash({})",
                 web_permission_text(self.command.as_ref()?, false)
