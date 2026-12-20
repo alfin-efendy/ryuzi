@@ -150,11 +150,13 @@ impl Composer {
     pub(in super::super) fn interrupt(&mut self, read: Instant, modal: bool) -> bool {
         if self.last_ctrl_c.is_some_and(|at| read < at + EXIT_WINDOW) {
             self.last_ctrl_c = None;
+            self.last_exit = None;
             self.exit = None;
             return true;
         }
         self.last_ctrl_c = Some(read);
         if modal {
+            self.last_exit = Some((ExitKey::CtrlC, read));
             self.exit = Some((ExitKey::CtrlC, read));
         }
         false
@@ -193,6 +195,7 @@ impl Composer {
         }
         if *input == Input::Key(Key::Char('?')) && self.draft.is_empty() {
             self.empty_esc = None;
+            self.last_exit = None;
             self.exit = None;
             self.shortcuts = true;
             return true;

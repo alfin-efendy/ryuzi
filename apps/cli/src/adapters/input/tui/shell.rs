@@ -220,7 +220,8 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
-        let Some(mut input) = self.bind(input, now) else {
+        let read = self.composer.key_read.take().unwrap_or(now);
+        let Some(mut input) = self.bind(input, read, now) else {
             return Vec::new();
         };
         if self.composer.searching() && self.export.is_none() && !self.conversation.modal() {
@@ -230,7 +231,7 @@ impl Shell<'_> {
         let panel = self.export.is_some() || self.conversation.panel_open();
         if input == Input::Key(Key::CtrlC) {
             if let Some(offer) = self.conversation.fullscreen_offer() {
-                if !offer.interrupt(now) {
+                if !offer.interrupt(read) {
                     return Vec::new();
                 }
                 input = Input::Key(Key::Esc);
@@ -239,7 +240,7 @@ impl Shell<'_> {
         if input == Input::Key(Key::CtrlC) && !self.conversation.background_exit_open() {
             let modal = panel || self.conversation.detailed();
             let switching = self.conversation.switch_interrupt(now);
-            if self.composer.interrupt(now, modal && !switching) {
+            if self.composer.interrupt(read, modal && !switching) {
                 if switching {
                     input = Input::Key(Key::Esc);
                 } else if self.conversation.ask_background_exit() {
@@ -330,6 +331,7 @@ impl Shell<'_> {
             Input::Key(key)
                 if self.conversation.key(
                     key,
+                    read,
                     (width, height),
                     &mut self.transcript,
                     &mut self.queue,
@@ -425,7 +427,7 @@ impl Shell<'_> {
         self.composer.has_session_store = self.session_data.is_some();
         for effect in self
             .composer
-            .handle(input, now, view::text_width(width), height)
+            .handle_read(input, read, now, view::text_width(width), height)
         {
             // Queued commands separate batches by their position. Remember
             // that position for commands which run immediately as well.
@@ -567,9 +569,7 @@ impl Shell<'_> {
     /// handlers get, if any. A key whose action has no effect here goes on to its own handler, as
     /// in the reference (chunk-b91r404j.js); a key that starts, ends or completes a chord goes no
     /// further (fixtures/terminal/key-chords-120x40.json). A paste ends a waiting chord.
-    fn bind(&mut self, input: Input, now: Instant) -> Option<Input> {
-        // A chord's window is measured between the console's reads of its keys.
-        let read = self.composer.key_read.take().unwrap_or(now);
+    fn bind(&mut self, input: Input, read: Instant, now: Instant) -> Option<Input> {
         let Input::Key(key) = input else {
             self.composer.cancel_chord();
             return Some(input);
@@ -586,17 +586,26 @@ impl Shell<'_> {
         match self.composer.bind(&focused, decoded, read) {
             Resolved::Started | Resolved::Cancelled => None,
             Resolved::Unbound => pass(key),
-            Resolved::Action { action, chord } => match self.run_action(action, key, chord, now) {
-                Ran::Done => None,
-                Ran::Key(bound) => pass(bound),
-                Ran::Nothing if chord => None,
-                Ran::Nothing => pass(key),
-            },
+            Resolved::Action { action, chord } => {
+                match self.run_action(action, key, chord, read, now) {
+                    Ran::Done => None,
+                    Ran::Key(bound) => pass(bound),
+                    Ran::Nothing if chord => None,
+                    Ran::Nothing => pass(key),
+                }
+            }
         }
     }
 
     /// The effect of `action`, bound to `key`: the handler of the key it is run as, or its own.
-    fn run_action(&mut self, action: &str, key: Key, chord: bool, now: Instant) -> Ran {
+    fn run_action(
+        &mut self,
+        action: &str,
+        key: Key,
+        chord: bool,
+        read: Instant,
+        now: Instant,
+    ) -> Ran {
         Ran::Key(match action {
             // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
             // with a draft waiting, the Turn keeps its prompt and shows its interruption row
@@ -606,7 +615,7 @@ impl Shell<'_> {
                 if self.conversation.turn_running()
                     && self.export.is_none()
                     && !self.conversation.modal()
-                    && !self.composer.exit_armed(now) =>
+                    && !self.composer.exit_armed(read) =>
             {
                 Key::Esc
             }
@@ -627,7 +636,7 @@ impl Shell<'_> {
             }
             "chat:cancel" => Key::Esc,
             "autocomplete:dismiss" => {
-                self.composer.dismiss_list(now);
+                self.composer.dismiss_list(read, now);
                 return Ran::Done;
             }
             "chat:cycleMode" => Key::BackTab,
@@ -697,7 +706,8 @@ impl Shell<'_> {
                         now,
                         std::time::Duration::from_secs(2),
                     );
-                } else if !self.conversation.busy() && self.composer.confirm_kill_agents(now) {
+                } else if !self.conversation.busy() && self.composer.confirm_kill_agents(read, now)
+                {
                     self.conversation.stop_agents(&mut self.transcript);
                 }
                 return Ran::Done;
