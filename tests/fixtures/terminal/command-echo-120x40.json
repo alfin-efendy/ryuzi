@@ -1,0 +1,3937 @@
+{
+  "case": "command-echo-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "df4aa064-4508-5e70-9951-c4dc27756682",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Pin 22c67de30d21ccd5, the default fullscreen renderer, 120x40. One fresh run directory per case: it is {home}, with the workspace {home}\\ws (shown as ~\\ws), the profile {profile}, app data and a temporary directory under it. inheritEnv is empty; PATH holds only Windows system directories. The mock Provider and a dead proxy are on 127.0.0.1; no non-loopback connection and no leftover process were recorded.",
+    "{profile}/.claude.json holds hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's tail approved and hasTrustDialogAccepted true for the workspace.",
+    "User settings are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}; NO_COLOR is removed from the launch environment.",
+    "Steps: wait for the composer, 1.5 s, snapshot (start). Each line step types its text, waits 0.5 s, presses Enter, waits for its waitFor text (8 s at most for a command, 60 s for a prompt), 1.5 s, snapshot. The resize case resizes the pseudo console to 80x24, 1.5 s, snapshot, then back to 120x40, 1.5 s, snapshot. Ctrl+C twice ends each launch.",
+    "The mock answers the main Model's requests in order with the text replies the provider queue names; requests of other kinds get 'ok'.",
+    "Case file driver/f02_56_echo.py of the comparator harness, run as stock-run.ps1 -File driver/f02_56_echo.py -Case <case>; this file is built by driver/f02_56_build_json.py from the latest run of each case. One run per case."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "target": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": {
+      "prompts": [
+        "text ECHO_REPLY_1",
+        "text ECHO_REPLY_2"
+      ],
+      "wrap": [
+        "text ECHO_REPLY_3"
+      ],
+      "resize": [
+        "text ECHO_REPLY_4"
+      ]
+    }
+  },
+  "commands": [
+    {
+      "step": "start",
+      "input": null,
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "echo": [],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          35,
+          100,
+          120,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          39,
+          2,
+          51,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "rename",
+      "input": {
+        "text": "/rename Alpha",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "renamed"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /rename Alpha",
+        "7": "  ⎿  Session renamed to: Alpha",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────────── Alpha ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 15,
+          "backgroundEnd": 16
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          35,
+          100,
+          120,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          39,
+          2,
+          51,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "tui",
+      "input": {
+        "text": "/tui",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "renderer"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /rename Alpha",
+        "7": "  ⎿  Session renamed to: Alpha",
+        "9": "❯ /tui",
+        "10": "  ⎿  Current renderer: fullscreen. Usage: /tui <classic|fullscreen>",
+        "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────────── Alpha ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 15,
+          "backgroundEnd": 16
+        },
+        {
+          "row": 9,
+          "textCells": 6,
+          "backgroundEnd": 7
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          2,
+          7,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "red",
+      "input": {
+        "text": "/color red",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /rename Alpha",
+        "7": "  ⎿  Session renamed to: Alpha",
+        "9": "❯ /tui",
+        "10": "  ⎿  Current renderer: fullscreen. Usage: /tui <classic|fullscreen>",
+        "12": "❯ /color red",
+        "13": "  ⎿  Session color set to: red",
+        "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────────── Alpha ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 15,
+          "backgroundEnd": 16
+        },
+        {
+          "row": 9,
+          "textCells": 6,
+          "backgroundEnd": 7
+        },
+        {
+          "row": 12,
+          "textCells": 12,
+          "backgroundEnd": 13
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          2,
+          7,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          12,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          13,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          112,
+          "fg=#dc2626"
+        ],
+        [
+          36,
+          112,
+          119,
+          "fg=#000000,bg=#dc2626"
+        ],
+        [
+          36,
+          119,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "effort",
+      "input": {
+        "text": "/effort low",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "ffort"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} with low effort · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /rename Alpha",
+        "7": "  ⎿  Session renamed to: Alpha",
+        "9": "❯ /tui",
+        "10": "  ⎿  Current renderer: fullscreen. Usage: /tui <classic|fullscreen>",
+        "12": "❯ /color red",
+        "13": "  ⎿  Session color set to: red",
+        "15": "❯ /effort low",
+        "16": "  ⎿  Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with",
+        "17": "     minimal overhead",
+        "35": "                                                                                                       ○ low · /effort",
+        "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────────── Alpha ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 15,
+          "backgroundEnd": 16
+        },
+        {
+          "row": 9,
+          "textCells": 6,
+          "backgroundEnd": 7
+        },
+        {
+          "row": 12,
+          "textCells": 12,
+          "backgroundEnd": 13
+        },
+        {
+          "row": 15,
+          "textCells": 13,
+          "backgroundEnd": 120
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          55,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          2,
+          7,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          12,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          13,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          15,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          15,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          15,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          16,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          35,
+          103,
+          118,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          112,
+          "fg=#dc2626"
+        ],
+        [
+          36,
+          112,
+          119,
+          "fg=#000000,bg=#dc2626"
+        ],
+        [
+          36,
+          119,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    }
+  ],
+  "prompts": [
+    {
+      "step": "prompt",
+      "input": {
+        "text": "Say it.",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "ECHO_REPLY_1"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ Say it.",
+        "8": "● ECHO_REPLY_1",
+        "10": "✻ {verb} for 0s · done {clock}",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 9,
+          "backgroundEnd": 120
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          8,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          10,
+          0,
+          1,
+          "fg=#999999"
+        ],
+        [
+          10,
+          2,
+          33,
+          "fg=#999999"
+        ],
+        [
+          35,
+          100,
+          120,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          39,
+          2,
+          51,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "wide",
+      "input": {
+        "text": "Say 日本語の名前 now.",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "ECHO_REPLY_2"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ Say it.",
+        "8": "● ECHO_REPLY_1",
+        "10": "✻ {verb} for 0s · done {clock}",
+        "12": "❯ Say 日本語の名前 now.",
+        "14": "● ECHO_REPLY_2",
+        "16": "✻ {verb} for 0s · done {clock}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 9,
+          "backgroundEnd": 120
+        },
+        {
+          "row": 12,
+          "textCells": 23,
+          "backgroundEnd": 120
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          8,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          10,
+          0,
+          1,
+          "fg=#999999"
+        ],
+        [
+          10,
+          2,
+          33,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          14,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          16,
+          0,
+          1,
+          "fg=#999999"
+        ],
+        [
+          16,
+          2,
+          30,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "rename-wide",
+      "input": {
+        "text": "/rename 日本語の名前",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "renamed"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ Say it.",
+        "8": "● ECHO_REPLY_1",
+        "10": "✻ {verb} for 0s · done {clock}",
+        "12": "❯ Say 日本語の名前 now.",
+        "14": "● ECHO_REPLY_2",
+        "16": "✻ {verb} for 0s · done {clock}",
+        "18": "❯ /rename 日本語の名前",
+        "19": "  ⎿  Session renamed to: 日本語の名前",
+        "36": "───────────────────────────────────────────────────────────────────────────────────────────────────────── 日本語の名前 ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 9,
+          "backgroundEnd": 120
+        },
+        {
+          "row": 12,
+          "textCells": 23,
+          "backgroundEnd": 120
+        },
+        {
+          "row": 18,
+          "textCells": 22,
+          "backgroundEnd": 23
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          8,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          10,
+          0,
+          1,
+          "fg=#999999"
+        ],
+        [
+          10,
+          2,
+          33,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          14,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          16,
+          0,
+          1,
+          "fg=#999999"
+        ],
+        [
+          16,
+          2,
+          30,
+          "fg=#999999"
+        ],
+        [
+          18,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          18,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          18,
+          2,
+          23,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          19,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    }
+  ],
+  "wrap": [
+    {
+      "step": "edge-118",
+      "input": {
+        "text": "/rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "renamed"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "7": "  ⎿  Session renamed to:",
+        "8": "     NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "───────── NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 118,
+          "backgroundEnd": 119
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          119,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          35,
+          100,
+          120,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          39,
+          2,
+          51,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "edge-119",
+      "input": {
+        "text": "/rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "renamed"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "7": "  ⎿  Session renamed to:",
+        "8": "     NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "10": "❯ /rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "11": "  ⎿  Session renamed to:",
+        "12": "     NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "36": "──────── NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 118,
+          "backgroundEnd": 119
+        },
+        {
+          "row": 10,
+          "textCells": 119,
+          "backgroundEnd": 120
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          119,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          10,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          10,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          10,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          11,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "edge-120",
+      "input": {
+        "text": "/rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "renamed"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "7": "  ⎿  Session renamed to:",
+        "8": "     NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "10": "❯ /rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "11": "  ⎿  Session renamed to:",
+        "12": "     NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "14": "❯ /rename",
+        "15": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "16": "  ⎿  Session renamed to:",
+        "17": "     NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "36": "─────── NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 118,
+          "backgroundEnd": 119
+        },
+        {
+          "row": 10,
+          "textCells": 119,
+          "backgroundEnd": 120
+        },
+        {
+          "row": 14,
+          "textCells": 9,
+          "backgroundEnd": 111
+        },
+        {
+          "row": 15,
+          "textCells": 110,
+          "backgroundEnd": 111
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          119,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          10,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          10,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          10,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          11,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          14,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          14,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          14,
+          2,
+          111,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          15,
+          0,
+          110,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          15,
+          110,
+          111,
+          "bg=#373737"
+        ],
+        [
+          16,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "wraps",
+      "input": {
+        "text": "/rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "renamed"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "7": "  ⎿  Session renamed to:",
+        "8": "     NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "10": "❯ /rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "11": "  ⎿  Session renamed to:",
+        "12": "     NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "14": "❯ /rename",
+        "15": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "16": "  ⎿  Session renamed to:",
+        "17": "     NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "19": "❯ /rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "20": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "21": "  ⎿  Session renamed to: NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "22": "     NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "36": " NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN… ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 118,
+          "backgroundEnd": 119
+        },
+        {
+          "row": 10,
+          "textCells": 119,
+          "backgroundEnd": 120
+        },
+        {
+          "row": 14,
+          "textCells": 9,
+          "backgroundEnd": 111
+        },
+        {
+          "row": 15,
+          "textCells": 110,
+          "backgroundEnd": 111
+        },
+        {
+          "row": 19,
+          "textCells": 119,
+          "backgroundEnd": 120
+        },
+        {
+          "row": 20,
+          "textCells": 31,
+          "backgroundEnd": 120
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          119,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          10,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          10,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          10,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          11,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          14,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          14,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          14,
+          2,
+          111,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          15,
+          0,
+          110,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          15,
+          110,
+          111,
+          "bg=#373737"
+        ],
+        [
+          16,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          19,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          19,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          19,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          20,
+          0,
+          31,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          20,
+          31,
+          33,
+          "bg=#373737"
+        ],
+        [
+          20,
+          33,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          21,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "long-prompt",
+      "input": {
+        "text": "Say it. word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "ECHO_REPLY_3"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "7": "  ⎿  Session renamed to:",
+        "8": "     NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "10": "❯ /rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "11": "  ⎿  Session renamed to:",
+        "12": "     NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "14": "❯ /rename",
+        "15": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "16": "  ⎿  Session renamed to:",
+        "17": "     NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "19": "❯ /rename NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "20": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "21": "  ⎿  Session renamed to: NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "22": "     NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "24": "❯ Say it. word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+        "25": "  word16 word17 word18 word19 word20 word21 word22 word23 word24",
+        "27": "● ECHO_REPLY_3",
+        "29": "✻ {verb} for 0s · done {clock}",
+        "36": " NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN… ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 118,
+          "backgroundEnd": 119
+        },
+        {
+          "row": 10,
+          "textCells": 119,
+          "backgroundEnd": 120
+        },
+        {
+          "row": 14,
+          "textCells": 9,
+          "backgroundEnd": 111
+        },
+        {
+          "row": 15,
+          "textCells": 110,
+          "backgroundEnd": 111
+        },
+        {
+          "row": 19,
+          "textCells": 119,
+          "backgroundEnd": 120
+        },
+        {
+          "row": 20,
+          "textCells": 31,
+          "backgroundEnd": 120
+        },
+        {
+          "row": 24,
+          "textCells": 114,
+          "backgroundEnd": 120
+        },
+        {
+          "row": 25,
+          "textCells": 64,
+          "backgroundEnd": 120
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          9,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          119,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          10,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          10,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          10,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          11,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          14,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          14,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          14,
+          2,
+          111,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          15,
+          0,
+          110,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          15,
+          110,
+          111,
+          "bg=#373737"
+        ],
+        [
+          16,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          19,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          19,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          19,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          20,
+          0,
+          31,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          20,
+          31,
+          33,
+          "bg=#373737"
+        ],
+        [
+          20,
+          33,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          21,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          24,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          24,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          25,
+          0,
+          2,
+          "bg=#373737"
+        ],
+        [
+          25,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          27,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          29,
+          0,
+          1,
+          "fg=#999999"
+        ],
+        [
+          29,
+          2,
+          30,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    }
+  ],
+  "resize": [
+    {
+      "step": "rename",
+      "input": {
+        "text": "/rename Alpha",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "renamed"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /rename Alpha",
+        "7": "  ⎿  Session renamed to: Alpha",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────────── Alpha ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 15,
+          "backgroundEnd": 16
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          35,
+          100,
+          120,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#888888"
+        ],
+        [
+          39,
+          2,
+          51,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "red",
+      "input": {
+        "text": "/color red",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Session color"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /rename Alpha",
+        "7": "  ⎿  Session renamed to: Alpha",
+        "9": "❯ /color red",
+        "10": "  ⎿  Session color set to: red",
+        "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────────── Alpha ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 15,
+          "backgroundEnd": 16
+        },
+        {
+          "row": 9,
+          "textCells": 12,
+          "backgroundEnd": 13
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          39,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          9,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          112,
+          "fg=#dc2626"
+        ],
+        [
+          36,
+          112,
+          119,
+          "fg=#000000,bg=#dc2626"
+        ],
+        [
+          36,
+          119,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "effort",
+      "input": {
+        "text": "/effort low",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "ffort"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} with low effort · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /rename Alpha",
+        "7": "  ⎿  Session renamed to: Alpha",
+        "9": "❯ /color red",
+        "10": "  ⎿  Session color set to: red",
+        "12": "❯ /effort low",
+        "13": "  ⎿  Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with",
+        "14": "     minimal overhead",
+        "35": "                                                                                                       ○ low · /effort",
+        "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────────── Alpha ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 15,
+          "backgroundEnd": 16
+        },
+        {
+          "row": 9,
+          "textCells": 12,
+          "backgroundEnd": 13
+        },
+        {
+          "row": 12,
+          "textCells": 13,
+          "backgroundEnd": 120
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          55,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          9,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          12,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          13,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          35,
+          103,
+          118,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          112,
+          "fg=#dc2626"
+        ],
+        [
+          36,
+          112,
+          119,
+          "fg=#000000,bg=#dc2626"
+        ],
+        [
+          36,
+          119,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "prompt",
+      "input": {
+        "text": "Say it.",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "ECHO_REPLY_4"
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} with low effort · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /rename Alpha",
+        "7": "  ⎿  Session renamed to: Alpha",
+        "9": "❯ /color red",
+        "10": "  ⎿  Session color set to: red",
+        "12": "❯ /effort low",
+        "13": "  ⎿  Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with",
+        "14": "     minimal overhead",
+        "16": "❯ Say it.",
+        "18": "● ECHO_REPLY_4",
+        "20": "✻ {verb} for 0s · done {clock}",
+        "35": "                                                                                                       ○ low · /effort",
+        "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────────── Alpha ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 15,
+          "backgroundEnd": 16
+        },
+        {
+          "row": 9,
+          "textCells": 12,
+          "backgroundEnd": 13
+        },
+        {
+          "row": 12,
+          "textCells": 13,
+          "backgroundEnd": 120
+        },
+        {
+          "row": 16,
+          "textCells": 9,
+          "backgroundEnd": 120
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          55,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          6,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          9,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          1,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          1,
+          2,
+          "bg=#373737"
+        ],
+        [
+          12,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          13,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          16,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          16,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          18,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          20,
+          0,
+          1,
+          "fg=#999999"
+        ],
+        [
+          20,
+          2,
+          31,
+          "fg=#999999"
+        ],
+        [
+          35,
+          103,
+          118,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          112,
+          "fg=#dc2626"
+        ],
+        [
+          36,
+          112,
+          119,
+          "fg=#000000,bg=#dc2626"
+        ],
+        [
+          36,
+          119,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "w80",
+      "input": {
+        "resize": {
+          "columns": 80,
+          "rows": 24
+        }
+      },
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "rows": {
+        "0": "{logo} {activeModelLabel} with low effort · {billingLabel}",
+        "1": "{logo} ~\\ws",
+        "4": "❯ /rename Alpha",
+        "5": "  ⎿  Session renamed to: Alpha",
+        "7": "❯ /color red",
+        "8": "  ⎿  Session color set to: red",
+        "10": "❯ /effort low",
+        "11": "  ⎿  Set effort level to low (saved as your default for new sessions): Quick,",
+        "12": "     straightforward implementation with minimal overhead",
+        "14": "❯ Say it.",
+        "16": "● ECHO_REPLY_4",
+        "18": "✻ {verb} for 0s · done {clock}",
+        "19": "                                                               ○ low · /effort",
+        "20": "──────────────────────────────────────────────────────────────────────── Alpha ─",
+        "21": "❯ ",
+        "22": "{ruleFullWidth}",
+        "23": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "echo": [
+        {
+          "row": 4,
+          "textCells": 15,
+          "backgroundEnd": 16
+        },
+        {
+          "row": 7,
+          "textCells": 12,
+          "backgroundEnd": 13
+        },
+        {
+          "row": 10,
+          "textCells": 13,
+          "backgroundEnd": 80
+        },
+        {
+          "row": 14,
+          "textCells": 9,
+          "backgroundEnd": 80
+        }
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          0,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          0,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          0,
+          11,
+          55,
+          "fg=#999999"
+        ],
+        [
+          1,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          4,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          4,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          5,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          7,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          7,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          8,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          10,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          10,
+          2,
+          80,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          11,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          14,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          14,
+          2,
+          80,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          16,
+          0,
+          2,
+          "fg=#ffffff"
+        ],
+        [
+          18,
+          0,
+          31,
+          "fg=#999999"
+        ],
+        [
+          19,
+          63,
+          80,
+          "fg=#999999"
+        ],
+        [
+          20,
+          0,
+          72,
+          "fg=#dc2626"
+        ],
+        [
+          20,
+          72,
+          79,
+          "fg=#000000,bg=#dc2626"
+        ],
+        [
+          20,
+          79,
+          80,
+          "fg=#dc2626"
+        ],
+        [
+          21,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          22,
+          0,
+          80,
+          "fg=#dc2626"
+        ],
+        [
+          23,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    },
+    {
+      "step": "w120",
+      "input": {
+        "resize": {
+          "columns": 120,
+          "rows": 40
+        }
+      },
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} with low effort · {billingLabel}",
+        "3": "{logo} ~\\ws",
+        "6": "❯ /rename Alpha",
+        "7": "  ⎿  Session renamed to: Alpha",
+        "9": "❯ /color red",
+        "10": "  ⎿  Session color set to: red",
+        "12": "❯ /effort low",
+        "13": "  ⎿  Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with",
+        "14": "     minimal overhead",
+        "16": "❯ Say it.",
+        "18": "● ECHO_REPLY_4",
+        "20": "✻ {verb} for 0s · done {clock}",
+        "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────────── Alpha ─",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "echo": [
+        {
+          "row": 6,
+          "textCells": 15,
+          "backgroundEnd": 16
+        },
+        {
+          "row": 9,
+          "textCells": 12,
+          "backgroundEnd": 13
+        },
+        {
+          "row": 12,
+          "textCells": 13,
+          "backgroundEnd": 120
+        },
+        {
+          "row": 16,
+          "textCells": 9,
+          "backgroundEnd": 120
+        }
+      ],
+      "styles": [
+        [
+          1,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          1,
+          2,
+          8,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          1,
+          11,
+          22,
+          "bold"
+        ],
+        [
+          1,
+          23,
+          31,
+          "fg=#999999"
+        ],
+        [
+          2,
+          0,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=#d77757,bg=#000000"
+        ],
+        [
+          2,
+          7,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          11,
+          55,
+          "fg=#999999"
+        ],
+        [
+          3,
+          0,
+          11,
+          "fg=#d77757"
+        ],
+        [
+          3,
+          11,
+          15,
+          "fg=#999999"
+        ],
+        [
+          6,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          6,
+          2,
+          16,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          7,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          9,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          9,
+          2,
+          13,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          10,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          12,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          12,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          13,
+          0,
+          5,
+          "fg=#999999"
+        ],
+        [
+          16,
+          0,
+          2,
+          "fg=#999999,bg=#373737"
+        ],
+        [
+          16,
+          2,
+          120,
+          "fg=#ffffff,bg=#373737"
+        ],
+        [
+          18,
+          0,
+          2,
+          "fg=#ffffff"
+        ],
+        [
+          20,
+          0,
+          31,
+          "fg=#999999"
+        ],
+        [
+          36,
+          0,
+          112,
+          "fg=#dc2626"
+        ],
+        [
+          36,
+          112,
+          119,
+          "fg=#000000,bg=#dc2626"
+        ],
+        [
+          36,
+          119,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          37,
+          2,
+          3,
+          "inverse"
+        ],
+        [
+          38,
+          0,
+          120,
+          "fg=#dc2626"
+        ],
+        [
+          39,
+          2,
+          36,
+          "fg=#999999"
+        ]
+      ]
+    }
+  ],
+  "normalizations": [
+    "Rows and columns are zero-based. rows lists the non-blank rows with trailing spaces removed; a row not listed is blank. {logo} is the mark with the space after it, {productName}, {version}, {activeModelLabel} and {billingLabel} are the comparator's identity spans on the header rows, {ruleFullWidth} is a row of '─' as wide as the screen, and the completion row's verb and clock are {verb} and {clock}.",
+    "styles are [row, first column, exclusive end, attributes] as the harness captured them: fg= and bg= a palette index or #rrggbb, and bold, dim and inverse. A cell with no attribute is not listed.",
+    "echo lists each row that carries the submitted line's background (bg=#373737): textCells is the width of the row's text in cells, a wide character taking two, and backgroundEnd the exclusive end of its background.",
+    "A blank cell inside a background is written with or without the fg of its neighbours from one write to the next (the space after the prompt of /tui against /rename, the cells after a wrapped row's text); only bg= tells such a cell apart."
+  ],
+  "findings": [
+    "/rename, /tui and /color end the background of their line one cell after the widest row of the line's text (commands rename, tui, red; prompts rename-wide, where 日本語の名前 takes twelve cells). Every row of the line takes the same end (wrap edge-120: '❯ /rename' and a row of 110 cells both end at 111).",
+    "That end is the screen's width at most: an echo 118 cells wide ends at 119, one 119 cells wide at 120 (wrap edge-118, edge-119). A line of 120 cells wraps: its text wraps in a column one cell narrower than the screen, and its later rows start at the left edge, not two cells in (wrap edge-120, wraps).",
+    "/effort low and prompts fill the whole row, wrapped rows included (commands effort, prompts, wrap long-prompt). A prompt's later rows start two cells in.",
+    "A resize to 80x24 and back keeps every end: the short ends as they were, the full rows at the new width (resize w80, w120)."
+  ],
+  "coverage": "One run per case. Recorded: /rename Alpha, /tui, /color red and /effort low in one launch; a prompt, a prompt with wide text and /rename with wide text; /rename lines whose echo is 118, 119, 120 and 150 cells and a prompt that wraps; /rename Alpha, /color red, /effort low and a prompt, then a resize to 80x24 and back. Not recorded: any other command's line (whether it ends its background or fills the row is not known), a line of several rows typed with a newline, a command run while a Turn runs, the classic renderer, other themes, NO_COLOR, Windows Terminal itself."
+}

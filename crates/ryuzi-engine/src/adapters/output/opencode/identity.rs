@@ -7,6 +7,27 @@ pub(in crate::adapters::output) const GO_MODELS: &str = "/v1/models";
 pub(in crate::adapters::output) const GO_CATALOG_HEADERS: [(&str, &str); 2] =
     [("Accept", "application/json"), ("User-Agent", USER_AGENT)];
 
+pub(in crate::adapters::output) const GO_USAGE_PATH: &str = "/inference/go/v1/usage";
+
+pub(in crate::adapters::output) fn go_usage_origin() -> String {
+    #[cfg(feature = "testing")]
+    if let Some(port) = std::env::var("RYUZI_TEST_GO_USAGE_PORT")
+        .ok()
+        .and_then(|s| s.parse::<u16>().ok())
+    {
+        return format!("http://127.0.0.1:{port}");
+    }
+    "https://opencode.ai".into()
+}
+
+pub(in crate::adapters::output) fn go_usage_headers(bearer: &str) -> [(&str, &str); 3] {
+    [
+        ("Accept", "application/json"),
+        ("Authorization", bearer),
+        ("User-Agent", USER_AGENT),
+    ]
+}
+
 pub(in crate::adapters::output) const ZEN_BASE: &str = "https://opencode.ai/zen/v1";
 pub(super) const MESSAGES_BASE: &str = "https://opencode.ai/inference";
 pub(in crate::adapters::output) const FREE_BASE: &str = "https://opencode.ai/inference/v1";

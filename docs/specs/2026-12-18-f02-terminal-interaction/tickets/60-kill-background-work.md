@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/60
 type: story
 title: "Repeating the stop chord stops running background work"
-status: ready-for-agent
+status: done
 blocked_by: [03]
 covers: [R57]
 areas: [input/kill-agents]

@@ -24,7 +24,7 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     cell_styles, exit_by_ctrl_c_twice, header_row, keys, resize, row, substitute, text, wait_for,
-    Capture, Probe, Step, PRODUCT, VERSION,
+    wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -1528,9 +1528,8 @@ fn shot_cells(shot: &Json, index: usize) -> Vec<String> {
     cell_styles(&screen, index)
 }
 
-/// [`assert_shot`] for a frame with /color lines in the transcript. A command line's background
-/// is compared over its text only: the comparator ends it one cell after the text, Ryuzi
-/// fills the row, as for a prompt (the rows of the transcript's lines are not this ticket's).
+/// [`assert_shot`] for a frame with /color lines in the transcript, a command line's cells to
+/// the right edge: its background ends one cell after its text, as recorded (R76).
 /// Skip the timed effort notice above the composer (row 35). In the recording it is still
 /// visible when the blue answer appears and gone by the later blue snapshot.
 fn assert_colour_shot(screen: &Json, shot: &Json, context: &str) {
@@ -1548,10 +1547,9 @@ fn assert_colour_shot(screen: &Json, shot: &Json, context: &str) {
     for index in lines {
         let text = shot["rows"][index.to_string().as_str()].str();
         assert_eq!(row(screen, index), text, "{context}: row {index}");
-        let width = text.chars().count();
         assert_eq!(
-            cell_styles(screen, index)[..width],
-            shot_cells(shot, index)[..width],
+            cell_styles(screen, index),
+            shot_cells(shot, index),
             "{context}: styles of row {index}"
         );
     }
@@ -1808,5 +1806,247 @@ fn continue_brings_the_colour_back() {
     );
     for record in records.iter().filter(|r| r["type"].str() == "agent-color") {
         assert_eq!(record["sessionId"].str(), id);
+    }
+}
+
+/// fixtures/terminal/command-echo-120x40.json: where a submitted line's background ends.
+fn echo_fixture() -> Json {
+    common::fixture("terminal/command-echo-120x40.json")
+}
+
+/// The background of a submitted line under the auto theme (dark on the pseudo console).
+const ECHO_BACKGROUND: &str = "bg=#373737";
+
+/// Each row of `screen` that carries a submitted line's background, in order: its text without
+/// trailing spaces and the exclusive end of the background.
+fn background_ends(screen: &Json) -> Vec<(String, usize)> {
+    let mut ends = std::collections::BTreeMap::new();
+    for run in screen["styles"].array() {
+        if run[3].str().split(',').any(|attr| attr == ECHO_BACKGROUND) {
+            let end = ends.entry(run[0].integer() as usize).or_insert(0);
+            *end = (*end).max(run[2].integer() as usize);
+        }
+    }
+    ends.into_iter()
+        .map(|(index, end)| (row(screen, index).trim_end().to_owned(), end))
+        .collect()
+}
+
+/// The fixture shot's rows with a background, as [`background_ends`] gives Ryuzi's.
+fn recorded_ends(shot: &Json) -> Vec<(String, usize)> {
+    shot["echo"]
+        .array()
+        .iter()
+        .map(|echo| {
+            let index = echo["row"].integer().to_string();
+            (
+                shot["rows"][index.as_str()].str().to_owned(),
+                echo["backgroundEnd"].integer() as usize,
+            )
+        })
+        .collect()
+}
+
+/// R76: the submitted lines of `screen` end their background where the fixture's `shot` does,
+/// and every cell of a line without wide characters takes the recorded style.
+fn assert_echo(screen: &Json, shot: &Json, context: &str) {
+    assert_eq!(
+        background_ends(screen),
+        recorded_ends(shot),
+        "{context}: rows and background ends"
+    );
+    for echo in shot["echo"].array() {
+        let index = echo["row"].integer() as usize;
+        let text = shot["rows"][index.to_string().as_str()].str();
+        if echo["textCells"].integer() as usize != text.chars().count() {
+            continue;
+        }
+        assert_eq!(
+            cell_styles(screen, index),
+            shot_cells(shot, index),
+            "{context}: styles of row {index}"
+        );
+    }
+}
+
+/// Type `line` and submit it, then wait for `shown`.
+fn submit(label: &str, line: &str, shown: &str) -> Vec<Step> {
+    vec![
+        text(&format!("type-{label}"), line),
+        keys(&format!("submit-{label}"), &["Enter"]),
+        wait_for(label, shown),
+    ]
+}
+
+/// The fixture's shot `step` of `case`.
+fn echo_shot<'a>(fixture: &'a Json, case: &str, step: &str) -> &'a Json {
+    fixture[case]
+        .array()
+        .iter()
+        .find(|shot| shot["step"].str() == step)
+        .unwrap_or_else(|| panic!("{case} {step}"))
+}
+
+/// The text the recording typed for `step` of `case`.
+fn echo_input<'a>(fixture: &'a Json, case: &str, step: &str) -> &'a str {
+    echo_shot(fixture, case, step)["input"]["text"].str()
+}
+
+/// A mock Provider that answers the main Model's requests with `replies` in order.
+fn echo_provider(probe: &Probe, replies: &[&str]) -> MockProvider {
+    let root = probe.dir("mock");
+    let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
+    for (n, reply) in replies.iter().enumerate() {
+        let path = root.join(format!("echo-{n}.sse"));
+        fs::write(&path, text_script(&format!("msg_echo_{n}"), reply)).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// R76 AC1 and AC2: /rename, /tui and /color end their line's background one cell after the
+/// text; /effort low fills the row (command-echo-120x40.json, commands).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn command_lines_end_their_background_as_recorded() {
+    let fixture = echo_fixture();
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    let mut steps = start();
+    for (step, shown) in [
+        ("rename", "Session renamed to: Alpha"),
+        ("tui", "Current renderer"),
+        ("red", "Session color set to: red"),
+        ("effort", "Set effort level to low"),
+    ] {
+        steps.extend(submit(step, echo_input(&fixture, "commands", step), shown));
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = launch(&probe, &ws, &steps, &[]);
+    for step in ["rename", "tui", "red", "effort"] {
+        assert_echo(
+            capture.screen(step),
+            echo_shot(&fixture, "commands", step),
+            step,
+        );
+    }
+}
+
+/// R76 AC2: prompts fill the row, wide text included; /rename with wide text ends one cell
+/// after its twelve cells of wide characters (command-echo-120x40.json, prompts).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn wide_prompts_fill_and_wide_commands_end_as_recorded() {
+    let fixture = echo_fixture();
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    let mock = echo_provider(&probe, &["ECHO_REPLY_1", "ECHO_REPLY_2"]);
+    let mut steps = start();
+    steps.extend(submit(
+        "prompt",
+        echo_input(&fixture, "prompts", "prompt"),
+        "ECHO_REPLY_1",
+    ));
+    steps.push(wait_for("prompt-done", " · done "));
+    steps.extend(submit(
+        "wide",
+        echo_input(&fixture, "prompts", "wide"),
+        "ECHO_REPLY_2",
+    ));
+    steps.extend(submit(
+        "rename-wide",
+        echo_input(&fixture, "prompts", "rename-wide"),
+        "Session renamed to: 日本語の名前",
+    ));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = launch(
+        &probe,
+        &ws,
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_echo(
+        capture.screen("rename-wide"),
+        echo_shot(&fixture, "prompts", "rename-wide"),
+        "rename-wide",
+    );
+}
+
+/// R76 AC2: at the right edge a command line's background ends at the screen's width; a line
+/// that wraps gives every row the end of its widest, its later rows at the left edge; a prompt
+/// that wraps fills its rows (command-echo-120x40.json, wrap).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn command_lines_at_the_right_edge_and_wrapped_end_as_recorded() {
+    let fixture = echo_fixture();
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    let mock = echo_provider(&probe, &["ECHO_REPLY_3"]);
+    let mut steps = start();
+    for step in ["edge-118", "edge-119", "edge-120", "wraps"] {
+        steps.push(text(
+            &format!("type-{step}"),
+            echo_input(&fixture, "wrap", step),
+        ));
+        steps.push(keys(step, &["Enter"]));
+    }
+    steps.extend(submit(
+        "long-prompt",
+        echo_input(&fixture, "wrap", "long-prompt"),
+        "ECHO_REPLY_3",
+    ));
+    steps.push(wait_for("long-prompt-done", " · done "));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = launch(
+        &probe,
+        &ws,
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_echo(
+        capture.screen("long-prompt-done"),
+        echo_shot(&fixture, "wrap", "long-prompt"),
+        "wrap",
+    );
+}
+
+/// R76 AC2: a resize to 80x24 and back keeps each line's end, the full rows taking the new
+/// width (command-echo-120x40.json, resize).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn command_line_ends_survive_a_resize() {
+    let fixture = echo_fixture();
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    let mock = echo_provider(&probe, &["ECHO_REPLY_4"]);
+    // The /effort result's second row at 80 columns, split over two rows at 120.
+    let narrow = "straightforward implementation with minimal overhead";
+    let mut steps = start();
+    for (step, shown) in [
+        ("rename", "Session renamed to: Alpha"),
+        ("red", "Session color set to: red"),
+        ("effort", "Set effort level to low"),
+        ("prompt", "ECHO_REPLY_4"),
+    ] {
+        steps.extend(submit(step, echo_input(&fixture, "resize", step), shown));
+    }
+    steps.push(wait_for("prompt-done", " · done "));
+    steps.push(resize("resize-80", 80, 24));
+    steps.push(wait_for("w80", narrow));
+    steps.push(resize("resize-120", 120, 40));
+    steps.push(wait_gone("w120", narrow));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = launch(
+        &probe,
+        &ws,
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    for (label, step) in [("prompt-done", "prompt"), ("w80", "w80"), ("w120", "w120")] {
+        assert_eq!(
+            background_ends(capture.screen(label)),
+            recorded_ends(echo_shot(&fixture, "resize", step)),
+            "{step}: rows and background ends"
+        );
     }
 }

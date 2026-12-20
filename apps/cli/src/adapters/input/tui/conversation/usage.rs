@@ -75,7 +75,7 @@ pub(super) fn read_plan(
     stop: &Interrupt,
     fetch: impl FnOnce(AccountUsage, &Credential, &Interrupt) -> Result<AccountUsage, String>,
 ) -> Result<PlanReply, String> {
-    let key = store.plan_key(&account.provider, saved, stop)?;
+    let key = accounts::usage_key(store, &account.provider, saved, stop)?;
     fetch(account, &key, stop).map(PlanReply::Reading)
 }
 

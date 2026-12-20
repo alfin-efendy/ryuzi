@@ -2542,6 +2542,11 @@ impl Conversation {
         self.detailed
     }
 
+    /// Closes the detailed transcript.
+    pub(super) fn leave_detailed(&mut self) {
+        self.detailed = false;
+    }
+
     /// The spinner row of a running Turn at `now`: the frame and verb, and from the first reply
     /// text on the elapsed time and the received text's length divided by four and rounded.
     /// Before any reply text, the elapsed time alone once [`TIMER`] has passed.
@@ -2752,8 +2757,11 @@ mod tests {
     #[test]
     fn plan_usage_skips_api_keys_and_orders_accounts_by_label() {
         let api = account("key", "api_key");
-        assert!(subscriptions(vec![api.clone()]).is_empty());
-        let accounts = subscriptions(vec![account("work", "plan"), api, account("Home", "plan")]);
+        assert!(subscriptions("openai", vec![api.clone()]).is_empty());
+        let accounts = subscriptions(
+            "openai",
+            vec![account("work", "plan"), api, account("Home", "plan")],
+        );
         assert_eq!(accounts.len(), 2);
         assert_eq!(accounts[0].label, "Home");
         assert_eq!(accounts[1].label, "work");
