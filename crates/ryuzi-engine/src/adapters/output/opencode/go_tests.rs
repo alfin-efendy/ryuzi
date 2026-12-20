@@ -226,6 +226,32 @@ fn chat_defaults_to_completion_tokens_and_honours_disabled_capabilities() {
 }
 
 #[test]
+fn chat_refuses_a_reasoning_field_that_names_a_message_member_before_sending() {
+    for field in ["role", "content", "refusal", "tool_calls"] {
+        let (go, worker) = provider(
+            json!([{"id":"m","api":{"chat-completions":{"compatibility":{"reasoning_field":field}}}}]),
+            vec![],
+        );
+        worker.join().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        go.effort.go_loopback(listener.local_addr().unwrap().port());
+        let result = go.stream(
+            &request("m"),
+            &key(),
+            &mut |_| panic!("unexpected delta for {field}"),
+            &mut |_| {},
+            &Interrupt::default(),
+        );
+        assert_eq!(
+            result.unwrap_err(),
+            TurnError::Invalid("Invalid OpenCode Go reasoning field.".into()),
+            "{field}"
+        );
+        no_connection(&listener);
+    }
+}
+
+#[test]
 fn responses_stream_keeps_encrypted_reasoning_and_function_outputs_stateless() {
     let id = "Qwen/with::responses";
     let (go, worker) = provider(
