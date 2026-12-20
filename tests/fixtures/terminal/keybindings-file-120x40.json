@@ -1,0 +1,1959 @@
+{
+  "case": "keybindings-file-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f02-05",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost), WT_SESSION set, default fullscreen renderer",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "conditions": [
+    "The comparator is build 2.1.337, SHA-256 prefix 22c67de30d21ccd5. Each launch has a fresh home <run>, trusted workspace, completed onboarding, theme auto and disableAutoMode disable. The Provider is a loopback mock.",
+    "EDITOR and VISUAL log the file argument and append ' EDITED_PI'. In live the first /keybindings writes the demo bindings instead. In deletion the editor deletes the prepared keybindings.json on /keybindings.",
+    "Start at the idle composer. The driver waits 1500 ms after each input except for successive keys, exit attempts, a 500 ms wait after Ctrl+U and the specified chord delay. End with Ctrl+C twice except for the reserved-key trials.",
+    "create runs /keybindings twice. The second opening sees the original template followed by the marker. The file has two markers on exit.",
+    "demo and live type probe, press Ctrl+E then Ctrl+G. live runs /keybindings first. A further Ctrl+E then Ctrl+G left the draft unchanged. No second draft edit was logged, so deletion is a separate launch. It starts with the demo bindings and tries Ctrl+G on probe after /keybindings.",
+    "stash presses Ctrl+S on probe. chord presses Ctrl+K then Ctrl+E on probe, then Ctrl+K, waits 3500 ms and presses Ctrl+E.",
+    "ctrlC and ctrlD send the named key twice in separate steps on an empty draft and wait 4000 ms for exit. The first trials capture the screen after each key without extra sleeps. The repeat sends both presses in one write, then tries Ctrl+U and /exit.",
+    "The invalid cases type probe. In reserved, the exit keys Ctrl+C twice also exercise Chat overrides. marker and syntax also press Ctrl+G. Debug lines select [keybindings] from <run>\\debug.log without timestamps."
+  ],
+  "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "<run>\\debug.log"
+  ],
+  "normalizations": [
+    "Paths use backslashes. <run> is the home of one launch. Draft UUIDs are replaced by <id>.",
+    "Zero-based rows after the common header, omitting blank rows. Nonbreaking spaces read as spaces. Trailing spaces are removed and full-width horizontal rules abbreviated. The cursor is the terminal cursor.",
+    "template is the generated file parsed as JSON. It has two-space indentation and a final LF. File contents use <template> for those bytes. The different lengths of the original run paths cause the Created line to wrap differently in create and live."
+  ],
+  "expected": {
+    "create": {
+      "initialFile": null,
+      "steps": [
+        {
+          "after": "created",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "7": "❯ /keybindings",
+            "8": "  ⎿  Created <run>\\profile\\keybindings.json with template.",
+            "9": "     Opened in your editor.",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "opened",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "7": "❯ /keybindings",
+            "8": "  ⎿  Created <run>\\profile\\keybindings.json with template.",
+            "9": "     Opened in your editor.",
+            "11": "❯ /keybindings",
+            "12": "  ⎿  Opened <run>\\profile\\keybindings.json in your editor.",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 237 bindings, 0 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Detected change to <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Error loading <run>\\profile\\keybindings.json: JSON Parse error: Unable to parse JSON string",
+        "[DEBUG] [keybindings] Reloaded: 237 bindings, 1 warnings",
+        "[DEBUG] [keybindings] Detected change to <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Error loading <run>\\profile\\keybindings.json: JSON Parse error: Unable to parse JSON string",
+        "[DEBUG] [keybindings] Reloaded: 237 bindings, 1 warnings"
+      ],
+      "editorLog": [
+        {
+          "path": "<run>\\profile\\keybindings.json",
+          "before": "<template>"
+        },
+        {
+          "path": "<run>\\profile\\keybindings.json",
+          "before": "<template> EDITED_PI"
+        }
+      ],
+      "history": [
+        "/keybindings"
+      ],
+      "afterExitFile": "<template> EDITED_PI EDITED_PI",
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "live": {
+      "initialFile": null,
+      "steps": [
+        {
+          "after": "written",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "7": "❯ /keybindings",
+            "8": "  ⎿  Created <run>\\profile\\keybindings.json with template. Opened",
+            "9": "     in your editor.",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "7": "❯ /keybindings",
+            "8": "  ⎿  Created <run>\\profile\\keybindings.json with template. Opened",
+            "9": "     in your editor.",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 35,
+            "visible": false
+          }
+        },
+        {
+          "after": "edit",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "7": "❯ /keybindings",
+            "8": "  ⎿  Created <run>\\profile\\keybindings.json with template. Opened",
+            "9": "     in your editor.",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "unbound",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "7": "❯ /keybindings",
+            "8": "  ⎿  Created <run>\\profile\\keybindings.json with template. Opened",
+            "9": "     in your editor.",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "second-e",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "7": "❯ /keybindings",
+            "8": "  ⎿  Created <run>\\profile\\keybindings.json with template. Opened",
+            "9": "     in your editor.",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "second-g",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "7": "❯ /keybindings",
+            "8": "  ⎿  Created <run>\\profile\\keybindings.json with template. Opened",
+            "9": "     in your editor.",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 237 bindings, 0 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Detected change to <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Loaded 2 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Reloaded: 239 bindings, 0 warnings"
+      ],
+      "editorLog": [
+        {
+          "path": "<run>\\profile\\keybindings.json",
+          "before": "<template>"
+        },
+        {
+          "path": "<run>\\temp\\claude\\claude-prompt-<id>.md",
+          "before": "probe"
+        }
+      ],
+      "history": [
+        "/keybindings"
+      ],
+      "afterExitFile": "{\"bindings\": [{\"context\": \"Chat\", \"bindings\": {\"ctrl+g\": null, \"ctrl+e\": \"chat:externalEditor\"}}]}",
+      "requests": 0,
+      "exitCode": 49374,
+      "terminatedByHarness": true
+    },
+    "deletion": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Chat\", \"bindings\": {\"ctrl+g\": null, \"ctrl+e\": \"chat:externalEditor\"}}]}",
+      "steps": [
+        {
+          "after": "deleted",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "7": "❯ /keybindings",
+            "8": "  ⎿  Opened <run>\\profile\\keybindings.json in your editor.",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "7": "❯ /keybindings",
+            "8": "  ⎿  Opened <run>\\profile\\keybindings.json in your editor.",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "restored",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "7": "❯ /keybindings",
+            "8": "  ⎿  Opened <run>\\profile\\keybindings.json in your editor.",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 35,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 2 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 239 bindings, 0 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Detected deletion of <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Reloaded: 237 bindings, 0 warnings"
+      ],
+      "editorLog": [
+        {
+          "path": "<run>\\profile\\keybindings.json",
+          "before": "{\"bindings\": [{\"context\": \"Chat\", \"bindings\": {\"ctrl+g\": null, \"ctrl+e\": \"chat:externalEditor\"}}]}"
+        },
+        {
+          "path": "<run>\\temp\\claude\\claude-prompt-<id>.md",
+          "before": "probe"
+        }
+      ],
+      "history": [
+        "/keybindings"
+      ],
+      "afterExitFile": null,
+      "requests": 0,
+      "exitCode": 49374,
+      "terminatedByHarness": true
+    },
+    "demo": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Chat\", \"bindings\": {\"ctrl+g\": null, \"ctrl+e\": \"chat:externalEditor\"}}]}",
+      "steps": [
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "edit",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "unbound",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 35,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 2 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 239 bindings, 0 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [
+        {
+          "path": "<run>\\temp\\claude\\claude-prompt-<id>.md",
+          "before": "probe"
+        }
+      ],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "stash": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Chat\", \"bindings\": {\"ctrl+s\": null}}]}",
+      "steps": [
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "stash",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 1 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 238 bindings, 0 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "chord": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Chat\", \"bindings\": {\"ctrl+k ctrl+e\": \"chat:externalEditor\"}}]}",
+      "steps": [
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "within",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "expired",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                              ctrl+k cancelled · no next key within 3s",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 118,
+            "pendingWrap": false,
+            "row": 35,
+            "visible": false
+          }
+        },
+        {
+          "after": "late",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 35,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 1 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 238 bindings, 0 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Chord timeout - cancelling"
+      ],
+      "editorLog": [
+        {
+          "path": "<run>\\temp\\claude\\claude-prompt-<id>.md",
+          "before": "probe"
+        }
+      ],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "ctrlC": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Global\", \"bindings\": {\"ctrl+c\": \"chat:externalEditor\", \"ctrl+d\": \"chat:externalEditor\"}}]}",
+      "steps": [
+        {
+          "after": "first",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯  EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "second",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯  EDITED_PI EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 2 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Found 2 validation issue(s)",
+        "[WARN] [keybindings] [error] \"ctrl+c\" may not work: Cannot be rebound - used for interrupt/exit (hardcoded)",
+        "[WARN] [keybindings] [error] \"ctrl+d\" may not work: Cannot be rebound - used for exit (hardcoded)",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 239 bindings, 2 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [
+        {
+          "path": "<run>\\temp\\claude\\claude-prompt-<id>.md",
+          "before": ""
+        },
+        {
+          "path": "<run>\\temp\\claude\\claude-prompt-<id>.md",
+          "before": " EDITED_PI"
+        }
+      ],
+      "requests": 0,
+      "exitCode": 49374,
+      "terminatedByHarness": true
+    },
+    "ctrlCPair": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Global\", \"bindings\": {\"ctrl+c\": \"chat:externalEditor\", \"ctrl+d\": \"chat:externalEditor\"}}]}",
+      "steps": [
+        {
+          "after": "after-pair",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯  EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "clear",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                          ctrl+y to paste deleted text",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 51,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 2 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Found 2 validation issue(s)",
+        "[WARN] [keybindings] [error] \"ctrl+c\" may not work: Cannot be rebound - used for interrupt/exit (hardcoded)",
+        "[WARN] [keybindings] [error] \"ctrl+d\" may not work: Cannot be rebound - used for exit (hardcoded)",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 239 bindings, 2 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [
+        {
+          "path": "<run>\\temp\\claude\\claude-prompt-<id>.md",
+          "before": ""
+        }
+      ],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "ctrlD": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Global\", \"bindings\": {\"ctrl+c\": \"chat:externalEditor\", \"ctrl+d\": \"chat:externalEditor\"}}]}",
+      "steps": [
+        {
+          "after": "first",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯  EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "second",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯  EDITED_PI EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 2 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Found 2 validation issue(s)",
+        "[WARN] [keybindings] [error] \"ctrl+c\" may not work: Cannot be rebound - used for interrupt/exit (hardcoded)",
+        "[WARN] [keybindings] [error] \"ctrl+d\" may not work: Cannot be rebound - used for exit (hardcoded)",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 239 bindings, 2 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [
+        {
+          "path": "<run>\\temp\\claude\\claude-prompt-<id>.md",
+          "before": ""
+        },
+        {
+          "path": "<run>\\temp\\claude\\claude-prompt-<id>.md",
+          "before": " EDITED_PI"
+        }
+      ],
+      "requests": 0,
+      "exitCode": 49374,
+      "terminatedByHarness": true
+    },
+    "ctrlDPair": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Global\", \"bindings\": {\"ctrl+c\": \"chat:externalEditor\", \"ctrl+d\": \"chat:externalEditor\"}}]}",
+      "steps": [
+        {
+          "after": "after-pair",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯  EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "clear",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                          ctrl+y to paste deleted text",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 51,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 2 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Found 2 validation issue(s)",
+        "[WARN] [keybindings] [error] \"ctrl+c\" may not work: Cannot be rebound - used for interrupt/exit (hardcoded)",
+        "[WARN] [keybindings] [error] \"ctrl+d\" may not work: Cannot be rebound - used for exit (hardcoded)",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 239 bindings, 2 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [
+        {
+          "path": "<run>\\temp\\claude\\claude-prompt-<id>.md",
+          "before": ""
+        }
+      ],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "noarray": {
+      "initialFile": "{}",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 7,
+            "pendingWrap": false,
+            "row": 1,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 237 bindings, 1 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "wrong": {
+      "initialFile": "{\"bindings\":1}",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 9,
+            "pendingWrap": false,
+            "row": 3,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 237 bindings, 1 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "nonblock": {
+      "initialFile": "{\"bindings\": [5]}",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 7,
+            "pendingWrap": false,
+            "row": 1,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 237 bindings, 1 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "noctx": {
+      "initialFile": "{\"bindings\": [{\"bindings\": {}}]}",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 7,
+            "pendingWrap": false,
+            "row": 1,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 237 bindings, 1 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "nokeys": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Chat\"}]}",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 9,
+            "pendingWrap": false,
+            "row": 2,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 237 bindings, 1 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "context": {
+      "initialFile": "{\"bindings\": [{\"context\": \"X\", \"bindings\": {\"ctrl+g\": \"chat:externalEditor\"}}]}",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 7,
+            "pendingWrap": false,
+            "row": 1,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 1 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Found 1 validation issue(s)",
+        "[WARN] [keybindings] [error] Unknown context \"X\" — Valid contexts: Global, Chat, Autocomplete, Confirmation, HeldMessage, PermissionPrompt, Help, ProactivityMenu, Transcript, HistorySearch, Task, ThemePicker, Settings, Tabs, Attachments, Footer, AbovePrompt, AbovePromptInput, AbovePromptSelect, Pane, PaneField, MessageSelector, DiffDialog, DiffPanel, FeedbackSurvey, SessionTabs, ModelPicker, EffortSlider, Select, Plugin, Scroll, Agents",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 238 bindings, 1 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "type": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Chat\", \"bindings\": {\"ctrl+g\": 7}}]}",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 7,
+            "pendingWrap": false,
+            "row": 1,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 237 bindings, 1 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "action": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Chat\", \"bindings\": {\"ctrl+g\": \"chat:externalEdito\", \"ctrl+e\": \"history:bogus\", \"ctrl+b\": \"bad:bad\"}}]}",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 9,
+            "pendingWrap": false,
+            "row": 3,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 0 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Found 3 validation issue(s)",
+        "[WARN] [keybindings] [error] Unknown action \"chat:externalEdito\" for \"ctrl+g\" in Chat — this binding is ignored — Did you mean \"chat:externalEditor\"?",
+        "[WARN] [keybindings] [error] Unknown action \"history:bogus\" for \"ctrl+e\" in Chat — this binding is ignored — Valid \"history:\" actions: history:search, history:previous, history:next",
+        "[WARN] [keybindings] [error] Unknown action \"bad:bad\" for \"ctrl+b\" in Chat — this binding is ignored — Valid action namespaces: app:, strip:, history:, chat:, autocomplete:, confirm:, heldMessage:, permissionPrompt:, tabs:, transcript:, historySearch:, task:, theme:, help:, proactivityMenu:, attachments:, footer:, abovePrompt:, pane:, diff:, feedbackSurvey:, modelPicker:, effortSlider:, select:, plugin:, permission:, settings:, voice:, scroll:, selection:, agents:",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 237 bindings, 3 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "command": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Global\", \"bindings\": {\"ctrl+g\": \"command:clear\"}}]}",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 7,
+            "pendingWrap": false,
+            "row": 1,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 1 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Found 1 validation issue(s)",
+        "[WARN] [keybindings] [warning] Command binding \"command:clear\" must be in \"Chat\" context, not \"Global\" — Move this binding to a block with \"context\": \"Chat\"",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 238 bindings, 1 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "empty": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Chat\", \"bindings\": {\"ctrl++e\": \"chat:externalEditor\"}}]}",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 9,
+            "pendingWrap": false,
+            "row": 2,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 1 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Found 1 validation issue(s)",
+        "[WARN] [keybindings] [error] Empty key part in \"ctrl++e\" — Remove extra \"+\" characters",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 238 bindings, 1 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "duplicate": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Chat\", \"bindings\": {\"ctrl+e\":null,\"ctrl+e\": \"chat:externalEditor\"}}]}",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 7,
+            "pendingWrap": false,
+            "row": 1,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 1 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Found 1 validation issue(s)",
+        "[WARN] [keybindings] [warning] Duplicate key \"ctrl+e\" in Chat bindings — This key appears multiple times in the same context. JSON uses the last value, earlier values are ignored.",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 238 bindings, 1 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "repeated": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Chat\", \"bindings\": {\"ctrl+e\": null}}, {\"context\": \"Chat\", \"bindings\": {\"ctrl+e\": \"chat:externalEditor\"}}]}",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 7,
+            "pendingWrap": false,
+            "row": 1,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 2 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Found 1 validation issue(s)",
+        "[WARN] [keybindings] [warning] Duplicate binding \"ctrl+e\" in Chat context — Previously bound to \"null\". Only the last binding will be used.",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 239 bindings, 1 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "reserved": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Chat\", \"bindings\": {\"ctrl+z\": \"chat:externalEditor\", \"ctrl+c\": \"chat:externalEditor\", \"ctrl+d\": \"chat:externalEditor\"}}]}",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 9,
+            "pendingWrap": false,
+            "row": 3,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "exit-1",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "exit-2",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe EDITED_PI EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Loaded 3 user bindings from <run>\\profile\\keybindings.json",
+        "[DEBUG] [keybindings] Found 3 validation issue(s)",
+        "[WARN] [keybindings] [warning] \"ctrl+z\" may not work: Unix process suspend (SIGTSTP)",
+        "[WARN] [keybindings] [error] \"ctrl+c\" may not work: Cannot be rebound - used for interrupt/exit (hardcoded)",
+        "[WARN] [keybindings] [error] \"ctrl+d\" may not work: Cannot be rebound - used for exit (hardcoded)",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 240 bindings, 3 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [
+        {
+          "path": "<run>\\temp\\claude\\claude-prompt-<id>.md",
+          "before": "probe"
+        },
+        {
+          "path": "<run>\\temp\\claude\\claude-prompt-<id>.md",
+          "before": "probe EDITED_PI"
+        }
+      ],
+      "requests": 0,
+      "exitCode": 49374,
+      "terminatedByHarness": true
+    },
+    "marker": {
+      "initialFile": "{\"bindings\": [{\"context\": \"Chat\", \"bindings\": {\"ctrl+g\": null, \"ctrl+e\": \"chat:externalEditor\"}}]} EDITED_PI",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 7,
+            "pendingWrap": false,
+            "row": 1,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "default",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Error loading <run>\\profile\\keybindings.json: JSON Parse error: Unable to parse JSON string",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 237 bindings, 1 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [
+        {
+          "path": "<run>\\temp\\claude\\claude-prompt-<id>.md",
+          "before": "probe"
+        }
+      ],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    "syntax": {
+      "initialFile": "{\"bindings\":[",
+      "steps": [
+        {
+          "after": "start",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursor": {
+            "col": 9,
+            "pendingWrap": false,
+            "row": 2,
+            "visible": false
+          }
+        },
+        {
+          "after": "draft",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "after": "default",
+          "rows": {
+            "5": "▎ Debug mode enabled · logging to <run>\\debug.log",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ probe EDITED_PI",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ],
+      "debug": [
+        "[DEBUG] [keybindings] Error loading <run>\\profile\\keybindings.json: JSON Parse error: Unexpected EOF",
+        "[DEBUG] [keybindings] KeybindingSetup initialized with 237 bindings, 1 warnings",
+        "[DEBUG] [keybindings] Watching for changes to <run>\\profile\\keybindings.json"
+      ],
+      "editorLog": [
+        {
+          "path": "<run>\\temp\\claude\\claude-prompt-<id>.md",
+          "before": "probe"
+        }
+      ],
+      "requests": 0,
+      "exitCode": 0,
+      "terminatedByHarness": false
+    }
+  },
+  "coverage": [
+    "The template omits FeedbackSurvey and PermissionPrompt. SessionTabs has no default block. The Chat effort keys are absent here. The feature-on template branch is source-only.",
+    "The recorded Ctrl+] and Space bindings are app:openArtifact and voice:pushToTalk, deferred under R69 and R68. The reference writes $schema and $docs. D14 temporarily omits both in Ryuzi.",
+    "For noarray, wrong, nonblock, noctx, nokeys and type, debug reports warning counts. Structural diagnostic wording and unlogged suggestions are source-only. No classic renderer, other sizes, real editor or Windows Terminal measured.",
+    "Both reserved keys open the editor despite error diagnostics that describe the keys as hardcoded. Pairs in one write produced one editor invocation per pair. Separate presses produced two per key."
+  ],
+  "template": {
+    "$schema": "https://www.schemastore.org/claude-code-keybindings.json",
+    "$docs": "https://code.claude.com/docs/en/keybindings",
+    "bindings": [
+      {
+        "context": "Global",
+        "bindings": {
+          "ctrl+t": "app:toggleTodos",
+          "ctrl+o": "app:toggleTranscript",
+          "ctrl+shift+b": "app:toggleBrief",
+          "ctrl+r": "history:search",
+          "ctrl+up": "app:diffFileListUp",
+          "ctrl+down": "app:diffFileListDown",
+          "meta+up": "app:diffFileListUp",
+          "meta+down": "app:diffFileListDown",
+          "ctrl+]": "app:openArtifact"
+        }
+      },
+      {
+        "context": "DiffPanel",
+        "bindings": {
+          "ctrl+x b": "app:cycleDiffBase"
+        }
+      },
+      {
+        "context": "Chat",
+        "bindings": {
+          "escape": "chat:cancel",
+          "ctrl+l": "chat:clearInput",
+          "cmd+k": "chat:clearScreen",
+          "ctrl+x ctrl+k": "chat:killAgents",
+          "shift+tab": "chat:cycleMode",
+          "meta+p": "chat:modelPicker",
+          "meta+o": "chat:fastMode",
+          "ctrl+y": "chat:defaultToNewerModel",
+          "meta+t": "chat:thinkingToggle",
+          "meta+w": "chat:workflowKeywordToggle",
+          "enter": "chat:submit",
+          "ctrl+x enter": "chat:queueSubmit",
+          "ctrl+x ctrl+s": "chat:sendNow",
+          "ctrl+enter": "chat:sendNow",
+          "ctrl+j": "chat:newline",
+          "up": "history:previous",
+          "down": "history:next",
+          "ctrl+_": "chat:undo",
+          "ctrl+-": "chat:undo",
+          "ctrl+shift+-": "chat:undo",
+          "ctrl+shift+_": "chat:undo",
+          "ctrl+x ctrl+e": "chat:externalEditor",
+          "ctrl+x ctrl+a": "abovePrompt:toggle",
+          "ctrl+x tab": "abovePrompt:focus",
+          "ctrl+g": "chat:externalEditor",
+          "ctrl+s": "chat:stash",
+          "alt+v": "chat:imagePaste",
+          "space": "voice:pushToTalk"
+        }
+      },
+      {
+        "context": "Autocomplete",
+        "bindings": {
+          "tab": "autocomplete:accept",
+          "escape": "autocomplete:dismiss",
+          "up": "autocomplete:previous",
+          "down": "autocomplete:next"
+        }
+      },
+      {
+        "context": "Settings",
+        "bindings": {
+          "escape": "confirm:no",
+          "up": "select:previous",
+          "down": "select:next",
+          "k": "select:previous",
+          "j": "select:next",
+          "ctrl+p": "select:previous",
+          "ctrl+n": "select:next",
+          "home": "select:first",
+          "end": "select:last",
+          "pageup": "select:pageUp",
+          "pagedown": "select:pageDown",
+          "space": "select:accept",
+          "enter": "select:accept",
+          "/": "settings:search",
+          "r": "settings:retry",
+          "d": "settings:periodDay",
+          "w": "settings:periodWeek",
+          "f": "settings:fixUsage",
+          "t": "settings:sortByTokens",
+          "ctrl+u": "scroll:halfPageUp"
+        }
+      },
+      {
+        "context": "Confirmation",
+        "bindings": {
+          "enter": "confirm:yes",
+          "escape": "confirm:no",
+          "up": "confirm:previous",
+          "down": "confirm:next",
+          "tab": "confirm:nextField",
+          "space": "confirm:toggle",
+          "shift+tab": "confirm:cycleMode"
+        }
+      },
+      {
+        "context": "HeldMessage",
+        "bindings": {
+          "ctrl+x a": "heldMessage:alwaysDeliver"
+        }
+      },
+      {
+        "context": "Tabs",
+        "bindings": {
+          "tab": "tabs:next",
+          "shift+tab": "tabs:previous",
+          "right": "tabs:next",
+          "left": "tabs:previous"
+        }
+      },
+      {
+        "context": "Transcript",
+        "bindings": {
+          "ctrl+e": "transcript:toggleShowAll",
+          "escape": "transcript:exit",
+          "q": "transcript:exit",
+          "ctrl+u": "scroll:halfPageUp",
+          "ctrl+b": "scroll:fullPageUp",
+          "ctrl+f": "scroll:fullPageDown",
+          "ctrl+n": "scroll:lineDown",
+          "ctrl+p": "scroll:lineUp",
+          "g": "scroll:top",
+          "shift+g": "scroll:bottom",
+          "j": "scroll:lineDown",
+          "k": "scroll:lineUp",
+          "space": "scroll:fullPageDown",
+          "b": "scroll:fullPageUp",
+          "up": "scroll:lineUp",
+          "down": "scroll:lineDown",
+          "home": "scroll:top",
+          "end": "scroll:bottom"
+        }
+      },
+      {
+        "context": "HistorySearch",
+        "bindings": {
+          "ctrl+r": "historySearch:next",
+          "escape": "historySearch:accept",
+          "tab": "historySearch:accept",
+          "enter": "historySearch:execute",
+          "ctrl+s": "historySearch:cycleScope"
+        }
+      },
+      {
+        "context": "Task",
+        "bindings": {
+          "ctrl+x ctrl+b": "task:background",
+          "ctrl+b": "task:background"
+        }
+      },
+      {
+        "context": "ThemePicker",
+        "bindings": {
+          "ctrl+t": "theme:toggleSyntaxHighlighting",
+          "ctrl+e": "theme:editCustom"
+        }
+      },
+      {
+        "context": "Scroll",
+        "bindings": {
+          "pageup": "scroll:pageUp",
+          "pagedown": "scroll:pageDown",
+          "wheelup": "scroll:lineUp",
+          "wheeldown": "scroll:lineDown",
+          "ctrl+home": "scroll:top",
+          "ctrl+end": "scroll:bottom",
+          "ctrl+shift+c": "selection:copy",
+          "cmd+c": "selection:copy",
+          "shift+left": "selection:extendLeft",
+          "shift+right": "selection:extendRight",
+          "shift+up": "selection:extendUp",
+          "shift+down": "selection:extendDown",
+          "shift+home": "selection:extendLineStart",
+          "shift+end": "selection:extendLineEnd"
+        }
+      },
+      {
+        "context": "Help",
+        "bindings": {
+          "escape": "help:dismiss"
+        }
+      },
+      {
+        "context": "Attachments",
+        "bindings": {
+          "right": "attachments:next",
+          "left": "attachments:previous",
+          "backspace": "attachments:remove",
+          "delete": "attachments:remove",
+          "down": "attachments:exit",
+          "escape": "attachments:exit"
+        }
+      },
+      {
+        "context": "Footer",
+        "bindings": {
+          "up": "footer:up",
+          "ctrl+p": "footer:up",
+          "down": "footer:down",
+          "ctrl+n": "footer:down",
+          "right": "footer:next",
+          "left": "footer:previous",
+          "enter": "footer:openSelected",
+          "escape": "footer:clearSelection",
+          "x": "footer:close"
+        }
+      },
+      {
+        "context": "AbovePrompt",
+        "bindings": {
+          "tab": "abovePrompt:next",
+          "right": "abovePrompt:next",
+          "shift+tab": "abovePrompt:previous",
+          "left": "abovePrompt:previous",
+          "enter": "abovePrompt:press",
+          "space": "abovePrompt:press",
+          "escape": "abovePrompt:leave",
+          "up": "pane:scrollUp",
+          "down": "pane:scrollDown",
+          "pageup": "pane:pageUp",
+          "pagedown": "pane:pageDown",
+          "home": "pane:top",
+          "end": "pane:bottom"
+        }
+      },
+      {
+        "context": "AbovePromptInput",
+        "bindings": {
+          "tab": "abovePrompt:next",
+          "shift+tab": "abovePrompt:previous",
+          "enter": "abovePrompt:press",
+          "escape": "abovePrompt:leave"
+        }
+      },
+      {
+        "context": "AbovePromptSelect",
+        "bindings": {
+          "tab": "abovePrompt:next",
+          "shift+tab": "abovePrompt:previous",
+          "down": "abovePrompt:highlightNext",
+          "up": "abovePrompt:highlightPrevious",
+          "enter": "abovePrompt:press",
+          "escape": "abovePrompt:leave"
+        }
+      },
+      {
+        "context": "Pane",
+        "bindings": {
+          "tab": "abovePrompt:next",
+          "shift+tab": "abovePrompt:previous",
+          "enter": "abovePrompt:press",
+          "escape": "abovePrompt:leave",
+          "up": "pane:scrollUp",
+          "down": "pane:scrollDown",
+          "pageup": "pane:pageUp",
+          "pagedown": "pane:pageDown",
+          "home": "pane:top",
+          "end": "pane:bottom",
+          "ctrl+x left": "pane:grow",
+          "ctrl+x up": "pane:grow",
+          "ctrl+x right": "pane:shrink",
+          "ctrl+x down": "pane:shrink",
+          "ctrl+x x": "pane:close"
+        }
+      },
+      {
+        "context": "PaneField",
+        "bindings": {
+          "pageup": "pane:pageUp",
+          "pagedown": "pane:pageDown",
+          "ctrl+x x": "pane:close"
+        }
+      },
+      {
+        "context": "DiffDialog",
+        "bindings": {
+          "escape": "diff:dismiss",
+          "left": "diff:previousSource",
+          "right": "diff:nextSource",
+          "up": "diff:previousFile",
+          "down": "diff:nextFile",
+          "j": "diff:nextFile",
+          "k": "diff:previousFile",
+          "pageup": "scroll:pageUp",
+          "pagedown": "scroll:pageDown",
+          "space": "scroll:fullPageDown",
+          "shift+space": "scroll:fullPageUp",
+          "b": "scroll:fullPageUp",
+          "g": "scroll:top",
+          "shift+g": "scroll:bottom",
+          "home": "scroll:top",
+          "end": "scroll:bottom"
+        }
+      },
+      {
+        "context": "ModelPicker",
+        "bindings": {
+          "left": "modelPicker:decreaseEffort",
+          "right": "modelPicker:increaseEffort",
+          "s": "modelPicker:thisSessionOnly"
+        }
+      },
+      {
+        "context": "EffortSlider",
+        "bindings": {
+          "left": "effortSlider:decreaseEffort",
+          "right": "effortSlider:increaseEffort",
+          "tab": "effortSlider:toggleUltracode",
+          "s": "effortSlider:thisSessionOnly"
+        }
+      },
+      {
+        "context": "Select",
+        "bindings": {
+          "up": "select:previous",
+          "down": "select:next",
+          "j": "select:next",
+          "k": "select:previous",
+          "ctrl+n": "select:next",
+          "ctrl+p": "select:previous",
+          "pageup": "select:pageUp",
+          "pagedown": "select:pageDown",
+          "home": "select:first",
+          "end": "select:last",
+          "enter": "select:accept",
+          "escape": "select:cancel"
+        }
+      },
+      {
+        "context": "Plugin",
+        "bindings": {
+          "space": "plugin:toggle",
+          "i": "plugin:install",
+          "f": "plugin:favorite",
+          "ctrl+s": "plugin:cycleMarketplace"
+        }
+      },
+      {
+        "context": "Agents",
+        "bindings": {
+          "ctrl+s": "agents:switchView",
+          "ctrl+t": "agents:togglePin",
+          "ctrl+f": "agents:find",
+          "ctrl+r": "agents:rename",
+          "ctrl+up": "agents:previousGroup",
+          "meta+up": "agents:previousGroup",
+          "ctrl+down": "agents:nextGroup",
+          "meta+down": "agents:nextGroup"
+        }
+      }
+    ]
+  },
+  "templateBytes": 10180
+}
