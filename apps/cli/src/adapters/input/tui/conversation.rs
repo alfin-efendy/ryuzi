@@ -188,6 +188,7 @@ pub struct Conversation {
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
+    powerup_start: Instant,
     /// The prompts a restore can go back to, oldest first.
     points: Vec<Point>,
     /// Checkpoints written for Turns that never entered this Session's history.
@@ -1127,6 +1128,7 @@ enum Panel {
     Rewind(Picker),
     Memory(super::memory::Browser),
     Help(super::help::Panel),
+    Powerup(super::powerup::Panel),
     Plugins(plugin_panel::Panel),
     Skills(super::skill_panel::Panel),
     ModelPicker(super::model_picker::Picker),
@@ -1713,6 +1715,7 @@ impl Conversation {
             interrupted: Vec::new(),
             turns,
             panel: None,
+            powerup_start: Instant::now(),
             points: Vec::new(),
             omitted: Vec::new(),
             prompts: 0,
@@ -2507,6 +2510,10 @@ impl Conversation {
     /// When the shell next looks for a running Turn's events, or for the end of a background
     /// command that runs, or for a queued notification to start its Turn.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        let demo = match &self.panel {
+            Some(Panel::Powerup(panel)) => panel.deadline(),
+            _ => None,
+        };
         if let Some(Panel::Offer(offer)) = &self.panel {
             if let Some(until) = offer.cancel_until {
                 return Some(until.min(now + POLL));
@@ -2531,7 +2538,12 @@ impl Conversation {
         {
             return Some(now + POLL);
         }
-        self.usage.dismissed_until.filter(|until| *until > now)
+        self.usage
+            .dismissed_until
+            .filter(|until| *until > now)
+            .into_iter()
+            .chain(demo)
+            .min()
     }
 
     /// Whether each Provider has a credential, saved or from the environment.

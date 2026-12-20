@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/09
 type: story
 title: "Images are pasted into the draft and drawn inline"
-status: ready-for-agent
+status: done
 blocked_by: [03]
 covers: [R34, R43]
 areas: [terminal/images]

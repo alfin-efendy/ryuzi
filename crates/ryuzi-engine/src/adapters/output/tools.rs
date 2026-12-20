@@ -709,7 +709,7 @@ fn random_id(prefix: &str, length: usize) -> String {
 
 /// The 16 hex digits that name a working directory's folder under `ryuzi/`: FNV-1a over its
 /// path, as the comparator names one per project.
-fn folder_key(cwd: &Path) -> String {
+pub(super) fn folder_key(cwd: &Path) -> String {
     let hash = cwd
         .to_string_lossy()
         .to_lowercase()
