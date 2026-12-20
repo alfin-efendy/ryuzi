@@ -19,6 +19,9 @@ mod mcp_scopes;
 #[path = "print/monitor.rs"]
 mod monitor;
 #[cfg(windows)]
+#[path = "print/reader_gone.rs"]
+mod reader_gone;
+#[cfg(windows)]
 #[path = "print/stdin.rs"]
 mod stdin;
 #[path = "print/structured_output.rs"]
@@ -1735,7 +1738,7 @@ fn print_finishes_the_turn_when_stdout_is_closed() {
         let mut pipe = child.stdin.take().unwrap();
         pipe.write_all(stdin.as_bytes()).unwrap();
         drop(pipe);
-        wait_for_mock_request(&mock, &format!("{context} closedOnRequest"));
+        wait_for_mock_request(&mock, 1, &format!("{context} closedOnRequest"));
         let until = Instant::now() + Duration::from_secs(20);
         let mut delivered = Vec::new();
         loop {
@@ -1836,10 +1839,10 @@ fn log_reply(log: &[Json]) -> i64 {
     events as i64
 }
 
-fn wait_for_mock_request(mock: &MockProvider, context: &str) {
+fn wait_for_mock_request(mock: &MockProvider, count: usize, context: &str) {
     let until = Instant::now() + Duration::from_secs(20);
-    while log_requests(&mock.log()) == 0 {
-        assert!(Instant::now() < until, "{context}: no request arrived");
+    while log_requests(&mock.log()) < count {
+        assert!(Instant::now() < until, "{context}: no request {count}");
         thread::sleep(Duration::from_millis(10));
     }
 }
