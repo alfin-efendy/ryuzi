@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/43
 type: story
 title: "Replay a Free-limited terminal scenario once on Go"
-status: ready-for-agent
+status: done
 blocked_by: [38, 40]
 covers: [R63]
 areas: [access/go-live]
