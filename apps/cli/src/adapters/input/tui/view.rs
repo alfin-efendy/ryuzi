@@ -1518,7 +1518,7 @@ fn startup_rows(startup: Option<&str>, width: usize) -> Vec<String> {
 /// The company announcement under the header, each row after [`STARTUP`], its text wrapped at
 /// spaces in the screen's width less those two cells and a word wider than that broken
 /// (fixtures/terminal/company-announcements-120x40.json, wrap launches).
-fn announcement_rows(announcement: Option<&str>, width: usize) -> Vec<String> {
+pub(super) fn announcement_rows(announcement: Option<&str>, width: usize) -> Vec<String> {
     let Some(text) = announcement else {
         return Vec::new();
     };

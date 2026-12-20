@@ -63,6 +63,8 @@ pub(super) const WAIT_FOR_OPERATION: &str = "Wait for the current operation to f
 pub(super) struct Shell<'a> {
     /// Only the first composer frame of the launch posts the startup notice.
     pub(super) first_composer: bool,
+    /// Cell counts from the classic announcement through the composer, until the first Turn.
+    pub(super) announcement_layout: Option<(usize, Vec<usize>)>,
     pub(super) session_data: Option<PathBuf>,
     pub(super) plugin_failures: Arc<[crate::domain::plugin::Failure]>,
     pub(super) plugin_hooks: Vec<settings::hooks::Hook>,
@@ -1656,6 +1658,12 @@ impl Shell<'_> {
                     startup.as_deref(),
                     self.conversation.announcement.as_deref(),
                 );
+                self.announcement_layout = self
+                    .conversation
+                    .announcement
+                    .as_ref()
+                    .filter(|_| self.transcript.is_empty())
+                    .map(|_| (width, Vec::new()));
                 for row in header {
                     text.push_str(&row);
                     text.push_str("\r\n");
@@ -2090,7 +2098,7 @@ impl Shell<'_> {
             }
             Screen::Classic(drawn) => {
                 // New transcript entries are printed above the frame, a blank row after each.
-                let printed: Vec<String> = self.transcript[drawing.printed..]
+                let mut printed: Vec<String> = self.transcript[drawing.printed..]
                     .iter()
                     .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
                     .flat_map(|entry| {
@@ -2102,6 +2110,25 @@ impl Shell<'_> {
                 let rendering = Instant::now();
                 let rows = view::classic_frame(width, height, &frame);
                 rendered = rendering.elapsed();
+                let mut layout = None;
+                if let Some((previous, cells)) = &self.announcement_layout {
+                    let mut notice = view::announcement_rows(frame.announcement.as_deref(), width);
+                    notice.push(String::new());
+                    if *previous != width && !cells.is_empty() {
+                        // Conhost reflows the old rows before we can repaint. Include the
+                        // announcement in this rewrite, above the composer's new frame.
+                        *drawn = cells.iter().map(|n| n.div_ceil(width.max(1)).max(1)).sum();
+                        printed.splice(..0, notice.iter().cloned());
+                    }
+                    if self.transcript.is_empty() {
+                        let cells = notice
+                            .iter()
+                            .chain(&rows)
+                            .map(|row| wrap::cells(row.trim_end()))
+                            .collect();
+                        layout = Some((width, cells));
+                    }
+                }
                 rewrite_inline(drawn, &printed, &rows)?;
                 // Classic has no second layout pass, but the console may
                 // have resized while the inline rows were being written.
@@ -2111,6 +2138,7 @@ impl Shell<'_> {
                         plan.rendered(0, painted.0, painted.1);
                     }
                 }
+                self.announcement_layout = layout;
                 drawing.printed = self.transcript.len();
             }
         }

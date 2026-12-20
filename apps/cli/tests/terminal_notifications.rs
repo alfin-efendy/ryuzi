@@ -350,10 +350,6 @@ fn after_header(rows: &[String], classic: bool) -> Vec<String> {
 /// `launches` launches of the recorded case `spec` into one profile, each with the composer, the
 /// resize step when the recording has one, and Ctrl+C twice.
 fn launch_announcements(spec: &Json, launches: usize) -> Vec<Capture> {
-    launch_announcements_resizing(spec, launches, true)
-}
-
-fn launch_announcements_resizing(spec: &Json, launches: usize, resizing: bool) -> Vec<Capture> {
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
@@ -364,7 +360,7 @@ fn launch_announcements_resizing(spec: &Json, launches: usize, resizing: bool) -
     (0..launches)
         .map(|_| {
             let mut steps = vec![wait_for("start", &format!("{PRODUCT} v{VERSION}"))];
-            if let Some(resized) = recorded.get("resized").filter(|_| resizing) {
+            if let Some(resized) = recorded.get("resized") {
                 let rows = resized["rows"].strings();
                 let last = rows.iter().rev().find(|row| !row.is_empty()).unwrap();
                 steps.extend([
@@ -383,16 +379,12 @@ fn launch_announcements_resizing(spec: &Json, launches: usize, resizing: bool) -
 /// Each snapshot of the recorded case `name` compared after the header, at 120x40 and after the
 /// resize step at 80x24.
 fn check_announcement(name: &str) {
-    check_announcement_at(name, &["start", "resized"]);
-}
-
-fn check_announcement_at(name: &str, labels: &[&str]) {
     let fixture = announcements();
     let spec = announcement_case(&fixture, name);
     let classic = spec["userSettings"].get("tui").is_some();
-    let capture = &launch_announcements_resizing(spec, 1, labels.contains(&"resized"))[0];
+    let capture = &launch_announcements(spec, 1)[0];
     let recorded = &spec["launches"][0]["snapshots"];
-    for label in labels.iter().copied() {
+    for label in ["start", "resized"] {
         let Some(snapshot) = recorded.get(label) else {
             continue;
         };
@@ -420,9 +412,7 @@ fn an_announcement_wraps_at_the_screen_width_less_two_cells() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_classic_renderer_shows_the_announcement_after_its_header() {
-    // The recording's resize step redraws the whole classic screen at 80 columns, which Ryuzi's
-    // classic renderer does not do for any row printed above its frame: compared at 120x40 only.
-    check_announcement_at("ann-one-classic", &["start"]);
+    check_announcement("ann-one-classic");
 }
 
 /// The recording drew the first of two announcements in 6 launches of 8 and the second in 2.
