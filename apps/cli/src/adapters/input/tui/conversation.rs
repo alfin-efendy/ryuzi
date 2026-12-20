@@ -47,7 +47,7 @@ use crate::adapters::output::assembly::Disk;
 use crate::adapters::output::catalog::{codex_account, Effort, Levels};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
-use crate::adapters::output::settings::ModelEdit;
+use crate::adapters::output::settings::{transcript::Preferences, ModelEdit};
 use crate::adapters::output::{enrollment, mcp, plan, process, themes};
 use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
@@ -212,6 +212,8 @@ pub struct Conversation {
     pin: Option<Pin>,
     save: Save,
     detailed: bool,
+    pub(super) show_all: bool,
+    pub(super) preferences: Preferences,
     /// `prefersReducedMotion`: the spinner's glyph and a running group's first cells stay still.
     reduced_motion: bool,
     /// The composer's placeholder after the last Turn failed, until the next prompt.
@@ -319,7 +321,11 @@ fn transcript(
         .copied()
         .enumerate()
         .peekable();
+    let mut turn = None;
     for (at, record) in records.iter().enumerate() {
+        if let Record::Prompt { model, .. } = record {
+            turn = Some((entries.len(), super::resume::model_id(model)));
+        }
         if let Some((index, _)) = checkpoints.next_if(|&(_, position)| position == at) {
             // /compact checkpoints its summary immediately before the command.
             let source = if matches!(record, Record::Message(Message::Summary(_))) {
@@ -410,13 +416,13 @@ fn transcript(
                 }
             }
             Record::Message(Message::Assistant(text)) if !is_blank(text) => {
-                entries.push(Entry::Reply(text.clone()));
+                entries.push(Entry::reply(text.clone()));
             }
             Record::Message(Message::AssistantBlocks(blocks)) => {
                 for block in blocks {
                     match block {
                         Content::Text(text) if !is_blank(text) => {
-                            entries.push(Entry::Reply(text.clone()));
+                            entries.push(Entry::reply(text.clone()));
                         }
                         Content::ToolUse(call) => {
                             let mut shown = Call::streaming(call.name.clone(), Instant::now(), mcp);
@@ -515,6 +521,7 @@ fn transcript(
                     match result.outcome {
                         Outcome::Ran(failed) => {
                             call.failed = failed == Some(true);
+                            call.keep_result(&result.content);
                             call.record_run(&mut entries);
                         }
                         Outcome::NotRun if result.content != REJECTED => {
@@ -543,6 +550,19 @@ fn transcript(
             }),
             Record::TurnEnded { elapsed_ms, clock } => {
                 unrecorded(&mut calls, &mut entries);
+                if let Some((start, id)) = turn.take() {
+                    // The journal keeps the completion clock for the whole Turn.
+                    let clock = if clock.len() == 7 && clock.ends_with("M") {
+                        format!("0{clock}")
+                    } else {
+                        clock.clone()
+                    };
+                    for entry in &mut entries[start..] {
+                        if let Entry::Reply { label, .. } = entry {
+                            *label = Some(format!("{clock} {id}"));
+                        }
+                    }
+                }
                 let elapsed = Duration::from_millis(*elapsed_ms);
                 entries.push(Entry::Row(worked_row(elapsed, clock)));
             }
@@ -706,11 +726,17 @@ impl Event {
                 content,
                 failed,
                 hook,
-                ..
+                called,
             } => Event::Answered {
                 id,
+                content: if matches!(report, Report::Ran { .. })
+                    && matches!(called.call.name.as_str(), "Read" | "Bash")
+                {
+                    called.result.content
+                } else {
+                    content
+                },
                 report,
-                content,
                 failed,
                 hook,
             },
@@ -1695,6 +1721,8 @@ impl Conversation {
             pin,
             save,
             detailed: false,
+            show_all: false,
+            preferences: Preferences::default(),
             reduced_motion: false,
             placeholder: None,
             actions: None,
@@ -2545,6 +2573,7 @@ impl Conversation {
     /// Closes the detailed transcript.
     pub(super) fn leave_detailed(&mut self) {
         self.detailed = false;
+        self.show_all = false;
     }
 
     /// The spinner row of a running Turn at `now`: the frame and verb, and from the first reply

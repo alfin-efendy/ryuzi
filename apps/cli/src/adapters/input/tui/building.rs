@@ -555,6 +555,7 @@ pub(super) fn session<P: Profile>(
         files::attachments(prompt, &mentioned)
     }))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
+    conversation.preferences = settings::transcript::load(&workspace);
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
     if let Some(data) = profile::data_dir() {

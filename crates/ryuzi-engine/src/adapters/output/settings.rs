@@ -6,6 +6,7 @@
 //! settings of all three: `enabledPlugins`, and the marketplaces the user declares.
 
 pub mod hooks;
+pub mod transcript;
 
 use std::collections::BTreeSet;
 use std::fs;

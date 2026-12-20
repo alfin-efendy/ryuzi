@@ -147,7 +147,7 @@ impl Conversation {
                     }
                     _ => {
                         running.collapse_call(transcript);
-                        running.end_block(transcript);
+                        running.end_block(transcript, self.chat.model_id(), &self.preferences);
                     }
                 },
                 Event::Delta(Delta::Retry(retrying)) => {
@@ -368,7 +368,7 @@ impl Conversation {
             .context_anchor;
         if ended.is_ok() && !stopped {
             running.collapse_call(transcript);
-            running.end_block(transcript);
+            running.end_block(transcript, self.chat.model_id(), &self.preferences);
         }
         let mut omitted = false;
         if ended.is_err() {
@@ -432,7 +432,7 @@ impl Conversation {
         }
         // A finished Turn's completion row, which the journal keeps for a reopened transcript.
         let worked = |conversation: &Conversation| {
-            let clock = process::clock();
+            let clock = conversation.preferences.clock(false);
             let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
             conversation.record(|journal| journal.ended(elapsed_ms, &clock));
             if let Some(waiting) = conversation.agents.waiting() {

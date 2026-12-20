@@ -727,6 +727,12 @@ pub enum Entry {
     Rows(Vec<String>),
     /// A successful tool call followed by its result. The outcome determines the bullet colour.
     SuccessfulCall(Vec<String>),
+    Tool {
+        summary: String,
+        title: String,
+        result: Vec<String>,
+        loaded: Vec<String>,
+    },
     /// A foreground answer, or a launch when the agent was queued.
     Agent {
         managed: bool,
@@ -763,10 +769,17 @@ pub enum Entry {
     },
     /// A reply's text: '● ' before its first row and two spaces before the others
     /// (fixtures/terminal/stream-two-chunks-120x40.json), its markdown rendered.
-    Reply(String),
+    Reply {
+        text: String,
+        label: Option<String>,
+    },
 }
 
 impl Entry {
+    pub(super) fn reply(text: String) -> Self {
+        Self::Reply { text, label: None }
+    }
+
     /// The entry's rows on a screen `width` columns wide. A notice's text wraps as the
     /// comparator wraps it, in a column [`NOTICE_MARGIN`] cells narrower than the screen that
     /// starts after the glyph's two cells; a result row wraps the same way five cells in, up to
@@ -775,6 +788,15 @@ impl Entry {
     /// that takes more rows (the comparator at 120x40, evidence
     /// 694b6f36-cf78-48de-b5e2-598987e0358d, case zwj-wide-m).
     pub fn rows(&self, width: usize) -> Vec<String> {
+        self.transcript_rows(width, false, false)
+    }
+
+    pub(super) fn transcript_rows(
+        &self,
+        width: usize,
+        verbose: bool,
+        classic: bool,
+    ) -> Vec<String> {
         match self {
             Entry::Agent {
                 managed: true, row, ..
@@ -808,6 +830,34 @@ impl Entry {
                     _ => format!("  {row}"),
                 })
                 .collect(),
+            Entry::Tool {
+                summary,
+                title,
+                result,
+                loaded,
+            } => {
+                let mut rows = if verbose || (classic && title.starts_with("● Bash(")) {
+                    let mut rows = wrap::hard(title, width);
+                    let shown = if verbose {
+                        result.len()
+                    } else {
+                        result.len().min(3)
+                    };
+                    rows.extend(result_rows(&result[..shown], width));
+                    if shown < result.len() {
+                        let extra = result.len() - shown;
+                        let noun = if extra == 1 { "line" } else { "lines" };
+                        rows.push(format!("     … +{extra} {noun} (ctrl+o to expand)"));
+                    }
+                    rows
+                } else if classic {
+                    vec![format!("{summary} (ctrl+o to expand)")]
+                } else {
+                    vec![summary.clone()]
+                };
+                rows.extend(loaded.iter().map(|file| format!("  ⎿ \u{a0}Loaded {file}")));
+                rows
+            }
             Entry::Row(row) => vec![row.clone()],
             Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
             Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
@@ -843,7 +893,7 @@ impl Entry {
             Entry::Answered { row, result } => std::iter::once(row.clone())
                 .chain(result_rows(result, width))
                 .collect(),
-            Entry::Reply(text) => reply_rows(text, width, MAX_PROSE_WIDTH.get()),
+            Entry::Reply { text, .. } => reply_rows(text, width, MAX_PROSE_WIDTH.get()),
         }
     }
 }
@@ -915,7 +965,9 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
                 results.fill(Role::Calls);
             }
         }
-        Entry::Row(_) | Entry::Rows(_) | Entry::Answered { .. } => roles.fill(Role::Calls),
+        Entry::Tool { .. } | Entry::Row(_) | Entry::Rows(_) | Entry::Answered { .. } => {
+            roles.fill(Role::Calls)
+        }
         _ => {}
     }
     roles
@@ -937,6 +989,9 @@ pub fn export(
             Entry::Summary(_) | Entry::ToolError(_) => continue,
             Entry::Notice(text) => Entry::Notice(redact(text)),
             Entry::Refusal(text) => Entry::Refusal(redact(text)),
+            Entry::Tool { .. } => {
+                Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
+            }
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Searches(_) => entry.clone(),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) => {
@@ -962,7 +1017,7 @@ pub fn export(
                 row: redact(row),
                 result: result.iter().map(|row| redact(row)).collect(),
             },
-            Entry::Reply(text) => Entry::Reply(redact(text)),
+            Entry::Reply { text, .. } => Entry::reply(redact(text)),
         };
         rows.push(String::new());
         rows.extend(
@@ -1067,6 +1122,8 @@ pub struct Frame<'a> {
     /// first column and their number.
     pub panel_inverse: Option<(usize, usize, usize)>,
     pub detailed: bool,
+    pub show_all: bool,
+    pub verbose: bool,
     /// How many rows the transcript is scrolled up from its bottom.
     pub scroll: usize,
     /// The running Turn's thinking group, drawn after the transcript.
@@ -1435,7 +1492,14 @@ impl Frame<'_> {
                     let padding = width.saturating_sub(1 + wrap::cells(label));
                     agent_label = Some(format!("{}{label}", " ".repeat(padding)));
                 }
-                Entry::Reply(text) => {
+                Entry::Reply { text, label } => {
+                    if let Some(label) = label
+                        .as_ref()
+                        .filter(|_| self.detailed && above.last().is_some_and(String::is_empty))
+                    {
+                        let padding = width.saturating_sub(1 + wrap::cells(label));
+                        above.push(format!("{}{label}", " ".repeat(padding)));
+                    }
                     // A reply's rows with the marks of their cells, two cells in.
                     let width = width.saturating_sub(2);
                     let prose = MAX_PROSE_WIDTH.get().unwrap_or(width);
@@ -1461,7 +1525,7 @@ impl Frame<'_> {
                     }
                 }
                 _ => {
-                    let rows = entry.rows(width);
+                    let rows = entry.transcript_rows(width, self.detailed || self.verbose, false);
                     roles.resize(above.len(), Role::Plain);
                     roles.extend(entry_roles(entry, rows.len(), width));
                     above.extend(rows);
@@ -1647,11 +1711,57 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         return rows;
     }
     if frame.detailed {
-        let (mut rows, ..) = frame.above(width);
+        // Classic caps messages, not the number of terminal rows (chunk-95501bc6.js, _l).
+        let messages = frame
+            .transcript
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, entry)| {
+                matches!(
+                    entry,
+                    Entry::Submitted { .. }
+                        | Entry::Reply { .. }
+                        | Entry::Tool { .. }
+                        | Entry::Agent { .. }
+                )
+            })
+            .collect::<Vec<_>>();
+        let hidden = messages.len().saturating_sub(30);
+        let start = if hidden > 0 && !frame.show_all {
+            messages[29].0
+        } else {
+            0
+        };
+        let capped = Frame {
+            transcript: &frame.transcript[start..],
+            ..frame.clone()
+        };
+        let (mut rows, ..) = capped.above(width);
+        rows.remove(0);
+        if hidden > 0 {
+            let action = if frame.show_all { "hide" } else { "show" };
+            let marker = format!("ctrl+e to {action} {hidden} previous messages");
+            let index = rows
+                .len()
+                .min(header(width, frame.workspace, frame.model.as_deref()).len());
+            rows.insert(index, marker);
+        }
+        rows.push(String::new());
         let skip = rows.len().saturating_sub(height.saturating_sub(3));
         rows.drain(..skip);
         rows.push(rule(width));
-        rows.push(DETAILED_FOOTER.into());
+        let action = if frame.show_all {
+            "collapse"
+        } else {
+            "show all"
+        };
+        let mut footer = format!("{DETAILED_FOOTER} · ctrl+e to {action}");
+        if width >= footer.len() + 9 {
+            footer.push_str(&" ".repeat(width - footer.len() - 8));
+            footer.push_str("verbose");
+        }
+        rows.push(footer);
         return rows;
     }
     // Waiting prompts are measured in fullscreen only. Keep the same group inline.
@@ -2296,7 +2406,7 @@ pub(super) mod tests {
         // zwj-wide-m): a word longer than the row starts on the row of the word before it unless
         // that takes more rows, and a wide character that does not fit starts the next row.
         let wide = "\u{6f22}";
-        let reply = Entry::Reply(format!("ab {}\n\nws {}", "x".repeat(130), wide.repeat(70)));
+        let reply = Entry::reply(format!("ab {}\n\nws {}", "x".repeat(130), wide.repeat(70)));
         assert_eq!(
             trimmed(&reply, 120),
             [
@@ -2308,7 +2418,7 @@ pub(super) mod tests {
             ]
         );
         // A word that would take more rows started there starts the next row.
-        let later = Entry::Reply(format!("{} {}", "w".repeat(113), "y".repeat(130)));
+        let later = Entry::reply(format!("{} {}", "w".repeat(113), "y".repeat(130)));
         assert_eq!(
             trimmed(&later, 120),
             [
@@ -2329,7 +2439,7 @@ pub(super) mod tests {
             let w = width - 2;
             let half = (w - 1) / 2;
             let full = format!("{} {}", "x".repeat(half), "y".repeat(w - 1 - half));
-            let reply = Entry::Reply(format!(
+            let reply = Entry::reply(format!(
                 "{}  fg\n\n{} \n\n{full}   three\n\n{} {}",
                 "x".repeat(w - 1),
                 "m".repeat(w),
@@ -2364,7 +2474,7 @@ pub(super) mod tests {
         // wraps to a blank row after a full row.
         for width in [120, 80] {
             let w = width - 2;
-            let reply = Entry::Reply(format!(
+            let reply = Entry::reply(format!(
                 "{}  \nafter two spaces at the width\n\n{}  \nafter two spaces one short\n\n\
                  {} \nafter one space at the width\n\n{}    \ntail after four spaces",
                 "m".repeat(w),
@@ -2394,7 +2504,7 @@ pub(super) mod tests {
         // The same evidence at 120x40, case iw-sp3-m: spaces that end a paragraph's last line
         // stay, and those past a full row take a blank row.
         let w = 118;
-        let reply = Entry::Reply(format!(
+        let reply = Entry::reply(format!(
             "{}  \n\n{}   \n\n{}  \n\n{} \n\nend",
             "m".repeat(w),
             "n".repeat(w),
@@ -2479,7 +2589,7 @@ pub(super) mod tests {
                     }
                 }
                 let text = variant["replyUtf8"].as_str().unwrap();
-                let drawn: Vec<String> = trimmed(&Entry::Reply(text.into()), width)
+                let drawn: Vec<String> = trimmed(&Entry::reply(text.into()), width)
                     .iter()
                     .map(|row| seen(row))
                     .collect();
@@ -2496,7 +2606,7 @@ pub(super) mod tests {
 
     #[test]
     fn another_rendering_thread_keeps_its_own_prose_width() {
-        let reply = Entry::Reply("word ".repeat(11));
+        let reply = Entry::reply("word ".repeat(11));
         super::set_max_prose_width(Some(40));
         let other = std::thread::spawn(move || reply.rows(120)).join().unwrap();
         super::set_max_prose_width(None);
@@ -2648,7 +2758,7 @@ pub(super) mod tests {
                 format!("  {}", "y".repeat(15)),
             ]
         );
-        let reply = Entry::Reply(format!("a {woman} b\n\n{woman}{}", "z".repeat(130)));
+        let reply = Entry::reply(format!("a {woman} b\n\n{woman}{}", "z".repeat(130)));
         assert_eq!(
             trimmed(&reply, 120),
             [
@@ -2983,6 +3093,36 @@ pub(super) mod tests {
         );
         assert_eq!(row(17), "  suggestion and the arguments both run long");
         assert_eq!(row(18), "");
+    }
+
+    #[test]
+    fn detailed_classic_cap() {
+        let transcript: Vec<_> = (0..32)
+            .map(|i| Entry::reply(format!("reply-{i}")))
+            .collect();
+        let frame = Frame {
+            detailed: true,
+            transcript: &transcript,
+            ..Default::default()
+        };
+        let rows = classic_frame(120, 100, &frame);
+        assert_eq!(rows.iter().filter(|r| r.contains("reply-")).count(), 30);
+        assert!(rows
+            .iter()
+            .any(|r| r.contains("ctrl+e to show 2 previous messages")));
+        assert!(rows.iter().any(|r| r.ends_with("reply-2")));
+        let expanded = classic_frame(
+            120,
+            100,
+            &Frame {
+                show_all: true,
+                ..frame
+            },
+        );
+        assert_eq!(expanded.iter().filter(|r| r.contains("reply-")).count(), 32);
+        assert!(expanded
+            .iter()
+            .any(|r| r.contains("ctrl+e to hide 2 previous messages")));
     }
 
     #[test]

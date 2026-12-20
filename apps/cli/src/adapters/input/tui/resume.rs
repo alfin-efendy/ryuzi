@@ -505,7 +505,7 @@ fn list_rows(
     rows
 }
 
-fn model_id(name: &str) -> &str {
+pub(super) fn model_id(name: &str) -> &str {
     name.split_once("::").map_or(name, |(_, id)| id)
 }
 
@@ -569,10 +569,6 @@ fn preview_rows(
         .records
         .split_inclusive(|r| matches!(r, Record::TurnEnded { .. }))
     {
-        let model = turn.iter().find_map(|r| match r {
-            Record::Prompt { model, .. } => Some(model_id(model)),
-            _ => None,
-        });
         for entry in conversation::preview(turn) {
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) {
                 continue;
@@ -580,11 +576,11 @@ fn preview_rows(
             if rows.last().is_some_and(|line| !line.is_empty()) {
                 rows.push(String::new());
             }
-            if let (Entry::Reply(_), Some(Record::TurnEnded { clock, .. }), Some(id)) =
-                (&entry, turn.last(), model)
+            if let Entry::Reply {
+                label: Some(label), ..
+            } = &entry
             {
-                let label = format!("{clock:0>8} {id}");
-                let padding = width.saturating_sub(1 + wrap::cells(&label));
+                let padding = width.saturating_sub(1 + wrap::cells(label));
                 rows.push(format!("{}{label}", " ".repeat(padding)));
             }
             rows.extend(entry.rows(width));

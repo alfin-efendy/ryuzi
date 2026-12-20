@@ -172,6 +172,7 @@ pub(super) struct Shown {
     panel_cursor: Option<(usize, usize)>,
     panel_inverse: Option<(usize, usize, usize)>,
     detailed: bool,
+    show_all: bool,
     scroll: usize,
     group: Option<Vec<String>>,
     colours: theme::Colours,
@@ -605,6 +606,10 @@ impl Shell<'_> {
             // Ctrl+C leaves the detailed transcript as it did (it arms the exit); Esc and q leave
             // it with the draft kept. The reference's cancel keys are inactive on its transcript
             // screen (chunk-7efwbsvy.js), so a running Turn runs on.
+            "transcript:toggleShowAll" if self.composer.classic => {
+                self.conversation.show_all = !self.conversation.show_all;
+                return Ran::Done;
+            }
             "transcript:exit" if key == Key::CtrlC => Key::CtrlC,
             "transcript:exit" => {
                 self.conversation.leave_detailed();
@@ -1899,7 +1904,7 @@ impl Shell<'_> {
                         Err(why) => why,
                     };
                     rows.extend(
-                        Entry::Reply(conversation::web_permission_text(text, true).into_owned())
+                        Entry::reply(conversation::web_permission_text(text, true).into_owned())
                             .rows(width),
                     );
                 } else {
@@ -1945,6 +1950,7 @@ impl Shell<'_> {
             panel_cursor,
             panel_inverse,
             detailed: self.conversation.detailed(),
+            show_all: self.conversation.show_all,
             group,
             colours: self.conversation.colours(),
             bar: self.conversation.session_color.clone(),
@@ -1979,6 +1985,8 @@ impl Shell<'_> {
             panel_cursor: shown.panel_cursor,
             panel_inverse: shown.panel_inverse,
             detailed: shown.detailed,
+            show_all: shown.show_all,
+            verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose,
             scroll: shown.scroll,
             group: shown.group.clone(),
             colours: shown.colours,
@@ -2108,15 +2116,41 @@ impl Shell<'_> {
             }
             Screen::Classic(drawn) => {
                 // New transcript entries are printed above the frame, a blank row after each.
-                let printed: Vec<String> = self.transcript[drawing.printed..]
-                    .iter()
-                    .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
-                    .flat_map(|entry| {
-                        let mut rows = entry.rows(width);
-                        rows.push(String::new());
-                        rows
-                    })
-                    .collect();
+                let was_detailed = drawing.shown.as_ref().is_some_and(|last| last.detailed);
+                let switching = was_detailed != frame.detailed;
+                let mut printed = if switching {
+                    view::classic_header(
+                        width,
+                        frame.workspace,
+                        frame.message,
+                        frame.model.as_deref(),
+                        frame.info.as_deref(),
+                        frame.startup.as_deref(),
+                    )
+                } else {
+                    Vec::new()
+                };
+                let entries = match (was_detailed, frame.detailed) {
+                    (false, true) => &self.transcript[..drawing.printed],
+                    (true, true) => &[][..],
+                    (true, false) => &self.transcript[..],
+                    (false, false) => &self.transcript[drawing.printed..],
+                };
+                printed.extend(
+                    entries
+                        .iter()
+                        .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
+                        .flat_map(|entry| {
+                            let mut rows = entry.transcript_rows(width, frame.verbose, true);
+                            rows.push(String::new());
+                            rows
+                        }),
+                );
+                // The detailed frame replaces even the rows already printed above the draft.
+                if frame.detailed {
+                    *drawn = (*drawn + printed.len()).min(height.saturating_sub(1));
+                    printed.clear();
+                }
                 let rendering = Instant::now();
                 let rows = view::classic_frame(width, height, &frame);
                 rendered = rendering.elapsed();

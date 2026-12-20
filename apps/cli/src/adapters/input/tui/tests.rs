@@ -1215,7 +1215,7 @@ fn an_empty_text_block_draws_no_reply_row() {
         !shell
             .transcript
             .iter()
-            .any(|entry| matches!(entry, Entry::Reply(_))),
+            .any(|entry| matches!(entry, Entry::Reply { .. })),
         "{:#?}",
         shell.transcript
     );
@@ -1650,7 +1650,7 @@ fn a_reply_streams_into_the_spinner_and_is_drawn_once_its_block_ends() {
     let replies = shell
         .transcript
         .iter()
-        .filter(|entry| matches!(entry, Entry::Reply(_)))
+        .filter(|entry| matches!(entry, Entry::Reply { .. }))
         .count();
     assert_eq!(replies, 1);
     assert_eq!(anthropic.requests().len(), 1);
@@ -1801,7 +1801,7 @@ fn clipboard_and_file_share_the_same_redacted_transcript() {
     let token = format!("xoxb-{}", "a".repeat(24));
     shell
         .transcript
-        .push(Entry::Reply(format!("Before\t{token} after.")));
+        .push(Entry::reply(format!("Before\t{token} after.")));
     shell.export_to(&target, false).unwrap();
     let mut clipboard = String::new();
     shell.export_clipboard("/export".into(), |text| {
@@ -1972,7 +1972,7 @@ fn export_masks_header_values_with_or_without_json_whitespace() {
 /// (fixtures/terminal/reply-wrap-and-markdown.json). Terminal controls are not drawn.
 #[test]
 fn export_draws_a_tab_as_the_screen_does_and_drops_terminal_controls() {
-    let entries = [Entry::Reply("Name\tValue\x07\nBefore\x1bAfter".into())];
+    let entries = [Entry::reply("Name\tValue\x07\nBefore\x1bAfter".into())];
     let exported = view::export("workspace", None, &entries, &Default::default());
     assert!(exported.contains("● Name    Value"), "{exported:?}");
     assert!(exported.contains("  BeforeAfter"), "{exported:?}");
@@ -3859,7 +3859,8 @@ fn plain_escape_detailed_reply_continues() {
     shell.wait(|s| !s.conversation.busy());
     assert!(shell
         .transcript
-        .contains(&Entry::Reply("first last".into())));
+        .iter()
+        .any(|e| matches!(e, Entry::Reply{text,..} if text=="first last")));
 }
 
 #[test]
@@ -4258,7 +4259,10 @@ fn esc_keeps_only_received_text_and_marks_interruption() {
     deliver(&mut shell, &release);
     shell.key(Key::Esc);
     assert!(!shell.conversation.busy());
-    assert!(shell.transcript.contains(&Entry::Reply("Alpha\n".into())));
+    assert!(shell
+        .transcript
+        .iter()
+        .any(|e| matches!(e, Entry::Reply{text,..} if text=="Alpha\n")));
     assert!(matches!(shell.transcript.last(),Some(Entry::Row(row)) if row.contains("Interrupted")));
     drop(release);
 }
@@ -12387,7 +12391,7 @@ fn clear_and_resume_read_the_new_sessions_prose_width() {
     let dir = scratch.0.join(".ryuzi");
     std::fs::create_dir(&dir).unwrap();
     let file = dir.join("settings.json");
-    let reply = Entry::Reply("word ".repeat(11));
+    let reply = Entry::reply("word ".repeat(11));
     std::fs::write(&file, r#"{"maxProseWidth":40}"#).unwrap();
     assert!(shell.clear("/clear".into()));
     assert_eq!(reply.rows(120).len(), 2);
