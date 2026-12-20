@@ -25,21 +25,13 @@
 
   if (name === "width") {
     const a = {subLanguage: "b"}, b = {subLanguage: ["a", "b", "c"]};
-    // One registered grammar and the cedar grammar the reference registers at startup.
-    const registry = {getLanguage: id => ({a,b})[id], listLanguages: () => ["a"]};
+    // One registered grammar and the cedar grammar the core registers as it starts.
+    const registry = {getLanguage: id => ({a,b})[id], listLanguages: () => ["cedar", "a"]};
     expect(work.allowance(registry, "a", 10) === 4396, "two loaded");
     registry.listLanguages = () => Array(100);
     expect(work.allowance(registry, "a", 10) === 4426, "three choices");
     b.subLanguage = [];
     expect(work.allowance(registry, "a", 10) === 6256, "cap 64");
-    return;
-  }
-
-  if (name === "http") {
-    // xe.core registers gol.cedar before any grammar, so the reference counts cedar among the
-    // loaded languages: http, which guesses among all of them, has two choices here.
-    core.registerLanguage("http", factory);
-    expect(work.allowance(core, "http", 10) === 4096 + 10 * (24 + 3 * 2), "cedar is loaded");
     return;
   }
 

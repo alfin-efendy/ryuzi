@@ -22,9 +22,9 @@ use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
     assert_drawn_cursor, assert_restored, assert_rows, assert_screen, assert_shell_modes,
-    composer_header, ending_at, inverse_cells, inverse_runs, keys, keys_apart, paste, quick, raw,
-    resize, row, sleep, substitute, text, tree, wait_exit, wait_for, wait_gone, Capture, Probe,
-    Step, PRODUCT, TEMPORARY, VERSION,
+    composer_header, ending_at, exit_after_first_ctrl_c, inverse_cells, inverse_runs, keys,
+    keys_apart, paste, quick, raw, resize, row, sleep, substitute, text, tree, wait_exit, wait_for,
+    wait_for_rows, wait_gone, Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
 };
 use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
 
@@ -387,9 +387,8 @@ fn composer_editing_in_the_fullscreen_renderer() {
             wait_for("kitty-newline", EDITOR_HINT),
             quick(keys("interrupt", &["Ctrl+C"])),
             wait_for("ctrl-c-1", CTRL_C_HINT),
-            keys("ctrl-c-2", &["Ctrl+C"]),
-            wait_exit("exit"),
         ]);
+        steps.extend(exit_after_first_ctrl_c("interrupt"));
         let capture = probe.launch(&workspace, size, &steps);
 
         let first = capture.screen("composer");
@@ -520,7 +519,7 @@ fn composer_hints_last_their_periods() {
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
-    let steps = [
+    let mut steps = vec![
         composer(),
         text("a", "a"),
         keys("ctrl-j", &["Ctrl+J"]),
@@ -530,9 +529,8 @@ fn composer_hints_last_their_periods() {
         keys("ctrl-c", &["Ctrl+C"]),
         sleep("ctrl-c-hint", 1300),
         keys("ctrl-c-1", &["Ctrl+C"]),
-        keys("ctrl-c-2", &["Ctrl+C"]),
-        wait_exit("exit"),
     ];
+    steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
     let capture = probe.launch(&workspace, size, &steps);
     let check = |label: &str, text: &str, period: i64, tolerance: i64| {
         let written = capture.input_times(label)[0];
@@ -587,16 +585,15 @@ fn composer_pastes_up_to_800_characters_inline() {
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
     let shown = workspace.to_string_lossy().into_owned();
-    let steps = [
+    let mut steps = vec![
         composer(),
         paste("800", &"x".repeat(800)),
         keys("clear", &["Ctrl+C"]),
         sleep("window", 1000),
         paste("801", &"x".repeat(801)),
         keys("ctrl-c-1", &["Ctrl+C"]),
-        keys("ctrl-c-2", &["Ctrl+C"]),
-        wait_exit("exit"),
     ];
+    steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
     let capture = probe.launch(&workspace, size, &steps);
     for (index, label, footer) in [(0, "800", DRAFT_FOOTER), (1, "801", PASTE_HINT)] {
         let step = &limit[index];
@@ -652,9 +649,8 @@ fn composer_editing_in_the_classic_renderer() {
             text("kitty", "kitty"),
             raw("kitty-newline", "\x1b[13;2u"),
             keys("ctrl-c-1", &["Ctrl+C"]),
-            keys("ctrl-c-2", &["Ctrl+C"]),
-            wait_exit("exit"),
         ]);
+        steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
         let capture = probe.launch(&workspace, size, &steps);
 
         let first = capture.screen("composer");
@@ -759,24 +755,34 @@ fn resize_with_a_draft_under_cmd() {
         probe.seed_profile(&[&workspace]);
         let shown = workspace.to_string_lossy().into_owned();
         let context = format!("resize in a workspace of {} characters", shown.len());
-        let steps = [
-            composer(),
-            text("first", "first line 漢字 👍"),
-            keys("ctrl-j", &["Ctrl+J"]),
-            text("second", &format!("second line {}", "wrap-me ".repeat(14))),
-            resize("narrow", 80, 24),
-            resize("wide", 120, 40),
-            keys("left", &["Left"]),
-            keys("ctrl-c-1", &["Ctrl+C"]),
-            keys("ctrl-c-2", &["Ctrl+C"]),
-            wait_exit("exit"),
-        ];
-        let capture = probe.launch_under_cmd(&workspace, (120, 40), &steps);
         let before: Vec<String> = expect["before"]["draftRows"].strings();
         let before: Vec<String> = before
             .iter()
             .map(|row| row.replacen("❯ ", "❯\u{a0}", 1))
             .collect();
+        // At 120x40 the draft's rows end on row 37, above the rule and the footer.
+        let draft: Vec<(usize, String)> =
+            (38 - before.len()..).zip(before.iter().cloned()).collect();
+        let at80 = fixture_rows_at_80(&expect["at80x24"]["rows"], &shown);
+        let mut steps = vec![
+            composer(),
+            text("first", "first line 漢字 👍"),
+            keys("ctrl-j", &["Ctrl+J"]),
+            quick(text(
+                "second-text",
+                &format!("second line {}", "wrap-me ".repeat(14)),
+            )),
+            wait_for_rows("second", &draft, 40),
+            quick(resize("narrow-size", 80, 24)),
+            wait_for_rows("narrow", &at80, 24),
+            quick(resize("wide-size", 120, 40)),
+            wait_for_rows("wide", &draft, 40),
+            keys("left", &["Left"]),
+            quick(keys("ctrl-c-1", &["Ctrl+C"])),
+            wait_for("ctrl-c-hint", CTRL_C_HINT),
+        ];
+        steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
+        let capture = probe.launch_under_cmd(&workspace, (120, 40), &steps);
         let at = |label: &str| capture.snapshot_time(label);
         let ctrl_j = capture.input_times("ctrl-j")[0];
         let check_wide = |label: &str, column: usize| {
@@ -798,8 +804,7 @@ fn resize_with_a_draft_under_cmd() {
 
         // At 80x24 the draft is rewrapped to 76 cells and the header row cut to 76 cells.
         let narrow = capture.screen("narrow");
-        let rows = fixture_rows_at_80(&expect["at80x24"]["rows"], &shown);
-        assert_rows(narrow, &rows, &format!("{context}: at 80x24"));
+        assert_rows(narrow, &at80, &format!("{context}: at 80x24"));
         assert_eq!(narrow["buffer"].str(), "alternate");
         let indicator = row(narrow, 17);
         assert!(
@@ -812,7 +817,7 @@ fn resize_with_a_draft_under_cmd() {
         check_wide("wide", 10);
         check_wide("left", 9);
         assert_rows(
-            capture.screen("ctrl-c-1"),
+            capture.screen("ctrl-c-hint"),
             &[(37, "❯\u{a0}".into()), (39, CTRL_C_HINT.into())],
             &context,
         );
@@ -832,6 +837,82 @@ fn resize_with_a_draft_under_cmd() {
         assert_eq!(after["cursor"]["row"].integer(), 39, "{context}");
         assert_eq!(after["cursor"]["col"].integer(), 0, "{context}");
     }
+}
+
+/// A row drawn later than the harness's quiet window after a step (ADR 0083): cmd.exe reads a
+/// line, is silent for about two seconds (`ping -n 3`) and then writes the row. The snapshot of a
+/// step that only lets the output settle is the frame before it; a wait for the row reads the
+/// frame the comparison means; and with the row withheld, the same wait fails the launch.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_wait_reads_the_row_that_a_late_draw_brings() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let cmd = format!(r"{system_root}\System32\cmd.exe");
+    let pause = "ping -n 3 127.0.0.1 >nul";
+    let size = (80, 24);
+    // The script, its second late draw writing `last`.
+    let script = |last: &str| {
+        let first = format!("echo first-row& set /p a=first-prompt& {pause}& echo late-row-1");
+        format!("{first}& set /p b=second-prompt& {pause}& echo {last}")
+    };
+    let second = [
+        (3, "second-prompt".to_owned()),
+        (4, "late-row-2".to_owned()),
+    ];
+    let steps = [
+        wait_for("first-prompt", "first-prompt"),
+        keys("settled", &["Enter"]),
+        wait_for("late-1", "late-row-1"),
+        wait_for("second-prompt", "second-prompt"),
+        quick(keys("enter-2", &["Enter"])),
+        wait_for_rows("late-2", &second, size.1),
+        wait_exit("exit"),
+    ];
+    let line = script("late-row-2");
+    let args = ["/d", "/s", "/c", line.as_str()];
+    let capture = probe.launch_program(&cmd, &args, &workspace, size, &steps, &[]);
+    assert_eq!(capture.exit_code(), 0);
+    // The step that only settles keeps the frame before the row: the prompt, then nothing.
+    let settled = capture.screen("settled");
+    assert_eq!(row(settled, 1), "first-prompt");
+    assert_eq!(row(settled, 2), "", "the snapshot after the quiet window");
+    let drawn = capture
+        .output_time_of("late-row-1", 0)
+        .expect("the late row");
+    assert!(
+        drawn > capture.snapshot_time("settled"),
+        "drawn at {drawn} ms"
+    );
+    assert!(
+        drawn - capture.input_times("settled")[0] > 150,
+        "drawn at {drawn} ms"
+    );
+    println!(
+        "Enter at {} ms, snapshot at {} ms with row 2 {:?}, late-row-1 drawn at {drawn} ms",
+        capture.input_times("settled")[0],
+        capture.snapshot_time("settled"),
+        row(settled, 2)
+    );
+    // The waits read the rows the late draws bring.
+    assert_eq!(row(capture.screen("late-1"), 2), "late-row-1");
+    assert_rows(capture.screen("late-2"), &second, "the wait for the rows");
+
+    // Withheld: the second late draw writes another row, and the wait for the rows fails.
+    let line = script("other-row");
+    let args = ["/d", "/s", "/c", line.as_str()];
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        probe.launch_program(&cmd, &args, &workspace, size, &steps, &[])
+    }));
+    let payload = failed.err().expect("the launch fails without the row");
+    let message = payload
+        .downcast_ref::<String>()
+        .cloned()
+        .unwrap_or_default();
+    // Step 5 is the wait for the rows.
+    let failure = r#"("reason", String("required wait did not match")), ("step", Number(5.0))"#;
+    assert!(message.contains(failure), "{message}");
 }
 
 /// The fixture's 80x24 rows: the header row 3 by the cut rule, the rules, and the draft with the
@@ -881,7 +962,7 @@ fn lone_esc_hold_and_meta_pairs() {
         let prompt_row = if classic { 6 } else { 37 };
 
         // The composer with a draft: Esc shows the hint after the hold; Esc again clears.
-        let steps = [
+        let mut steps = vec![
             composer(),
             sleep("idle", 2500),
             quick(text("draft", "draft text")),
@@ -891,9 +972,8 @@ fn lone_esc_hold_and_meta_pairs() {
             quick(keys("second", &["Esc"])),
             wait_gone("esc-2", "draft text"),
             keys("ctrl-c-1", &["Ctrl+C"]),
-            keys("ctrl-c-2", &["Ctrl+C"]),
-            wait_exit("exit"),
         ];
+        steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
         let capture = probe.launch(&workspace, size, &steps);
         let context = format!("{renderer}: Esc with a draft");
         assert_screen(
@@ -1054,7 +1134,7 @@ fn esc_and_b_are_meta_b_within_the_hold() {
     probe.seed_profile(&[&workspace]);
     // One write for Meta+B. For the separate keys let Esc take effect before
     // sending b. The reader tests cover the exact 50 ms boundary.
-    let steps = [
+    let mut steps = vec![
         composer(),
         sleep("idle", 2500),
         text("hello", "hello world"),
@@ -1071,9 +1151,8 @@ fn esc_and_b_are_meta_b_within_the_hold() {
         wait_for("rearmed", CTRL_C_HINT),
         wait_gone("expired-again", CTRL_C_HINT),
         keys("ctrl-c-1", &["Ctrl+C"]),
-        keys("ctrl-c-2", &["Ctrl+C"]),
-        wait_exit("exit"),
     ];
+    steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
     let capture = probe.launch(&workspace, (120, 40), &steps);
     for context in ["metaKey", "escapeThenKey"] {
         let screen = capture.screen(context);
@@ -1379,12 +1458,10 @@ fn run_decoding(launch: &Json, extra: &[(&'static str, String)], more: Vec<Step>
 }
 
 /// The last steps of a launch: Ctrl+C twice and the exit.
-fn exit_steps() -> [Step; 3] {
-    [
-        keys("ctrl-c-1", &["Ctrl+C"]),
-        keys("ctrl-c-2", &["Ctrl+C"]),
-        wait_exit("exit"),
-    ]
+fn exit_steps() -> Vec<Step> {
+    let mut steps = vec![keys("ctrl-c-1", &["Ctrl+C"])];
+    steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
+    steps
 }
 
 /// Replay the bytes from OpenConsole 1.25 after the shell requests kitty keyboard flags.
@@ -1432,7 +1509,7 @@ fn encoded_keys_edit_the_draft_as_recorded() {
     let fixture = common::fixture("terminal/key-decoding-120x40.json");
     for name in ["mods", "event"] {
         let launch = decoding_launch(&fixture, name);
-        let capture = run_decoding(launch, &[], exit_steps().into());
+        let capture = run_decoding(launch, &[], exit_steps());
         for case in launch["cases"].array() {
             let label = case["label"].str();
             let context = format!("{name}: {label} ({})", case["decoded"].to_text());
@@ -2105,19 +2182,32 @@ fn ctrl_underscore_undoes_one_write_at_a_time() {
     let probe = Probe::new();
     let mock = mock_replying(&probe, &["UNDO_UNUSED"]);
     // The pauses between the writes are what the recording measures (1100 ms configured, about
-    // 1530 ms between the writes), so they are kept as sleeps.
+    // 1530 ms between the writes), so they are kept as sleeps, each after its write is drawn. Each
+    // undo waits for the draft row it leaves; the empty draft also for the footer's hint.
+    let draft = |text: &str| format!("\n❯\u{a0}{text}\n");
+    let emptied = [
+        (37, "❯\u{a0}".to_owned()),
+        (38, rule(120)),
+        (39, DEFAULT_FOOTER.to_owned()),
+    ];
     let mut steps = vec![
         composer(),
         sleep("start", 1500),
-        text("w1", "aaa"),
+        quick(text("w1-text", "aaa")),
+        wait_for("w1", &draft("aaa")),
         sleep("w1-pause", 1100),
-        text("w2", " bbb"),
+        quick(text("w2-text", " bbb")),
+        wait_for("w2", &draft("aaa bbb")),
         sleep("w2-pause", 1100),
-        text("w3-text", " ccc"),
+        quick(text("w3-text", " ccc")),
+        wait_for("w3-drawn", &draft("aaa bbb ccc")),
         sleep("w3", 600),
-        keys("undo-1", &["Ctrl+_"]),
-        keys("undo-2", &["Ctrl+_"]),
-        keys("undo-3", &["Ctrl+_"]),
+        quick(keys("undo-1-key", &["Ctrl+_"])),
+        wait_for("undo-1", &draft("aaa bbb")),
+        quick(keys("undo-2-key", &["Ctrl+_"])),
+        wait_for("undo-2", &draft("aaa")),
+        quick(keys("undo-3-key", &["Ctrl+_"])),
+        wait_for_rows("undo-3", &emptied, 40),
         keys("ctrl-y", &["Ctrl+Y"]),
         keys("ctrl-shift-underscore", &["Ctrl+Shift+_"]),
     ];
@@ -2182,10 +2272,45 @@ fn replay_vim_case(name: &str, idle_ms: u64, gap: impl Fn(u64) -> u64) {
         };
         rows.last().unwrap().0.clone()
     };
+    // The draft's rows between the rule above it and the footer.
+    let draft_rows = |step: &Json| -> Vec<String> {
+        let Json::Object(rows) = &step["rows"] else {
+            panic!("no rows")
+        };
+        rows[1..rows.len() - 1]
+            .iter()
+            .map(|(_, text)| text.str().to_owned())
+            .collect()
+    };
     let mut steps = vec![composer()];
+    let mut previous: Option<(String, Vec<String>)> = None;
     for step in &recorded {
         let label = step["after"].str();
         let footer = vim_footer(step["rows"][footer_row(step).as_str()].str());
+        let draft = draft_rows(step);
+        // A step whose footer stays the same, as in the literal cases, waits for the first draft
+        // row it changes instead, as a whole row: the prompt row with the marker as drawn.
+        let changed = previous
+            .as_ref()
+            .filter(|(before, _)| *before == footer)
+            .and_then(|(_, rows)| {
+                draft
+                    .iter()
+                    .zip(rows)
+                    .find(|(now, then)| now != then)
+                    .map(|(now, _)| now.clone())
+            });
+        let wanted = match changed {
+            Some(row) => match row.strip_prefix('❯') {
+                Some(rest) => format!(
+                    "\n❯\u{a0}{}\n",
+                    rest.strip_prefix([' ', '\u{a0}']).unwrap_or(rest)
+                ),
+                None => format!("\n{row}\n"),
+            },
+            None => footer.clone(),
+        };
+        previous = Some((footer.clone(), draft));
         if label != "start" {
             if idle_ms > 0 {
                 steps.push(sleep(&format!("idle-{label}"), idle_ms));
@@ -2195,7 +2320,7 @@ fn replay_vim_case(name: &str, idle_ms: u64, gap: impl Fn(u64) -> u64) {
                 .map(|gaps| gap(gaps.array()[0].integer() as u64));
             steps.push(vim_keys(&format!("keys-{label}"), step, recorded_gap));
         }
-        steps.push(wait_for(label, &footer));
+        steps.push(wait_for(label, &wanted));
     }
     steps.extend(common::shell::exit_by_ctrl_c_twice());
     let capture = probe.launch(&workspace, (120, 40), &steps);
