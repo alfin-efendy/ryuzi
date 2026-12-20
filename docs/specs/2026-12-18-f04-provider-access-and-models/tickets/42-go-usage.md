@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/42
 type: story
 title: "Show three Go usage windows for a signed-in account"
-status: ready-for-agent
+status: done
 blocked_by: [41, 45]
 covers: [R62]
 areas: [access/go-usage]
