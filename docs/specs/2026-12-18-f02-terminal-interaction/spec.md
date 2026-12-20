@@ -4,8 +4,8 @@ spec_id: f02-terminal-interaction
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: record renumbered from 0084 to 0085 after main took 0084, 2026-12-20)"
-approved_digest: "sha256:6bc7b247fc46101b4240d43ff64cd4aef20eb4fa1aa21a60cccf7eda66d0ca09"
+approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: third ticket pass, tickets 69 to 77, ADR 0086 and the recorded wording of R34, R38, R41, R43, R54, R58, 2026-12-20)"
+approved_digest: "sha256:b91fed5261c5764a7d9ab87d84bb39734fe540a8011b2eb27415bb267159a742"
 language: id
 published: []
 tickets: ""

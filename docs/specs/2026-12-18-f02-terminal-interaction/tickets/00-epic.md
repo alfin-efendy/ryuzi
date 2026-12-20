@@ -3,10 +3,10 @@ id: f02-terminal-interaction/00
 type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: ticket 68, Ctrl+C in a cancellable dialog, 2026-12-20)"
-approved_digest: "sha256:0bb1889a245015fa49db3ee68ec614942caba4d51f45f9694468695443716c03"
+approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: third ticket pass, tickets 69 to 77, ADR 0086 and the recorded wording of R34, R38, R41, R43, R54, R58, 2026-12-20)"
+approved_digest: "sha256:0bfc3f6f6f7ce49c15f8920558f5414d0a75774a9a0b6cded8b014bab0b78414"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
-spec_digest: "sha256:6bc7b247fc46101b4240d43ff64cd4aef20eb4fa1aa21a60cccf7eda66d0ca09"
+spec_digest: "sha256:b91fed5261c5764a7d9ab87d84bb39734fe540a8011b2eb27415bb267159a742"
 method: flow
 tracker: local
 tracker_container: ""
