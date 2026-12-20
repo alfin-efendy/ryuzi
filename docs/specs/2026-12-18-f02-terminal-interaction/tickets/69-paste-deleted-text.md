@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/69
 type: story
 title: "Ctrl+Y puts deleted text back in the draft"
-status: ready-for-agent
+status: done
 blocked_by: [06, 07]
 covers: [R41]
 areas: [composer/deleted-text]
