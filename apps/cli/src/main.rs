@@ -191,6 +191,7 @@ fn main() -> ExitCode {
                     strict_mcp_config,
                     resume_flags: cli::resume_flags(&args),
                     prefill,
+                    screen_reader: cli::screen_reader(&args),
                 };
                 tui::run(opening, launched)
             }

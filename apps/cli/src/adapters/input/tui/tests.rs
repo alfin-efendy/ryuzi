@@ -484,6 +484,8 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         boot,
         status: None,
         status_line: None,
+        reader: None,
+        caret: super::reader::Caret::Drawn,
     }
 }
 

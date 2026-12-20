@@ -36,6 +36,7 @@ mod permissions;
 mod plan;
 mod plugin_panel;
 mod question;
+mod reader;
 mod resume;
 mod rewind;
 mod shell;
