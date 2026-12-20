@@ -1957,7 +1957,7 @@ fn replay_vim_case(name: &str, idle_ms: u64, gap: impl Fn(u64) -> u64) {
         }
         steps.push(wait_for(label, &footer));
     }
-    steps.extend(exit_steps());
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
     let capture = probe.launch(&workspace, (120, 40), &steps);
     for step in &recorded {
         let label = step["after"].str();
@@ -2116,7 +2116,7 @@ fn replay_vim_keys(fixture: &Json, name: &str) {
         }
         previous_mode = Some(mode);
     }
-    steps.extend(exit_steps());
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
     let mut args = Vec::new();
     if let Some(prefill) = case.get("prefill") {
         args = vec!["--prefill", prefill.str()];
