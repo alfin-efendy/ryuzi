@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::super::retry;
 use super::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
 use super::{bash, monitor, plan, question, web_fetch, web_search, EditText, PlanEntry};
-use crate::domain::action::{ToolResult, ToolUse};
+use crate::domain::action::{Image, ToolResult, ToolUse};
 use crate::domain::journal::PlanFileId;
 use crate::domain::notebook::CellChange;
 use crate::domain::permission::{Ask, Grant, Mode, Rule, Source};
@@ -173,6 +173,15 @@ impl Cancel {
 
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
+    }
+
+    /// Stops everything the run under this handle does: its calls, its Provider request and its
+    /// hooks, as dropping a background agent's task does.
+    pub fn stop(&self) {
+        self.escape(false, true);
+        self.cancel();
+        self.interrupt.set();
+        self.hooks.set();
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -544,6 +553,9 @@ pub enum Answer {
     /// A selection with what the dialog adds to answers, indexed by question.
     Annotated(Vec<(String, Vec<String>)>, Vec<(String, question::Note)>),
     Chat(Vec<(String, Vec<String>)>),
+    /// An answer to the questions and the images pasted into the dialog, sent after the call's
+    /// result in the order pasted (fixtures/terminal/question-attachments-120x40.json).
+    Pasted(Box<Answer>, Vec<Image>),
     /// The shell completed this EnterPlanMode call when the person chose Yes.
     PlanEntered,
     /// The plan dialog approved the plan and switched the Session's mode on the shell side.
