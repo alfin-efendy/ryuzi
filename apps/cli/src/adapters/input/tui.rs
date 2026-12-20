@@ -8,6 +8,7 @@ mod background_exit;
 mod background_panel;
 mod boot;
 mod building;
+mod cancellation;
 mod combo_builder;
 mod composer;
 mod connect;

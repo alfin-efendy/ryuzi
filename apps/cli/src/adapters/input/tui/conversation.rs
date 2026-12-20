@@ -1154,7 +1154,6 @@ enum SwitchReason {
 struct Switch {
     drawn: PromptFrame,
     reason: SwitchReason,
-    cancel: Option<(Key, Instant)>,
     target: ModelRef,
     line: String,
     selector: String,
@@ -2223,23 +2222,51 @@ impl Conversation {
         self.panel = Some(Panel::Offer(Default::default()));
     }
 
-    pub(super) fn fullscreen_offer(&mut self) -> Option<&mut super::fullscreen_offer::Offer> {
-        match &mut self.panel {
-            Some(Panel::Offer(offer)) => Some(offer),
+    /// Once published, these prompts keep their own answer keys. An interrupt
+    /// read before publication still belongs to the running Turn.
+    pub(super) fn prompt_owns_interrupt(&self) -> bool {
+        matches!(
+            self.panel,
+            Some(Panel::Permission(_) | Panel::Collect(_) | Panel::Plan(_))
+        ) && !self.undrawn_prompt()
+    }
+
+    pub(super) fn dialog_action(&self) -> Option<super::cancellation::Dismiss> {
+        use super::cancellation::Dismiss::*;
+        match self.panel.as_ref()? {
+            Panel::Offer(_) | Panel::Effort(_) => Some(Cancel),
+            Panel::Switch(_) => Some(Switch),
+            Panel::Theme(picker) if picker.on_list() => Some(Cancel),
+            Panel::Rewind(picker) if !picker.exit_on_interrupt() => Some(Cancel),
+            Panel::Background(_) => Some(Close),
+            Panel::Help(_)
+            | Panel::Plugins(_)
+            | Panel::Skills(_)
+            | Panel::Status { picker: None, .. } => Some(Close),
+            Panel::Memory(browser) if browser.on_list() => Some(Close),
+            Panel::ModelPicker(picker) if picker.on_list() => Some(Close),
+            Panel::Hooks(panel) => Some(if panel.detail { Back } else { Close }),
+            Panel::Mcp(panel) => panel.dismissal(),
+            Panel::Permissions { panel, .. } => panel.dismissal(),
             _ => None,
         }
     }
 
-    pub(super) fn background_exit_open(&self) -> bool {
-        matches!(self.panel, Some(Panel::BackgroundExit(_)))
+    pub(super) fn local_interrupt(&self) -> bool {
+        match &self.panel {
+            Some(Panel::Theme(picker)) => !picker.on_list(),
+            Some(Panel::Permissions { panel, .. }) => panel.editing(),
+            _ => false,
+        }
     }
 
-    pub(super) fn switch_interrupt(&mut self, at: Instant) -> bool {
-        if let Some(Panel::Switch(switch)) = &mut self.panel {
-            switch.cancel = Some((Key::CtrlC, at + super::EXIT_WINDOW));
-            return true;
-        }
-        false
+    pub(super) fn exit_on_interrupt(&self) -> bool {
+        self.background_exit_open()
+            || matches!(&self.panel, Some(Panel::Rewind(picker)) if picker.exit_on_interrupt())
+    }
+
+    pub(super) fn background_exit_open(&self) -> bool {
+        matches!(self.panel, Some(Panel::BackgroundExit(_)))
     }
 
     pub(super) fn panel_open(&self) -> bool {
@@ -2454,18 +2481,12 @@ impl Conversation {
     /// When the shell next looks for a running Turn's events, or for the end of a background
     /// command that runs, or for a queued notification to start its Turn.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
-        if let Some(Panel::Offer(offer)) = &self.panel {
-            if let Some(until) = offer.cancel_until {
-                return Some(until.min(now + POLL));
-            }
-        }
         if let Some(Panel::Plan(dialog)) = &self.panel {
             if let Some(until) = dialog.editor_deadline().filter(|until| *until > now) {
                 return Some(until.min(now + POLL));
             }
         }
-        if matches!(&self.panel, Some(Panel::Switch(s)) if s.cancel.is_some())
-            || self.picker.reloading()
+        if self.picker.reloading()
             || self.mcp_startup.is_some()
             || self.notification_pending() != Some(false)
         {

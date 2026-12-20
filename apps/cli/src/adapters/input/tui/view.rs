@@ -1638,6 +1638,19 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             .skip_while(|row| row.is_empty())
             .cloned()
             .collect();
+        if let Some(guide) = panel.iter().rposition(|row| !row.is_empty()) {
+            let leading = panel.len() - rows.len();
+            if frame.panel_styles.iter().any(|&(row, from, _, style)| {
+                row == guide
+                    && from == 2
+                    && frame
+                        .colours
+                        .panel_palette()
+                        .is_some_and(|p| style == p.secondary)
+            }) {
+                frame.colours.classic_guide(&mut rows[guide - leading]);
+            }
+        }
         if let (Some((1, column, cells)), Some(strip)) = (frame.panel_inverse, rows.get_mut(1)) {
             super::plugin_panel::mark_classic(strip, column, cells);
         }

@@ -4,11 +4,10 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::super::combo_builder::Choices;
 use super::super::model_picker::{Decision, Model, Picker};
-use super::super::{Composer, ModelSources, EXIT_WINDOW};
+use super::super::{Composer, ModelSources};
 use super::{
     Conversation, Entry, Interrupt, Levels, ModelRef, Panel, PromptFrame, Switch, SwitchReason,
 };
-use super::{Instant, Key};
 use crate::adapters::output::{catalog, credentials::Protected};
 use crate::application::chat::{Chat, Source};
 
@@ -35,24 +34,6 @@ type Scripted = fn(&str, &Interrupt) -> Option<Vec<String>>;
 impl Conversation {
     pub(in crate::adapters::input::tui) fn script_catalogs(&mut self, script: Scripted) {
         self.picker.scripted = Some(script);
-    }
-}
-
-impl Switch {
-    pub(super) fn key(&mut self, key: Key) -> Key {
-        if key == Key::CtrlD {
-            let now = Instant::now();
-            if self
-                .cancel
-                .is_some_and(|(first, until)| first == key && now < until)
-            {
-                return Key::Esc;
-            }
-            self.cancel = Some((key, now + EXIT_WINDOW));
-        } else {
-            self.cancel = None;
-        }
-        key
     }
 }
 
@@ -550,7 +531,6 @@ impl Conversation {
                     self.panel = Some(Panel::Switch(Switch {
                         drawn: PromptFrame::Pending,
                         reason: SwitchReason::Cache,
-                        cancel: None,
                         target,
                         line,
                         selector: selector.clone(),

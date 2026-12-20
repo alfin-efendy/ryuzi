@@ -175,7 +175,8 @@ impl Composer {
         at: Instant,
     ) -> Resolved {
         self.expire(at);
-        self.chords.press(keybindings::table(), focused, key, at)
+        let table = self.bindings.as_deref().unwrap_or(keybindings::table());
+        self.chords.press(table, focused, key, at)
     }
 
     /// A paste, a resize or a change of input owner ends a waiting chord.

@@ -47,6 +47,10 @@ pub(super) struct Picker {
 }
 
 impl Picker {
+    pub(super) fn on_list(&self) -> bool {
+        self.builder.is_none() && !self.loading && self.filter.is_none()
+    }
+
     pub fn new(models: Vec<Model>, combos: Choices, active: Option<usize>) -> Self {
         let mut picker = Self {
             combos: Box::new(combos),
@@ -194,7 +198,7 @@ impl Picker {
             return None;
         }
         match key {
-            Key::Esc => return Some(Decision::Cancel),
+            Key::Esc | Key::CtrlC => return Some(Decision::Cancel),
             Key::Char('/') => self.filter = Some(String::new()),
             Key::Char('r') => return Some(Decision::Reload),
             Key::Char(c @ '1'..='9') => {

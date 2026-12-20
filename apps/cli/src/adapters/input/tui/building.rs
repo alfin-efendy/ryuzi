@@ -632,6 +632,7 @@ pub(super) fn session<P: Profile>(
         skills,
         conversation,
         export: None,
+        cancellation: Default::default(),
         housekeeping: Some(housekeeping(&workspace)),
         queue: Default::default(),
         workspace,

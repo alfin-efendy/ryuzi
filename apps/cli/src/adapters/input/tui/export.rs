@@ -35,6 +35,15 @@ pub enum Choice {
 }
 
 impl Dialog {
+    pub(super) fn dismissal(&self) -> Option<super::cancellation::Dismiss> {
+        use super::cancellation::Dismiss::*;
+        match self.stage {
+            Stage::Destination => Some(Cancel),
+            Stage::Overwrite(_) => Some(Back),
+            Stage::Filename => None,
+        }
+    }
+
     pub fn new(line: String, transcript: &[Entry], mask: &CredentialMask) -> Self {
         let stem = transcript
             .iter()

@@ -471,6 +471,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         composer: Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None),
         conversation,
         export: None,
+        cancellation: Default::default(),
         skills: None,
         housekeeping: None,
         queue: Default::default(),
@@ -8898,9 +8899,15 @@ fn question_ctrl_c() {
         for _ in 0..focus {
             shell.key(Key::Down);
         }
-        assert!(shell.key(Key::CtrlC).is_empty());
+        let before = shell.screen();
+        for _ in 0..2 {
+            assert!(shell.key(Key::CtrlC).is_empty());
+            assert_eq!(shell.screen(), before);
+            assert!(shell.conversation.turn_running());
+        }
+        shell.key(Key::Esc);
         assert!(!shell.conversation.modal());
-        assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+        assert!(shell.key(Key::CtrlC).is_empty());
     }
 }
 
@@ -8979,19 +8986,49 @@ fn accounts_interrupt_goes_back_and_arms_exit() {
 }
 
 #[test]
-fn interrupt_panels_and_expire_the_exit_window() {
-    for command in [
-        "/cost",
-        "/status",
-        "/login",
-        "/login openai default",
-        "/model",
-        "/help",
-        "/plugins",
-        "/rewind",
-        "/permissions",
-        "/export",
+fn dialog_cancellation_restores_the_guide_or_dismisses_only_the_panel() {
+    for (command, hint) in [
+        ("/cost", "close"),
+        ("/status", "close"),
+        ("/model", "close"),
+        ("/help", "close"),
+        ("/plugins", "close"),
+        ("/rewind", "cancel"),
+        ("/permissions", "close"),
+        ("/export", "cancel"),
     ] {
+        let mut boot = Boot::default();
+        let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
+        let mut shell = shell(&mut boot, conversation);
+        shell.enter(command);
+        let before = shell.screen();
+        let at = Instant::now();
+        let press = |shell: &mut Shell, gap| {
+            let read = at + Duration::from_millis(gap);
+            assert!(shell
+                .input(Input::Key(Key::CtrlC), read, WIDTH, HEIGHT)
+                .is_empty());
+        };
+        press(&mut shell, 0);
+        let armed = format!("  Press Ctrl-C again to {hint}");
+        assert!(shell.screen().contains(&armed), "{command}");
+        assert!(!shell.composer.exit_armed(at));
+        shell.tick(at + Duration::from_millis(800));
+        assert_eq!(shell.screen(), before, "{command}");
+        press(&mut shell, 801);
+        assert!(shell.screen().contains(&armed), "{command}");
+        press(&mut shell, 1600);
+        assert!(
+            !shell.conversation.modal() && shell.export.is_none(),
+            "{command}"
+        );
+        assert!(shell.key(Key::CtrlC).is_empty(), "{command}");
+    }
+}
+
+#[test]
+fn interrupt_panels_and_expire_the_exit_window() {
+    for command in ["/login", "/login openai default"] {
         for delay in [799, 801] {
             let mut boot = Boot::default();
             let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
@@ -12785,6 +12822,12 @@ fn waiting_usage_needs_a_frame() {
         assert!(shell.conversation.undrawn_prompt());
         let rows = shell.screen();
         assert!(rows.iter().any(|r| r == "  ←/→ to switch · Esc to close"));
+        if key == Key::CtrlC {
+            shell.key(key);
+            assert!(shell
+                .screen()
+                .contains(&"  Press Ctrl-C again to close".into()));
+        }
         shell.key(key);
         assert!(!shell.conversation.modal());
     }

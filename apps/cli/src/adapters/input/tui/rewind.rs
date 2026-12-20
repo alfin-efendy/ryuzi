@@ -76,6 +76,10 @@ impl Action {
 const CONTEXT: &str = ": add context (optional)";
 
 impl Picker {
+    pub(super) fn exit_on_interrupt(&self) -> bool {
+        self.option.is_some() && !self.pending
+    }
+
     fn offset(&self) -> usize {
         usize::from(self.previous.is_some())
     }

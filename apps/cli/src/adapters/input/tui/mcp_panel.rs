@@ -36,6 +36,13 @@ enum View {
 }
 
 impl Panel {
+    pub(super) fn dismissal(&self) -> Option<super::cancellation::Dismiss> {
+        use super::cancellation::Dismiss::*;
+        self.reconnect
+            .is_none()
+            .then_some(if self.view == View::List { Close } else { Back })
+    }
+
     pub fn open(started: &[mcp::StartedServer], workspace: &Path, state: Option<PathBuf>) -> Self {
         let mut panel = Self::new(
             started

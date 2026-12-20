@@ -11,6 +11,7 @@ use ratatui::Terminal;
 
 use super::boot::{count_offer, Boot};
 use super::building::Housekeeping;
+use super::cancellation::{Cancellation, Dismiss};
 use super::composer::{self, Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
@@ -78,6 +79,7 @@ pub(super) struct Shell<'a> {
     pub(super) skills: Option<Skills>,
     pub(super) conversation: Conversation,
     pub(super) export: Option<export::Dialog>,
+    pub(super) cancellation: Cancellation,
     /// Run at the first submitted prompt, then gone.
     pub(super) housekeeping: Option<Housekeeping>,
     pub(super) queue: Queue,
@@ -215,30 +217,41 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
+        let dialog = self.dismissal();
+        let effects = self.dispatch(before_prompt, input, now, width, height);
+        if dialog != self.dismissal() {
+            self.cancellation = Cancellation::default();
+        }
+        effects
+    }
+
+    fn dispatch(
+        &mut self,
+        before_prompt: Option<u64>,
+        input: Input,
+        now: Instant,
+        width: usize,
+        height: usize,
+    ) -> Vec<Effect> {
         let Some(mut input) = self.bind(input, now) else {
             return Vec::new();
         };
         let panel = self.export.is_some() || self.conversation.panel_open();
-        if input == Input::Key(Key::CtrlC) {
-            if let Some(offer) = self.conversation.fullscreen_offer() {
-                if !offer.interrupt(now) {
-                    return Vec::new();
-                }
-                input = Input::Key(Key::Esc);
+        if input == Input::Key(Key::CtrlC)
+            && self.dismissal().is_none()
+            && self.export.is_none()
+            && !self.conversation.local_interrupt()
+        {
+            if before_prompt.is_none() && self.conversation.prompt_owns_interrupt() {
+                return Vec::new();
             }
-        }
-        if input == Input::Key(Key::CtrlC) && !self.conversation.background_exit_open() {
             let modal = panel || self.conversation.detailed();
-            let switching = self.conversation.switch_interrupt(now);
-            if self.composer.interrupt(now, modal && !switching) {
-                if switching {
-                    input = Input::Key(Key::Esc);
-                } else if self.conversation.ask_background_exit() {
+            if self.composer.interrupt(now, modal) {
+                if self.conversation.ask_background_exit() {
                     return Vec::new();
-                } else {
-                    return vec![Effect::Exit];
                 }
-            } else if switching {
+                return vec![Effect::Exit];
+            } else if self.conversation.exit_on_interrupt() {
                 return Vec::new();
             } else if panel {
                 input = Input::Key(Key::Esc);
@@ -528,13 +541,20 @@ impl Shell<'_> {
         effects
     }
 
-    /// The contexts whose bindings a key is read against: Global always; Chat, with
-    /// Autocomplete while a list is open and Task while a Turn runs, when the composer has the
-    /// keys (no panel, export dialog or detailed transcript stands in its place); Transcript
-    /// while the detailed transcript has them.
+    fn dismissal(&self) -> Option<Dismiss> {
+        match &self.export {
+            Some(export) => export.dismissal(),
+            None => self.conversation.dialog_action(),
+        }
+    }
+
+    /// Shared dialogs take Confirmation ahead of panel fallbacks. The composer
+    /// and Transcript regain their contexts as soon as the dialog closes.
     fn focused_contexts(&self) -> Vec<Context> {
         let mut focused = vec![Context::Global];
-        if self.export.is_none() && !self.conversation.modal() {
+        if self.dismissal().is_some() {
+            focused.push(Context::Confirmation);
+        } else if self.export.is_none() && !self.conversation.modal() {
             focused.push(Context::Chat);
             if self.composer.list_open() {
                 focused.push(Context::Autocomplete);
@@ -572,7 +592,31 @@ impl Shell<'_> {
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
         }
-        match self.composer.bind(&focused, decoded, read) {
+        let resolved = self.composer.bind(&focused, decoded, read);
+        if let Some(dialog) = self.dismissal() {
+            match resolved {
+                Resolved::Action {
+                    action: action @ ("app:interrupt" | "confirm:no"),
+                    ..
+                } => {
+                    return self
+                        .cancellation
+                        .resolve(dialog, action, read)
+                        .map(Input::Key);
+                }
+                Resolved::Action {
+                    action: "app:exit", ..
+                } if dialog == Dismiss::Switch => {
+                    return self
+                        .cancellation
+                        .resolve(dialog, "app:exit", read)
+                        .map(Input::Key);
+                }
+                Resolved::Unbound if key == Key::Esc => return None,
+                _ => {}
+            }
+        }
+        match resolved {
             Resolved::Started | Resolved::Cancelled => None,
             Resolved::Unbound => pass(key),
             Resolved::Action { action, chord } => match self.run_action(action, key, chord, now) {
@@ -1139,6 +1183,7 @@ impl Shell<'_> {
     }
 
     pub(super) fn poll(&mut self, now: Instant, input_pending: bool) -> bool {
+        let expired = !input_pending && self.cancellation.expire(now);
         let running = self.conversation.turn_running();
         if let Some(done) = self.conversation.poll_stop(
             now,
@@ -1151,7 +1196,8 @@ impl Shell<'_> {
         }
         let took =
             self.conversation
-                .poll(now, &mut self.transcript, &mut self.queue, input_pending);
+                .poll(now, &mut self.transcript, &mut self.queue, input_pending)
+                || expired;
         if let Some(mut draft) = self.conversation.blocked_draft.take() {
             if !self.composer.draft().is_empty() {
                 draft = draft::Draft::join(&[draft, self.composer.draft().clone()]);
@@ -1424,6 +1470,7 @@ impl Shell<'_> {
         }
         let deadline = [
             self.composer.deadline(),
+            self.cancellation.deadline(),
             self.conversation.deadline(Instant::now()),
             self.status.as_ref().and_then(terminal::Status::deadline),
         ]
@@ -1845,8 +1892,29 @@ impl Shell<'_> {
             }
             _ => (panel, panel_cursor, panel_inverse),
         };
-        if let (Some(rows), Some(hint)) = (&mut panel, self.composer.interrupt_hint()) {
-            rows.push(hint.to_owned());
+        let mut panel_styles = match &self.export {
+            Some(_) => Vec::new(),
+            None => self.conversation.panel_styles(width),
+        };
+        if let Some(rows) = &mut panel {
+            let hint = if let Some(dialog) = self.dismissal() {
+                self.cancellation.hint(dialog)
+            } else if self.conversation.background_exit_open() {
+                self.composer.interrupt_hint()
+            } else {
+                if let Some(hint) = self.composer.interrupt_hint() {
+                    rows.push(hint.to_owned());
+                }
+                None
+            };
+            if let (Some(hint), Some(index)) = (hint, rows.iter().rposition(|row| !row.is_empty()))
+            {
+                rows[index] = hint.to_owned();
+                panel_styles.retain(|(row, ..)| *row != index);
+                if let Some(palette) = self.conversation.colours().panel_palette() {
+                    panel_styles.push((index, 2, hint.len(), palette.secondary));
+                }
+            }
         }
         let mut group = self.conversation.group(Instant::now(), width);
         let mut placeholder = self.conversation.placeholder();
@@ -1949,10 +2017,7 @@ impl Shell<'_> {
             colours: self.conversation.colours(),
             bar: self.conversation.session_color.clone(),
             plain_code: self.conversation.plain_code(),
-            panel_styles: match &self.export {
-                Some(_) => Vec::new(),
-                None => self.conversation.panel_styles(width),
-            },
+            panel_styles,
         };
         shown.draft.agent = agent.map(|task| {
             conversation::web_permission_text(&task.shell.description, false).into_owned()

@@ -8,7 +8,7 @@ use crate::domain::plugin::Scope;
 pub struct Panel {
     hooks: Vec<Hook>,
     selected: usize,
-    detail: bool,
+    pub(super) detail: bool,
 }
 
 impl Panel {
