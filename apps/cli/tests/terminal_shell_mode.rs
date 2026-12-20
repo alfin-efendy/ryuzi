@@ -20,6 +20,7 @@ use common::shell::{
     assert_drawn_cursor, exit_by_ctrl_c_twice, keys, keys_apart, post, quick, row, text, wait_for,
     wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
 };
+use ryuzi_engine::adapters::output::process;
 
 const MODEL: &str = "claude-opus-5-5";
 
@@ -131,6 +132,7 @@ fn same(text: &str) -> String {
 /// settings `settings`, and `history` as the prompt history file's lines (`{ws}` standing for
 /// the workspace).
 struct Launch {
+    started: u64,
     probe: Probe,
     ws: PathBuf,
     capture: Capture,
@@ -195,6 +197,7 @@ impl Launch {
             MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
         let mut steps = steps(&probe, &mock.base_url());
         steps.extend(exit_by_ctrl_c_twice());
+        let started = process::now_ms();
         let capture = probe.launch_with(
             &[],
             &ws,
@@ -207,6 +210,7 @@ impl Launch {
         );
         let log = mock.finish_log();
         Launch {
+            started,
             probe,
             ws,
             capture,
@@ -255,6 +259,29 @@ impl Launch {
 
     fn screen(&self, label: &str) -> &Json {
         self.capture.screen(label)
+    }
+
+    /// A command opening the conversation carries the date. The next
+    /// request repeats that date as a string before the first reply.
+    fn check_shell_date(&self, requests: &[Json]) {
+        assert_eq!(roles(&requests[0]), ["user", "system"]);
+        let content = &requests[0]["messages"][1]["content"];
+        assert_eq!(content.array().len(), 1);
+        let date = content[0]["text"].str();
+        assert!(date.contains("UTC"), "{date}");
+        assert!(
+            [self.started, process::now_ms()]
+                .iter()
+                .any(|&ms| date.contains(&process::iso_time(ms)[..10])),
+            "{date}"
+        );
+        if let Some(next) = requests.get(1) {
+            assert_eq!(
+                roles(next),
+                ["user", "system", "assistant", "user", "system"]
+            );
+            assert_eq!(next["messages"][1]["content"].str(), date);
+        }
     }
 }
 
@@ -377,7 +404,7 @@ fn shell_mode_runs_a_command_and_sends_its_output() {
     let requests = run.requests();
     assert_eq!(requests.len(), 2, "two main requests");
     let first = &requests[0];
-    assert_eq!(roles(first), ["user"]);
+    run.check_shell_date(&requests);
     assert!(
         reminders_before(&first["messages"][0]) > 0,
         "the reminders open the message"
@@ -390,14 +417,13 @@ fn shell_mode_runs_a_command_and_sends_its_output() {
         ]
     );
     let second = &requests[1];
-    assert_eq!(roles(second), ["user", "assistant", "user", "system"]);
     assert_eq!(
         shell_blocks(&second["messages"][0]),
         shell_blocks(&first["messages"][0])
     );
-    assert_eq!(texts(&second["messages"][1]), ["BANG_REPLY"]);
-    assert_eq!(texts(&second["messages"][2]), ["What did I run?"]);
-    assert!(texts(&second["messages"][3])[0].starts_with("# Environment"));
+    assert_eq!(texts(&second["messages"][2]), ["BANG_REPLY"]);
+    assert_eq!(texts(&second["messages"][3]), ["What did I run?"]);
+    assert!(texts(&second["messages"][4])[0].starts_with("# Environment"));
     assert_eq!(run.history(), ["!echo bang-one", "What did I run?"]);
 }
 
@@ -604,7 +630,7 @@ fn a_failing_command_sends_its_output_as_standard_error() {
             "<bash-stdout></bash-stdout><bash-stderr>OUT_ONE\r\n</bash-stderr>".to_owned(),
         ]
     );
-    assert_eq!(roles(&requests[1]), ["user", "assistant", "user", "system"]);
+    run.check_shell_date(&requests);
     assert_eq!(shell_blocks(&requests[1]["messages"][0]), blocks);
     assert_eq!(
         run.history(),
@@ -697,6 +723,7 @@ fn up_recalls_shell_commands_in_shell_mode_only() {
     );
     assert!(!row(run.screen("up-2"), 36).contains("History"));
     assert_eq!(run.requests().len(), 1);
+    run.check_shell_date(&run.requests());
     assert_eq!(run.history(), ["!echo first-cmd"]);
 }
 
@@ -744,6 +771,7 @@ fn esc_stops_a_command_and_gives_it_back_as_a_draft() {
     );
     let requests = run.requests();
     assert_eq!(requests.len(), 1, "no request for the stopped command");
+    run.check_shell_date(&requests);
     let blocks = shell_blocks(&requests[0]["messages"][0]);
     assert_eq!(blocks.len(), 3);
     check_caveat(&blocks[0]);
@@ -820,6 +848,7 @@ fn ctrl_b_moves_a_command_to_the_background() {
     assert_eq!(requests.len(), 1);
     let blocks = shell_blocks(&requests[0]["messages"][0]);
     assert_eq!(blocks.len(), 4);
+    run.check_shell_date(&requests);
     check_caveat(&blocks[0]);
     assert_eq!(
         blocks[1],
@@ -875,6 +904,7 @@ fn a_long_output_is_drawn_and_sent_whole() {
     let requests = run.requests();
     assert_eq!(requests.len(), 2);
     let lines: Vec<String> = (1..=300).map(|i| format!("LINE_{i:03}")).collect();
+    run.check_shell_date(&requests);
     let command = format!("{py} -I -c \"for i in range(1,301): print(f'LINE_{{i:03d}}')\"");
     assert_eq!(
         run.history(),

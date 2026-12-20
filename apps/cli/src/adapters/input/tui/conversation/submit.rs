@@ -254,7 +254,10 @@ impl Conversation {
             transcript.push(Entry::Wrapped(summary));
         }
         self.placeholder = None;
-        let recorded = if batch.len() == 1 {
+        // A notice following only a local shell command joins the command's
+        // blocks. It is not the first typed prompt (composer-shell-background).
+        let shell_first = !self.chat.history().is_empty() && self.only_local_commands();
+        let recorded = if batch.len() == 1 && !shell_first {
             Message::User(first.prompt.clone())
         } else {
             Message::UserBlocks(
@@ -264,11 +267,11 @@ impl Conversation {
                     .collect(),
             )
         };
-        let outgoing = match &recorded {
-            Message::User(prompt) => self.chat.submit(prompt),
-            _ => self
-                .chat
-                .submit_message(recorded.clone(), &Mentioned::default()),
+        let outgoing = if shell_first {
+            self.shell_request(recorded.clone())
+        } else {
+            self.chat
+                .submit_message(recorded.clone(), &Mentioned::default())
         };
         let Ok(outgoing) = outgoing else {
             return true;

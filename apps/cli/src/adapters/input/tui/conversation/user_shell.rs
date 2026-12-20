@@ -176,6 +176,29 @@ impl Conversation {
         true
     }
 
+    /// Before the first Turn, the history can already hold local commands
+    /// (including just the caveat of a stopped command).
+    pub(super) fn only_local_commands(&self) -> bool {
+        self.chat.history().iter().all(|message| {
+            matches!(message, Message::UserBlocks(blocks)
+                if matches!(blocks.first(), Some(Content::Text(text))
+                    if text == bash::LOCAL_CAVEAT || text.starts_with("<bash-input>")))
+        })
+    }
+
+    /// A shell command or its end notice opening the conversation carries
+    /// the date. The environment waits for the first typed prompt
+    /// (composer-shell-mode-120x40.json, cx-bang, requests 1 and 3).
+    pub(super) fn shell_request(&mut self, message: Message) -> Result<Outgoing, Denied> {
+        if self.only_local_commands() {
+            let now = process::iso_time(process::now_ms());
+            let date = Message::System(format!("UTC date is now {}.", &now[..10]));
+            self.chat.submit_with_note(message, date)
+        } else {
+            self.chat.submit_message(message, &Mentioned::default())
+        }
+    }
+
     /// Sends a command's blocks to the Model as the prompt of a Turn of their own, with no
     /// UserPromptSubmit hooks, as a background command's notification is sent
     /// ([`Conversation::notify`]).
@@ -187,10 +210,7 @@ impl Conversation {
         transcript: &mut Vec<Entry>,
     ) {
         let message = Message::UserBlocks(blocks);
-        let outgoing = match self
-            .chat
-            .submit_message(message.clone(), &Mentioned::default())
-        {
+        let outgoing = match self.shell_request(message.clone()) {
             Ok(outgoing) => outgoing,
             Err(denied) => {
                 let reason = match (&denied, &self.launch_error) {

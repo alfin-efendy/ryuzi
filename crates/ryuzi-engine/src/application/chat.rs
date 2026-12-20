@@ -1209,6 +1209,17 @@ impl Chat {
         self.session.note(message);
     }
 
+    /// Send a note after this prompt only. A refused prompt must not leave
+    /// its note for the next submission.
+    pub fn submit_with_note(&mut self, prompt: Message, note: Message) -> Result<Outgoing, Denied> {
+        self.session.note(note.clone());
+        let result = self.submit_message(prompt, &Mentioned::default());
+        if result.is_err() {
+            self.session.withdraw(&note);
+        }
+        result
+    }
+
     /// Keeps `message` in the Session's history without a request: it goes with the next one.
     pub fn append_local(&mut self, message: Message) {
         self.session.append(message);
