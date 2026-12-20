@@ -93,6 +93,61 @@ fn open(shell: &mut Shell) {
 }
 
 #[test]
+fn windows_terminal_modified_return_does_not_choose_a_model() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = picker(&mut boot);
+    open(&mut shell);
+    for sequence in ["\x1b[13;2u", "\x1b[13;3u", "\x1b[13;5u", "\x1b[13;6u"] {
+        for input in keys::Parser::default().push(sequence) {
+            shell.input(input, Instant::now(), WIDTH, HEIGHT);
+        }
+        assert!(shell.conversation.modal(), "{sequence:?}");
+    }
+}
+
+#[test]
+fn windows_terminal_model_search_reads_return_before_the_list() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = picker(&mut boot);
+    open(&mut shell);
+    for input in keys::Parser::default().push("/two\x1b[13;2u") {
+        shell.input(input, Instant::now(), WIDTH, HEIGHT);
+    }
+    assert!(shell.conversation.modal());
+    let rows = shell.screen();
+    assert!(rows.iter().any(|row| row.contains("two")));
+    assert!(!rows.iter().any(|row| row.contains("Filter  two▏")));
+    assert!(!rows.iter().any(|row| row.contains("three")));
+    shell.key(Key::Enter);
+    assert!(!shell.conversation.modal());
+}
+
+#[test]
+fn windows_terminal_return_in_an_empty_model_filter_accepts() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = picker(&mut boot);
+    open(&mut shell);
+    for input in keys::Parser::default().push("/\x1b[13;2u") {
+        shell.input(input, Instant::now(), WIDTH, HEIGHT);
+    }
+    assert!(!shell.conversation.modal());
+}
+
+#[test]
+fn windows_terminal_model_search_deletes_a_word() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = picker(&mut boot);
+    open(&mut shell);
+    for input in keys::Parser::default().push("/two words\x1b[127;5u") {
+        shell.input(input, Instant::now(), WIDTH, HEIGHT);
+    }
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("Filter  two ▏")));
+}
+
+#[test]
 fn esc_returns_to_composer_after_help_model_and_effort() {
     let mut boot = Boot::default();
     let (mut shell, _, _) = picker(&mut boot);
