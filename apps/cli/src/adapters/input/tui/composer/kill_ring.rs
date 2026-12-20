@@ -149,6 +149,17 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_w_treats_a_byte_order_mark_but_not_next_line_as_a_blank() {
+        // chunk-vd2jpngb.js isOverWhitespace uses JavaScript's \s.
+        let now = Instant::now();
+        let mut composer = with("one\u{feff}two\u{85}three", now);
+        press(&mut composer, &[Key::CtrlW], now);
+        assert_eq!(shown(&composer), state("one\u{feff}", 4));
+        press(&mut composer, &[Key::CtrlY], now);
+        assert_eq!(shown(&composer), state("one\u{feff}two\u{85}three", 13));
+    }
+
+    #[test]
     fn ctrl_u_deletes_to_the_rows_start_then_the_break_and_prepends() {
         // composer-kill-yank-120x40.json, ctrl-u.
         let now = Instant::now();
