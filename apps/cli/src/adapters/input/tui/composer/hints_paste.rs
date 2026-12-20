@@ -208,7 +208,8 @@ impl Composer {
         if self.chords.deadline().is_none() && self.chords.waiting_at(at) {
             self.key_notice = None;
         }
-        self.chords.press(keybindings::table(), focused, key, at)
+        let table = self.bindings.as_deref().unwrap_or(keybindings::table());
+        self.chords.press(table, focused, key, at)
     }
 
     /// A paste, a resize or a change of input owner ends a waiting chord.

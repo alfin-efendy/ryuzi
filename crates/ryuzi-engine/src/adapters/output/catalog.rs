@@ -1,5 +1,7 @@
 //! Provider model listings and isolated connection and inference checks.
 
+pub mod cache;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fmt::Write as _;

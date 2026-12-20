@@ -16,8 +16,8 @@ use super::theme::{self, Theme};
 use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
 use super::{
-    memory, onboarding, permissions, quit, reader, resume, terminal, terminal_setup, Boot, Ending,
-    EnvironmentKey, Launched,
+    memory, onboarding, permissions, powerup, quit, reader, resume, terminal, terminal_setup, Boot,
+    Ending, EnvironmentKey, Launched,
 };
 use crate::adapters::input::session as sessions;
 use crate::adapters::input::{cli, combos, print, selection};
@@ -207,12 +207,17 @@ pub(super) fn session<P: Profile>(
     let mut project_servers: Vec<(String, mcp::StdioConfig)> = Vec::new();
     let mut mcp_checked = false;
     // A profile that has not completed onboarding goes through the first-run screens first, which
-    // also ask about the environment's keys (fixtures/terminal/first-run-120x40.json).
-    if opening.needs_onboarding() {
+    // also ask about the environment's keys (fixtures/terminal/first-run-120x40.json). An offer of
+    // the lessons repeats them (fixtures/terminal/powerup-120x40.json).
+    let offer = powerup::Offer::from_environment();
+    if opening.needs_onboarding() || offer.is_some() {
         if let Some(ending) = onboarding::run(console, &mut opening, &key)? {
             return Ok(ending);
         }
     }
+    // The step comes once the Workspace is trusted, before the environment's key is asked about
+    // (chunk-tjy9h1te.js: PowerupDiscoveryStep before ApproveApiKey).
+    let mut step = offer == Some(powerup::Offer::Step);
     loop {
         let decision = opening.next_decision();
         // The environment's key is asked about once the Workspace is trusted and before the
@@ -302,6 +307,11 @@ pub(super) fn session<P: Profile>(
                         }
                         Err(message) => mcp_notices.push(message),
                     }
+                }
+            }
+            if std::mem::take(&mut step) {
+                if let Some(ending) = onboarding::offer_step(console)? {
+                    return Ok(ending);
                 }
             }
             for offered in key.drain(..) {
@@ -552,6 +562,7 @@ pub(super) fn session<P: Profile>(
     .with_effort(launch.models.effort)
     .with_reduced_motion(settings::reduced_motion(&workspace))
     .with_announcement(&settings::company_announcements(&workspace))
+    .with_powerup_banner(offer == Some(powerup::Offer::Banner))
     .with_actions(assembled.actions, rule_saver(&workspace))
     .with_attach(Box::new(move |prompt| {
         files::attachments(prompt, &mentioned)
@@ -637,6 +648,7 @@ pub(super) fn session<P: Profile>(
         skills,
         conversation,
         export: None,
+        cancellation: Default::default(),
         housekeeping: Some(housekeeping(&workspace)),
         queue: Default::default(),
         workspace,
@@ -647,6 +659,7 @@ pub(super) fn session<P: Profile>(
         transcript,
         info: (!left_out.is_empty()).then(|| view::started_without(&left_out)),
         scroll: 0,
+        anchor: None,
         panel_scroll: 0,
         list_start: None,
         boot,

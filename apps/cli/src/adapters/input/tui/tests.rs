@@ -474,12 +474,14 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         composer: Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None),
         conversation,
         export: None,
+        cancellation: Default::default(),
         skills: None,
         housekeeping: None,
         queue: Default::default(),
         transcript: Vec::new(),
         info: None,
         scroll: 0,
+        anchor: None,
         panel_scroll: 0,
         list_start: None,
         boot,
@@ -1764,6 +1766,7 @@ fn reopened_launch_shows_the_option_then_the_last_available_prompt_model_then_se
         (None, None, route, Some("last")),
         (None, None, Some("anthropic::removed"), None),
         (None, None, Some("missing::last"), None),
+        (None, None, Some("opencode-free::last"), None),
     ] {
         let provider = Recording::new("anthropic", "Anthropic", &["flag", "saved", "last"], None);
         let mut chat = chat(&[provider.shared()]);
@@ -2637,6 +2640,64 @@ fn with_pill(row: &str, width: usize) -> String {
     format!("{row:<column$}Jump to bottom (ctrl+End) ↓")
 }
 
+// transcript-keys-120x40.json. The detailed viewport has 37 rows above the footer gap.
+#[test]
+fn transcript_keys_detailed_ranges() {
+    let mut boot = Boot::default();
+    let reply = (1..=120)
+        .map(|n| format!("Line{n:03}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut shell = answering(&mut boot, &[&reply]);
+    shell.prompt("Number the lines.");
+    shell.key(Key::CtrlO);
+    for (key, first, last) in [
+        (Key::Up, 85, ""),
+        (Key::Char('k'), 84, "  Line120"),
+        (Key::CtrlP, 83, "  Line119"),
+        (Key::Down, 84, "  Line120"),
+        (Key::Char('j'), 85, ""),
+        (Key::CtrlN, 86, "✻ "),
+        (Key::CtrlU, 68, "  Line104"),
+        (Key::CtrlB, 32, "  Line068"),
+        (Key::CtrlD, 50, "  Line086"),
+        (Key::Char(' '), 86, "✻ "),
+        (Key::Char('b'), 50, "  Line086"),
+        (Key::Home, 0, "  Line028"),
+        (Key::Up, 0, "  Line028"),
+        (Key::Char('G'), 86, "✻ "),
+        (Key::Char('g'), 0, "  Line028"),
+        (Key::End, 86, "✻ "),
+        (Key::Down, 86, "✻ "),
+    ] {
+        shell.key(key);
+        let rows = shell.screen();
+        if first == 0 {
+            assert_eq!(rows[0], "");
+            assert_eq!(rows[9], "● Line001");
+        } else {
+            assert_eq!(rows[0], format!("  Line{first:03}"), "{key:?}");
+        }
+        if last == "✻ " {
+            assert!(rows[36].starts_with(last));
+        } else {
+            assert_eq!(rows[36], last, "{key:?}");
+        }
+        assert_eq!(rows[37], "");
+    }
+}
+
+#[test]
+fn transcript_keys_scroll_to_header() {
+    let mut boot = Boot::default();
+    let mut shell = answering(&mut boot, &[MARKDOWN]);
+    let header = shell.screen()[1].clone();
+    shell.prompt("Show the release notes.");
+    shell.key(Key::CtrlHome);
+    assert_eq!(shell.screen()[1], header);
+    assert!(shell.screen()[34].contains("Jump to bottom"));
+}
+
 /// The rows of the transcript a fullscreen frame of `width` x `height` shows above the notice
 /// row, as fixtures/terminal/reply-rendering-120x40.json lays them out: a blank row, the header,
 /// a blank row, then each entry after a blank row.
@@ -2890,7 +2951,20 @@ fn three_prompts_keep_the_newest_rows_in_view_and_page_up_through_them() {
         };
         wheel(&mut shell, "\x1b[<64;12;8M\x1b[<0;12;8M");
         assert_eq!(shell.scroll, 3);
-        assert_ne!(shell.screen()[0], bottom[0]);
+        let up = shell.screen();
+        if detailed {
+            // Row zero moves from a paragraph gap to the gap before the reply's stamp row
+            // (R23, ticket 24), which ends one cell before the right edge.
+            assert_eq!(bottom[0..2], ["", "  Reply two, paragraph 2."]);
+            assert_eq!(up[0], "");
+            let stamp = up[1].trim_start();
+            assert!(stamp.ends_with(" anthropic-default"), "{:?}", up[1]);
+            assert_eq!(up[1].chars().count(), WIDTH - 1, "{:?}", up[1]);
+            assert_eq!(up[2], "● Reply two, paragraph 1.");
+            assert_eq!(up[3..37], bottom[..34]);
+        } else {
+            assert_ne!(up[0], bottom[0]);
+        }
         shell.transcript.push(Entry::Row("New output".into()));
         assert_eq!(shell.scroll, 3);
         assert!(!shell.screen().iter().any(|row| row == "New output"));
@@ -3678,7 +3752,7 @@ fn unavailable_subscription_login_never_opens_a_key_prompt() {
 }
 
 #[test]
-fn cancelling_catalog_reload_keeps_the_picker_open() {
+fn esc_closes_the_picker_and_discards_a_pending_catalog() {
     let mut boot = Boot::default();
     let mut chat = chat(&[anthropic().shared()]);
     chat.login("anthropic").unwrap();
@@ -3691,12 +3765,16 @@ fn cancelling_catalog_reload_keeps_the_picker_open() {
     });
     let mut shell = shell(&mut boot, conversation);
     shell.enter("/model");
-    let before = shell.screen();
-    shell.key(Key::Char('r'));
     assert!(shell.screen().iter().any(|r| r.contains("Reloading")));
     shell.key(Key::Esc);
-    shell.tick(Instant::now());
-    assert_eq!(shell.screen(), before);
+    assert!(!shell.conversation.modal());
+    shell
+        .conversation
+        .script_catalogs(|_, _| Some(vec!["anthropic::fresh".into()]));
+    shell.enter("/model");
+    assert!(shell.screen().iter().any(|r| r.contains("Reloading")));
+    shell.wait(|s| s.screen().iter().any(|r| r.contains(". fresh")));
+    assert!(!shell.screen().iter().any(|r| r.contains(". late")));
 }
 
 #[test]
@@ -8963,9 +9041,15 @@ fn question_ctrl_c() {
         for _ in 0..focus {
             shell.key(Key::Down);
         }
-        assert!(shell.key(Key::CtrlC).is_empty());
+        let before = shell.screen();
+        for _ in 0..2 {
+            assert!(shell.key(Key::CtrlC).is_empty());
+            assert_eq!(shell.screen(), before);
+            assert!(shell.conversation.turn_running());
+        }
+        shell.key(Key::Esc);
         assert!(!shell.conversation.modal());
-        assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+        assert!(shell.key(Key::CtrlC).is_empty());
     }
 }
 
@@ -9044,19 +9128,49 @@ fn accounts_interrupt_goes_back_and_arms_exit() {
 }
 
 #[test]
-fn interrupt_panels_and_expire_the_exit_window() {
-    for command in [
-        "/cost",
-        "/status",
-        "/login",
-        "/login openai default",
-        "/model",
-        "/help",
-        "/plugins",
-        "/rewind",
-        "/permissions",
-        "/export",
+fn dialog_cancellation_restores_the_guide_or_dismisses_only_the_panel() {
+    for (command, hint) in [
+        ("/cost", "close"),
+        ("/status", "close"),
+        ("/model", "close"),
+        ("/help", "close"),
+        ("/plugins", "close"),
+        ("/rewind", "cancel"),
+        ("/permissions", "close"),
+        ("/export", "cancel"),
     ] {
+        let mut boot = Boot::default();
+        let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
+        let mut shell = shell(&mut boot, conversation);
+        shell.enter(command);
+        let before = shell.screen();
+        let at = Instant::now();
+        let press = |shell: &mut Shell, gap| {
+            let read = at + Duration::from_millis(gap);
+            assert!(shell
+                .input(Input::Key(Key::CtrlC), read, WIDTH, HEIGHT)
+                .is_empty());
+        };
+        press(&mut shell, 0);
+        let armed = format!("  Press Ctrl-C again to {hint}");
+        assert!(shell.screen().contains(&armed), "{command}");
+        assert!(!shell.composer.exit_armed(at));
+        shell.tick(at + Duration::from_millis(800));
+        assert_eq!(shell.screen(), before, "{command}");
+        press(&mut shell, 801);
+        assert!(shell.screen().contains(&armed), "{command}");
+        press(&mut shell, 1600);
+        assert!(
+            !shell.conversation.modal() && shell.export.is_none(),
+            "{command}"
+        );
+        assert!(shell.key(Key::CtrlC).is_empty(), "{command}");
+    }
+}
+
+#[test]
+fn interrupt_panels_and_expire_the_exit_window() {
+    for command in ["/login", "/login openai default"] {
         for delay in [799, 801] {
             let mut boot = Boot::default();
             let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
@@ -12900,6 +13014,12 @@ fn waiting_usage_needs_a_frame() {
         assert!(shell.conversation.undrawn_prompt());
         let rows = shell.screen();
         assert!(rows.iter().any(|r| r == "  ←/→ to switch · Esc to close"));
+        if key == Key::CtrlC {
+            shell.key(key);
+            assert!(shell
+                .screen()
+                .contains(&"  Press Ctrl-C again to close".into()));
+        }
         shell.key(key);
         assert!(!shell.conversation.modal());
     }
@@ -13381,6 +13501,42 @@ fn an_edit_that_changes_nothing_and_multi_edit_fail_without_a_prompt() {
     assert_eq!(record.file(path).as_deref(), Some("same line\n"));
 }
 
+/// The error of a tool this build lacks joins the rows of a successful Write before it, as it
+/// joins a failed Edit's above, with no blank row between them.
+#[test]
+#[cfg(windows)]
+fn multi_edit_after_a_write_joins_its_rows() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\new.txt";
+    let multi = tool_call(
+        "multi",
+        "MultiEdit",
+        serde_json::json!({"file_path": path, "edits": [{"old_string": "new line", "new_string": "multi line"}]}),
+    );
+    let turns = vec![
+        vec![write_call("write", path, "new line\n")],
+        vec![multi],
+        text("Edits done."),
+    ];
+    let mut policy = Policy::default();
+    policy.mode = permission::Mode::AcceptEdits;
+    let (mut shell, _) = tool_shell_in(&mut boot, turns, policy, None, read_places(), Vec::new());
+    shell.prompt("Write a new file.");
+    let screen = shell.screen();
+    assert_eq!(
+        screen[8..=13],
+        [
+            "● Write(new.txt)",
+            "  ⎿ \u{a0}Wrote 1 line to new.txt",
+            "      1 new line",
+            "  ⎿ \u{a0}Error: No such tool available: MultiEdit",
+            "",
+            "● Edits done.",
+        ],
+        "{screen:#?}"
+    );
+}
+
 /// An Edit of a file that does not exist fails before any prompt and draws 'File not found'
 /// under its row (static reading of the comparator's bundle, chunk-2b7sfn90.js; no fixture
 /// measures the row).
@@ -13592,7 +13748,7 @@ fn entry_rows(shell: &Shell, row: &str) -> Vec<String> {
         .transcript
         .iter()
         .find_map(|entry| match entry {
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows)
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. }
                 if rows.first().is_some_and(|first| first == row) =>
             {
                 Some(rows.clone())

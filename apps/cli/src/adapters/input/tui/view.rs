@@ -774,6 +774,12 @@ pub enum Entry {
     Rows(Vec<String>),
     /// A successful tool call followed by its result. The outcome determines the bullet colour.
     SuccessfulCall(Vec<String>),
+    FileChange {
+        rows: Vec<String>,
+        path: String,
+        added: usize,
+        removed: usize,
+    },
     Tool {
         summary: String,
         title: String,
@@ -929,10 +935,11 @@ impl Entry {
             }
             Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
             Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows) => rows
-                .iter()
-                .flat_map(|row| expand_result_row(row.as_str(), width))
-                .collect(),
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
+                rows.iter()
+                    .flat_map(|row| expand_result_row(row.as_str(), width))
+                    .collect()
+            }
             Entry::ApprovedPlan { text, path } => {
                 super::plan::approved_rows(text, path.as_deref(), width)
             }
@@ -1037,7 +1044,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
             roles[..echo].fill(Role::Submitted);
             roles[echo..].fill(Role::Result);
         }
-        Entry::SuccessfulCall(_) => {
+        Entry::SuccessfulCall(_) | Entry::FileChange { .. } => {
             if let Some((first, results)) = roles.split_first_mut() {
                 *first = Role::SuccessfulCall;
                 results.fill(Role::Calls);
@@ -1076,7 +1083,7 @@ pub fn export(
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
             Entry::Searches(_) => entry.clone(),
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows) => {
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
                 Entry::Rows(rows.iter().map(|row| redact(row)).collect())
             }
             Entry::Agent { row, result, .. } => Entry::Answered {
@@ -1222,6 +1229,13 @@ fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String>
     bulleted(markdown::marked(text, column, max_prose.unwrap_or(column), false, false).0)
 }
 
+/// The first visible row and number of entries when the reader left the bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ScrollAnchor {
+    pub first: usize,
+    pub entries: usize,
+}
+
 /// What the composer shows: the Workspace, a message under the header, the transcript, the
 /// draft, the open list, the notice on the right and the hint on the left of the footer row; and
 /// the conversation's parts: the Active Model's label on header row 2, the notice under the
@@ -1244,6 +1258,8 @@ pub struct Frame<'a> {
     pub startup: Option<String>,
     /// The company announcement under the header, after [`STARTUP`].
     pub announcement: Option<String>,
+    /// The notice under the header that only the detailed transcript shows.
+    pub hidden_notice: Option<String>,
     pub spinner: Option<String>,
     /// The tip row under the spinner row.
     pub tip: Option<String>,
@@ -1257,8 +1273,10 @@ pub struct Frame<'a> {
     pub detailed: bool,
     pub show_all: bool,
     pub verbose: bool,
+    pub focus: bool,
     /// How many rows the transcript is scrolled up from its bottom.
     pub scroll: usize,
+    pub(super) anchor: Option<ScrollAnchor>,
     /// The running Turn's thinking group, drawn after the transcript.
     pub group: Option<Vec<String>>,
     /// The theme's colours, their level and whether struck text is drawn struck through.
@@ -1384,7 +1402,7 @@ impl Frame<'_> {
         // lower rule and its own footer.
         let bottom = match (&self.panel, self.detailed) {
             (Some(panel), _) => Some(panel.clone()),
-            (None, true) => Some(vec![rule(width), DETAILED_FOOTER.to_owned()]),
+            (None, true) => Some(vec![String::new(), rule(width), DETAILED_FOOTER.to_owned()]),
             (None, false) => None,
         };
         if let Some(bottom) = bottom {
@@ -1491,16 +1509,8 @@ impl Frame<'_> {
         // row there. Scrolled up, the view keeps the last prompt above it on its first row and
         // says how to go back down on its last.
         let bottom = above.len().saturating_sub(room);
-        let scroll = self.scroll.min(bottom);
-        let skipped = bottom - scroll;
-        let tip = self.tip.as_deref().filter(|_| self.spinner.is_some());
-        let above_tip = top.checked_sub(3 + usize::from(tip.is_some()));
-        if let (Some(spinner), Some(row)) = (&self.spinner, above_tip) {
-            put(row, spinner, Role::Plain);
-        }
-        if let (Some(tip), Some(row)) = (tip, top.checked_sub(3)) {
-            put(row, tip, Role::Plain);
-        }
+        let skipped = self.scroll_start(bottom);
+        let scroll = bottom - skipped;
         let end = list
             .as_ref()
             .map_or(room, |(from, _)| from.saturating_sub(1).min(room));
@@ -1509,8 +1519,17 @@ impl Frame<'_> {
         for (row, text) in (0..end).zip(&above[skipped..]).skip(usize::from(clipped)) {
             put(row, text, above_roles[skipped + row]);
         }
+        let tip = self.tip.as_deref().filter(|_| self.spinner.is_some());
+        let above_tip = top.checked_sub(3 + usize::from(tip.is_some()));
+        if let (0, Some(spinner), Some(row)) = (scroll, &self.spinner, above_tip) {
+            put(row, spinner, Role::Plain);
+        }
+        if let (0, Some(tip), Some(row)) = (scroll, tip, top.checked_sub(3)) {
+            put(row, tip, Role::Plain);
+        }
         if let (true, Some(last)) = (scroll > 0, end.checked_sub(1)) {
-            if let Some(&prompt) = prompts.iter().rev().find(|&&at| at < skipped) {
+            // Pin the prompt even when its only row was clipped at row zero.
+            if let Some(&prompt) = prompts.iter().rev().find(|&&at| at <= skipped) {
                 put(
                     0,
                     &overlay("", 0, &above[prompt], width),
@@ -1518,11 +1537,30 @@ impl Frame<'_> {
                 );
             }
             // The hint clears one cell on each side of it.
+            // Each run of replies below the held view is one new message (chunk-95501bc6.js
+            // `pP`): another entry between two replies starts a new run.
+            let new = self.anchor.map_or(0, |anchor| {
+                let mut after_reply = false;
+                let mut runs = 0;
+                for entry in self.transcript.iter().skip(anchor.entries) {
+                    let reply = matches!(entry, Entry::Reply { .. });
+                    runs += usize::from(reply && !after_reply);
+                    after_reply = reply;
+                }
+                runs
+            });
+            let hint = match new {
+                0 => SCROLLED.to_owned(),
+                1 => "1 new message (ctrl+End) ↓".to_owned(),
+                n => format!("{n} new messages (ctrl+End) ↓"),
+            };
+            // Both labels start at column 47 at 120 columns, even though the
+            // new-message label has one fewer cell.
             let column = width.saturating_sub(wrap::cells(SCROLLED)) / 2;
             let under = above.get(skipped + last).map_or("", String::as_str);
             put(
                 last,
-                &overlay(under, column, &format!(" {SCROLLED} "), width),
+                &overlay(under, column, &format!(" {hint} "), width),
                 Role::Plain,
             );
         }
@@ -1688,11 +1726,61 @@ impl Frame<'_> {
         above.extend(info_rows(self.info.as_deref(), width));
         above.extend(startup_rows(self.startup.as_deref(), width));
         above.extend(announcement_rows(self.announcement.as_deref(), width));
+        above.extend(hidden_notice_rows(
+            self.hidden_notice.as_deref(),
+            self.detailed,
+            width,
+        ));
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
         let mut agent_label = None;
-        for (index, entry) in self.transcript.iter().enumerate() {
+        let mut entries = self.transcript.iter().enumerate().peekable();
+        let mut hidden = 0;
+        while let Some((index, entry)) = entries.next() {
+            let rendered;
+            let entry = match entry {
+                Entry::FileChange { rows, path, .. } if self.detailed => {
+                    let mut rows = rows.clone();
+                    if let Some((verb, _)) = rows[0].split_once('(') {
+                        rows[0] = format!("{verb}({path})");
+                    }
+                    if let Some((prefix, _)) = rows[1].split_once(" to ") {
+                        rows[1] = format!("{prefix} to {path}");
+                    }
+                    rendered = Entry::SuccessfulCall(rows);
+                    &rendered
+                }
+                Entry::FileChange { added, removed, .. } if self.focus => {
+                    let (mut plus, mut minus) = (*added, *removed);
+                    let mut files = 1;
+                    while let Some((_, Entry::FileChange { added, removed, .. })) = entries.peek() {
+                        plus += added;
+                        minus += removed;
+                        files += 1;
+                        entries.next();
+                    }
+                    hidden += files * 2 - 1;
+                    let noun = if files == 1 { "file" } else { "files" };
+                    let mut summary = format!("  Edited {files} {noun}");
+                    if plus > 0 {
+                        summary.push_str(&format!(" +{plus}"));
+                    }
+                    if minus > 0 {
+                        summary.push_str(&format!(" -{minus}"));
+                    }
+                    rendered = Entry::Row(summary);
+                    &rendered
+                }
+                Entry::Row(row) if hidden > 0 && row.starts_with("✻ Worked for ") => {
+                    let noun = if hidden == 1 { "message" } else { "messages" };
+                    rendered =
+                        Entry::Row(format!("{row} · {hidden} {noun} hidden (/focus to show)"));
+                    hidden = 0;
+                    &rendered
+                }
+                _ => entry,
+            };
             roles.resize(above.len(), Role::Plain);
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
                 continue;
@@ -1783,7 +1871,10 @@ impl Frame<'_> {
                     });
                     roles.resize(above.len(), Role::Plain);
                     roles.extend(entry_roles);
-                    if matches!(entry, Entry::SuccessfulCall(_) | Entry::Rows(_)) {
+                    if matches!(
+                        entry,
+                        Entry::SuccessfulCall(_) | Entry::Rows(_) | Entry::FileChange { .. }
+                    ) {
                         if let Some(header) = rows
                             .iter()
                             .position(|row| super::highlight::edit::result_header(row))
@@ -1804,6 +1895,12 @@ impl Frame<'_> {
         if let Some(group) = &self.group {
             above.push(String::new());
             above.extend(group.iter().cloned());
+        }
+        // At the bottom the spinner and its preceding gap take two rows, and its tip row one
+        // more. Paging moves them out of view, so the hint can overlay the full viewport.
+        if !self.detailed && self.panel.is_none() && self.spinner.is_some() {
+            above.extend([String::new(), String::new()]);
+            above.extend(self.tip.as_ref().map(|_| String::new()));
         }
         roles.resize(above.len(), Role::Plain);
         marks.resize(above.len(), Vec::new());
@@ -1860,13 +1957,16 @@ impl Frame<'_> {
         let lower = height
             .saturating_sub(footer.len() + self.status_height(shown, footer.len(), height) + 1);
         let top = lower.checked_sub(shown)?;
-        Some((
-            top,
-            top.saturating_sub(
-                2 + usize::from(self.spinner.is_some())
-                    + usize::from(self.spinner.is_some() && self.tip.is_some()),
-            ),
-        ))
+        Some((top, top.saturating_sub(2)))
+    }
+
+    /// Once new entries arrive, measuring from the bottom would move the text
+    /// under the reader. All three autoScrollEnabled cases keep the same top.
+    pub(super) fn scroll_start(&self, limit: usize) -> usize {
+        match self.anchor {
+            Some(anchor) if self.transcript.len() > anchor.entries => anchor.first.min(limit),
+            _ => limit.saturating_sub(self.scroll),
+        }
     }
 
     /// How many rows the transcript area of a screen `width` x `height` has, and how far it can
@@ -1876,7 +1976,7 @@ impl Frame<'_> {
             return (panel.len() > height).then(|| (height, panel.len() - height));
         }
         let room = if self.detailed {
-            height.saturating_sub(2)
+            height.saturating_sub(3)
         } else {
             self.room(width, height)?.1
         };
@@ -1907,6 +2007,24 @@ pub(super) fn announcement_rows(announcement: Option<&str>, width: usize) -> Vec
         .into_iter()
         .map(|row| format!("{STARTUP}{row}"))
         .collect()
+}
+
+/// A notice that only the detailed transcript shows: there after a blank row, two cells in, and
+/// elsewhere folded into one row that says so (fixtures/terminal/powerup-120x40.json, b-banner).
+fn hidden_notice_rows(notice: Option<&str>, detailed: bool, width: usize) -> Vec<String> {
+    let Some(text) = notice else {
+        return Vec::new();
+    };
+    if !detailed {
+        return vec!["  1 more notice hidden (ctrl+o to expand)".into()];
+    }
+    let mut rows = vec![String::new()];
+    rows.extend(
+        wrap::words(text, width.saturating_sub(2).max(1))
+            .into_iter()
+            .map(|row| format!("  {row}")),
+    );
+    rows
 }
 
 /// The information notice under the header, its text wrapped at spaces two cells in, the first
@@ -1999,6 +2117,19 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             .skip_while(|row| row.is_empty())
             .cloned()
             .collect();
+        if let Some(guide) = panel.iter().rposition(|row| !row.is_empty()) {
+            let leading = panel.len() - rows.len();
+            if frame.panel_styles.iter().any(|&(row, from, _, style)| {
+                row == guide
+                    && from == 2
+                    && frame
+                        .colours
+                        .panel_palette()
+                        .is_some_and(|p| style == p.secondary)
+            }) {
+                frame.colours.classic_guide(&mut rows[guide - leading]);
+            }
+        }
         if let (Some((1, column, cells)), Some(strip)) = (frame.panel_inverse, rows.get_mut(1)) {
             super::plugin_panel::mark_classic(strip, column, cells);
         }
@@ -2658,6 +2789,79 @@ pub(super) mod tests {
         );
         assert_eq!(draw(&entries, 80, "dark", rgb, false)[0], word);
         assert_eq!(draw(&[result("xx cd")], 80, "dark", rgb, false)[0], line);
+    }
+
+    #[test]
+    fn an_edit_result_held_as_a_file_change_keeps_its_backgrounds() {
+        use ratatui::style::Color;
+
+        let change = |path: &str, new: &str| Entry::FileChange {
+            rows: vec![
+                format!("● Update({path})"),
+                "  ⎿ \u{a0}Added 1 line, removed 1 line".into(),
+                "      1 -ab cd".into(),
+                format!("      1 +{new}"),
+            ],
+            path: format!("D:\\ws\\{path}"),
+            added: 1,
+            removed: 1,
+        };
+        // The backgrounds of the last '+' row on the screen, at the changed word, the line's end
+        // and past it; none when no '+' row is drawn.
+        let draw = |entries: &[Entry], detailed, focus| {
+            let mut colours = theme::Theme::from_environment(Some("dark".into())).colours(None);
+            colours.level = theme::Level::TrueColour;
+            let frame = Frame {
+                transcript: entries,
+                colours,
+                detailed,
+                focus,
+                draft: DraftView::new(&draft(""), 80),
+                ..Default::default()
+            };
+            let area = Rect::new(0, 0, 80, 40);
+            let mut buf = Buffer::empty(area);
+            (&frame).render(area, &mut buf);
+            (0..40)
+                .rev()
+                .find(|y| buf[(8, *y)].symbol() == "+")
+                .map(|row| [12, 72, 73].map(|x| buf[(x, row)].bg))
+        };
+        let line = Color::Rgb(2, 40, 0);
+        let word = Color::Rgb(4, 71, 0);
+        let entries = [
+            Entry::Row("first".into()),
+            change("a.txt", "ab xy"),
+            change("b.txt", "xx cd"),
+        ];
+        // The normal and the detailed view look the second change up by its place in the
+        // transcript: its own changed line, without a changed word.
+        assert_eq!(
+            draw(&entries, false, false),
+            Some([line, line, Color::Reset])
+        );
+        assert_eq!(
+            draw(&entries, true, false),
+            Some([line, line, Color::Reset])
+        );
+        assert_eq!(
+            draw(&entries[..2], true, false),
+            Some([word, line, Color::Reset])
+        );
+        // A group collapsed in focus view draws no Edit result; a call after it still finds its
+        // own entry.
+        assert_eq!(draw(&entries, false, true), None);
+        let after = [
+            change("a.txt", "ab xy"),
+            change("b.txt", "xx cd"),
+            Entry::SuccessfulCall(vec![
+                "● Update(c.txt)".into(),
+                "  ⎿ \u{a0}Added 1 line, removed 1 line".into(),
+                "      1 -ab cd".into(),
+                "      1 +ab xy".into(),
+            ]),
+        ];
+        assert_eq!(draw(&after, false, true), Some([word, line, Color::Reset]));
     }
 
     #[test]
@@ -3367,6 +3571,127 @@ pub(super) mod tests {
         assert_eq!(nine[0], "");
         assert_eq!(nine[2], "e1");
         assert_eq!(nine[18], "e9");
+    }
+
+    #[test]
+    fn paging_pins_the_prompt_even_when_it_lands_exactly_on_row_zero() {
+        // scroll-hint-cells-120x40.json, pgup-2: the third page puts the prompt
+        // itself at the top. A numbered reply makes both visible boundaries explicit.
+        let transcript = [
+            Entry::Submitted {
+                line: "Show the tall reply.".into(),
+                result: Vec::new(),
+            },
+            Entry::Rows((1..=84).map(|n| format!("line {n}")).collect()),
+        ];
+        let mut frame = Frame {
+            transcript: &transcript,
+            draft: DraftView::new(&draft(""), 120),
+            ..Default::default()
+        };
+        assert_eq!(frame.scroll_bounds(120, 40), Some((35, 57)));
+        for (scroll, first, last) in [(17, 35, 67), (34, 18, 50), (51, 1, 33)] {
+            frame.scroll = scroll;
+            let rows = drawn(&frame, 120, 40).0;
+            assert_eq!(rows[0], "❯ Show the tall reply.");
+            assert_eq!(rows[2], format!("line {first}"));
+            assert_eq!(rows[34], format!("line {last:<42}{SCROLLED}"));
+        }
+        frame.scroll = usize::MAX;
+        let rows = drawn(&frame, 120, 40).0;
+        assert_eq!(rows[0], "");
+        assert_eq!(rows[6], "❯ Show the tall reply.");
+        assert_eq!(rows[8], "line 1");
+        frame.scroll = 0;
+        let rows = drawn(&frame, 120, 40).0;
+        assert_eq!(rows[0], "line 50");
+        assert_eq!(rows[34], "line 84");
+    }
+
+    #[test]
+    fn the_hint_counts_the_runs_of_new_replies_below_a_held_view() {
+        // transcript-keys-120x40.json, tick2, records a count of one. The plural form and the
+        // count of each run of replies are read from the reference's source
+        // (chunk-95501bc6.js `Ig` and `pP`).
+        let mut transcript = vec![
+            Entry::Submitted {
+                line: "Show the tall reply.".into(),
+                result: Vec::new(),
+            },
+            Entry::Rows((1..=84).map(|n| format!("line {n}")).collect()),
+        ];
+        for (new, hint) in [
+            (vec![Entry::Row("✻ Done".into())], SCROLLED),
+            (
+                vec![Entry::reply("One.".into())],
+                "1 new message (ctrl+End) ↓",
+            ),
+            (
+                vec![
+                    Entry::reply("One.".into()),
+                    Entry::reply("Two.".into()),
+                    Entry::Rows(vec!["  ⎿  Read 1 line".into()]),
+                    Entry::reply("Three.".into()),
+                ],
+                "2 new messages (ctrl+End) ↓",
+            ),
+        ] {
+            transcript.truncate(2);
+            transcript.extend(new);
+            let frame = Frame {
+                transcript: &transcript,
+                draft: DraftView::new(&draft(""), 120),
+                scroll: 17,
+                anchor: Some(ScrollAnchor {
+                    first: 40,
+                    entries: 2,
+                }),
+                ..Default::default()
+            };
+            let rows = drawn(&frame, 120, 40).0;
+            assert_eq!(rows[2], "line 35");
+            assert_eq!(rows[34], format!("line {:<42}{hint}", 67));
+        }
+    }
+
+    #[test]
+    fn the_tip_row_scrolls_with_its_spinner_and_the_gap_above_it() {
+        // transcript-keys-120x40.json, stream: at the bottom a blank row separates the
+        // transcript from the spinner, and paged up neither shows. spinner-settings-120x40.json
+        // puts the tip row under the spinner; the reference draws both in one box under the
+        // spinner row's top margin (chunk-7efwbsvy.js `TXt`), so the tip scrolls with them.
+        let transcript = [
+            Entry::Submitted {
+                line: "Show the tall reply.".into(),
+                result: Vec::new(),
+            },
+            Entry::Rows((1..=84).map(|n| format!("line {n}")).collect()),
+        ];
+        let spinner = "✻ Working… (31s)";
+        let tip = "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude";
+        let mut frame = Frame {
+            transcript: &transcript,
+            draft: DraftView::new(&draft(""), 120),
+            spinner: Some(spinner.into()),
+            tip: Some(tip.into()),
+            ..Default::default()
+        };
+        let rows = drawn(&frame, 120, 40).0;
+        assert_eq!(rows[0], "line 53");
+        assert_eq!(rows[31], "line 84");
+        assert_eq!(rows[32], "");
+        assert_eq!(rows[33], spinner);
+        assert_eq!(rows[34], tip);
+        frame.scroll = 17;
+        let rows = drawn(&frame, 120, 40).0;
+        assert_eq!(rows[0], "❯ Show the tall reply.");
+        assert_eq!(rows[2], "line 38");
+        assert_eq!(rows[34], format!("line {:<42}{SCROLLED}", 70));
+        assert!(
+            rows.iter()
+                .all(|row| !row.contains("Working") && !row.contains("Tip:")),
+            "{rows:#?}"
+        );
     }
 
     #[test]
