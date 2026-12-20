@@ -364,8 +364,8 @@ fn written(child: &Child, light: bool) -> Vec<Piece> {
 
 /// `inner` in `paint`, as chalk writes it: nothing for no text; inside, each close of a style of
 /// the chain followed by its open, and each line end between the chain's closes and its opens;
-/// then the opens, the text and the closes. Chalk's reset opens and closes with `0`, which is
-/// also what `r` writes around text that holds a reset already.
+/// then the opens, the text and the closes. Reply `r` wraps each line in resets but never
+/// reopens a reset inside it. Doing so would double the inner resets at each nesting level.
 fn styled(paint: Paint, inner: Vec<Piece>) -> Vec<Piece> {
     let empty = inner
         .iter()
@@ -389,7 +389,7 @@ fn styled(paint: Paint, inner: Vec<Piece>) -> Vec<Piece> {
             Piece::Sgr(code) => {
                 out.push(Piece::Sgr(code));
                 for &(open, close) in chain.iter().rev() {
-                    if code == close {
+                    if code != 0 && code == close {
                         out.push(Piece::Sgr(open));
                     }
                 }

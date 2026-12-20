@@ -29,8 +29,10 @@
 //! of its own when no grammar answers to it or highlighting is off.
 
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
 use ratatui::style::Style;
+use regex::Regex;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -427,21 +429,18 @@ fn fence(line: &str) -> Option<&str> {
 }
 
 /// The info string of a fenced code block's opening `line` after its `fence`: the rest of the
-/// line, trimmed, each backslash before a punctuation character dropped (chunk-3ng23a62.js, `uo`
-/// and `K`).
+/// line, trimmed as in JavaScript, with backslashes before Unicode punctuation and symbols
+/// dropped (chunk-3ng23a62.js, `uo`, `K` and `de`).
 fn info(line: &str, fence: &str) -> String {
-    let mut info = String::new();
-    let mut chars = line.trim_start()[fence.len()..].trim().chars().peekable();
-    while let Some(c) = chars.next() {
-        match chars.peek() {
-            Some(&next) if c == '\\' && next.is_ascii_punctuation() => {
-                info.push(next);
-                chars.next();
-            }
-            _ => info.push(c),
-        }
+    static ESCAPE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\\([\p{P}\p{S}])").expect("fence label escape"));
+    let label = line.trim_start()[fence.len()..]
+        .trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
+    if label.contains('\\') {
+        ESCAPE.replace_all(label, "$1").into_owned()
+    } else {
+        label.to_owned()
     }
-    info
 }
 
 /// An unlabelled fenced block's code, each line's run from its first to its last glyph in the
@@ -1509,6 +1508,38 @@ mod tests {
             assert_eq!(marks[0], label_marks.unwrap_or_default(), "{fence}");
             assert!(marks.last().unwrap().is_empty(), "{fence}");
         }
+    }
+
+    #[test]
+    fn a_fence_label_unescapes_unicode_punctuation_and_symbols_only() {
+        let text = r"~~~rust\，\★\é
+x
+~~~";
+        for plain in [true, false] {
+            let (rows, marks) = marked(text, 118, 118, false, plain);
+            assert_eq!(rows, [r"rust，★\é", "x"]);
+            assert_eq!(marks[0], [(0, 9, Mark::Language)]);
+        }
+    }
+
+    #[test]
+    fn a_fence_label_uses_javascript_whitespace() {
+        let text = "~~~\u{feff}rust\u{feff}\nx\n~~~";
+        assert_eq!(marked(text, 118, 118, false, false).0, ["x"]);
+        assert_eq!(marked(text, 118, 118, false, true).0, ["rust", "x"]);
+    }
+
+    #[test]
+    fn indented_code_stays_plain_with_highlighting_enabled() {
+        let code = Code {
+            theme: Some("dark"),
+            level: Level::TrueColour,
+        };
+        let calls = super::super::highlight::reply::engine_calls();
+        let (rows, marks) = marked_with("    fn main() {}", 118, 118, false, code);
+        assert_eq!(rows, ["fn main() {}"]);
+        assert!(marks.iter().all(Vec::is_empty));
+        assert_eq!(super::super::highlight::reply::engine_calls(), calls);
     }
 
     #[test]

@@ -312,6 +312,19 @@ fn styles_reach_the_cells_with_chalks_closes_and_resets() {
     );
 }
 
+/// Reply `r` wraps an already reset span once, preserving the resets inside it.
+#[test]
+fn nested_resets_keep_one_pair_per_scope_and_line() {
+    let mut span = leaf("a\nb");
+    for depth in 1..=12 {
+        span = node("subst", vec![span]);
+        let pieces = written(&span, false);
+        let resets = pieces.iter().filter(|p| **p == Piece::Sgr(0)).count();
+        assert_eq!(resets, 4 * depth, "depth {depth}");
+        assert_eq!(cells(&pieces), [vec![('a', None)], vec![('b', None)]]);
+    }
+}
+
 /// AC3, section 8 of research/highlighting-measurements.md: the six cells after a reset nested in
 /// a string keep the terminal's default colour, under both maps (JavaScript row 29 columns 26
 /// and 27, Python row 30 columns 28 and 29, Bash row 28 column 16 and row 29 column 22; the
