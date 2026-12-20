@@ -94,10 +94,10 @@ fn tick(mock: &MockProvider, label: &str, n: usize) -> Step {
     ))
 }
 
-fn exit() -> [Step; 3] {
+fn exit() -> [Step; 2] {
+    // Waiting for quiet output between presses can outlast the 800 ms exit window.
     [
-        keys("exit-1", &["Ctrl+C"]),
-        keys("exit-2", &["Ctrl+C"]),
+        common::shell::keys_apart("exit-pair", &["Ctrl+C", "Ctrl+C"], 300),
         wait_exit("exit"),
     ]
 }
