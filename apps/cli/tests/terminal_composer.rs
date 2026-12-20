@@ -2069,15 +2069,19 @@ fn vim_modes_in_the_classic_renderer_follow_the_recording() {
 /// draft to the footer and the inverse cells among them. A sent prompt waits for the mock
 /// Provider's reply first.
 fn replay_motion_case(name: &str) {
-    let fixture = common::fixture("terminal/vim-motions-120x40.json");
+    replay_vim_keys(&common::fixture("terminal/vim-motions-120x40.json"), name);
+}
+
+fn replay_vim_keys(fixture: &Json, name: &str) {
     let case = &fixture["expected"]["cases"][name];
-    let recorded = vim_case(&fixture, name);
+    let recorded = vim_case(fixture, name);
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
     probe.write_settings(&case["settings"].to_text());
     let mock = MockProvider::start(&probe.dir("mock"), "ok");
     let mut steps = vec![composer()];
+    let mut previous_mode = None;
     for step in &recorded {
         let label = step["after"].str();
         let Json::Object(rows) = &step["rows"] else {
@@ -2103,7 +2107,14 @@ fn replay_motion_case(name: &str) {
                 }
             }
         }
-        steps.push(wait_for(label, &footer));
+        // The NORMAL footer is also a suffix of each footer with an indicator.
+        let mode = step["mode"].str();
+        if let Some(old) = previous_mode.filter(|old| mode == "NORMAL" && *old != mode) {
+            steps.push(wait_gone(label, &format!("-- {old} --")));
+        } else {
+            steps.push(wait_for(label, &footer));
+        }
+        previous_mode = Some(mode);
     }
     steps.extend(exit_steps());
     let mut args = Vec::new();
@@ -2295,4 +2306,111 @@ fn emoji_completion() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn emoji_completion_disabled() {
     replay_emoji("disabled");
+}
+
+/// Replay each key of vim-operators-120x40.json, including intermediate commands.
+fn replay_operator(name: &str) {
+    replay_vim_keys(&common::fixture("terminal/vim-operators-120x40.json"), name);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_word_follow_the_recording() {
+    replay_operator("word");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_counts_follow_the_recording() {
+    replay_operator("counts");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_find_follow_the_recording() {
+    replay_operator("find");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_double_follow_the_recording() {
+    replay_operator("double");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_lines_follow_the_recording() {
+    replay_operator("lines");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_logical_follow_the_recording() {
+    replay_operator("logical");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_goto_follow_the_recording() {
+    replay_operator("goto");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_screen_follow_the_recording() {
+    replay_operator("screen");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_indent_follow_the_recording() {
+    replay_operator("indent");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_chars_follow_the_recording() {
+    replay_operator("chars");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_tails_follow_the_recording() {
+    replay_operator("tails");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_visual_follow_the_recording() {
+    replay_operator("visual");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_vline_follow_the_recording() {
+    replay_operator("vline");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_replace_follow_the_recording() {
+    replay_operator("replace");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_extras_follow_the_recording() {
+    replay_operator("extras");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_forced_follow_the_recording() {
+    replay_operator("forced");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_operators_back_follow_the_recording() {
+    replay_operator("back");
 }

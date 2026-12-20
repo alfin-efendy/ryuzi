@@ -340,6 +340,47 @@ pub fn change_offer_seen(change: impl FnOnce(u64) -> u64) -> io::Result<()> {
     Ok(())
 }
 
+fn powerups(state: &Map<String, Value>) -> Vec<String> {
+    state
+        .get("powerupsUnlocked")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Lesson ids in completion order, including any no longer displayed.
+pub fn powerups_unlocked() -> Vec<String> {
+    GlobalState::load()
+        .map(|global| powerups(&global.state))
+        .unwrap_or_default()
+}
+
+pub fn unlock_powerup(id: &str, known: &[&str]) -> io::Result<Vec<String>> {
+    let path =
+        state_file().ok_or_else(|| io::Error::other("No profile directory for .ryuzi.json"))?;
+    let mut completed = Vec::new();
+    update_object(&path, |state| completed = add_powerup(state, id, known))?;
+    Ok(completed)
+}
+
+/// Adds `id` to the saved lessons, which keep only the `known` ids, each once.
+fn add_powerup(state: &mut Map<String, Value>, id: &str, known: &[&str]) -> Vec<String> {
+    let mut completed = Vec::new();
+    for item in powerups(state) {
+        if known.contains(&item.as_str()) && !completed.contains(&item) {
+            completed.push(item);
+        }
+    }
+    if !completed.iter().any(|item| item == id) {
+        completed.push(id.to_owned());
+        state.insert("powerupsUnlocked".into(), json!(completed));
+    }
+    completed
+}
+
 /// `messageIdleNotifThresholdMs` of the global state file: the milliseconds the shell waits for
 /// input after a Turn before it notifies, when it is a whole number.
 pub fn idle_notification_threshold() -> Option<u64> {
@@ -766,6 +807,26 @@ pub mod tests {
                 "projects": {"D:/w/A": {"hasTrustDialogAccepted": true}, "D:/w/B": {"other": 1}}}"#,
         );
         assert_eq!(state, expected);
+    }
+
+    /// chunk-s7715qhf.js `yt` and `W`: the saved ids are read as a set of known lessons, and a
+    /// completion writes that set with the new id; a lesson already done writes nothing.
+    #[test]
+    fn completing_a_powerup_keeps_known_ids_once_in_order() {
+        let known = ["modes", "cross-device", "undo"];
+        let mut state =
+            object(r#"{"powerupsUnlocked": ["modes", "foo", "cross-device", "modes"]}"#);
+        assert_eq!(
+            add_powerup(&mut state, "undo", &known),
+            ["modes", "cross-device", "undo"]
+        );
+        assert_eq!(
+            state,
+            object(r#"{"powerupsUnlocked": ["modes", "cross-device", "undo"]}"#)
+        );
+        let mut done = object(r#"{"powerupsUnlocked": ["undo", "foo"]}"#);
+        assert_eq!(add_powerup(&mut done, "undo", &known), ["undo"]);
+        assert_eq!(done, object(r#"{"powerupsUnlocked": ["undo", "foo"]}"#));
     }
 
     #[test]

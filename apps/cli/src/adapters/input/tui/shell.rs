@@ -19,6 +19,7 @@ use super::keybindings::{Context, Resolved};
 use super::keys::{Input, Key};
 use super::menu::Menu;
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
+use super::spelling::Spelling;
 use super::status_line::StatusLine;
 use super::terminal::{self, Console, Event};
 use super::theme;
@@ -31,7 +32,7 @@ use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
 use crate::adapters::input::session::{self as sessions, Opened};
 use crate::adapters::output::frame_timing::{self, Phases};
-use crate::adapters::output::{commands, history, process, profile, settings};
+use crate::adapters::output::{clipboard, commands, history, process, profile, settings};
 use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
 use crate::application::tools::bash::AfterMove;
@@ -96,6 +97,10 @@ pub(super) struct Shell<'a> {
     /// The terminal title and progress state, written once the composer runs.
     pub(super) status: Option<terminal::Status>,
     pub(super) status_line: Option<StatusLine>,
+    /// The images pasted this launch, removed when it ends.
+    pub(super) images: clipboard::StoredImages,
+    /// Spell checking of the draft, off until the composer runs.
+    pub(super) spelling: Spelling,
 }
 
 pub(super) type Queue = std::collections::VecDeque<Effect>;
@@ -106,6 +111,8 @@ enum Ran {
     Done,
     /// The handler of this key is the action's effect.
     Key(Key),
+    /// The handlers get this input in the key's place.
+    Input(Input),
     /// The action has no effect here.
     Nothing,
 }
@@ -232,6 +239,9 @@ impl Shell<'_> {
         }
         let panel = self.export.is_some() || self.conversation.panel_open();
         if input == Input::Key(Key::CtrlC) {
+            if self.conversation.powerup_open() {
+                return Vec::new();
+            }
             if let Some(offer) = self.conversation.fullscreen_offer() {
                 if !offer.interrupt(read) {
                     return Vec::new();
@@ -507,6 +517,7 @@ impl Shell<'_> {
                 | Effect::Hooks
                 | Effect::Tasks
                 | Effect::Mcp
+                | Effect::Powerup
                 | Effect::SkillPanel(_)
                 | Effect::Rewind
                 | Effect::Login { .. }
@@ -604,6 +615,7 @@ impl Shell<'_> {
                 match self.run_action(action, key, chord, read, now) {
                     Ran::Done => None,
                     Ran::Key(bound) => pass(bound),
+                    Ran::Input(input) => Some(input),
                     Ran::Nothing if chord => None,
                     Ran::Nothing => pass(key),
                 }
@@ -698,6 +710,7 @@ impl Shell<'_> {
                 self.composer.undo(now);
                 return Ran::Done;
             }
+            "chat:imagePaste" => return self.paste_image(now),
             // The picker /model opens (fixtures/terminal/composer-model-key-120x40.json).
             "chat:modelPicker" => {
                 if self.queue.is_empty()
@@ -728,6 +741,32 @@ impl Shell<'_> {
             }
             _ => return Ran::Nothing,
         })
+    }
+
+    /// The image paste key (fixtures/terminal/image-paste-120x40.json): the clipboard's image
+    /// goes into the draft as a chip and is stored for the Session, its text is pasted as a
+    /// paste is, and with neither the notice row says so.
+    fn paste_image(&mut self, now: Instant) -> Ran {
+        match clipboard::read() {
+            clipboard::Clipboard::Image(bytes) => {
+                let (workspace, session) = (&self.workspace, &self.session);
+                let images = &mut self.images;
+                self.composer.paste_image(now, |number| draft::PastedImage {
+                    number,
+                    image: Arc::new(clipboard::image(&bytes)),
+                    source: images
+                        .store(workspace, session, number, &bytes)
+                        .map(|path| path.display().to_string()),
+                });
+                Ran::Done
+            }
+            clipboard::Clipboard::Text(text) => Ran::Input(Input::Paste(text)),
+            clipboard::Clipboard::Nothing => {
+                // The notice gets its full second after both clipboard commands finish.
+                self.composer.post_no_image(Instant::now());
+                Ran::Done
+            }
+        }
     }
 
     pub(super) fn sync_effort_levels(&mut self) {
@@ -804,6 +843,7 @@ impl Shell<'_> {
                     self.conversation.show_hooks(hooks_panel::Panel::new(hooks));
                 }
                 Effect::Mcp => self.conversation.show_mcp(&self.workspace),
+                Effect::Powerup => self.conversation.show_powerup(),
                 Effect::SkillPanel(entries) => self
                     .conversation
                     .show_skills(skill_panel::Panel::new(entries)),
@@ -1462,6 +1502,13 @@ impl Shell<'_> {
                 return Ok(Some((drawing.size()?.0, vec![Effect::Exit])));
             }
         }
+        let draft = self.composer.draft();
+        self.spelling.follow(
+            &draft.text(),
+            draft.cursor(),
+            &draft.paste_spans(),
+            Instant::now(),
+        );
         // Keys read in one batch, such as text typed in one write, are drawn once, after the
         // last: the menu a '/' would open is not drawn for a whole command line, and a
         // permission prompt the Turn opens during the batch takes none of its keys.
@@ -1503,6 +1550,7 @@ impl Shell<'_> {
             self.conversation.deadline(Instant::now()),
             self.status.as_ref().and_then(terminal::Status::deadline),
             self.status_line.as_ref().and_then(StatusLine::deadline),
+            self.spelling.deadline(Instant::now()),
         ]
         .into_iter()
         .flatten()
@@ -1595,6 +1643,7 @@ impl Shell<'_> {
         let terminal_settings = settings::terminal_settings(&self.workspace);
         // Shell::run starts only after the Workspace trust dialog has been accepted.
         self.status_line = terminal_settings.status_line.map(StatusLine::new);
+        self.spelling = Spelling::new(&settings::spellcheck());
         self.conversation.title_from_rename = terminal_settings.title_from_rename;
         self.status = Some(terminal::Status::start(
             terminal_settings.progress_bar,
@@ -1691,6 +1740,7 @@ impl Shell<'_> {
                         | Effect::Hooks
                         | Effect::Tasks
                         | Effect::Mcp
+                        | Effect::Powerup
                         | Effect::SkillPanel(_)
                         | Effect::Rewind
                         | Effect::Rename(..)
@@ -2011,6 +2061,21 @@ impl Shell<'_> {
                 group = Some(rows);
             }
         }
+        let colours = self.conversation.colours();
+        let (misspelled, misspelled_style) = match colours.error() {
+            Some(error) => {
+                let draft = self.composer.draft();
+                let mut style = self.spelling.style(error);
+                if colours.level == theme::Level::Palette256 {
+                    style.fg = style.fg.map(theme::palette_256);
+                }
+                let ranges =
+                    self.spelling
+                        .misspelled(&draft.text(), draft.cursor(), &draft.paste_spans());
+                (ranges, style)
+            }
+            None => Default::default(),
+        };
         let mut shown = Shown {
             status_rows: self
                 .status_line
@@ -2024,7 +2089,8 @@ impl Shell<'_> {
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
                 .with_name(self.conversation.session_name.clone())
-                .with_placeholder(agent_hint.as_deref().or(placeholder)),
+                .with_placeholder(agent_hint.as_deref().or(placeholder))
+                .with_misspelled(self.composer.draft(), width, &misspelled, misspelled_style),
             menu: self.composer.menu(),
             notice: self
                 .conversation
@@ -2228,6 +2294,7 @@ impl Shell<'_> {
                 {
                     offered = self.conversation.move_drawn();
                 }
+                self.conversation.footer.draw_links(drawn.buffer)?;
                 self.boot.drawn(Instant::now());
             }
             Screen::Classic(drawn) => {
@@ -2269,7 +2336,8 @@ impl Shell<'_> {
                     printed.clear();
                 }
                 let rendering = Instant::now();
-                let rows = view::classic_frame(width, height, &frame);
+                let mut rows = view::classic_frame(width, height, &frame);
+                self.conversation.footer.link_inline(&mut rows);
                 rendered = rendering.elapsed();
                 let mut layout = None;
                 if let Some((previous, cells)) = &self.announcement_layout {

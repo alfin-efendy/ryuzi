@@ -116,9 +116,31 @@ impl Conversation {
         let debug_command = invocation
             .as_ref()
             .is_some_and(|i| i.command.file.is_none());
+        // The images whose chips the prompt holds follow its text in its message, then the paths
+        // they are stored at, and a row under its echo shows each chip
+        // (fixtures/terminal/image-paste-120x40.json, explore).
+        let pasted = submission.draft.sent_images();
+        let chips: Vec<Entry> = pasted
+            .iter()
+            .map(|image| Entry::Pasted(super::super::draft::image_chip(image.number)))
+            .collect();
+        let images = (!pasted.is_empty()).then(|| {
+            let blocks = pasted
+                .iter()
+                .map(|image| Content::Image((*image.image).clone()));
+            let sources = pasted.iter().filter_map(|image| image.source.as_ref());
+            let sources = sources.map(|path| Content::Text(format!("[Image: source: {path}]")));
+            Message::UserBlocks(blocks.chain(sources).collect())
+        });
+        if let Some(images) = &images {
+            self.chat.note_prompt_context(images.clone());
+        }
         let submitted = self
             .chat
             .submit_message(submission.request.clone(), &mentioned);
+        if let (Err(_), Some(images)) = (&submitted, &images) {
+            self.chat.withdraw_prompt_context(images);
+        }
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
                 if let Some(journal) = &self.journal {
@@ -170,6 +192,7 @@ impl Conversation {
             (Err(denied), _) => vec![selection::denied(&denied)],
         };
         transcript.push(Entry::Submitted { line, result });
+        transcript.extend(chips);
         if debug_command {
             if let Some(log) = &self.debug_log {
                 transcript.push(Entry::Notice(log.notice()));
@@ -326,7 +349,7 @@ impl Conversation {
     /// background/shell-turn-footer-120x40.json leaves a draft during a Turn
     /// unmeasured. Keep the mode alone there.
     pub fn shell_footer(&self, empty: bool, width: usize) -> String {
-        let mut row = view::MANUAL_MODE.to_owned();
+        let mut row = self.footer.mode();
         if self.busy() && !empty {
             return row;
         }
@@ -340,6 +363,8 @@ impl Conversation {
         }
         if self.busy() {
             row.push_str(" · esc to interrupt");
+        } else if count == 0 && self.footer.has_links() {
+            self.footer.append(&mut row);
         } else if empty && count == 0 {
             row.push_str(" · ? for shortcuts");
         }

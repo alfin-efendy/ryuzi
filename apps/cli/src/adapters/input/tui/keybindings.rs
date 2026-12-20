@@ -591,6 +591,15 @@ pub fn table() -> &'static [Binding] {
     TABLE.get_or_init(|| defaults(Platform::current()))
 }
 
+/// The keys of the first binding of `action` in `context`, as `table` writes them, as a hint
+/// names the key (chunk-7efwbsvy.js `_w`).
+pub fn shown(table: &[Binding], action: &str, context: Context) -> Option<&'static str> {
+    table
+        .iter()
+        .find(|binding| binding.context == context && binding.action == action)
+        .map(|binding| binding.keys)
+}
+
 /// One key of a pattern, or a decoded key as the table reads it: Alt and Meta are one modifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Stroke {

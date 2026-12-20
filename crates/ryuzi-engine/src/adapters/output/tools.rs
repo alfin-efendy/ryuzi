@@ -709,7 +709,7 @@ fn random_id(prefix: &str, length: usize) -> String {
 
 /// The 16 hex digits that name a working directory's folder under `ryuzi/`: FNV-1a over its
 /// path, as the comparator names one per project.
-fn folder_key(cwd: &Path) -> String {
+pub(super) fn folder_key(cwd: &Path) -> String {
     let hash = cwd
         .to_string_lossy()
         .to_lowercase()
@@ -882,9 +882,8 @@ impl Effects for Local {
     }
 
     /// Runs `command` in its folder through `bash -c`, in a job it joins before it starts (see
-    /// [`spawn`]). A console interrupt, when this run takes them, `cancel` or the command's
-    /// timeout ends its whole process tree at once; so does the command's own end, so that
-    /// nothing it started outlives it, and so does Ryuzi's own end, as the job is closed.
+    /// [`spawn`]). Cancellation, a console interrupt or timeout ends the whole tree.
+    /// When the shell exits on its own, jobs it started with `&` can keep running.
     fn bash(&mut self, shell: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
         let bash = self.bash.as_ref().ok_or("Git Bash was not found")?;
         let job = Arc::new(job::Job::new());
@@ -994,7 +993,12 @@ impl Effects for Local {
                 Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(POLL),
             }
         };
-        job.end();
+        if interrupted || timed_out {
+            job.end();
+        } else {
+            #[cfg(windows)]
+            job.set_kill_on_close(false)?;
+        }
         drain_output(chunks, |chunk| output.extend(chunk));
         Ok(ShellRun {
             moved: None,
@@ -1312,8 +1316,8 @@ impl Effects for Local {
 mod descendants;
 
 /// A Windows job that holds a command's process tree, so that it can be ended at once: the
-/// command joins it before its first instruction runs, and the job ends every process in it when
-/// its last handle closes, so a crash of Ryuzi ends the tree too.
+/// command joins it before its first instruction runs. By default closing the last handle
+/// ends the tree, including when Ryuzi crashes while the command runs.
 #[cfg(windows)]
 pub(super) mod job {
     use std::ffi::c_void;
@@ -1419,27 +1423,32 @@ pub(super) mod job {
         /// The job, and whether it ends its processes when it is closed.
         fn open() -> (Job, bool) {
             // SAFETY: null attributes and name ask for an unnamed job with default security.
-            let job = unsafe { CreateJobObjectW(ptr::null_mut(), ptr::null()) };
-            let mut closes = false;
-            if !job.is_null() {
-                let limits = ExtendedLimits {
-                    basic: BasicLimits {
-                        flags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-                        ..BasicLimits::default()
-                    },
-                    ..ExtendedLimits::default()
-                };
-                // SAFETY: the job is open and `limits` is the documented structure for its class.
-                closes = unsafe {
-                    SetInformationJobObject(
-                        job,
-                        JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
-                        (&raw const limits).cast(),
-                        mem::size_of::<ExtendedLimits>() as u32,
-                    )
-                } != 0;
+            let job = Job(unsafe { CreateJobObjectW(ptr::null_mut(), ptr::null()) });
+            let closes = !job.0.is_null() && job.set_kill_on_close(true).is_ok();
+            (job, closes)
+        }
+
+        pub(super) fn set_kill_on_close(&self, kill: bool) -> Result<(), String> {
+            if self.0.is_null() {
+                return Ok(());
             }
-            (Job(job), closes)
+            let mut limits = ExtendedLimits::default();
+            if kill {
+                limits.basic.flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            }
+            // SAFETY: the job is open and `limits` is the documented structure for its class.
+            let set = unsafe {
+                SetInformationJobObject(
+                    self.0,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                    (&raw const limits).cast(),
+                    mem::size_of::<ExtendedLimits>() as u32,
+                )
+            };
+            if set == 0 {
+                return Err(std::io::Error::last_os_error().to_string());
+            }
+            Ok(())
         }
 
         /// The job's handle, for ending it from a console handler.
@@ -1879,6 +1888,49 @@ mod tests {
         assert_eq!(run.code, Some(0));
         assert!(!run.interrupted);
         assert!(!run.timed_out);
+    }
+
+    #[cfg(windows)]
+    fn bash_job_after_exit(name: &'static str, command: &str) {
+        let scratch = Scratch::new(name);
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let shell = ShellCommand {
+            command,
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(10),
+            interactive: None,
+        };
+        let started = Instant::now();
+        let run = local.bash(&shell, &Cancel::default()).unwrap();
+        let elapsed = started.elapsed();
+        let marker = scratch.0.join("late.txt");
+        assert_eq!(run.code, Some(0));
+        assert_eq!(run.output, "");
+        assert!(!marker.exists(), "Bash waited for the job ({elapsed:?})");
+        drop(local);
+        while fs::read_to_string(&marker).unwrap_or_default().trim() != "late" {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "no marker after Bash returned in {elapsed:?} with {:?}",
+                run.output
+            );
+            thread::sleep(POLL);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn bash_job_survives_exit_with_redirected_output() {
+        bash_job_after_exit(
+            "bash-job-redirected",
+            "(sleep 3; echo late > late.txt) > job.log 2>&1 &",
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn bash_job_survives_exit_with_open_pipe() {
+        bash_job_after_exit("bash-job-pipe", "(sleep 3; echo late > late.txt) &");
     }
 
     /// The call sees the normal exit before it reads the command's last output: the
