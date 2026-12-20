@@ -11,6 +11,7 @@ use std::cell::Cell;
 use std::sync::mpsc;
 
 pub(super) const LABEL_TAKEN: &str = "Account already exists. Choose another label.";
+pub(super) const GO_WARNING: &str = "OpenCode terms may restrict your account for third-party use of its CLI registration. Extra Usage can incur charges if already enabled.";
 
 pub(super) enum State {
     NotSignedIn,
@@ -58,6 +59,7 @@ impl Provider {
             ],
             "antigravity" => vec![browser("Antigravity browser sign-in", "oauth",
                 "Antigravity sign-in is unavailable without a registration. Antigravity does not accept API keys.")],
+            "opencode-go" => vec![Method { title: "OpenCode account".into(), auth: Some("device"), unavailable: None }, key()],
             _ => vec![key()],
         }
     }
@@ -106,6 +108,8 @@ struct Browser {
     updates: mpsc::Receiver<SignInUpdate>,
     answers: mpsc::Sender<String>,
     address: String,
+    device: Option<(String, String)>,
+    warn_go: bool,
     input: String,
     error: Option<&'static str>,
     invalid: &'static str,
@@ -121,6 +125,8 @@ impl Browser {
             updates: events,
             answers: send,
             address: String::new(),
+            device: None,
+            warn_go: false,
             input: String::new(),
             error: None,
             invalid: invalid_answer(provider),
@@ -131,6 +137,19 @@ impl Browser {
     }
 
     fn rows(&self, rows: &mut Vec<String>, width: usize) {
+        if self.warn_go {
+            rows.extend(
+                wrap::words(GO_WARNING, width.saturating_sub(4))
+                    .into_iter()
+                    .map(|line| format!("  {line}")),
+            );
+        }
+        if let Some((link, code)) = &self.device {
+            rows.push("  Open this link in your browser:".into());
+            rows.push(link.clone());
+            rows.push(format!("  Enter code: {code}"));
+            return;
+        }
         if self.address.is_empty() {
             return;
         }
@@ -163,7 +182,8 @@ impl Browser {
     }
 
     fn key(&mut self, key: Key, copy: impl FnOnce(&str) -> std::io::Result<()>) {
-        if self.address.is_empty() {
+        if self.address.is_empty() && (self.device.is_none() || !matches!(key, Key::Up | Key::Down))
+        {
             return;
         }
         if !matches!(key, Key::Up | Key::Down) {
@@ -249,10 +269,15 @@ impl Panel {
     }
 
     pub(super) fn start_browser(&mut self) -> Option<Interactive> {
+        self.start_sign_in(false)
+    }
+
+    pub(super) fn start_sign_in(&mut self, warn_go: bool) -> Option<Interactive> {
         let Screen::Browser(wait) = &mut self.screen else {
             return None;
         };
-        let (browser, worker) = Browser::channel(&self.providers[self.provider].id);
+        let (mut browser, worker) = Browser::channel(&self.providers[self.provider].id);
+        browser.warn_go = warn_go;
         *wait = Some(Box::new(browser));
         Some(worker)
     }
@@ -265,6 +290,7 @@ impl Panel {
         for update in wait.updates.try_iter() {
             match update {
                 SignInUpdate::Address(url) => wait.address = url,
+                SignInUpdate::Device { link, code } => wait.device = Some((link, code)),
                 SignInUpdate::Invalid(reason) => wait.error = Some(reason),
             }
             changed = true;
@@ -272,9 +298,13 @@ impl Panel {
         changed
     }
 
-    pub(super) fn browser_failed(&mut self) {
+    pub(super) fn browser_failed(&mut self, error: String) {
         self.screen = Screen::Label {
-            error: Some("Could not obtain a subscription grant. Try signing in again.".into()),
+            error: Some(if self.providers[self.provider].id == "opencode-go" {
+                error
+            } else {
+                "Could not obtain a subscription grant. Try signing in again.".into()
+            }),
         };
     }
 

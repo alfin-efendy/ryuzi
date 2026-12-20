@@ -92,7 +92,8 @@ fn billing_warning(billing: crate::application::chat::Billing) -> Option<&'stati
         Billing::Public => {
             Some("OpenCode Free uses public access. The service may refuse requests.")
         }
-        Billing::ApiUsage | Billing::Codex | Billing::Mixed => None,
+        // Go warns when the account is activated, even without a submission.
+        Billing::ApiUsage | Billing::Codex | Billing::OpenCodeGo | Billing::Mixed => None,
     }
 }
 

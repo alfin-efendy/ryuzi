@@ -818,8 +818,8 @@ fn headless_access(
         providers.push(antigravity);
     }
     if let Some(credential) = key(OpenCodeGo::ID)? {
+        providers.push(Arc::new(OpenCodeGo::for_print(effort, &credential)?));
         store = store.with(OpenCodeGo::ID, credential);
-        providers.push(Arc::new(OpenCodeGo::for_print(effort)?));
     }
     if matches!(requested, Some(OpenCode::ID | "combo")) {
         if account.is_some() {

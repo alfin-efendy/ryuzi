@@ -1,4 +1,5 @@
 //! OpenCode Go accounts are separate from keyless Zen and its public free catalog.
+pub mod device;
 pub(super) mod identity;
 
 #[cfg(test)]
@@ -253,9 +254,9 @@ impl OpenCodeGo {
         Self { effort }
     }
 
-    pub fn for_print(effort: catalog::Effort) -> Result<Self, String> {
-        let models = effort.discover_go(&Interrupt::default())?;
-        effort.refresh_go(models);
+    pub fn for_print(effort: catalog::Effort, key: &Credential) -> Result<Self, String> {
+        let models = effort.discover_go_for(key, &Interrupt::default())?;
+        effort.refresh_go_for(key, models);
         Ok(Self::new(effort))
     }
 }
@@ -273,9 +274,9 @@ impl Provider for OpenCodeGo {
         Some(&[])
     }
 
-    fn connect(&self, _: &Credential) -> Result<Catalog, String> {
+    fn connect(&self, key: &Credential) -> Result<Catalog, String> {
         Ok(Catalog {
-            models: Some(self.effort.go_ids()),
+            models: Some(self.effort.go_ids(key)),
             default: None,
         })
     }
@@ -290,12 +291,12 @@ impl Provider for OpenCodeGo {
     fn stream(
         &self,
         request: &Request,
-        _: &Credential,
+        key: &Credential,
         _: &mut dyn FnMut(Delta),
         _: &mut dyn FnMut(Event),
         _: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        if self.effort.go_model(&request.model).is_none() {
+        if !self.effort.go_ids(key).contains(&request.model) {
             return Err(TurnError::Invalid(
                 "OpenCode Go model unavailable. Reload /model.".into(),
             ));

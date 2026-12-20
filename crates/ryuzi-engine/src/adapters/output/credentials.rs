@@ -419,7 +419,10 @@ impl<P: Protect> Protected<P> {
                     method: match a["method"].as_str() {
                         Some("oauth") if provider == "openai" => "oauth",
                         Some("plan")
-                            if matches!(provider, "openai" | "anthropic" | "antigravity") =>
+                            if matches!(
+                                provider,
+                                "openai" | "anthropic" | "antigravity" | "opencode-go"
+                            ) =>
                         {
                             "plan"
                         }
@@ -441,8 +444,10 @@ impl<P: Protect> Protected<P> {
                 format!("the {provider} key {why}"),
             )
         };
-        let plan =
-            matches!(provider, "openai" | "anthropic" | "antigravity") && entry["method"] == "plan";
+        let plan = matches!(
+            provider,
+            "openai" | "anthropic" | "antigravity" | "opencode-go"
+        ) && entry["method"] == "plan";
         let oauth = plan || (provider == "openai" && entry["method"] == "oauth");
         if !oauth && entry["method"] != API_KEY {
             return Err(fail("has an unknown method"));
@@ -493,8 +498,10 @@ impl<P: Protect> Protected<P> {
         let data;
         let bytes = if let Some(auth) = &key.authorization {
             if key.is_plan() {
-                if !matches!(provider, "anthropic" | "openai" | "antigravity")
-                    || auth["plan_provider"] != provider
+                if !matches!(
+                    provider,
+                    "anthropic" | "openai" | "antigravity" | "opencode-go"
+                ) || auth["plan_provider"] != provider
                 {
                     return Err(invalid());
                 }
@@ -1519,6 +1526,7 @@ pub mod tests {
     #[test]
     fn plan_accounts_keep_their_own_provider() {
         for (provider, other) in [
+            ("opencode-go", "openai"),
             ("anthropic", "openai"),
             ("openai", "anthropic"),
             ("antigravity", "openai"),

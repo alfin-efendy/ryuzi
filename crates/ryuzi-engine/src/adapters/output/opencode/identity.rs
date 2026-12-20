@@ -2,6 +2,30 @@
 
 use crate::identity::USER_AGENT;
 
+pub(super) const CONSOLE: &str = "https://opencode.ai/console";
+pub(super) const CLIENT_ID: &str = "opencode-cli";
+pub(super) const DEVICE_CODE: &str = "/auth/device/code";
+pub(super) const DEVICE_TOKEN: &str = "/auth/device/token";
+pub(super) const USER: &str = "/api/user";
+pub(super) const ORGS: &str = "/api/orgs";
+pub(super) const CONFIG: &str = "/api/v2/config";
+
+pub(super) fn console_headers<'a>(
+    bearer: Option<&'a str>,
+    org: Option<&'a str>,
+) -> Vec<(&'static str, &'a str)> {
+    let mut headers = vec![("Accept", "application/json"), ("User-Agent", USER_AGENT)];
+    if let Some(bearer) = bearer {
+        headers.push(("Authorization", bearer));
+        if let Some(org) = org {
+            headers.push(("x-org-id", org));
+        }
+    } else {
+        headers.push(("Content-Type", "application/json"));
+    }
+    headers
+}
+
 pub(in crate::adapters::output) const GO_BASE: &str = "https://opencode.ai/inference/go";
 pub(in crate::adapters::output) const GO_MODELS: &str = "/v1/models";
 pub(in crate::adapters::output) const GO_CATALOG_HEADERS: [(&str, &str); 2] =

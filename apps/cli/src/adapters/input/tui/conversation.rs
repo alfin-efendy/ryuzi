@@ -44,7 +44,7 @@ use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::input::{accounts, combos, debug, failure, selection};
 use crate::adapters::output::assembly::Disk;
-use crate::adapters::output::catalog::{codex_account, Effort, Levels};
+use crate::adapters::output::catalog::{codex_account, go::Model as GoModel, Effort, Levels};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
 use crate::adapters::output::settings::ModelEdit;
@@ -276,7 +276,7 @@ enum OperationResult {
         skills: usize,
         all: bool,
     },
-    Login(String, String, Credential),
+    Login(String, String, Credential, Option<Vec<GoModel>>),
 }
 
 fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder) {
@@ -1113,6 +1113,7 @@ enum Panel {
         drawn: PromptFrame,
         choice: Option<account_panel::Choice>,
         just_saved: bool,
+        go_models: Option<Vec<GoModel>>,
         line: String,
         provider: String,
         label: String,
@@ -1404,7 +1405,7 @@ impl Conversation {
                     }
                 }
                 if let Some(Panel::Connect(panel)) = &mut self.panel {
-                    panel.browser_failed();
+                    panel.browser_failed(error);
                     self.operation = None;
                     return;
                 }
@@ -1469,12 +1470,12 @@ impl Conversation {
                 transcript.push(Entry::Summary(summary));
                 result.join("\n")
             }
-            Ok(OperationResult::Login(provider, label, key)) => {
+            Ok(OperationResult::Login(provider, label, key, go_models)) => {
                 let line = self.operation.take().unwrap().line;
                 if matches!(self.panel, Some(Panel::Connect(_))) {
                     self.panel = None;
                 }
-                self.complete_sign_in(&provider, &label, key, line, transcript);
+                self.complete_sign_in(&provider, &label, key, go_models, line, transcript);
                 return;
             }
         };
@@ -1640,6 +1641,7 @@ impl Conversation {
             drawn: PromptFrame::Pending,
             choice,
             just_saved: false,
+            go_models: None,
             line: line.into(),
             provider: provider.into(),
             label: label.into(),
@@ -1963,6 +1965,8 @@ impl Conversation {
     }
 
     pub fn reset_session(&mut self) {
+        self.warned_billing
+            .retain(|warning| *warning != connect::GO_WARNING);
         self.session_name = None;
         self.session_color = None;
         self.session_title = None;
