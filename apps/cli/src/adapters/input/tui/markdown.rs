@@ -50,6 +50,8 @@ pub enum Mark {
     Code,
     Language,
     Struck,
+    /// A hidden character's marker (RYUZI_SHOW_HIDDEN_CHARACTERS).
+    Hidden,
     Edit(ratatui::style::Style),
 }
 

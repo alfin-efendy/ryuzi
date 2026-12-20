@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/42
 type: story
 title: "The draft marks misspelled words"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R53]
 areas: [composer/spelling]

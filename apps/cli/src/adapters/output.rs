@@ -5,3 +5,4 @@ pub use ryuzi_engine::adapters::output::*;
 
 pub mod debug_log;
 pub mod frame_timing;
+pub mod spell_checker;

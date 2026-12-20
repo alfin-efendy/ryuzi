@@ -188,6 +188,7 @@ pub struct Conversation {
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
+    powerup_start: Instant,
     /// The prompts a restore can go back to, oldest first.
     points: Vec<Point>,
     /// Checkpoints written for Turns that never entered this Session's history.
@@ -233,6 +234,7 @@ pub struct Conversation {
     started_servers: Vec<mcp::StartedServer>,
     // Retain the current journal chain until ToolSearch can see the server inventory.
     pub(super) mcp_startup: Option<(mcp::Startup, Vec<Record>)>,
+    pub(super) footer: super::footer::Footer,
     agents: background::Agents,
     /// Last snapshot before a Turn takes the Actions lock.
     footer_shells: Vec<tools::RunningShell>,
@@ -1126,6 +1128,7 @@ enum Panel {
     Rewind(Picker),
     Memory(super::memory::Browser),
     Help(super::help::Panel),
+    Powerup(super::powerup::Panel),
     Plugins(plugin_panel::Panel),
     Skills(super::skill_panel::Panel),
     ModelPicker(super::model_picker::Picker),
@@ -1712,6 +1715,7 @@ impl Conversation {
             interrupted: Vec::new(),
             turns,
             panel: None,
+            powerup_start: Instant::now(),
             points: Vec::new(),
             omitted: Vec::new(),
             prompts: 0,
@@ -1740,6 +1744,7 @@ impl Conversation {
             started_servers: Vec::new(),
             mcp_state: None,
             mcp_startup: None,
+            footer: super::footer::Footer::default(),
             agents: background::Agents::default(),
             footer_shells: Vec::new(),
             shell_focus: false,
@@ -1912,6 +1917,7 @@ impl Conversation {
             }
             self.chat.restore_journal(reopened);
         }
+        self.footer.rehydrate(&reopened.history);
         let mut points = Vec::new();
         let rows = transcript(
             &reopened.records,
@@ -2001,6 +2007,7 @@ impl Conversation {
     }
 
     pub fn reset_session(&mut self) {
+        self.footer.clear();
         self.session_name = None;
         self.session_color = None;
         self.session_title = None;
@@ -2529,6 +2536,10 @@ impl Conversation {
     /// When the shell next looks for a running Turn's events, or for the end of a background
     /// command that runs, or for a queued notification to start its Turn.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        let demo = match &self.panel {
+            Some(Panel::Powerup(panel)) => panel.deadline(),
+            _ => None,
+        };
         if let Some(Panel::Offer(offer)) = &self.panel {
             if let Some(until) = offer.cancel_until {
                 return Some(until.min(now + POLL));
@@ -2553,7 +2564,12 @@ impl Conversation {
         {
             return Some(now + POLL);
         }
-        self.usage.dismissed_until.filter(|until| *until > now)
+        self.usage
+            .dismissed_until
+            .filter(|until| *until > now)
+            .into_iter()
+            .chain(demo)
+            .min()
     }
 
     /// Whether each Provider has a credential, saved or from the environment.

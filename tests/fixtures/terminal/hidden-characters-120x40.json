@@ -1,0 +1,222 @@
+{
+  "case": "hidden-characters-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "c3c63bc3-cf2d-42c0-83a7-0c876027de32",
+  "platform": "Windows",
+  "host": "conhost via conpty-capture, fullscreen 120x40",
+  "conditions": [
+    "Reference build 2.1.337, isolated trusted workspace, loopback mock Provider, Bash(cat sample.txt) allowed.",
+    "One launch per CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS setting. Row and column numbers start at zero. Only trailing blanks are trimmed."
+  ],
+  "steps": [
+    {
+      "paste": "Mint\u200bBee\u00a0Oak\tElm"
+    },
+    {
+      "waitFor": "Elm"
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "Bash": "cat sample.txt",
+      "fileContents": "Mint\u200bBee\u00a0Oak\tElm"
+    },
+    {
+      "reply": "Answer Mint\u200bBee\u00a0Oak\tElm Done"
+    },
+    {
+      "waitFor": "Done"
+    }
+  ],
+  "coverage": [
+    "The tool result reaches the Provider verbatim. The transcript groups cat as Read 1 file. Expanded tool output is unmeasured (chunk-wt4btwz5.js, CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS).",
+    "Compared by ticket f02-terminal-interaction/43 (terminal_composer hidden_characters_follow_the_variable_as_recorded, R54): the draft row 37 and its drawn cursor at column 20, the console cursor being hidden, the reply row and its inverse marker cells, the echo row, the call row's place with no marker text, the composer's drawn cursor, and the request's no-break space and four spaces with no marker text.",
+    "Left for the ticket that cleans the prompt of invisible characters on Enter (not R54): the key-send notice row 35, the U+200B missing from the request, and the echo row where it differs only by the kept U+200B.",
+    "The composer snapshot's rows 5 to 8 are the comparator's announcement of auto permission mode, which Ryuzi does not show (auto mode is out of the first release), so ticket 43's test compares the transcript four rows higher: recorded rows 10, 12 and 14 at rows 6, 8 and 10, and the inverse runs above the composer moved by the same four.",
+    "The call row's label waits for the ticket on read and search commands in grouped tool rows: the comparator groups cat sample.txt as Read 1 file, and ticket 43's test compares only the row's place and that it holds no marker text, not its label.",
+    "The hidden console cursor's resting place is recorded and not compared: (119, 39) at ready is where the last write of the footer row ended, (117, 35) at reply where the last write of the effort hint ended; only its visibility is compared, and the cursor a person sees is the composer's drawn cell at row 37, columns 20 to 21."
+  ],
+  "cases": {
+    "unset": {
+      "composer": {
+        "rows": {
+          "5": "\u258e Auto mode is now Claude Code's default permission mode.",
+          "6": "\u258e Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+          "7": "\u258e prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "8": "\u258e https://code.claude.com/docs/en/permission-modes"
+        }
+      },
+      "ready": {
+        "rows": {
+          "37": "\u276f\u00a0MintBee\u00a0Oak    Elm"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            20,
+            21,
+            "inverse"
+          ]
+        ]
+      },
+      "key-send": {
+        "rows": {
+          "35": "                                                                        Removed 1 invisible character from your prompt"
+        }
+      },
+      "reply": {
+        "rows": {
+          "10": "\u276f MintBee\u00a0Oak    Elm",
+          "12": "  Read 1 file",
+          "14": "\u25cf Answer MintBee\u00a0Oak      Elm Done"
+        },
+        "cursor": {
+          "col": 117,
+          "pendingWrap": false,
+          "row": 35,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "request": "MintBee\u00a0Oak    Elm",
+      "toolResult": "Mint\u200bBee\u00a0Oak\tElm"
+    },
+    "1": {
+      "composer": {
+        "rows": {
+          "5": "\u258e Auto mode is now Claude Code's default permission mode.",
+          "6": "\u258e Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+          "7": "\u258e prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "8": "\u258e https://code.claude.com/docs/en/permission-modes"
+        }
+      },
+      "ready": {
+        "rows": {
+          "37": "\u276f\u00a0MintBee\u00a0Oak    Elm"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            20,
+            21,
+            "inverse"
+          ]
+        ]
+      },
+      "key-send": {
+        "rows": {
+          "35": "                                                                        Removed 1 invisible character from your prompt"
+        }
+      },
+      "reply": {
+        "rows": {
+          "10": "\u276f MintBee\u00a0Oak    Elm",
+          "12": "  Read 1 file",
+          "14": "\u25cf Answer Mint<U+200B>Bee\u00a0Oak      Elm Done"
+        },
+        "cursor": {
+          "col": 117,
+          "pendingWrap": false,
+          "row": 35,
+          "visible": false
+        },
+        "inverse": [
+          [
+            14,
+            13,
+            21,
+            "inverse"
+          ],
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "request": "MintBee\u00a0Oak    Elm",
+      "toolResult": "Mint\u200bBee\u00a0Oak\tElm"
+    },
+    "0": {
+      "composer": {
+        "rows": {
+          "5": "\u258e Auto mode is now Claude Code's default permission mode.",
+          "6": "\u258e Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+          "7": "\u258e prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "8": "\u258e https://code.claude.com/docs/en/permission-modes"
+        }
+      },
+      "ready": {
+        "rows": {
+          "37": "\u276f\u00a0MintBee\u00a0Oak    Elm"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            20,
+            21,
+            "inverse"
+          ]
+        ]
+      },
+      "key-send": {
+        "rows": {
+          "35": "                                                                        Removed 1 invisible character from your prompt"
+        }
+      },
+      "reply": {
+        "rows": {
+          "10": "\u276f MintBee\u00a0Oak    Elm",
+          "12": "  Read 1 file",
+          "14": "\u25cf Answer MintBee\u00a0Oak      Elm Done"
+        },
+        "cursor": {
+          "col": 117,
+          "pendingWrap": false,
+          "row": 35,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "request": "MintBee\u00a0Oak    Elm",
+      "toolResult": "Mint\u200bBee\u00a0Oak\tElm"
+    }
+  }
+}

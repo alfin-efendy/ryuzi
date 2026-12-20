@@ -25,12 +25,12 @@ pub(super) use editor_helpers::{command_name, editor_command, editor_name, norma
 pub use types::{Effect, Paths, Resume, EXIT_WINDOW};
 use types::{
     ExitKey, Files, List, Look, Reading, CHOICE_COLUMN, CHORD_NOTICE, COMMAND_FORM, EDITOR_HINT,
-    EFFORT_NOTICE, ESC_WINDOW, INDEX_FAILED, KILL_AGENTS_CONFIRM, KILL_AGENTS_WINDOW, PASTE_BREAKS,
-    PASTE_HINT, PASTE_LIMIT, PASTE_ROWS_KEPT,
+    EFFORT_NOTICE, ESC_WINDOW, INDEX_FAILED, KILL_AGENTS_CONFIRM, KILL_AGENTS_WINDOW,
+    NO_IMAGE_NOTICE, PASTE_BREAKS, PASTE_HINT, PASTE_LIMIT, PASTE_ROWS_KEPT,
 };
 pub(super) use vim::indicated;
 
-use super::draft::Draft;
+use super::draft::{Draft, PastedImage};
 use super::keybindings::{self, Chords, Context, Resolved};
 use super::keys::{Decoded, Input, Key};
 use super::mentions::{self, Token};
@@ -71,6 +71,10 @@ pub struct Composer {
     paste_hint: Option<(usize, Instant)>,
     /// Last number issued this launch, including placeholders since removed or expanded.
     pastes: usize,
+    /// The last edit put an image's chip in the draft, so a typed character that is not a space
+    /// or closing punctuation comes after a space (chunk-7efwbsvy.js `SA`;
+    /// fixtures/terminal/image-paste-120x40.json, follow).
+    follows_chip: bool,
     catalog: Catalog,
     /// The menu's description of `/terminal-setup` for the terminal the shell runs in.
     terminal_setup: Option<String>,

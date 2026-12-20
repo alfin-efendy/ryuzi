@@ -1474,7 +1474,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
             }
             "--settings" if spinner_settings.is_none() => {
                 let value = words.next_if(|value| !value.starts_with('-'))?;
-                if settings::spinner_only_settings(value) {
+                if settings::shell_only_settings(value) {
                     spinner_settings = Some(value.to_owned());
                 } else if settings::explicit_bypass_disable(value) {
                     permissions.disable_bypass = true;

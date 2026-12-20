@@ -74,6 +74,7 @@ mod menu_recordings;
 mod model_picker;
 mod panel;
 mod permission_recordings;
+mod powerup;
 mod project_mcp;
 mod question_recordings;
 mod session_recordings;
@@ -486,6 +487,8 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         status_line: None,
         reader: None,
         caret: super::reader::Caret::Drawn,
+        images: Default::default(),
+        spelling: super::spelling::Spelling::new(&Default::default()),
     }
 }
 
