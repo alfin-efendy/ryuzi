@@ -827,6 +827,19 @@ fn read_settings(file: Option<&Path>) -> Option<Value> {
         .filter(Value::is_object)
 }
 
+/// Footer links are trusted settings. Never merge in the workspace or local files.
+/// As with spinner tips, managed settings have no source yet.
+pub fn footer_links() -> Vec<Value> {
+    let user = read_settings(user_settings_file().as_deref());
+    [flag_settings(), user.as_ref()]
+        .into_iter()
+        .flatten()
+        .filter_map(|source| source["footerLinksRegexes"].as_array())
+        .flatten()
+        .cloned()
+        .collect()
+}
+
 /// The settings of the `--settings` option, for the keys the shell reads from it.
 static FLAG_SETTINGS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
 
@@ -854,8 +867,8 @@ fn flag_settings_value(input: &str) -> Option<Value> {
 }
 
 /// Whether `input`, the value of `--settings`, a file or an inline JSON object, sets only the
-/// settings the shell reads from it: the spinner's and `spellcheck`.
-pub fn spinner_only_settings(input: &str) -> bool {
+/// spinner, footer and `spellcheck` settings, which the shell reads from it.
+pub fn shell_only_settings(input: &str) -> bool {
     flag_settings_value(input).is_some_and(|value| {
         value.as_object().is_some_and(|members| {
             !members.is_empty()
@@ -865,6 +878,7 @@ pub fn spinner_only_settings(input: &str) -> bool {
                         "spinnerVerbs"
                             | "spinnerTipsEnabled"
                             | "spinnerTipsOverride"
+                            | "footerLinksRegexes"
                             | "spellcheck"
                     )
                 })
@@ -2144,10 +2158,10 @@ mod tests {
     /// A `--settings` value with a spellcheck block is one the shell reads (flag).
     #[test]
     fn a_settings_option_with_a_spellcheck_block_is_read() {
-        assert!(spinner_only_settings(
+        assert!(shell_only_settings(
             r#"{"spellcheck":{"enabled":true},"spinnerVerbs":{"verbs":["Go"]}}"#
         ));
-        assert!(!spinner_only_settings(
+        assert!(!shell_only_settings(
             r#"{"spellcheck":{"enabled":true},"theme":"dark"}"#
         ));
     }

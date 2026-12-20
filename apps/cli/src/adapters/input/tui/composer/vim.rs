@@ -5,10 +5,11 @@
 //! motions and finds of NORMAL and the visual modes with their counts, the column `j` and `k`
 //! keep and the last find, as fixtures/terminal/vim-motions-120x40.json records them and
 //! chunk-d3cxpte3.js (`an`, `Qe`, `Ht`, `Jt`, `qt`, `wn`, `En`, `Rn` and `zt`) defines them.
-//! NORMAL and VISUAL take their other keys and do nothing with them: operators (ticket 45), text
-//! objects (46), registers, repeat and undo (47) are not built.
+//! Operators act on these motions and selections (vim-operators-120x40.json). Text objects (46),
+//! register playback, repeat and NORMAL undo (47) are still pending.
 
 mod motions;
+mod operators;
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -21,6 +22,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::{Composer, Draft, Effect, Key};
 use crate::domain::turn::is_whitespace;
 use motions::{Text, END};
+use operators::{Change, Register};
 
 /// How long after a remap's first key its second still completes it (chunk-d3cxpte3.js `Gt`):
 /// gaps of 316 and 901 ms remapped, 1108 and 1314 ms did not.
@@ -61,6 +63,8 @@ pub(super) struct Vim {
     wanted: Option<Wanted>,
     /// The last f, F, t or T and the grapheme it looked for, which `;` and `,` repeat.
     last_find: Option<(char, Vec<char>)>,
+    register: Option<Register>,
+    change: Option<Change>,
 }
 
 /// The highest count (chunk-d3cxpte3.js `gt`).
@@ -76,6 +80,12 @@ enum Command {
     Find(char, usize),
     /// g with its count, waiting for j, k or g.
     G(usize),
+    /// d, c or y with optional counts before and after the operator.
+    Operator(char, Option<usize>, Option<usize>),
+    OperatorFind(char, usize, char),
+    OperatorG(char, usize),
+    Replace(usize),
+    Indent(char, usize),
 }
 
 /// The column `j`, `k`, `gj` and `gk` aim for, kept while the cursor stays at `offset` in `text`
@@ -116,6 +126,8 @@ impl Vim {
             command: Command::Idle,
             wanted: None,
             last_find: None,
+            register: None,
+            change: None,
         }
     }
 
@@ -142,7 +154,10 @@ impl Vim {
     /// motion and a key that a find cannot take ends it.
     fn normal_key(&mut self, key: Key, draft: &mut Draft, width: usize) -> Normal {
         let idle = self.command == Command::Idle;
-        let finding = matches!(self.command, Command::Find(..));
+        let finding = matches!(
+            self.command,
+            Command::Find(..) | Command::OperatorFind(..) | Command::Replace(_)
+        );
         let text = draft.chars();
         let at = draft.cursor();
         let first_line = text.iter().position(|c| *c == '\n').is_none_or(|n| at <= n);
@@ -160,10 +175,17 @@ impl Vim {
             Key::Right => (!finding).then_some('l'),
             Key::Up => (!finding).then_some('k'),
             Key::Down => (!finding).then_some('j'),
-            Key::Backspace if !finding && !matches!(self.command, Command::G(_)) => Some('\u{8}'),
+            Key::Backspace
+                if matches!(
+                    self.command,
+                    Command::Idle | Command::Count(_) | Command::Operator(..)
+                ) =>
+            {
+                Some('\u{8}')
+            }
             Key::Backspace | Key::Delete if finding => None,
+            Key::Delete if idle || matches!(self.command, Command::Operator(..)) => Some('x'),
             Key::Char(c) => Some(c),
-            // Delete is `x`, an operator (ticket 45).
             Key::Backspace | Key::Delete | Key::Home | Key::End => return Normal::Done,
             _ => return Normal::Composer,
         };
@@ -221,8 +243,7 @@ impl Vim {
             Key::Down => ready.then_some('j'),
             Key::Enter => Some(if ready { 'j' } else { '\n' }),
             Key::Backspace => ready.then_some('\u{8}'),
-            // Delete is `x`, an operator (ticket 45).
-            Key::Delete if self.command == Command::Idle => return true,
+            Key::Delete if self.command == Command::Idle => Some('x'),
             Key::Delete => None,
             Key::Char(c) => Some(c),
             _ => return true,
@@ -267,6 +288,9 @@ impl Vim {
     fn command(&mut self, typed: Option<char>, draft: &mut Draft, width: usize) {
         let visual = self.mode != Mode::Normal;
         let command = std::mem::replace(&mut self.command, Command::Idle);
+        if self.operator_key(command, typed, draft, width) {
+            return;
+        }
         let chars = draft.chars().to_vec();
         let text = Text::new(&chars);
         let at = draft.cursor();
@@ -610,6 +634,7 @@ pub fn indicated(footer: &str, mode: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::super::super::view::{DraftView, Frame};
+    use super::operators::{Action, Motion};
     use super::*;
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
@@ -653,6 +678,7 @@ mod tests {
             "Down" => Key::Down,
             "Left" => Key::Left,
             "Right" => Key::Right,
+            "Delete" => Key::Delete,
             "Backspace" => Key::Backspace,
             "Space" => Key::Char(' '),
             other if other.chars().count() == 1 => Key::Char(other.chars().next().unwrap()),
@@ -1075,5 +1101,299 @@ mod tests {
         }
         assert_eq!(composer.vim_mode(), Some("NORMAL"));
         assert_eq!(composer.draft().cursor(), 0);
+    }
+    fn operated(before: &str, keys: &str) -> Composer {
+        let mut composer = composer_for(&serde_json::json!({"editorMode":"vim"}));
+        let now = Instant::now();
+        composer.prefill(before, now);
+        press(&mut composer, Key::Esc, now);
+        for key in keys.chars() {
+            press(&mut composer, Key::Char(key), now);
+        }
+        composer
+    }
+
+    #[test]
+    fn operators_keep_the_affected_range_for_paste() {
+        // Character offsets into the original draft. A last line has a synthetic
+        // newline in the register even if none was present in the draft.
+        let lines = "one\ntwo\nlast";
+        for (before, keys, after, range, linewise, insert) in [
+            ("hello world", "0dw", "world", 0..6, false, false),
+            ("hello world", "0cw", " world", 0..5, false, true),
+            ("hello world", "0yw", "hello world", 0..6, false, false),
+            ("x y z w end", "02d2w", "end", 0..8, false, false),
+            ("x y z w end", "02c2w", " end", 0..7, false, true),
+            ("x y z w end", "02y2w", "x y z w end", 0..8, false, false),
+            ("a bc d", "0dfc", " d", 0..4, false, false),
+            ("a bc d", "0ctc", "c d", 0..3, false, true),
+            ("a bc d", "yFb", "a bc d", 2..5, false, false),
+            ("a bc d", "dTb", "a bd", 3..5, false, false),
+            (lines, "ggd2d", "last", 0..8, true, false),
+            (lines, "gg2cc", "\nlast", 0..8, true, true),
+            (lines, "yy", lines, 8..12, true, false),
+            (lines, "dd", "one\ntwo", 8..12, true, false),
+            (lines, "ggdj", "last", 0..8, true, false),
+            (lines, "ck", "one\n", 4..12, true, true),
+            (lines, "ygg", lines, 0..12, true, false),
+            (lines, "d2gg", "one", 4..12, true, false),
+            (lines, "ggcG", "", 0..12, true, true),
+            (lines, "ggdgj", "two\nlast", 0..4, false, false),
+            (lines, "0ygk", lines, 4..8, false, false),
+            (lines, "ggwY", lines, 4..8, true, false),
+            (lines, "gglD", "o\ntwo\nlast", 1..3, false, false),
+            (lines, "gglC", "o\ntwo\nlast", 1..3, false, true),
+            (lines, "S", "one\ntwo\n", 8..12, true, true),
+            (lines, "gg4x", "\ntwo\nlast", 0..3, false, false),
+            (lines, "gg2s", "e\ntwo\nlast", 0..2, false, true),
+            (lines, "ggvld", "e\ntwo\nlast", 0..2, false, false),
+            (lines, "vhy", lines, 10..12, false, false),
+            (lines, "ggVjc", "\nlast", 0..8, true, true),
+            (lines, "vlR", "one\ntwo\n", 8..12, true, true),
+            (lines, "ggvlX", "two\nlast", 0..4, true, false),
+            (lines, "ggvlY", lines, 0..4, true, false),
+            (lines, "ggvlC", "\ntwo\nlast", 0..4, true, true),
+            (lines, "ggvlS", "\ntwo\nlast", 0..4, true, true),
+            (lines, "ggvlD", "two\nlast", 0..4, true, false),
+            ("(xyz) end", "0d%", " end", 0..5, false, false),
+            ("abc def", "d0", "f", 0..6, false, false),
+            ("e\u{301}xy", "0x", "xy", 0..2, false, false),
+        ] {
+            let composer = operated(before, keys);
+            let vim = composer.vim.as_ref().unwrap();
+            assert_eq!(composer.draft().text(), after, "{keys}");
+            let mut text: String = before.chars().skip(range.start).take(range.len()).collect();
+            if linewise && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            assert_eq!(
+                vim.register,
+                Some(Register {
+                    range,
+                    text,
+                    linewise
+                }),
+                "{keys}"
+            );
+            assert_eq!(
+                vim.mode,
+                if insert { Mode::Insert } else { Mode::Normal },
+                "{keys}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_yank_or_missed_find_keeps_the_last_change() {
+        let composer = operated("a b c d rest", "02d2wyydfz");
+        let vim = composer.vim.as_ref().unwrap();
+        assert_eq!(
+            vim.change,
+            Some(Change {
+                action: Action::Operator('d', Motion::Key('w')),
+                count: 4
+            })
+        );
+        assert_eq!(vim.register.as_ref().unwrap().text, "rest\n");
+        assert_eq!(vim.last_find, Some(('f', vec!['z'])));
+    }
+
+    #[test]
+    fn replacements_case_indent_and_join_keep_the_register() {
+        for (before, keys, after, cursor) in [
+            ("abcd", "2rZ", "ZZcd", 1),
+            ("abcd", "5rZ", "abcd", 0),
+            ("aBcd", "2~", "Abcd", 2),
+            ("abc\ndef", "vjrz", "zzz\nzef", 0),
+            ("abc\ndef", "VjU", "ABC\nDEF", 0),
+            ("aBCd", "vllu", "abcd", 0),
+            ("abc\ndef", "2>>", "  abc\n  def", 2),
+            ("abc\n  def", "Vj2>", "    abc\n      def", 4),
+            ("abc\n\tdef", "Vj<", "abc\ndef", 0),
+            ("abc\n  def\n)", "3J", "abc def)", 7),
+            ("abc\n  def\n)", "VjJ", "abc def\n)", 3),
+        ] {
+            let composer = operated(before, &format!("ggyl{keys}"));
+            assert_eq!(composer.draft().text(), after, "{keys}");
+            assert_eq!(composer.draft().cursor(), cursor, "{keys}");
+            assert_eq!(composer.vim.unwrap().register.unwrap().text, "a", "{keys}");
+        }
+    }
+
+    #[test]
+    fn operator_edges_respect_whole_lines_and_motion_boundaries() {
+        for (before, keys, after, cursor, mode) in [
+            ("ab\ncd", "ggd5gj", "ab\ncd", 3, Mode::Normal),
+            ("ab\ncd", "ggdw", "\ncd", 0, Mode::Normal),
+            ("ab\ncd", "gg2dw", "", 0, Mode::Normal),
+            ("ab\ncd", "gg2cw", "", 0, Mode::Insert),
+            ("abc", "2dd", "abc", 2, Mode::Normal),
+            ("abc", "2>>", "abc", 2, Mode::Normal),
+            ("abc", "3J", "abc", 0, Mode::Normal),
+            ("abc", "d$", "ab", 1, Mode::Normal),
+            ("abc", "0ch", "abc", 0, Mode::Insert),
+            ("abc", "0dfz", "abc", 0, Mode::Normal),
+            ("abc", "0d2%", "abc", 0, Mode::Normal),
+            ("abc", "0xX", "bc", 0, Mode::Normal),
+            ("abc", "0ldh", "bc", 0, Mode::Normal),
+            ("abc", "0dl", "bc", 0, Mode::Normal),
+            ("ab cd", "0de", " cd", 0, Mode::Normal),
+            ("ab cd", "0wdb", "cd", 0, Mode::Normal),
+            ("ab cd", "0wcb", "cd", 0, Mode::Insert),
+            ("abc", "0vlorZ", "ZZc", 0, Mode::Normal),
+            ("a\nb", "Vd", "a", 0, Mode::Normal),
+            ("a\nb", "Vc", "a\n", 2, Mode::Insert),
+            ("", "s", "", 0, Mode::Insert),
+        ] {
+            let composer = operated(before, keys);
+            assert_eq!(composer.draft().text(), after, "{keys}");
+            assert_eq!(composer.draft().cursor(), cursor, "{keys}");
+            assert_eq!(composer.vim.unwrap().mode, mode, "{keys}");
+        }
+    }
+
+    #[test]
+    fn visual_lines_up_to_a_closing_line_break_follow_st() {
+        // chunk-d3cxpte3.js `St` and `Fe`: a selection reaching the draft's end takes the line
+        // break before it, and the register keeps the selected text with one line break.
+        for (before, keys, after, cursor, mode, register) in [
+            ("a\n", "Vky", "a\n", 0, Mode::Normal, "a\n"),
+            ("a\n", "Vkd", "", 0, Mode::Normal, "a\n"),
+            ("a\n", "Vkc", "", 0, Mode::Insert, "a\n"),
+            ("a\n", "Vd", "a", 0, Mode::Normal, "\n"),
+            ("a\nb\n", "kVd", "a", 0, Mode::Normal, "b\n"),
+            ("a\nb\n", "kVc", "a\n\n", 2, Mode::Insert, "b\n"),
+            ("a\nb\nc", "kVd", "a\nc", 2, Mode::Normal, "b\n"),
+        ] {
+            let composer = operated(before, keys);
+            assert_eq!(composer.draft().text(), after, "{before:?} {keys}");
+            assert_eq!(composer.draft().cursor(), cursor, "{before:?} {keys}");
+            let vim = composer.vim.unwrap();
+            assert_eq!(vim.mode, mode, "{before:?} {keys}");
+            let kept = vim.register.unwrap();
+            assert_eq!(
+                (kept.text.as_str(), kept.linewise),
+                (register, true),
+                "{before:?} {keys}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_delete_of_nothing_records_no_change() {
+        // chunk-d3cxpte3.js `oe` and `gn`: an e, E or $ that takes nothing records a change only
+        // for c, and c empties the register; h, l, 0, ^ and w that stay put record d and c both
+        // and leave the register to y.
+        for (keys, change, register) in [
+            ("ylkd$", None, "b"),
+            ("ylkD", None, "b"),
+            ("ylkc$", Some(Action::Operator('c', Motion::Key('$'))), ""),
+            ("ylkd0", Some(Action::Operator('d', Motion::Key('0'))), "b"),
+            ("ylkch", Some(Action::Operator('c', Motion::Key('h'))), "b"),
+        ] {
+            let composer = operated("a\n\nb", keys);
+            let vim = composer.vim.as_ref().unwrap();
+            assert_eq!(
+                vim.change.as_ref().map(|c| &c.action),
+                change.as_ref(),
+                "{keys}"
+            );
+            assert_eq!(vim.register.as_ref().unwrap().text, register, "{keys}");
+            assert_eq!(composer.draft().text(), "a\n\nb", "{keys}");
+        }
+    }
+
+    // Each launch in vim-operators-120x40.json has its own assertion trail.
+    fn replay_operator(name: &str) {
+        let fixture = serde_json::from_str(include_str!(
+            "../../../../../../../tests/fixtures/terminal/vim-operators-120x40.json"
+        ))
+        .unwrap();
+        replay_case(&fixture, name);
+    }
+
+    #[test]
+    fn operators_word_replay_the_recording() {
+        replay_operator("word");
+    }
+
+    #[test]
+    fn operators_counts_replay_the_recording() {
+        replay_operator("counts");
+    }
+
+    #[test]
+    fn operators_find_replay_the_recording() {
+        replay_operator("find");
+    }
+
+    #[test]
+    fn operators_double_replay_the_recording() {
+        replay_operator("double");
+    }
+
+    #[test]
+    fn operators_lines_replay_the_recording() {
+        replay_operator("lines");
+    }
+
+    #[test]
+    fn operators_logical_replay_the_recording() {
+        replay_operator("logical");
+    }
+
+    #[test]
+    fn operators_goto_replay_the_recording() {
+        replay_operator("goto");
+    }
+
+    #[test]
+    fn operators_screen_replay_the_recording() {
+        replay_operator("screen");
+    }
+
+    #[test]
+    fn operators_indent_replay_the_recording() {
+        replay_operator("indent");
+    }
+
+    #[test]
+    fn operators_chars_replay_the_recording() {
+        replay_operator("chars");
+    }
+
+    #[test]
+    fn operators_tails_replay_the_recording() {
+        replay_operator("tails");
+    }
+
+    #[test]
+    fn operators_visual_replay_the_recording() {
+        replay_operator("visual");
+    }
+
+    #[test]
+    fn operators_vline_replay_the_recording() {
+        replay_operator("vline");
+    }
+
+    #[test]
+    fn operators_replace_replay_the_recording() {
+        replay_operator("replace");
+    }
+
+    #[test]
+    fn operators_extras_replay_the_recording() {
+        replay_operator("extras");
+    }
+
+    #[test]
+    fn operators_forced_replay_the_recording() {
+        replay_operator("forced");
+    }
+
+    #[test]
+    fn operators_back_replay_the_recording() {
+        replay_operator("back");
     }
 }

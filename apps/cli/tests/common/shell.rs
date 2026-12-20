@@ -984,17 +984,6 @@ impl Capture {
             .collect()
     }
 
-    /// The milliseconds from the last input write of step `label` to the first output after it.
-    pub fn first_output_delay(&self, label: &str) -> i64 {
-        let written = *self.input_times(label).last().expect("an input write");
-        let first = self
-            .output_times()
-            .into_iter()
-            .find(|at| *at >= written)
-            .unwrap_or_else(|| panic!("no output after step {label}"));
-        first - written
-    }
-
     /// The arrival time of the output chunk that completes the first occurrence of `text` in
     /// the output that arrives at or after `after` milliseconds.
     pub fn output_time_of(&self, text: &str, after: i64) -> Option<i64> {

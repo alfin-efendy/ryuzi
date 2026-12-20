@@ -558,6 +558,7 @@ impl Conversation {
                 };
             }
         }
+        self.footer.scan(self.chat.history());
         self.chat.remember_context(context_anchor);
         took
     }

@@ -41,7 +41,10 @@ impl Composer {
         let lines = self.draft.lines();
         let before = self.draft.text();
         let held = std::mem::take(&mut self.typing) && matches!(input, Input::Key(Key::Char(_)));
-        let recall = matches!(input, Input::Key(Key::Up | Key::Down));
+        let recall = matches!(
+            input,
+            Input::Key(Key::Up | Key::Down | Key::CtrlP | Key::CtrlN)
+        );
         self.undo_owed.get_or_insert_with(|| self.draft.clone());
         let replacement = self.replaced_prompt.take();
         let (effects, refresh) = match (input, replacement) {
@@ -272,6 +275,9 @@ impl Composer {
             Key::Delete => draft.delete(),
             Key::Left => draft.left(),
             Key::Right => draft.right(),
+            // A footer link leaves focus in the draft (footer-badges-120x40, alt).
+            Key::CtrlP => self.history_up(),
+            Key::CtrlN => self.history_down(),
             Key::Up => {
                 if !draft.up(width) {
                     self.history_up();
@@ -300,9 +306,7 @@ impl Composer {
             | Key::PageDown
             | Key::WheelUp
             | Key::WheelDown
-            | Key::CtrlP
             | Key::CtrlR
-            | Key::CtrlN
             | Key::CtrlB
             | Key::CtrlO
             | Key::CtrlE

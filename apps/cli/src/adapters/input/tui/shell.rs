@@ -2256,6 +2256,7 @@ impl Shell<'_> {
                 {
                     offered = self.conversation.move_drawn();
                 }
+                self.conversation.footer.draw_links(drawn.buffer)?;
                 self.boot.drawn(Instant::now());
             }
             Screen::Classic(drawn) => {
@@ -2297,7 +2298,8 @@ impl Shell<'_> {
                     printed.clear();
                 }
                 let rendering = Instant::now();
-                let rows = view::classic_frame(width, height, &frame);
+                let mut rows = view::classic_frame(width, height, &frame);
+                self.conversation.footer.link_inline(&mut rows);
                 rendered = rendering.elapsed();
                 let mut layout = None;
                 if let Some((previous, cells)) = &self.announcement_layout {
