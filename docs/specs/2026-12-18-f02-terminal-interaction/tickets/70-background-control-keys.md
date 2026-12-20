@@ -56,7 +56,7 @@ Out of scope: new Task types, F12 notification prose, queued prompts and unrelat
 
 ## Hints (may be stale)
 
-See `shell.rs` (`chat:killAgents`), `tests/subagent_recordings.rs` and `tests/background_footer/exit.rs` (`stay_keeps_shells_and_draft`) under the terminal adapter. Trace `Rfe`, `Ke` and `chunk-vzy3971b.js` `CUs` for the exit screen.
+See `shell.rs` (`chat:killAgents`), `apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs` and `apps/cli/src/adapters/input/tui/tests/background_footer/exit.rs` (`stay_keeps_shells_and_draft`) under the terminal adapter. Trace `Rfe`, `Ke` and `chunk-vzy3971b.js` `CUs` for the exit screen.
 
 ## Open questions
 
