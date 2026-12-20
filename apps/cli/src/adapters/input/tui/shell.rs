@@ -754,7 +754,7 @@ impl Shell<'_> {
                 }
                 action => self.conversation.question_attachments(action),
             }
-            return None;
+            return Err(Vec::new());
         }
         let resolved = self.composer.bind(&focused, decoded, read);
         if let Some(dialog) = self.dismissal() {
