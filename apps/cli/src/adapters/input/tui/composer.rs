@@ -56,6 +56,7 @@ pub struct Composer {
     bypass_notice: Option<Instant>,
     /// The chord waiting for its next key.
     chords: Chords,
+    pub(super) keybindings: Option<keybindings::file::Profile>,
     /// The notice a key posted, such as a chord's timeout, and when it ends.
     key_notice: Option<(Instant, String)>,
     /// When the stop chord last asked for its second press.

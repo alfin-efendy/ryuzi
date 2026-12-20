@@ -4,6 +4,8 @@
 //! chunk-b91r404j.js). A binding is written as the reference writes it: a key pattern such as
 //! `ctrl+x ctrl+k` (a space between the keys of a chord) and an action `<context>:<action>`.
 
+pub mod file;
+
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -108,12 +110,12 @@ impl Platform {
     }
 }
 
-/// One default binding: its context, its key pattern and its action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// An explicit unbinding has no action. It must also mask the key's own handler.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
     pub context: Context,
-    pub keys: &'static str,
-    pub action: &'static str,
+    pub keys: String,
+    pub action: Option<String>,
 }
 
 /// The default bindings of every context, in the reference's order. `voice:pushToTalk` on
@@ -498,23 +500,21 @@ pub fn defaults(platform: Platform) -> Vec<Binding> {
         .flat_map(|(context, bindings)| {
             bindings.into_iter().map(move |(keys, action)| Binding {
                 context,
-                keys,
-                action,
+                keys: keys.into(),
+                action: Some(action.into()),
             })
         })
         .collect()
 }
 
 /// How the reference treats a binding of a reserved key.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
     Error,
     Warning,
 }
 
-/// A key the reference refuses to rebind, with its reason.
-#[allow(dead_code)]
+/// A key that produces a diagnostic, even when its binding takes effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reserved {
     pub key: &'static str,
@@ -522,9 +522,7 @@ pub struct Reserved {
     pub severity: Severity,
 }
 
-/// The keys the reference refuses to rebind (chunk-z0vtgbmd.js `yit` and `qml`, and `Yml` on
-/// macOS), for the keybindings file to check a binding against (ticket 05).
-#[allow(dead_code)]
+/// Reserved keys (chunk-z0vtgbmd.js `yit` and `qml`, and `Yml` on macOS).
 pub fn reserved(platform: Platform) -> Vec<Reserved> {
     use Severity::*;
     let mut keys = vec![
@@ -677,11 +675,12 @@ impl Binding {
 
 /// The action the focused contexts bind `key` to, from the first context in [`Context::ORDER`]
 /// that binds it. Chords are left to [`Chords`].
-pub fn lookup(table: &[Binding], focused: &[Context], key: Decoded) -> Option<&'static str> {
-    exact(table, focused, &[Stroke::of(key)])
+#[cfg(test)]
+pub fn lookup<'a>(table: &'a [Binding], focused: &[Context], key: Decoded) -> Option<&'a str> {
+    exact(table, focused, &[Stroke::of(key)])?.action.as_deref()
 }
 
-fn exact(table: &[Binding], focused: &[Context], typed: &[Stroke]) -> Option<&'static str> {
+fn exact<'a>(table: &'a [Binding], focused: &[Context], typed: &[Stroke]) -> Option<&'a Binding> {
     Context::ORDER
         .into_iter()
         .filter(|context| focused.contains(context))
@@ -689,13 +688,12 @@ fn exact(table: &[Binding], focused: &[Context], typed: &[Stroke]) -> Option<&'s
             table
                 .iter()
                 .find(|binding| binding.context == context && binding.chord() == typed)
-                .map(|binding| binding.action)
         })
 }
 
 /// What a key does once the table has read it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Resolved {
+pub enum Resolved<'a> {
     /// No binding of the focused contexts: the key goes to its own handler.
     Unbound,
     /// The key starts a chord, which now waits for its next key.
@@ -703,7 +701,7 @@ pub enum Resolved {
     /// The key ended a waiting chord without completing it, and does nothing else.
     Cancelled,
     /// The key is bound to `action`; `chord` when it completed a chord.
-    Action { action: &'static str, chord: bool },
+    Action { action: &'a str, chord: bool },
 }
 
 /// The keys of a chord typed so far and when its first key was read.
@@ -715,13 +713,13 @@ pub struct Chords {
 impl Chords {
     /// Reads `key`, read at `at`, against the bindings of the focused contexts. A chord that
     /// waited [`CHORD_TIMEOUT`] or longer is over before `key` is read ([`Chords::expire`]).
-    pub fn press(
+    pub fn press<'a>(
         &mut self,
-        table: &[Binding],
+        table: &'a [Binding],
         focused: &[Context],
         key: Decoded,
         at: Instant,
-    ) -> Resolved {
+    ) -> Resolved<'a> {
         let pending = self.pending.take();
         // Escape ends a waiting chord (Mse).
         if key.name == Name::Escape && pending.is_some() {
@@ -733,7 +731,8 @@ impl Chords {
         typed.push(Stroke::of(key));
         let longer = table.iter().find(|binding| {
             let chord = binding.chord();
-            focused.contains(&binding.context)
+            binding.action.is_some()
+                && focused.contains(&binding.context)
                 && chord.len() > typed.len()
                 && chord.starts_with(&typed)
         });
@@ -742,14 +741,13 @@ impl Chords {
             self.pending = Some((typed, shown.join(" "), at));
             return Resolved::Started;
         }
-        let bound = match pending {
-            None => lookup(table, focused, key),
-            Some(_) => exact(table, focused, &typed),
-        };
-        match bound {
-            Some(action) => Resolved::Action {
-                action,
-                chord: pending.is_some(),
+        match exact(table, focused, &typed) {
+            Some(binding) => match binding.action.as_deref() {
+                Some(action) => Resolved::Action {
+                    action,
+                    chord: pending.is_some(),
+                },
+                None => Resolved::Cancelled,
             },
             None if pending.is_some() => Resolved::Cancelled,
             None => Resolved::Unbound,
@@ -804,10 +802,10 @@ mod tests {
         format!("{context:?}")
     }
 
-    fn entries(platform: Platform) -> Vec<(String, &'static str, &'static str)> {
+    fn entries(platform: Platform) -> Vec<(String, String, String)> {
         defaults(platform)
             .into_iter()
-            .map(|binding| (name(binding.context), binding.keys, binding.action))
+            .map(|binding| (name(binding.context), binding.keys, binding.action.unwrap()))
             .collect()
     }
 
@@ -1064,7 +1062,7 @@ mod tests {
         let windows = entries(Platform::Windows);
         let listed: Vec<(&str, &str, &str)> = windows
             .iter()
-            .map(|(context, keys, action)| (context.as_str(), *keys, *action))
+            .map(|(context, keys, action)| (context.as_str(), keys.as_str(), action.as_str()))
             .collect();
         assert_eq!(listed, WINDOWS);
         // Every context of `g8` has a block, and no other: the 29 of `R8t` but ProactivityMenu,
@@ -1081,7 +1079,7 @@ mod tests {
             assert!(contexts.contains(&name(context)), "{context:?}");
         }
         // The image paste key: Alt+V on Windows and WSL, Ctrl+V elsewhere, and Ctrl+V too on WSL.
-        let paste = |platform| -> Vec<&str> {
+        let paste = |platform| -> Vec<String> {
             entries(platform)
                 .into_iter()
                 .filter(|(.., action)| *action == "chat:imagePaste")
@@ -1380,22 +1378,22 @@ mod tests {
                     table
                         .iter()
                         .find(|b| b.context == context && b.chord() == [first])
-                        .map(|b| b.action)
+                        .and_then(|b| b.action.as_deref())
                 })
                 .collect();
             assert_eq!(found, candidates.first().copied(), "{}", binding.keys);
         }
     }
 
-    fn chords_at(keys: &[(&str, u64)], focused: &[Context]) -> Vec<Resolved> {
-        let table = defaults(Platform::Windows);
+    fn chords_at(keys: &[(&str, u64)], focused: &[Context]) -> Vec<Resolved<'static>> {
+        let table = table();
         let start = Instant::now();
         let mut chords = Chords::default();
         keys.iter()
             .map(|(pattern, ms)| {
                 let at = start + Duration::from_millis(*ms);
                 chords.expire(at);
-                chords.press(&table, focused, key(pattern), at)
+                chords.press(table, focused, key(pattern), at)
             })
             .collect()
     }

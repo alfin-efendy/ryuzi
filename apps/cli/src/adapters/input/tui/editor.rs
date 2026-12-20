@@ -1,4 +1,4 @@
-//! One synchronous editor invocation, shared by the plan and the composer.
+//! Synchronous editor invocation for plans, drafts and the keybindings file.
 use super::{composer, history, temporary, Console};
 use std::fs;
 use std::io::{self, Write};
@@ -11,18 +11,35 @@ pub(super) fn edit(console: &mut Console, path: &Path) -> Result<String, String>
     })
 }
 
+/// The keybindings editor can delete its file. Only the exit status matters here.
+pub(super) fn open(console: &mut Console, path: &Path) -> Result<(), String> {
+    open_with(&composer::editor_command(), path, |shell| {
+        console.with_editor(|| shell.status().map(|status| status.code().unwrap_or(-1)))
+    })
+}
+
 fn edit_with(
     command: &str,
     path: &Path,
     run: impl FnOnce(&mut Command) -> io::Result<i32>,
 ) -> Result<String, String> {
+    open_with(command, path, run)?;
+    fs::read_to_string(path)
+        .map_err(|error| format!("Couldn't open {}: {error}", composer::command_name(command)))
+}
+
+fn open_with(
+    command: &str,
+    path: &Path,
+    run: impl FnOnce(&mut Command) -> io::Result<i32>,
+) -> Result<(), String> {
     let name = composer::command_name(command);
     let failed = |error| format!("Couldn't open {name}: {error}");
     let code = run(&mut shell(command, path)?).map_err(failed)?;
     if code != 0 {
         return Err(format!("{name} quit unexpectedly (exit code {code})"));
     }
-    fs::read_to_string(path).map_err(failed)
+    Ok(())
 }
 
 fn waiting(command: &str) -> &str {

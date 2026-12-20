@@ -175,9 +175,16 @@ impl Composer {
         focused: &[Context],
         key: Decoded,
         at: Instant,
-    ) -> Resolved {
+    ) -> Resolved<'_> {
         self.expire(at);
-        self.chords.press(keybindings::table(), focused, key, at)
+        let table = match &mut self.keybindings {
+            Some(file) => {
+                file.refresh(std::time::SystemTime::now());
+                file.bindings()
+            }
+            None => keybindings::table(),
+        };
+        self.chords.press(table, focused, key, at)
     }
 
     /// A paste, a resize or a change of input owner ends a waiting chord.

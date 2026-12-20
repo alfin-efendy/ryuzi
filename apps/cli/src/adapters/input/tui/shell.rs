@@ -15,7 +15,7 @@ use super::composer::{self, Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
 use super::joined::Joined;
-use super::keybindings::{Context, Resolved};
+use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key};
 use super::menu::Menu;
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
@@ -97,6 +97,11 @@ pub(super) struct Shell<'a> {
 }
 
 pub(super) type Queue = std::collections::VecDeque<Effect>;
+
+enum Bound {
+    Input(Input),
+    Command(String),
+}
 
 /// What running a key's action did.
 enum Ran {
@@ -219,8 +224,14 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
-        let Some(mut input) = self.bind(input, now) else {
-            return Vec::new();
+        let mut input = match self.bind(input, now) {
+            Some(Bound::Input(input)) => input,
+            Some(Bound::Command(name)) => {
+                self.composer.has_session_store = self.session_data.is_some();
+                let effects = self.composer.bound_command(&name);
+                return self.composer_effects(effects, false, now);
+            }
+            None => return Vec::new(),
         };
         if self.composer.searching() && self.export.is_none() && !self.conversation.modal() {
             self.composer.search_input(input, now);
@@ -419,13 +430,22 @@ impl Shell<'_> {
             }
             _ => {}
         }
-        let mut effects = Vec::new();
         let ctrl_c = input == Input::Key(Key::CtrlC);
         self.composer.has_session_store = self.session_data.is_some();
-        for effect in self
+        let commands = self
             .composer
-            .handle(input, now, view::text_width(width), height)
-        {
+            .handle(input, now, view::text_width(width), height);
+        self.composer_effects(commands, ctrl_c, now)
+    }
+
+    fn composer_effects(
+        &mut self,
+        commands: Vec<Effect>,
+        ctrl_c: bool,
+        now: Instant,
+    ) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        for effect in commands {
             // Queued commands separate batches by their position. Remember
             // that position for commands which run immediately as well.
             if matches!(
@@ -436,6 +456,7 @@ impl Shell<'_> {
                     | Effect::Permissions { .. }
                     | Effect::AddDirectory { .. }
                     | Effect::TerminalSetup(_)
+                    | Effect::Keybindings(_)
                     | Effect::Switch(..)
                     | Effect::Transcript(_)
             ) {
@@ -566,18 +587,20 @@ impl Shell<'_> {
     /// handlers get, if any. A key whose action has no effect here goes on to its own handler, as
     /// in the reference (chunk-b91r404j.js); a key that starts, ends or completes a chord goes no
     /// further (fixtures/terminal/key-chords-120x40.json). A paste ends a waiting chord.
-    fn bind(&mut self, input: Input, now: Instant) -> Option<Input> {
+    fn bind(&mut self, input: Input, now: Instant) -> Option<Bound> {
         // A chord's window is measured between the console's reads of its keys.
         let read = self.composer.key_read.take().unwrap_or(now);
         let Input::Key(key) = input else {
             self.composer.cancel_chord();
-            return Some(input);
+            return Some(Bound::Input(input));
         };
         let Some(decoded) = key.decoded() else {
-            return Some(input);
+            return Some(Bound::Input(input));
         };
         // A key with no key of its own reaches no handler.
-        let pass = |key: Key| (!matches!(key, Key::Other(_))).then_some(Input::Key(key.unbound()));
+        let pass = |key: Key| {
+            (!matches!(key, Key::Other(_))).then_some(Bound::Input(Input::Key(key.unbound())))
+        };
         let focused = self.focused_contexts();
         if !focused.contains(&Context::Chat) {
             self.composer.cancel_chord();
@@ -585,12 +608,18 @@ impl Shell<'_> {
         match self.composer.bind(&focused, decoded, read) {
             Resolved::Started | Resolved::Cancelled => None,
             Resolved::Unbound => pass(key),
-            Resolved::Action { action, chord } => match self.run_action(action, key, chord, now) {
-                Ran::Done => None,
-                Ran::Key(bound) => pass(bound),
-                Ran::Nothing if chord => None,
-                Ran::Nothing => pass(key),
-            },
+            Resolved::Action { action, chord } => {
+                if let Some(command) = action.strip_prefix("command:") {
+                    return Some(Bound::Command(command.to_owned()));
+                }
+                let action = action.to_owned();
+                match self.run_action(&action, key, chord, now) {
+                    Ran::Done => None,
+                    Ran::Key(bound) => pass(bound),
+                    Ran::Nothing if chord => None,
+                    Ran::Nothing => pass(key),
+                }
+            }
         }
     }
 
@@ -1567,6 +1596,8 @@ impl Shell<'_> {
         let mut first = picked;
         let terminal_settings = settings::terminal_settings(&self.workspace);
         // Shell::run starts only after the Workspace trust dialog has been accepted.
+        self.composer.keybindings =
+            profile::data_dir().map(|dir| Profile::open(dir.join("keybindings.json")));
         self.status_line = terminal_settings.status_line.map(StatusLine::new);
         self.conversation.title_from_rename = terminal_settings.title_from_rename;
         self.status = Some(terminal::Status::start(terminal_settings.progress_bar)?);
@@ -1596,6 +1627,21 @@ impl Shell<'_> {
                             let _ = profile::record_backslash_return();
                         }
                         Effect::Exit => return Ok(self.exit(width)),
+                        Effect::Keybindings(line) => {
+                            let result = match &mut self.composer.keybindings {
+                                Some(file) => file.edit(|path| editor::open(console, path)),
+                                None => {
+                                    vec!["Couldn't open keybindings.json: no profile directory"
+                                        .into()]
+                                }
+                            };
+                            self.transcript.push(Entry::Submitted { line, result });
+                            self.scroll = 0;
+                            drawing.invalidate()?;
+                        }
+                        // A queued Ctrl+C retained across the editor handoff is no
+                        // longer a cancel when rebound to chat:externalEditor.
+                        Effect::EditDraft if console.before_cutoff() => continue,
                         Effect::EditDraft if self.conversation.edit_other(console) => {
                             drawing.invalidate()?
                         }

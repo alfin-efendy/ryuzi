@@ -817,3 +817,6 @@ fn ctrl_e_keeps_the_draft_only_view_and_esc_q_or_ctrl_c_restores_the_composer() 
     }
     assert!(mock.finish().is_empty(), "no request");
 }
+
+#[path = "terminal_keybindings/file.rs"]
+mod file;
