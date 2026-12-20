@@ -97,7 +97,7 @@ fn go_device_reload_revokes_stale_ids_and_explains_a_missing_grant() {
             (
                 "/console/api/v2/config",
                 200,
-                json!({"providers":{"opencode-go":{"models":{"allowed":{}}}}}),
+                json!({"providers":{"opencode-go":{"models":{"denied":{"disabled":true}}}}}),
             ),
             (
                 "/inference/go/v1/models",
