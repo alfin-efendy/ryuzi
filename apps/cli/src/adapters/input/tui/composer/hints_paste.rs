@@ -208,12 +208,13 @@ impl Composer {
         if self.chords.deadline().is_none() && self.chords.waiting_at(at) {
             self.key_notice = None;
         }
-        let table = match &mut self.keybindings {
-            Some(file) => {
+        let table = match (&self.bindings, &mut self.keybindings) {
+            (Some(table), _) => table.as_slice(),
+            (None, Some(file)) => {
                 file.refresh(std::time::SystemTime::now());
                 file.bindings()
             }
-            None => keybindings::table(),
+            (None, None) => keybindings::table(),
         };
         self.chords.press(table, focused, key, at)
     }

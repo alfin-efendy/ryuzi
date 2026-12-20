@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/59
 type: story
 title: "Banner and step offers open the lesson tour after onboarding"
-status: ready-for-agent
+status: done
 blocked_by: [24, 58]
 covers: [R73]
 areas: [screen/powerup]

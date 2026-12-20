@@ -229,6 +229,7 @@ impl Composer {
                 line: line.clone(),
                 filename: filename.to_owned(),
             },
+            ("focus", "") => Effect::Focus(line.clone()),
             ("tui", "") => {
                 let renderer = if self.classic {
                     "classic"

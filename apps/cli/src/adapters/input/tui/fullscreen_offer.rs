@@ -1,8 +1,6 @@
 //! The offer of a trial of the fullscreen renderer, in the composer's place
 //! (fixtures/terminal/fullscreen-offer-120x40.json).
 
-use std::time::Instant;
-
 use super::keys::Key;
 
 /// What the offer was answered.
@@ -18,24 +16,9 @@ pub(super) enum Answer {
 pub(super) struct Offer {
     /// The second choice, `Not now`, has the focus.
     not_now: bool,
-    last_ctrl_c: Option<Instant>,
-    pub(super) cancel_until: Option<Instant>,
 }
 
 impl Offer {
-    /// The confirmation dialog has its own Ctrl+C window, independent of the shell's exit.
-    pub(super) fn interrupt(&mut self, at: Instant) -> bool {
-        if self
-            .last_ctrl_c
-            .replace(at)
-            .is_some_and(|first| at < first + super::EXIT_WINDOW)
-        {
-            return true;
-        }
-        self.cancel_until = Some(at + super::EXIT_WINDOW);
-        false
-    }
-
     /// Moves the focus, or answers the offer.
     pub fn key(&mut self, key: Key) -> Option<Answer> {
         match key {
@@ -68,11 +51,7 @@ impl Offer {
             rows.push(format!("  {mark} {label}"));
         }
         rows.push(String::new());
-        rows.push(if self.cancel_until.is_some() {
-            "  Press Ctrl-C again to cancel".into()
-        } else {
-            "  Enter to confirm · Esc to cancel".into()
-        });
+        rows.push("  Enter to confirm · Esc to cancel".into());
         rows
     }
 }

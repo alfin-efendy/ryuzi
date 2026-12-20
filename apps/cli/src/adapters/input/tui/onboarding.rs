@@ -16,11 +16,13 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use super::building::approved_with;
 use super::composer::EXIT_WINDOW;
 use super::dialogs::ask_with;
+use super::keybindings::{self, Context};
 use super::keys::{Input, Key};
+use super::powerup;
 use super::shell::{backend, size};
 use super::terminal::{Console, Event};
 use super::theme::{read_customs, Decision, Picker, Theme};
-use super::{quit, view, Boot, Ending, EnvironmentKey};
+use super::{glyphs, quit, view, wrap, Boot, Ending, EnvironmentKey};
 use crate::adapters::output::settings;
 use crate::application::workspace::{Opening, Profile};
 
@@ -164,6 +166,91 @@ pub(super) fn run<P: Profile>(
     Ok(None)
 }
 
+/// The step that offers the lessons after a repeated onboarding, below the welcome rows
+/// (fixtures/terminal/powerup-120x40.json, c-step-tour and c-step-skip; chunk-dy3yh52n.js L).
+/// Take the tour opens the power-ups list on the main screen until Esc closes it; Skip for now,
+/// or Esc on the offer (the select's cancel, chunk-5evxgd5d.js Ts), goes on at once. `Some` ends
+/// the shell: Ctrl+C twice exits with status 1.
+pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
+    let (width, height) = size()?;
+    let header = welcome(width, height);
+    let viewport = Viewport::Inline(u16::try_from(height).unwrap_or(u16::MAX));
+    let mut terminal = Terminal::with_options(backend(), TerminalOptions { viewport })?;
+    let mut focus = 0;
+    let mut drawn = false;
+    let take = loop {
+        let armed = console.dialog_interrupt.is_some();
+        draw(&mut terminal, &header, step_rows(width, focus), armed)?;
+        if !drawn {
+            console.first_frame()?;
+            drawn = true;
+        }
+        let Some(key) = next_key(console)? else {
+            continue;
+        };
+        // Select accepts a numbered choice directly (chunk-mj5w9p1s.js ii). With just
+        // two choices either direction toggles focus and a page reaches the end.
+        let action = key.decoded().and_then(|decoded| {
+            keybindings::lookup(keybindings::table(), &[Context::Select], decoded)
+        });
+        match (key, action) {
+            (Key::Char('1'), _) => break true,
+            (Key::Char('2'), _) | (_, Some("select:cancel")) => break false,
+            (_, Some("select:accept")) => break focus == 0,
+            (_, Some("select:previous" | "select:next")) => focus = 1 - focus,
+            (_, Some("select:first" | "select:pageUp")) => focus = 0,
+            (_, Some("select:last" | "select:pageDown")) => focus = 1,
+            (Key::CtrlC, _) if second_press(console) => return ended(&mut terminal),
+            _ => {}
+        }
+    };
+    console.dialog_interrupt = None;
+    if take {
+        let mut panel = powerup::Panel::new(Instant::now(), Vec::new());
+        loop {
+            panel.advance(Instant::now());
+            let mut rows = vec![String::new()];
+            rows.extend(panel.rows(width));
+            // On the main screen the list's upper rule is a dialog's rule (c-tour, row 1).
+            rows[1] = "─".repeat(width);
+            draw(&mut terminal, &[], rows, console.dialog_interrupt.is_some())?;
+            match next_key_by(console, panel.deadline())? {
+                Some(Key::CtrlC) if second_press(console) => return ended(&mut terminal),
+                Some(Key::CtrlC) | None => {}
+                Some(key) => {
+                    if panel.key(key)? {
+                        break;
+                    }
+                }
+            }
+        }
+        console.dialog_interrupt = None;
+    }
+    terminal.clear()?;
+    Ok(None)
+}
+
+/// The offer's rows: the heading with the number of lessons the list shows (D18), the body in at
+/// most 70 cells, and the two choices, one cell in with a blank row between the parts
+/// (chunk-dy3yh52n.js L; c-notes-enter). The empty progress bar after the count is blank there
+/// under NO_COLOR and is not drawn.
+fn step_rows(width: usize, focus: usize) -> Vec<String> {
+    let heading = format!(" {} 0/{}", powerup::HEADING, powerup::lesson_count());
+    let mut rows = vec![heading, String::new()];
+    let body = wrap::words(powerup::BODY, width.saturating_sub(1).clamp(1, 70));
+    rows.extend(body.into_iter().map(|row| format!(" {row}")));
+    rows.push(String::new());
+    for (index, choice) in ["Take the tour", "Skip for now"].into_iter().enumerate() {
+        let pointer = if index == focus {
+            glyphs::glyphs().pointer
+        } else {
+            " "
+        };
+        rows.push(format!(" {pointer} {}. {choice}", index + 1));
+    }
+    rows
+}
+
 /// The rows above every first-run screen: the welcome line, the art where it fits, and a blank
 /// row.
 fn welcome(width: usize, height: usize) -> Vec<String> {
@@ -220,9 +307,15 @@ fn draw(
 
 /// The next key, keeping a first Ctrl+C armed only for the exit window.
 fn next_key(console: &mut Console) -> io::Result<Option<Key>> {
+    next_key_by(console, None)
+}
+
+/// As [`next_key`], and none at `tick` either, when a lesson's demo moves on.
+fn next_key_by(console: &mut Console, tick: Option<Instant>) -> io::Result<Option<Key>> {
     loop {
         let armed = console.dialog_interrupt;
-        match console.next(armed.map(|pressed| pressed + EXIT_WINDOW))? {
+        let until = armed.map(|pressed| pressed + EXIT_WINDOW);
+        match console.next(until.into_iter().chain(tick).min())? {
             None => {
                 console.dialog_interrupt =
                     armed.filter(|pressed| Instant::now() < *pressed + EXIT_WINDOW);

@@ -1184,7 +1184,10 @@ fn a_launch_selects_the_combo_and_the_model_with_its_account_the_shell_selected(
         .0
         .account_id;
     assert_eq!(account.as_deref(), Some("work"));
-    assert_eq!(provider_ids(&session.chat), ["openai", "anthropic"]);
+    assert_eq!(
+        provider_ids(&session.chat),
+        ["openai", "anthropic", "opencode-free"]
+    );
     assert_eq!(session.selection.unwrap().origin, Some(Origin::Option));
 
     let (chat, _, _) = signed_in();
