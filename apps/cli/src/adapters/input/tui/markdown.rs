@@ -23,6 +23,8 @@
 //! inside it add their bars to their lines and no rows. The text is wrapped as a whole, so a
 //! row a list item or a table row wraps to starts under the first bar.
 
+use std::collections::BTreeSet;
+
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -38,13 +40,14 @@ const BARS: usize = 16;
 /// as LF, as the comparator's lexer reads them (fixtures/terminal/reply-line-before-block.json,
 /// cr-lf-at-full-width).
 pub fn rows(text: &str, width: usize) -> Vec<String> {
-    marked(text, width, false).0
+    marked(text, width, width, false, false).0
 }
 
-/// What a reply's cell is drawn as besides its text: code, or struck through.
+/// A reply cell containing code, a language name or struck text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
     Code,
+    Language,
     Struck,
 }
 
@@ -59,11 +62,21 @@ type Chars = Vec<(char, Option<Mark>)>;
 /// (fixtures/terminal/colour-levels-120x40.json): inline code and a fenced code block without a
 /// language as code in paragraphs and headings, and `~~text~~` without its tildes and struck
 /// through when `struck`; else the tildes stay. Lists, tables and block quotes keep no marks.
-pub fn marked(text: &str, width: usize, struck: bool) -> (Vec<String>, Vec<Vec<Marked>>) {
+/// Paragraphs, headings, lists and quotes wrap at most at `prose` cells. Code blocks and tables
+/// keep the whole column (`maxProseWidth`, fixtures/terminal/reply-max-prose-width-120x40.json).
+/// With highlighting off, a labelled fence starts with its dim language name.
+pub fn marked(
+    text: &str,
+    width: usize,
+    prose: usize,
+    struck: bool,
+    plain_code: bool,
+) -> (Vec<String>, Vec<Vec<Marked>>) {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = text.split('\n').collect();
     let mut reply = Reply {
-        width,
+        width: prose.min(width),
+        code_width: width,
         ..Reply::default()
     };
     let mut at = 0;
@@ -74,16 +87,19 @@ pub fn marked(text: &str, width: usize, struck: bool) -> (Vec<String>, Vec<Vec<M
             skip(&lines, at, blank)
         } else if indented(line) {
             let (code, next) = indented_code(&lines, at);
-            reply.text(&code, 1);
+            reply.code(&code, false);
             next
         } else if let Some(fence) = fence(line) {
             let (code, next) = code(&lines, at, fence);
-            if line.trim_start()[fence.len()..].trim().is_empty() {
-                let mark = |c: char| (c != '\n').then_some(Mark::Code);
-                reply.marked(&code.chars().map(|c| (c, mark(c))).collect::<Chars>(), 1);
-            } else {
-                reply.text(&code, 1);
+            let unlabelled = line.trim_start()[fence.len()..].trim().is_empty();
+            if let Some(name) = language(line, fence).filter(|_| !unlabelled && plain_code) {
+                let label = name
+                    .chars()
+                    .map(|c| (c, Some(Mark::Language)))
+                    .collect::<Chars>();
+                reply.marked(&label, 1);
             }
+            reply.code(&code, unlabelled);
             next
         } else if let Some(title) = heading(line) {
             reply.marked(&inline_marked(title, struck), 2);
@@ -93,11 +109,11 @@ pub fn marked(text: &str, width: usize, struck: bool) -> (Vec<String>, Vec<Vec<M
             reply.block(rows, Drawn::Block);
             next
         } else if quote(line).is_some() {
-            let (rows, next) = quotation(&lines, at, width);
+            let (rows, next) = quotation(&lines, at, reply.width);
             reply.block(rows, Drawn::Block);
             next
         } else if item(line).is_some() {
-            let (rows, next) = list(&lines, at, width);
+            let (rows, next) = list(&lines, at, reply.width);
             reply.block(rows, Drawn::List);
             next
         } else {
@@ -126,12 +142,17 @@ enum Drawn {
 
 #[derive(Default)]
 struct Reply {
+    /// The column prose wraps in.
     width: usize,
+    /// The column code wraps in.
+    code_width: usize,
     rows: Vec<String>,
     /// The paragraphs, headings, code and blank lines since the last list, table or block
     /// quote, as the comparator gathers them: a paragraph's text and a line end, a heading's and
     /// two, code's and one, and one line end for a run of blank lines.
     prose: String,
+    /// The lines of `prose` that are code, by their index in it.
+    code: BTreeSet<usize>,
     /// The mark of each character of the prose.
     prose_marks: Vec<Option<Mark>>,
     /// The marked cells of the rows drawn, by row.
@@ -157,17 +178,26 @@ impl Reply {
         self.prose_marks.extend(vec![None; ends]);
     }
 
+    /// Adds code and a line end to the prose, its lines kept apart to wrap in the whole column.
+    fn code(&mut self, code: &str, marked: bool) {
+        let first = self.prose.matches('\n').count();
+        self.code.extend(first..=first + code.matches('\n').count());
+        let mark = |c: char| (marked && c != '\n').then_some(Mark::Code);
+        self.marked(&code.chars().map(|c| (c, mark(c))).collect::<Chars>(), 1);
+    }
+
     /// Draws the prose gathered, without the line ends it starts with or the whitespace it ends
     /// with, after a blank row unless it is the reply's first or follows a list with no blank
     /// line between.
     fn flush(&mut self) {
         let prose = std::mem::take(&mut self.prose);
+        let code = std::mem::take(&mut self.code);
         let prose_marks = std::mem::take(&mut self.prose_marks);
         if prose.is_empty() {
             return;
         }
         let text = prose.trim_start_matches('\n').trim_end();
-        let skipped = prose.chars().count() - prose.trim_start_matches('\n').chars().count();
+        let skipped = prose.len() - prose.trim_start_matches('\n').len();
         let mut marks = prose_marks.into_iter().skip(skipped);
         if text.is_empty() {
             self.blank_line = true;
@@ -181,10 +211,14 @@ impl Reply {
         if blank_row {
             self.rows.push(String::new());
         }
-        for line in text.split('\n') {
+        for (index, line) in text.split('\n').enumerate() {
+            let width = match code.contains(&(skipped + index)) {
+                true => self.code_width,
+                false => self.width,
+            };
             let line: Chars = line.chars().zip(marks.by_ref()).collect();
             marks.next();
-            for (row, runs) in wrapped_marked(&line, self.width) {
+            for (row, runs) in wrapped_marked(&line, width) {
                 let at = self.rows.len();
                 self.marks.extend(runs.into_iter().map(|run| (at, run)));
                 self.rows.push(row);
@@ -341,6 +375,12 @@ fn fence(line: &str) -> Option<&str> {
     })
 }
 
+/// The language a fenced code block's opening `line` names after its `fence`: the first word of
+/// its info string.
+fn language<'a>(line: &'a str, fence: &str) -> Option<&'a str> {
+    line.trim_start()[fence.len()..].split_whitespace().next()
+}
+
 /// The text of a fenced code block from its opening fence at `at`, and the line after its
 /// closing fence (or the end).
 fn code(lines: &[&str], at: usize, fence: &str) -> (String, usize) {
@@ -459,6 +499,22 @@ fn list(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
             });
         }
         next += 1;
+        let after = skip(lines, next, blank);
+        let goes_on = |(spaces, number, _, _): (usize, Option<u64>, usize, &str)| {
+            let depth = open
+                .iter()
+                .take_while(|list| list.content <= spaces)
+                .count();
+            depth > 0 || open[0].numbers.is_some() == number.is_some()
+        };
+        if after > next
+            && lines
+                .get(after)
+                .and_then(|line| item(line))
+                .is_some_and(goes_on)
+        {
+            next = after;
+        }
     }
     (rows, next)
 }
@@ -728,7 +784,8 @@ fn cells(line: &str) -> Vec<String> {
 }
 
 /// The rows of the table that starts at `at`, and the line after it: each column as wide as its
-/// widest cell and a space on each side, the cells left-aligned.
+/// widest cell and a space on each side, the header's cells centered (the odd cell after them)
+/// and the others left-aligned (reply-max-prose-width-120x40.json).
 fn table(lines: &[&str], at: usize) -> (Vec<String>, usize) {
     let mut table: Vec<Vec<String>> =
         vec![cells(lines[at]).iter().map(|cell| inline(cell)).collect()];
@@ -762,7 +819,16 @@ fn table(lines: &[&str], at: usize) -> (Vec<String>, usize) {
             .enumerate()
             .map(|(column, width)| {
                 let cell = row.get(column).map_or("", String::as_str);
-                format!(" {cell}{} ", " ".repeat(width - cell.width()))
+                let room = width - cell.width();
+                let before = match index {
+                    0 => room / 2,
+                    _ => 0,
+                };
+                format!(
+                    " {}{cell}{} ",
+                    " ".repeat(before),
+                    " ".repeat(room - before)
+                )
             })
             .collect();
         rows.push(format!("│{}│", parts.join("│")));
@@ -771,9 +837,9 @@ fn table(lines: &[&str], at: usize) -> (Vec<String>, usize) {
     (rows, next)
 }
 
-/// Inline text with its markers removed: code spans as their text, links as their text, and
-/// emphasis delimiters (`***`, `**`, `*` and the same of `_`) that close later on the line; a
-/// backslash escapes the character after it.
+/// Inline text with its markers removed: code spans as their text, links as their text, images
+/// as their alt text and path in parentheses, and emphasis delimiters (`***`, `**`, `*` and the
+/// same of `_`) that close later on the line; a backslash escapes the character after it.
 fn inline(text: &str) -> String {
     inline_marked(text, false)
         .into_iter()
@@ -808,8 +874,16 @@ fn inline_marked(text: &str, struck: bool) -> Chars {
                     at += 1;
                 }
             },
+            '!' if chars.get(at + 1) == Some(&'[') && link(&chars, at + 1).is_some() => {
+                // An image: its alt text and its path in parentheses
+                // (reply-wrap-and-markdown-more-120x40.json, extra-markdown-blocks).
+                let (alt, path, end) = link(&chars, at + 1).unwrap_or_default();
+                out.extend(inline_marked(&alt, struck));
+                out.extend(format!(" ({path})").chars().map(|c| (c, None)));
+                at = end;
+            }
             '[' => match link(&chars, at) {
-                Some((label, end)) => {
+                Some((label, _, end)) => {
                     out.extend(inline_marked(&label, struck));
                     at = end;
                 }
@@ -879,19 +953,59 @@ fn closing(chars: &[char], from: usize, marker: &[char]) -> Option<usize> {
     (from..chars.len()).find(|&at| chars[at..].starts_with(marker))
 }
 
-/// A link `[label](target)` starting at `at`: its label and the index after it.
-fn link(chars: &[char], at: usize) -> Option<(String, usize)> {
+/// A link `[label](target)` starting at `at`: its label, its target and the index after it.
+fn link(chars: &[char], at: usize) -> Option<(String, String, usize)> {
     let close = closing(chars, at + 1, &[']'])?;
     if chars.get(close + 1) != Some(&'(') {
         return None;
     }
     let end = closing(chars, close + 2, &[')'])?;
-    Some((chars[at + 1..close].iter().collect(), end + 1))
+    Some((
+        chars[at + 1..close].iter().collect(),
+        chars[close + 2..end].iter().collect(),
+        end + 1,
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With highlighting off, a fenced block's first row is its language's name and the code
+    /// follows it; a block with no language, and the rows without highlighting off, have none
+    /// (fixtures/terminal/custom-themes-and-highlighting-120x40.json, codeHighlighting).
+    #[test]
+    fn without_highlighting_a_fenced_block_names_its_language() {
+        let text = "Before.\n\n```rust\nfn main() {}\n```\n\n```\nplain\n```\n\nDone.";
+        let (rows, marks) = marked(text, 118, 118, false, true);
+        assert_eq!(
+            rows,
+            [
+                "Before.",
+                "",
+                "rust",
+                "fn main() {}",
+                "",
+                "plain",
+                "",
+                "Done."
+            ]
+        );
+        assert_eq!(marks[2], [(0, 4, Mark::Language)]);
+        assert!(marks[3].is_empty());
+        let (first, languages) = marked("~~~ go extra\nx := 1\n~~~", 118, 118, false, true);
+        assert_eq!(
+            (first, languages),
+            (
+                vec!["go".into(), "x := 1".into()],
+                vec![vec![(0, 2, Mark::Language)], vec![]]
+            )
+        );
+        assert_eq!(
+            super::rows(text, 118),
+            ["Before.", "", "fn main() {}", "", "plain", "", "Done."]
+        );
+    }
 
     /// The reply of fixtures/terminal/reply-rendering-120x40.json's markdown variant (evidence
     /// ee1ce2ba-7464-47d5-aa8a-35a88bf3bb91, sse/markdown.sse), drawn after '● ' and two spaces.
@@ -902,6 +1016,52 @@ mod tests {
                             f\"Hello, {name}!\"\n```\n\n| Name | Value |\n| --- | --- |\n| alpha \
                             | 1 |\n| beta | 22 |\n\nSee [the docs](https://example.com/docs) for \
                             more.";
+
+    #[test]
+    fn an_image_shows_its_alt_text_and_path_and_html_and_task_markers_stay() {
+        // fixtures/terminal/reply-wrap-and-markdown-more-120x40.json, extra-markdown-blocks.
+        let text = "> QUOTE_MARK\n\n![IMAGE_ALT](probe-image.png)\n\n<span>HTML_MARK</span>\n\n\
+                    - [ ] TASK_OPEN\n- [x] TASK_DONE";
+        assert_eq!(
+            rows(text, 118),
+            [
+                "▎ QUOTE_MARK",
+                "",
+                "IMAGE_ALT (probe-image.png)",
+                "",
+                "<span>HTML_MARK</span>",
+                "",
+                "- [ ] TASK_OPEN",
+                "- [x] TASK_DONE",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_list_goes_on_after_blank_lines_without_a_blank_row() {
+        // fixtures/terminal/reply-wrap-and-markdown-more-120x40.json, ordered-list-numbers: the
+        // items after a blank line go on with the list's numbers and no blank row; a paragraph
+        // ends it, and an item numbered other than 1 does not interrupt that paragraph.
+        let text = "1. LIST_ONE\n3. LIST_THREE\n7. LIST_SEVEN\n\n5. LIST_FIVE\n6. LIST_SIX\n\n\
+                    LIST_PARA\n3. LIST_CONT\n\n1. LIST_OUTER\n   2. LIST_NEST\n      4. LIST_DEEP";
+        assert_eq!(
+            rows(text, 118),
+            [
+                "1. LIST_ONE",
+                "2. LIST_THREE",
+                "3. LIST_SEVEN",
+                "4. LIST_FIVE",
+                "5. LIST_SIX",
+                "",
+                "LIST_PARA",
+                "3. LIST_CONT",
+                "",
+                "1. LIST_OUTER",
+                "   b. LIST_NEST",
+                "      iv. LIST_DEEP",
+            ]
+        );
+    }
 
     #[test]
     fn markdown_is_drawn_without_its_markers() {
@@ -1200,7 +1360,7 @@ mod tests {
         const REPLY: &str = "# Style heading\n\nSome **bold words**, `inline code` and \
                              ~~struck text~~ here.\n\n```\ndef greet():\n    return \"hi\"\n```\n\n\
                              STYLE_REPLY_END";
-        let (rows, marks) = marked(REPLY, 118, true);
+        let (rows, marks) = marked(REPLY, 118, 118, true, false);
         assert_eq!(
             rows,
             [
@@ -1228,7 +1388,7 @@ mod tests {
                 none,
             ]
         );
-        let (rows, marks) = marked(REPLY, 118, false);
+        let (rows, marks) = marked(REPLY, 118, 118, false, false);
         assert_eq!(
             rows[2],
             "Some bold words, inline code and ~~struck text~~ here."
@@ -1239,14 +1399,20 @@ mod tests {
 
     #[test]
     fn a_labelled_fence_and_unclosed_tildes_are_not_marked() {
-        let (rows, marks) = marked("```python\nx = 1\n```\n\na ~~b and ~~ c", 40, true);
+        let (rows, marks) = marked(
+            "```python\nx = 1\n```\n\na ~~b and ~~ c",
+            40,
+            40,
+            true,
+            false,
+        );
         assert_eq!(rows, ["x = 1", "", "a ~~b and ~~ c"]);
         assert!(marks.iter().all(Vec::is_empty));
     }
 
     #[test]
     fn marks_follow_their_text_onto_wrapped_rows() {
-        let (rows, marks) = marked("one `two three` four", 9, true);
+        let (rows, marks) = marked("one `two three` four", 118, 9, true, false);
         assert_eq!(rows, ["one two", "three", "four"]);
         assert_eq!(marks[0], [(4, 7, Mark::Code)]);
         assert_eq!(marks[1], [(0, 5, Mark::Code)]);

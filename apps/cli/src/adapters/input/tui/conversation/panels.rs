@@ -77,7 +77,11 @@ impl Conversation {
                 Some(picker.rows(width, height, classic || self.picker.by_key))
             }
             Panel::Effort(panel) => Some(panel.rows(width)),
-            Panel::Theme(picker) => Some(picker.rows(width, self.palette()).0),
+            Panel::Theme(picker) => Some(
+                picker
+                    .rows(width, self.colours().panel_palette(), self.theme.syntax())
+                    .0,
+            ),
             Panel::Transfer {
                 destination,
                 confirm,
@@ -133,7 +137,11 @@ impl Conversation {
     /// The cells the open panel draws in a style of the theme: the theme picker's.
     pub fn panel_styles(&self, width: usize) -> Vec<super::super::theme::Span> {
         match &self.panel {
-            Some(Panel::Theme(picker)) => picker.rows(width, self.palette()).1,
+            Some(Panel::Theme(picker)) => {
+                picker
+                    .rows(width, self.colours().panel_palette(), self.theme.syntax())
+                    .1
+            }
             _ => Vec::new(),
         }
     }
@@ -415,6 +423,7 @@ impl Conversation {
             Panel::Permission(prompt) => prompt,
             Panel::Permissions { panel, .. } => return panel.cursor(width, self.host()),
             Panel::AddDir { dialog, .. } => return dialog.cursor(width),
+            Panel::Theme(picker) => return picker.cursor(width),
             _ => return None,
         };
         prompt_cursor(prompt, width, height)

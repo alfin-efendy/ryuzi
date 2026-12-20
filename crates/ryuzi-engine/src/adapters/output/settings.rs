@@ -108,6 +108,41 @@ fn set_theme_in(file: &Path, value: &str) -> io::Result<()> {
     })
 }
 
+/// Whether the user settings file turns syntax highlighting off: `syntaxHighlightingDisabled`
+/// true.
+pub fn user_syntax_highlighting_disabled() -> bool {
+    user_settings_file().is_some_and(|file| syntax_highlighting_disabled_in(&file))
+}
+
+fn syntax_highlighting_disabled_in(file: &Path) -> bool {
+    let read = || -> Option<bool> {
+        let settings: Value = serde_json::from_slice(&fs::read(file).ok()?).ok()?;
+        settings.get("syntaxHighlightingDisabled")?.as_bool()
+    };
+    read().unwrap_or(false)
+}
+
+/// Sets `syntaxHighlightingDisabled` in the user settings file, as Ctrl+T in the theme picker does.
+pub fn set_user_syntax_highlighting_disabled(disabled: bool) -> io::Result<()> {
+    match user_settings_file() {
+        Some(file) => set_syntax_highlighting_disabled_in(&file, disabled),
+        None => Ok(()),
+    }
+}
+
+/// As `set_user_syntax_highlighting_disabled`, in the settings file `file`. A file the comparator
+/// reads through its schema is put in the schema's order first, so that a key it did not hold
+/// comes last (fixtures/terminal/custom-themes-and-highlighting-120x40.json, syntaxToggle).
+fn set_syntax_highlighting_disabled_in(file: &Path, disabled: bool) -> io::Result<()> {
+    change(file, |settings| {
+        if read_through_schema(settings) {
+            *settings = in_schema_order(std::mem::take(settings));
+        }
+        settings.insert("syntaxHighlightingDisabled".into(), disabled.into());
+        Ok(true)
+    })
+}
+
 /// A single user settings edit. An empty selector restores the catalog default.
 /// The effort key is independent of the selector (which may be an alias).
 #[derive(Default)]
@@ -730,6 +765,29 @@ pub fn auto_compact(workspace: Option<&Path>) -> crate::application::chat::AutoC
             .and_then(|value| value.parse::<f64>().ok())
             .filter(|value| *value > 0.0 && *value <= 100.0),
     }
+}
+
+/// `maxProseWidth`, the cells a reply's prose wraps in at most, with the settings precedence of
+/// Model selection: the first file that sets it to an integer of at least 40. Any other value is
+/// ignored, as the comparator parses it with `.int().min(40).optional().catch(void 0)`
+/// (chunk-w5hzhzjk.js; fixtures/terminal/reply-max-prose-width-120x40.json, 39 and 60.5).
+pub fn max_prose_width(workspace: &Path) -> Option<usize> {
+    [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|file| serde_json::from_slice::<Value>(&fs::read(file).ok()?).ok())
+    .find_map(|settings| prose_width(&settings["maxProseWidth"]))
+}
+
+/// A `maxProseWidth` value as cells: an integer of at least 40, however it is written.
+fn prose_width(value: &Value) -> Option<usize> {
+    let number = value.as_f64()?;
+    (number.fract() == 0.0 && number >= 40.0 && number <= usize::MAX as f64)
+        .then_some(number as usize)
 }
 
 /// The terminal title and progress settings, with the precedence of Model selection.
@@ -1528,6 +1586,20 @@ mod tests {
     }
 
     #[test]
+    fn max_prose_width_is_an_integer_of_at_least_40() {
+        // fixtures/terminal/reply-max-prose-width-120x40.json: 60 is read, 39 and 60.5 are not.
+        let width = |text: &str| prose_width(&serde_json::from_str::<Value>(text).unwrap());
+        assert_eq!(width("60"), Some(60));
+        assert_eq!(width("40"), Some(40));
+        assert_eq!(width("60.0"), Some(60));
+        assert_eq!(width("39"), None);
+        assert_eq!(width("60.5"), None);
+        assert_eq!(width("-60"), None);
+        assert_eq!(width(r#""60""#), None);
+        assert_eq!(width("null"), None);
+    }
+
+    #[test]
     fn setting_the_renderer_keeps_the_other_keys_in_place() {
         let Value::Object(mut settings) =
             serde_json::from_str(r#"{"tui": "default", "theme": "auto"}"#).unwrap()
@@ -1575,6 +1647,42 @@ mod tests {
         }
         fs::write(&file, r#"{"theme": 7}"#).unwrap();
         assert_eq!(theme_in(&file), None);
+    }
+
+    /// Ctrl+T in the theme picker writes `syntaxHighlightingDisabled` at once: the file read
+    /// through the schema keeps the schema's order and a new key comes last
+    /// (fixtures/terminal/custom-themes-and-highlighting-120x40.json, syntaxToggle).
+    #[test]
+    fn toggling_syntax_highlighting_writes_the_recorded_files() {
+        let fixture: Value =
+            serde_json::from_str(
+                &fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(
+                    "../../tests/fixtures/terminal/custom-themes-and-highlighting-120x40.json",
+                ))
+                .unwrap(),
+            )
+            .unwrap();
+        let scratch = profile::tests::Scratch::new("syntax-toggle");
+        let file = scratch.0.join("settings.json");
+        let cases = fixture["syntaxToggle"].as_array().unwrap();
+        // ctrl-t: once from false; ctrl-t-twice: true, then false; setting-true: from true.
+        for (case, writes) in cases.iter().zip([&[true][..], &[true, false], &[false]]) {
+            fs::write(&file, case["userSettings"].to_string()).unwrap();
+            assert_eq!(
+                syntax_highlighting_disabled_in(&file),
+                case["userSettings"]["syntaxHighlightingDisabled"] == true
+            );
+            for &disabled in writes {
+                set_syntax_highlighting_disabled_in(&file, disabled).unwrap();
+                assert_eq!(syntax_highlighting_disabled_in(&file), disabled);
+            }
+            assert_eq!(
+                fs::read_to_string(&file).unwrap(),
+                case["settingsAfter"].as_str().unwrap(),
+                "{}",
+                case["case"]
+            );
+        }
     }
 
     #[test]

@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/30
 type: story
 title: "The status line runs its command and draws its output"
-status: draft               # waits for the answer to the open question on the JSON members
+status: ready-for-agent
 blocked_by: [11]
 covers: [R27]
 areas: [statusline/command]
@@ -28,7 +28,8 @@ R27 is unmeasured: nothing records a configured status line, and Ryuzi runs none
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The Vim modes and the mode indicator `-- INSERT --` and `-- VISUAL --`, with the current mode (from 11)
+- The current `vim.mode`, independent of the drawn indicator (from 11)
+- The Provider usage windows available to `/usage` (existing `AccountUsage` in `plan/usage.rs`).
 - The command runner that the hooks use, in `crates/ryuzi-engine/src/adapters/output/hooks.rs` (existing)
 - The settings reader of `crates/ryuzi-engine/src/adapters/output/settings.rs`, which knows `statusLine` by name only (existing)
 Produces (exact, because 31 builds on it):
@@ -36,11 +37,12 @@ Produces (exact, because 31 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's status line is recorded as a new fixture under `tests/fixtures/terminal/`, in the form of the existing fixtures of that folder. The command writes its stdin, its working directory and the names of its environment variables that start with `CLAUDE` into a file of the workspace and prints one line, then two lines, then a line with a colour code. The cases are: no `padding`, `padding` 0 and 4; `refreshInterval` 1 with a command that prints a counter; `editorMode` `vim` with `hideVimModeIndicator` false and true; `disableAllHooks` true; and a Turn between two redraws. Verify: the file exists, its `comparator` field names build 2.1.337, its `size` is 120x40, it holds the files the command wrote, and the pull request names the case file and the evidence id of the run.
-- [ ] AC2 R27: Given each case of the AC1 fixture, then the command runs with the recorded working directory, the recorded environment names (with `CLAUDE_*` names written as `RYUZI_*`, ADR 0004) and a stdin whose members have the recorded names and types, and its output is drawn below the composer with the recorded padding, truncation, colour and rows, re-run on the recorded events and at the `refreshInterval`. Verify: a test at the AS2 seam compares the AC1 fixture at 120x40 and compares the stdin member by member.
-- [ ] AC3 R27: Given `hideVimModeIndicator` true and `editorMode` `vim`, then the built-in mode indicator is not drawn, and given false or unset it is, as the AC1 fixture records. Verify: a test at the AS2 seam compares the AC1 fixture.
+- [ ] AC1 Record `status-line-120x40.json` through the stock harness. Log stdin, working directory, refresh times and environment names only. Print one line, two lines and coloured text. Compare padding absent, 0 and 4. Use a counter at `refreshInterval` 1. Exercise each Vim mode with `hideVimModeIndicator` absent, true and false. Include `disableAllHooks`, a Turn, permission and Model changes and cancellation of a slow run. In `coverage` map each stdin member to a recorded case or source branch and name each deliberate omission (D16). Verify: inspect the fixture, command files and input steps for build 2.1.337.
+- [ ] AC2 Send every recorded stdin member for which Ryuzi has data. Match the names, nesting, types and conditional presence in AC1. Use the recorded directory and map environment names under ADR 0004. Match padding, truncation, colour, refresh and cancellation. Verify: compare AS2 frames, timestamps and captured stdin member by member.
+- [ ] AC3 Send `vim.mode` while Vim is enabled, including when `hideVimModeIndicator` hides the footer indicator. When false or absent, keep the indicator rules of 11. Verify: compare AC1 stdin and AS2 rows across mode changes and with Vim off.
 - [ ] AC4 Given a workspace whose trust was not accepted, or `disableAllHooks` true as the AC1 fixture records it, then the command does not run. Verify: a test at AS4 observes that the command's marker file is not written. The untrusted case follows the reference's source (chunk-7efwbsvy.js: "Status line command skipped: workspace trust not accepted"), because the harness trusts its workspace.
-- [ ] AC5 The ledger row of R27 in `ledger.md` has the state `delivered` with the new tests as proof and no gap, `make docs-index` was run and `index.md` is committed. Verify: read the row, and `make docs-check` prints no failure for the family folder.
+- [ ] AC5 When the Provider account in use reports usage windows, send `rate_limits.five_hour` and `rate_limits.seven_day` independently as available, each with `used_percentage` and `resets_at` in the units of chunk-7efwbsvy.js `gBo`. Include `spend_limit` only for corresponding real overage data. Omit an empty block. Verify: feed the `/usage` data for neither, each and both windows to a command that captures stdin. Compare nested values and missing keys.
+- [ ] AC6 The ledger row of R27 in `ledger.md` names the new tests and retains the D16 omissions by member name in its gap, `make docs-index` was run and `index.md` is committed. Verify: read the row, and `make docs-check` prints no failure for the family folder.
 
 ## Test seam
 
@@ -50,7 +52,8 @@ AS2 of the root spec: keys, paste, resize and controlled stream ticks, observed 
 
 - `padding` is a number, `refreshInterval` a number of at least 1 (an invalid value is ignored), and `hideVimModeIndicator` a boolean (chunk-w5hzhzjk.js). The refresh interval is in seconds, and the command also re-runs on events: a change of the permission mode, the Vim mode, the Model, the token usage and a new assistant message, debounced (chunk-7efwbsvy.js, class `ioe`).
 - A new run aborts the run still going.
-- The reference puts these members in the stdin JSON, each when it applies (chunk-7efwbsvy.js, `gBo`): the base members of a hook input (chunk-apeq4vjx.js, `ly`: `session_id`, `transcript_path`, `cwd`, `permission_mode`), `session_name`, `model` (`id`, `display_name`), `workspace` (`current_dir`, `project_dir`, `added_dirs`, `git_worktree`, `repo`), `version`, `output_style` (`name`), `cost`, `context_window`, `exceeds_200k_tokens`, `fast_mode`, `effort`, `thinking`, `rate_limits`, `vim` (`mode`), `agent` (`name`), `remote`, `pr`, `worktree` and `prompt_cache`. The AC1 fixture decides which of them the harness's run shows.
+- Under D16 the hosted omissions are `remote` (including `remote.session_id`) and `workspace.cloud_dir`. Do not manufacture hosted spend data. `rate_limits.spend_limit` and its `used_percentage`, `resets_at`, `used_usd`, `limit_usd` and `period` are absent where the Provider supplies no counterparts. Keep real local and Provider data, including `cost` and `prompt_cache` when applicable (`wBo`). List any further missing data by exact path here, in `coverage` and in the R27 gap after recording. The fixture wins over this inventory.
+- The reference puts these members in the stdin JSON, each when it applies (chunk-7efwbsvy.js, `gBo`): the base members of a hook input (chunk-apeq4vjx.js, `ly`: `session_id`, `transcript_path`, `cwd`, `scratchpad_dir`, `prompt_id`, `permission_mode`, `agent_id`, `agent_type`), `session_name`, `model` (`id`, `display_name`), `workspace` (`current_dir`, `project_dir`, `added_dirs`, `git_worktree`, `repo`), `version`, `output_style` (`name`), `cost`, `context_window`, `exceeds_200k_tokens`, `fast_mode`, `effort`, `thinking`, `rate_limits`, `vim` (`mode`), `agent` (`name`), `remote`, `pr`, `worktree` and `prompt_cache`. The AC1 fixture decides which of them the harness's run shows.
 - `version` holds Ryuzi's own version, not the reference's (ADR 0003).
 - Ryuzi reads the setting from `~/.ryuzi/settings.json` and `.ryuzi/settings.json` (ADR 0004, ADR 0005).
 
@@ -58,7 +61,7 @@ AS2 of the root spec: keys, paste, resize and controlled stream ticks, observed 
 
 Owns: statusline/command.
 Touches shared: the rows below the composer (with 32, the footer), and the Vim mode indicator of ticket 11.
-Out of scope: /statusline (31), the rows of other tickets of this set, and 80x24 comparisons that have no recording at that size.
+Out of scope: /statusline (51) and the agent panel (31), the rows of other tickets of this set, and 80x24 comparisons that have no recording at that size.
 
 ## Hints (may be stale)
 
@@ -67,4 +70,4 @@ Out of scope: /statusline (31), the rows of other tickets of this set, and 80x24
 
 ## Open questions
 
-- Which members of the stdin JSON does Ryuzi send? Members such as `rate_limits` and `remote` take their values from the vendor's hosted service. Waiting for the answer of the orchestrator on whether Ryuzi sends every recorded member whose data it has and leaves the others out, which is a deliberate difference.
+None.
