@@ -56,3 +56,13 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R54 | unmeasured | gap: nothing records waiting at a subscription usage limit; Ryuzi accepts `autoContinueAtUsageLimit` as a known key only (`src/adapters/output/settings.rs`) | f04-provider-access-and-models/29 |
 | R55 | unmeasured | gap: nothing records the switch when safeguards flag a message; Ryuzi accepts `switchModelsOnFlag` as a known key only (`src/adapters/output/settings.rs`) | f04-provider-access-and-models/30 |
 | R57 | unmeasured | gap: added by the final review of 2026-12-18; nothing records the reference's behaviour yet, and Ryuzi has no proof of it | f04-provider-access-and-models/06 |
+| R58 | unmeasured | gap: no Go personal key can be added, reopened or removed | f04-provider-access-and-models/32 |
+| R59 | unmeasured | gap: no Go catalog is listed or reloaded | f04-provider-access-and-models/33 |
+| R60 | unmeasured | gap: no Go request or streamed reply is recorded for any API | f04-provider-access-and-models/39 |
+| R61 | unmeasured | gap: no Go refusal is shown or checked for redaction | f04-provider-access-and-models/40 |
+| R62 | unmeasured | gap: neither usage surface reads Go meters | f04-provider-access-and-models/42 |
+| R63 | unmeasured | gap: no conditional Go replay or failure report is proven | f04-provider-access-and-models/43 |
+| R64 | unmeasured | gap: no device login or organization selection is proven | f04-provider-access-and-models/34 |
+| R65 | unmeasured | gap: no locked rotation of a Go token pair is proven | f04-provider-access-and-models/35 |
+| R66 | unmeasured | gap: no local sign-out of a Go device grant is proven | f04-provider-access-and-models/36 |
+| R67 | unmeasured | gap: no signed-out answer prevents further Go dispatch | f04-provider-access-and-models/41 |

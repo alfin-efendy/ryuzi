@@ -34,8 +34,8 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
-- The routing, access and consent rules of the root spec (product-parity, "Routing, access and consent") bind R46 to R53.
-- Live Provider proof uses OpenCode Free with a Model chosen from the free catalog at run time (ADR 0080). A subscription Provider is checked only until login succeeds and one prompt gets a reply (ADR 0014, ADR 0017).
+- The routing, access and consent rules of the root spec (product-parity, "Routing, access and consent") bind R46 to R53 and R58 to R67.
+- Live Provider proof starts on OpenCode Free with a Model chosen at run time (ADR 0080). Only the live terminal scenarios can replay on Go under R63 (ADR 0084). Separate subscription sign-in checks stop after login and one reply (ADR 0014, ADR 0017).
 
 ## Plan
 
@@ -65,6 +65,7 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | 1 | 29 autoContinueAtUsageLimit waits for a usage limit and continues | story | none | M | low | review |
 | 1 | 30 switchModelsOnFlag switches the Model when safeguards flag a message | story | none | M | low | review |
 | 1 | 31 Host credentials, gateway sign-in and the signed Model catalog | story | none | M | low | review |
+| 1 | 32 Connect and remove an OpenCode Go personal key | story | none | M | high | review |
 | 2 | 03 auth status names every key source as recorded | story | 02 | S | low | review |
 | 2 | 11 /setup-bedrock and /setup-vertex change the platform's settings | story | 10 | M | low | review |
 | 2 | 12 --enable-auth-status reports the sign-in progress of a programmatic run | story | 02, 10 | S | low | review |
@@ -72,8 +73,19 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | 2 | 18 Settings restrict and reorder the Models a user can select | story | 10 | M | low | review |
 | 2 | 19 A Model the account cannot use falls back along the recorded ladder | story | 10 | M | low | review |
 | 2 | 26 modelPricing prices the reported spend at contracted rates | story | 25 | S | low | review |
+| 2 | 33 List Go Models and resolve their advertised APIs | story | 32 | M | medium | review |
+| 3 | 34 Sign in to OpenCode Go with a device code | story | 33 | M | high | review |
+| 4 | 35 Renew the OpenCode Go account before expiry | story | 34 | M | high | review |
+| 5 | 36 Sign out of the selected OpenCode Go account locally | story | 35 | S | high | review |
+| 5 | 37 Stream Go Chat Completions, Responses and Messages | story | 35 | M | high | review |
+| 6 | 38 Stream Go GenerateContent for a Google Model | story | 37 | M | high | review |
+| 6 | 40 Explain Go authentication, entitlement and limit refusals | story | 37 | S | medium | review |
+| 7 | 39 Stream Go Interactions and verify all five Model routes | story | 38 | M | high | review |
+| 7 | 41 Ask for a new OpenCode login after revocation | story | 36, 40 | S | high | review |
+| 8 | 42 Show three Go usage windows for each account | story | 41 | M | high | review |
+| 8 | 43 Replay a Free-limited terminal scenario once on Go | story | 39, 40 | M | high | review |
 
-2 waves; at most 24 tickets to build at the same time.
+8 waves; at most 25 tickets to build at the same time.
 
 ## Coverage
 
@@ -132,13 +144,25 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | R54 | 29 |
 | R55 | 30 |
 | R57 | 06 |
+| R58 | 32 |
+| R59 | 33 |
+| R60 | 37, 38, 39 |
+| R61 | 40 |
+| R62 | 42 |
+| R63 | 43 |
+| R64 | 34 |
+| R65 | 35 |
+| R66 | 36 |
+| R67 | 41 |
 | SC1 | 01 |
 | SC2 | 01 |
 
 ## Risks and gates
 
-- The set has 30 tickets to build, one of them a draft, because the spec has 33 open rows and most of them need their own recording. The owner caps how many run at once by how many changes they can review. Agent's call: start with the fixture-comparison tickets (07, 13, 14, 20), which need no new measuring.
-- Only four edges exist, each a real need. 03 waits for 02, because the fixture it compares holds the credentials that 02 reads. 11 waits for 10, because a platform must be selectable before its setup command is shown. 16 waits for 15 and 26 for 25, because each pair changes the same reading (the default-Model variables, the cost lines). Agent's call: the other tickets share test files and the settings reader and merge by added cases and key reads, so they have no edges.
+- The set has 42 tickets to build, including draft 31. The owner caps how many run at once by how many changes they can review. Agent's call: start with the fixture-comparison tickets (07, 13, 14, 20), which need no new measuring.
+- In the original set, 03 and 12 need 02's credential sources. Platform access in 10 precedes 11, 12, 18 and 19. The default Model and pricing changes share readers in pairs (15 before 16 and 25 before 26).
+- Start the Go work with 32. Discovery (33) supplies the Model list checked at device login (34). Renewal (35) supplies the current account for logout races (36) and streaming (37). The Google routes (38, 39) extend the same dispatcher. Refusals (40) feed session recovery (41) and live reporting (43). Usage (42) needs the signed-out guard.
+- Review the Go changes for credential isolation, billing and history consent. Prove them offline with synthetic data. Only the owner runs the separate live checks. Agent's call: split R60 across 37–39 and close it in 39. The terminal replay needs every route and has no dependency on the usage display.
 - Unmeasured rows (04, 05, 09, 10, 11, 12, 18, 19, 22, 23, 24, 29, 30) need a recording of the reference first. By the measuring rules of `AGENTS.md` that happens in a worktree, because the reference lies outside the repository, and a live run that uses a sign-in needs the owner's go-ahead.
 - 08, 27 and 28 have the gate `apply` and run in the main checkout: a person with a second Windows account (08), or with the owner's real sign-in (27, 28), carries them out. 28 spends a real reset credit.
 - 02, 05 and 10 handle credentials: risk medium, and a reviewer checks that no credential reaches a screen, a log, a record or an export (spec, Behaviour).
@@ -150,6 +174,6 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 ## Out of scope
 
 - The stream-json record shapes (F01) and the control protocol subtypes (F11).
-- Retries, rate limits, the overload fallback and budgets (F05).
+- General retry policy, rate limits, the overload fallback and budgets (F05). F04 owns Go's refusal messages and the live terminal test rule.
 - The keybinding actions of the picker and the panels (F02).
 - The vendor's hosted gateway, privacy settings and referral passes (F14).
