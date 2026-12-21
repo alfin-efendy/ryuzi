@@ -3014,6 +3014,152 @@ fn three_prompts_keep_the_newest_rows_in_view_and_page_up_through_them() {
     assert_eq!(shell.screen(), bottom);
 }
 
+/// The Scroll block of fixtures/terminal/scroll-bindings-120x40.json, `bound`.
+const PAGE_BINDINGS: &str =
+    r#"{"ctrl+u":"selection:clear","ctrl+p":"scroll:pageUp","ctrl+n":"scroll:pageDown"}"#;
+
+fn line_numbers(first: usize, last: usize) -> String {
+    let lines: Vec<String> = (first..=last).map(|n| format!("Line{n:03}")).collect();
+    lines.join("\n")
+}
+
+/// A shell whose keybindings file holds one Scroll block of `bindings`, after the tall reply of
+/// fixtures/terminal/scroll-bindings-120x40.json (Line001 to Line120); its next prompt is answered
+/// with Line121 to Line130.
+fn paged<'a>(boot: &'a mut Boot, label: &str, bindings: &str) -> (Shell<'a>, Scratch) {
+    let (tall, more) = (line_numbers(1, 120), line_numbers(121, 130));
+    let mut shell = answering(boot, &[&tall, &more]);
+    let scratch = Scratch::new(label);
+    let path = scratch.0.join("keybindings.json");
+    let file = format!(r#"{{"bindings":[{{"context":"Scroll","bindings":{bindings}}}]}}"#);
+    std::fs::write(&path, file).unwrap();
+    shell.composer.keybindings = Some(keybindings::file::Profile::open(path));
+    shell.prompt("Number the lines.");
+    (shell, scratch)
+}
+
+/// fixtures/terminal/scroll-bindings-120x40.json, bound-fs: Ctrl+P bound to `scroll:pageUp` and
+/// Ctrl+N to `scroll:pageDown` move the fullscreen transcript as PageUp and PageDown do, half its
+/// 35 rows rounded down (chunk-7efwbsvy.js `IB`), and stop at its top and bottom.
+#[test]
+fn rebound_page_actions_move_as_far_as_the_page_keys() {
+    let mut boot = Boot::default();
+    let (mut shell, _scratch) = paged(&mut boot, "f80-rebound", PAGE_BINDINGS);
+    let bottom = shell.screen();
+    assert_eq!(
+        (bottom[0].as_str(), bottom[32].as_str()),
+        ("  Line088", "  Line120")
+    );
+    shell.key(Key::PageUp);
+    let up = shell.screen();
+    assert_eq!(shell.scroll, 17);
+    shell.key(Key::PageUp);
+    let twice = shell.screen();
+    shell.key(Key::CtrlEnd);
+    assert_eq!(shell.screen(), bottom);
+
+    shell.key(Key::CtrlP);
+    assert_eq!(shell.screen(), up);
+    assert_eq!(up[..2], ["❯ Number the lines.", "  Line072"]);
+    shell.key(Key::CtrlP);
+    assert_eq!(shell.screen(), twice);
+    assert_eq!(twice[1], "  Line055");
+    shell.key(Key::CtrlN);
+    assert_eq!(shell.screen(), up);
+    shell.key(Key::CtrlN);
+    assert_eq!(shell.screen(), bottom);
+    shell.key(Key::CtrlN);
+    assert_eq!((shell.scroll, shell.screen()), (0, bottom));
+
+    shell.key(Key::CtrlHome);
+    let top = shell.screen();
+    assert_eq!(top[8], "● Line001");
+    shell.key(Key::CtrlP);
+    assert_eq!(shell.screen(), top);
+    shell.key(Key::PageDown);
+    let down = shell.screen();
+    shell.key(Key::CtrlHome);
+    shell.key(Key::CtrlN);
+    assert_eq!(shell.screen(), down);
+    assert_eq!(down[1], "  Line011");
+}
+
+/// The rebound page actions move half the transcript's rows, rounded down and at least one: one
+/// row on a screen whose transcript has a single row. Output arriving below the view leaves it
+/// where the action left it, and the next action moves from there, as the page keys do.
+#[test]
+fn rebound_page_actions_on_one_row_and_with_arriving_output() {
+    let mut boot = Boot::default();
+    let (mut shell, _scratch) = paged(&mut boot, "f80-one-row", PAGE_BINDINGS);
+    let short = 6;
+    shell.key_at(Key::CtrlP, WIDTH, short);
+    assert_eq!(shell.scroll, 1);
+    shell.key_at(Key::PageUp, WIDTH, short);
+    assert_eq!(shell.scroll, 2);
+    shell.key_at(Key::CtrlN, WIDTH, short);
+    shell.key_at(Key::CtrlN, WIDTH, short);
+    shell.key_at(Key::CtrlN, WIDTH, short);
+    assert_eq!(shell.scroll, 0);
+
+    shell.key(Key::CtrlP);
+    let held = shell.screen();
+    shell.transcript.push(Entry::Row("New output".into()));
+    assert_eq!(shell.scroll, 17);
+    assert!(shell.anchor.is_some());
+    assert_eq!(shell.screen()[..34], held[..34]);
+    // Half a page down from the held view leaves the two new rows below it, as PageDown does.
+    shell.key(Key::CtrlN);
+    let rebound = (shell.scroll, shell.screen());
+    assert_eq!(rebound.0, 2);
+    shell.transcript.pop();
+    shell.key(Key::CtrlEnd);
+    shell.key(Key::PageUp);
+    shell.transcript.push(Entry::Row("New output".into()));
+    shell.key(Key::PageDown);
+    assert_eq!((shell.scroll, shell.screen()), rebound);
+}
+
+/// fixtures/terminal/scroll-bindings-120x40.json, switch and bound-cl: the classic renderer has no
+/// transcript view to page, so PageUp, PageDown and Ctrl+End there leave the fullscreen offset
+/// alone, also before new output; /tui to the other renderer starts it at the bottom, as the
+/// reference's relaunch does, and /tui naming the running one brings the view to its bottom with
+/// its result.
+#[test]
+fn page_keys_stay_with_the_fullscreen_transcript_across_renderer_switches() {
+    let mut boot = Boot::default();
+    let (mut shell, _scratch) = paged(&mut boot, "f80-switch", "{}");
+    shell.key(Key::PageUp);
+    shell.enter("/tui fullscreen");
+    assert_eq!(shell.scroll, 0);
+    assert!(shell.anchor.is_none());
+
+    shell.key(Key::PageUp);
+    shell.key(Key::PageUp);
+    assert!(shell.scroll > 0 && shell.anchor.is_some());
+    let effects = shell.enter("/tui classic");
+    assert!(effects.contains(&Effect::Switch(Renderer::Classic, "/tui classic".into())));
+    assert!(shell.composer.classic);
+    assert_eq!(shell.scroll, 0);
+    assert!(shell.anchor.is_none());
+
+    for key in [Key::PageUp, Key::PageUp, Key::PageDown, Key::CtrlEnd, Key::PageUp] {
+        shell.key(key);
+        assert_eq!(shell.scroll, 0, "{key:?}");
+        assert!(shell.anchor.is_none(), "{key:?}");
+    }
+    shell.prompt("More lines.");
+    shell.key(Key::PageUp);
+    assert_eq!(shell.scroll, 0);
+    shell.enter("/tui fullscreen");
+    assert!(!shell.composer.classic);
+    assert_eq!(shell.scroll, 0);
+    let screen = shell.screen();
+    assert!(
+        screen[..35].iter().any(|row| row == "  Line130"),
+        "{screen:#?}"
+    );
+}
+
 /// fixtures/terminal/stream-and-esc-80x24.json, the first prompt: on 24 rows the spinner takes
 /// row 18 and the reply is drawn once its block stops.
 #[test]

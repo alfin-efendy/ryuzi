@@ -6,8 +6,8 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, fixture_rows, keys, post, quick, raw, row, sleep, text, wait_for,
-    wait_gone, wide_cells, Capture, Probe, Step, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, fixture_rows, inverse_runs, keys, post, quick, raw, row, sleep, text,
+    wait_for, wait_for_rows, wait_gone, wide_cells, Capture, Probe, Step, PRODUCT, VERSION,
 };
 use std::fs;
 use std::path::Path;
@@ -1017,4 +1017,255 @@ fn a_saved_speed_applies_at_launch_over_the_variable() {
             "{name}"
         );
     }
+}
+
+const BINDINGS: &str = "terminal/scroll-bindings-120x40.json";
+
+/// fixtures/terminal/scroll-bindings-120x40.json, switch: PageUp, PageDown and Ctrl+End in both
+/// renderers, /tui naming each renderer from a scrolled view, and new output after paging in
+/// classic.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn scroll_bindings_switch_from_a_scrolled_view() {
+    scroll_bindings("switch");
+}
+
+/// fixtures/terminal/scroll-bindings-120x40.json, switch-plain: to classic and back without a
+/// key in classic.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn scroll_bindings_switch_without_paging_in_classic() {
+    scroll_bindings("switch-plain");
+}
+
+/// fixtures/terminal/scroll-bindings-120x40.json, bound-fs: Ctrl+P and Ctrl+N bound to the page
+/// actions beside the page keys, and Ctrl+U bound to `selection:clear` with a draft before and
+/// after a selection.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn scroll_bindings_rebound_in_fullscreen() {
+    scroll_bindings("bound-fs");
+}
+
+/// fixtures/terminal/scroll-bindings-120x40.json, bound-cl: the same file in classic.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn scroll_bindings_rebound_in_classic() {
+    scroll_bindings("bound-cl");
+}
+
+/// fixtures/terminal/scroll-bindings-120x40.json, unbound-fs: PageUp and PageDown unbound.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn scroll_bindings_unbound_page_keys_in_fullscreen() {
+    scroll_bindings("unbound-fs");
+}
+
+/// fixtures/terminal/scroll-bindings-120x40.json, unbound-cl.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn scroll_bindings_unbound_page_keys_in_classic() {
+    scroll_bindings("unbound-cl");
+}
+
+/// A recorded SGR mouse report.
+fn sgr(mouse: &Json) -> String {
+    let end = if mouse["release"].bool() { 'm' } else { 'M' };
+    format!(
+        "\x1b[<{};{};{}{end}",
+        mouse["button"].integer(),
+        mouse["column"].integer() + 1,
+        mouse["row"].integer() + 1
+    )
+}
+
+/// The composer's row and its draft: the last row that is the prompt glyph alone or the glyph and
+/// its no-break space.
+fn composer_row(screen: &Json) -> Option<(usize, String)> {
+    (0..40).rev().find_map(|at| {
+        let text = row(screen, at);
+        if text == "❯" {
+            return Some((at, String::new()));
+        }
+        text.strip_prefix("❯\u{a0}")
+            .map(|draft| (at, draft.to_owned()))
+    })
+}
+
+/// Whether `text` holds a reply line's number, `LineNNN`.
+fn has_line_number(text: &str) -> bool {
+    text.match_indices("Line").any(|(at, _)| {
+        let digits = &text.as_bytes()[at + 4..];
+        digits.len() >= 3 && digits[..3].iter().all(u8::is_ascii_digit)
+    })
+}
+
+/// The first and last rows holding a reply line, with their texts.
+fn numbered_rows(screen: &Json) -> Vec<(usize, String)> {
+    let lines: Vec<(usize, String)> = (0..40)
+        .map(|at| (at, row(screen, at)))
+        .filter(|(_, text)| has_line_number(text))
+        .collect();
+    match (lines.first(), lines.last()) {
+        (Some(first), Some(last)) => vec![first.clone(), last.clone()],
+        _ => Vec::new(),
+    }
+}
+
+fn recorded_row(value: &Json) -> Option<(usize, String)> {
+    match value {
+        Json::Array(row) => Some((row[0].integer() as usize, row[1].str().to_owned())),
+        _ => None,
+    }
+}
+
+/// The page keys, which the classic renderer leaves to the terminal.
+const PAGE_KEYS: [&str; 3] = ["PageUp", "PageDown", "Ctrl+End"];
+
+fn is_page_key(input: &Json) -> bool {
+    matches!(input.get("keys"), Some(keys) if PAGE_KEYS.contains(&keys[0].str()))
+}
+
+/// One launch of a recorded case: each snapshot's inputs are sent again, and a fullscreen
+/// snapshot is taken once its first reply row is drawn. Each snapshot compares the draft; a
+/// fullscreen one also the reply rows at both ends, row 0, the scroll hint and the selection; a
+/// classic one the reply rows at both ends after the reply and after the switch into classic,
+/// and after a page key the reply rows as they were. The user settings after the exit
+/// name the renderer the reference saved, and nothing is copied.
+fn scroll_bindings(name: &str) {
+    let fixture = common::fixture(BINDINGS);
+    let case = &fixture["cases"][name];
+    let reply = &fixture["reply"];
+    let probe = Probe::new();
+    let ws = probe.dir("home/workspace");
+    probe.seed_profile(&[&ws]);
+    probe.edit_global_state(|members| members.push(("copyOnSelect".into(), Json::Bool(false))));
+    let classic = case["renderer"].str() == "classic";
+    probe.write_settings(if classic {
+        "{\n  \"theme\": \"auto\",\n  \"tui\": \"default\"\n}\n"
+    } else {
+        SEEDED
+    });
+    if let Json::String(bindings) = &case["bindings"] {
+        let block = fixture["keybindings"][bindings.as_str()].to_text();
+        let file = format!(r#"{{"bindings":[{{"context":"Scroll","bindings":{block}}}]}}"#);
+        fs::write(probe.profile.join("keybindings.json"), file).unwrap();
+    }
+    let log = probe.dir("clipboard").join("writes.jsonl");
+    fs::write(&log, "").unwrap();
+    let root = probe.dir("mock");
+    let scripts = [
+        numbered("msg_tall", &reply["lines"]),
+        numbered("msg_more", &reply["more"]["lines"]),
+    ];
+    let mut args = vec!["--target-model".to_owned(), "claude-opus-5-5".into()];
+    for (i, script) in scripts.iter().enumerate() {
+        let path = root.join(format!("{i}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    let recorded = case["steps"].array();
+    let mut draft = String::new();
+    for step in recorded {
+        let label = step["label"].str();
+        for (i, input) in step["input"].array().iter().enumerate() {
+            let at = format!("{label} {i}");
+            let Json::Object(members) = input else {
+                panic!("{name} {label}: {input:?}")
+            };
+            steps.push(match members[0].0.as_str() {
+                "keys" => keys(&at, &[input["keys"][0].str()]),
+                "text" => text(&at, input["text"].str()),
+                "mouse" => raw(&at, &sgr(&input["mouse"])),
+                "waitFor" => wait_for(&at, input["waitFor"].str()),
+                other => panic!("{name} {label}: no input {other}"),
+            });
+        }
+        // A draft that changes is waited for, or its going.
+        let typed = step["draft"].str();
+        if typed != draft {
+            let at = format!("{label} draft");
+            steps.push(if typed.is_empty() {
+                wait_gone(&at, &format!("❯\u{a0}{draft}"))
+            } else {
+                wait_for(&at, &format!("❯\u{a0}{typed}"))
+            });
+            draft = typed.to_owned();
+        }
+        steps.push(match (step["buffer"].str(), recorded_row(&step["first"])) {
+            ("alternate", Some(first)) => wait_for_rows(label, &[first], 40),
+            _ => sleep(label, 300),
+        });
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ("CLIPBOARD_STAND_IN_LOG", log.to_string_lossy().into_owned()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0, "{name}");
+    mock.finish();
+    let mut previous: Option<Vec<(usize, String)>> = None;
+    let mut buffer = if classic { "main" } else { "alternate" };
+    for step in recorded {
+        let label = step["label"].str();
+        let screen = capture.screen(label);
+        let context = format!("{name} {label}");
+        assert_eq!(screen["buffer"].str(), step["buffer"].str(), "{context}");
+        let draft = composer_row(screen).map(|(_, draft)| draft);
+        assert_eq!(draft.as_deref(), Some(step["draft"].str()), "{context}");
+        let numbered = numbered_rows(screen);
+        let recorded: Vec<_> = [&step["first"], &step["last"]]
+            .into_iter()
+            .filter_map(recorded_row)
+            .collect();
+        // The classic rows after a command typed there are left out: the reference's frame then
+        // ends a row higher than before it (switch, same-cl), which is not this comparison's.
+        let switched = step["buffer"].str() != buffer;
+        buffer = step["buffer"].str();
+        if buffer == "alternate" || switched || label == "baseline" {
+            assert_eq!(numbered, recorded, "{context}");
+        }
+        if step["buffer"].str() == "alternate" {
+            assert_eq!(row(screen, 0), step["row0"].str(), "{context}");
+            let hint = (0..40).map(|at| row(screen, at)).find_map(|text| {
+                text.find("Jump to bottom (ctrl+End) ↓")
+                    .map(|at| text[at..].to_owned())
+            });
+            assert_eq!(hint.unwrap_or_default(), step["hint"].str(), "{context}");
+            let at = composer_row(screen).map(|(at, _)| at);
+            let selection: Vec<_> = inverse_runs(screen)
+                .into_iter()
+                .filter(|run| Some(run.0) != at)
+                .collect();
+            let recorded: Vec<_> = step["selection"]
+                .array()
+                .iter()
+                .map(|run| {
+                    let at = |i: usize| run[i].integer() as usize;
+                    (at(0), at(1), at(2))
+                })
+                .collect();
+            assert_eq!(selection, recorded, "{context}");
+        } else if step["input"].array().iter().any(is_page_key) {
+            assert_eq!(Some(&numbered), previous.as_ref(), "{context}");
+        }
+        previous = Some(numbered);
+    }
+    assert_eq!(
+        probe.settings().get("tui"),
+        case["settingsAfterExit"].get("tui"),
+        "{name}"
+    );
+    let writes = fs::read_to_string(&log).unwrap();
+    assert!(writes.is_empty(), "{name}: {writes}");
 }

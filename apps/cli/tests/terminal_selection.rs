@@ -341,66 +341,144 @@ fn ctrl_c_copies_a_selection_before_the_running_turn() {
     }
 }
 
-/// The held reply's text block, "Alpha bravo", then an AskUserQuestion call in the same message:
-/// nine events, the text's four first.
-fn text_then_question() -> String {
-    let question = r#"{"questions":[{"question":"Which colour fits?","header":"Colour","multiSelect":false,"options":[{"label":"Red","description":"Warm"},{"label":"Blue","description":"Cool"}]}]}"#;
-    let events = |script: String| -> Vec<String> {
-        script
-            .split_terminator("\n\n")
-            .map(|event| format!("{event}\n\n"))
-            .collect()
-    };
-    let reply = events(text_script("msg_held", "Alpha bravo"));
-    let ask = events(tool_use_script(
-        "msg_held",
-        "toolu_ask",
-        "AskUserQuestion",
-        question,
-    ));
-    let mut script = reply[..4].concat();
-    for event in &ask[1..4] {
-        script.push_str(&event.replace(r#""index":0"#, r#""index":1"#));
+const BINDINGS: &str = "terminal/scroll-bindings-120x40.json";
+
+/// A recorded case of fixtures/terminal/scroll-bindings-120x40.json whose second Turn calls
+/// AskUserQuestion: its first reply is released at once and the question once the selection has
+/// been made while the Turn runs, through the mock's manual ticks. The decline ends the Turn
+/// without another request, as in the recording.
+fn asked(name: &str) -> (Capture, Vec<String>, Json) {
+    let fixture = common::fixture(BINDINGS);
+    let case = fixture["cases"][name].clone();
+    let reply = &fixture["reply"];
+    let probe = Probe::new();
+    let root = probe.dir("mock");
+    let scripts = [
+        text_script("msg_words", reply["words"].str()),
+        tool_use_script(
+            "msg_ask",
+            "toolu_ask",
+            "AskUserQuestion",
+            &reply["question"].to_text(),
+        ),
+    ];
+    let mut args = vec![
+        "--target-model".to_owned(),
+        "claude-opus-5-5".into(),
+        "--manual-ticks".into(),
+    ];
+    for (i, script) in scripts.iter().enumerate() {
+        let path = root.join(format!("{i}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
     }
-    script + &ask[4..].concat()
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    // Each script is six events: a tick of six releases a whole reply.
+    let tick = format!("{}/__mock/tick?n=6", mock.base_url());
+    let drag: Vec<Step> = case["steps"]
+        .array()
+        .iter()
+        .filter(|step| step["label"].str().starts_with("sel-"))
+        .map(|step| {
+            let mouse = &step["input"][0]["mouse"];
+            let end = if mouse["release"].bool() { 'm' } else { 'M' };
+            let report = format!(
+                "\x1b[<{};{};{}{end}",
+                mouse["button"].integer(),
+                mouse["column"].integer() + 1,
+                mouse["row"].integer() + 1
+            );
+            raw(step["label"].str(), &report)
+        })
+        .collect();
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "Say the words."),
+        quick(keys("submit", &["Enter"])),
+        post("words", &tick),
+        wait_for("reply", "romeo"),
+        text("ask-prompt", "Ask me."),
+        quick(keys("ask-submit", &["Enter"])),
+        wait_for("running", "esc to interrupt"),
+    ];
+    steps.extend(drag);
+    steps.extend([
+        post("ask", &tick),
+        wait_for("dialog", "Which colour fits?"),
+        keys("copy", &["Ctrl+C"]),
+        keys("again", &["Ctrl+C"]),
+        keys("esc", &["Esc"]),
+        wait_for("declined", "Declined to answer"),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let copy = case["copyOnSelect"].bool();
+    let case_json = Json::parse(&format!(r#"{{"copyOnSelect":{copy},"env":null}}"#));
+    let (capture, writes) = run(&probe, mock, &steps, Some(&case_json));
+    (capture, writes, case)
 }
 
-/// A selection made while a Turn runs stays when the question dialog opens over the transcript,
-/// undrawn. Ctrl+C takes it first: the dialog is neither answered nor dismissed and no exit is
-/// armed, and the next press, without a selection, reaches the dialog, which keeps it open as it
-/// does without one; Esc then declines. With `copyOnSelect` the release wrote the text and Ctrl+C
-/// writes it no second time. Without it, Ctrl+C writes nothing: the copy reads the selected text
-/// from the transcript's rows, which the dialog has taken the place of (`Frame::room`). This test
-/// pins today's behavior until ticket 80 records the selection and Ctrl+C under the dialog.
+/// The recorded step `label` of a case.
+fn recorded_step<'a>(case: &'a Json, label: &str) -> &'a Json {
+    case["steps"]
+        .array()
+        .iter()
+        .find(|step| step["label"].str() == label)
+        .unwrap_or_else(|| panic!("no recorded step {label}"))
+}
+
+/// A selection made while a Turn runs stays drawn when the question dialog opens below the
+/// transcript rows it leaves. Ctrl+C copies it and clears it and leaves the dialog as it was;
+/// the next press, without a selection, changes nothing either, and Esc declines. With
+/// `copyOnSelect` false the press writes the selected text; with it true the release wrote it and
+/// the press writes nothing more (fixtures/terminal/scroll-bindings-120x40.json, ask-false and
+/// ask-true). Ctrl+C on a shown selection still comes first (ticket 27).
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn ctrl_c_takes_a_selection_before_the_question_dialog() {
-    for copy in [false, true] {
-        let (capture, writes) = held(&text_then_question(), copy, |tick| {
-            let mut steps = select_while_running(tick);
-            steps.extend([
-                post("ask", &format!("{tick}5")),
-                wait_for("dialog", "Which colour fits?"),
-                keys("copy", &["Ctrl+C"]),
-                keys("again", &["Ctrl+C"]),
-                keys("decline", &["Esc"]),
-                wait_for("declined", "Declined to answer"),
-            ]);
-            steps
-        });
-        assert_eq!(selection(capture.screen("select")), [(8, 8, 13)], "{copy}");
+fn ctrl_c_copies_a_selection_kept_under_the_question_dialog() {
+    for name in ["ask-false", "ask-true"] {
+        let (capture, writes, case) = asked(name);
+        for label in ["sel-release", "dialog", "copy", "again"] {
+            let recorded = recorded_step(&case, label);
+            let screen = capture.screen(label);
+            assert_eq!(
+                selection(screen),
+                fixture_selection(recorded),
+                "{name} {label}"
+            );
+            if recorded.get("dialog").is_some() {
+                assert_eq!(
+                    row(screen, FOOTER_ROW),
+                    recorded["footer"].str(),
+                    "{name} {label}"
+                );
+            }
+        }
         let dialog = capture.screen("dialog");
-        assert!(selection(dialog).is_empty(), "{copy}");
         for label in ["copy", "again"] {
             let screen = capture.screen(label);
             for at in 0..40 {
-                assert_eq!(row(screen, at), row(dialog, at), "{copy} {label} row {at}");
+                assert_eq!(row(screen, at), row(dialog, at), "{name} {label} row {at}");
             }
         }
-        assert!(!shows(capture.screen("declined"), ARMED_EXIT), "{copy}");
-        let expected: &[&str] = if copy { &["bravo"] } else { &[] };
-        assert_eq!(writes, expected, "{copy}");
+        assert!(shows(capture.screen("declined"), "Declined to answer"), "{name}");
+        assert!(!shows(capture.screen("declined"), ARMED_EXIT), "{name}");
+        assert_eq!(writes, case["clipboard"].strings(), "{name}");
     }
+}
+
+/// The recorded inverse runs of a fixtures/terminal/scroll-bindings-120x40.json step above the
+/// notice row.
+fn fixture_selection(step: &Json) -> Vec<(usize, usize, usize)> {
+    step["selection"]
+        .array()
+        .iter()
+        .map(|run| {
+            let at = |i: usize| run[i].integer() as usize;
+            (at(0), at(1), at(2))
+        })
+        .filter(|run| run.0 < NOTICE_ROW)
+        .collect()
 }
 
 /// The comparator's variable under Ryuzi's name (ADR 0004).

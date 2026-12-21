@@ -1,0 +1,3901 @@
+{
+ "case": "scroll-bindings-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "0281edba-d75b-4ed9-9909-44a96804f428",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set; not Windows Terminal itself",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Stock f02-80 (case file driver/f02_80_cases.py), one launch per case in a fresh trusted workspace and seeded profile. settings.json holds theme auto, and 'tui': 'default' where a case's renderer is classic. Loopback scripted Provider. A stand-in powershell.exe logs clipboard writes; no clipboard was written.",
+  "keybindings.json in the profile holds one Scroll block: 'bound' binds ctrl+u to selection:clear, ctrl+p to scroll:pageUp and ctrl+n to scroll:pageDown; 'unbound' adds pageup and pagedown bound to null. copyOnSelect is false in .claude.json except in the ask-true and under-true cases (true).",
+  "The tall reply is Line001..Line120 joined by LF to the prompt 'Number the lines.'; the switch case later sends 'More lines.' with Line121..Line130. Commands are typed, 0.8 s later Enter, and snapped 2 s after Enter (same renderer) or 5 s after it (a relaunch). Keys are snapped 0.7 s after the press, mouse reports 0.6 s after each report.",
+  "The ask cases reply 'Say the words.' with three paragraphs (row 8 'Alpha bravo charlie ...'), then hold the reply to 'Ask me.' (an AskUserQuestion call) 30 s (ask-*) or 9 s (under-*), and answer the decline with text. In ask-* the drag is made while the Turn runs; in under-* each step's 4 s quiet bound under the spinner let the dialog open before the drag.",
+  "Per snapshot: 'input' lists the keys, text, SGR mouse reports (0-based cells) and waits sent since the previous snapshot; 'first' and 'last' are the first and last screen rows holding a LineNNN number, with the row's text (the hint drawn over it included); 'row0' is screen row 0; 'hint' the scroll hint text; 'draft' the composer row after the prompt glyph and its space (null when no composer row is drawn); 'selection' the inverse runs [row, from, to) off the composer row; 'mouse' the mouse modes set; 'unchanged' whether every row but the composer row equals the previous snapshot's. Rows are zero based with trailing spaces removed."
+ ],
+ "keybindings": {
+  "bound": {
+   "ctrl+u": "selection:clear",
+   "ctrl+p": "scroll:pageUp",
+   "ctrl+n": "scroll:pageDown"
+  },
+  "unbound": {
+   "ctrl+u": "selection:clear",
+   "ctrl+p": "scroll:pageUp",
+   "ctrl+n": "scroll:pageDown",
+   "pageup": null,
+   "pagedown": null
+  }
+ },
+ "reply": {
+  "prompt": "Number the lines.",
+  "lines": [
+   1,
+   120
+  ],
+  "more": {
+   "prompt": "More lines.",
+   "lines": [
+    121,
+    130
+   ]
+  },
+  "words": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo.",
+  "question": {
+   "questions": [
+    {
+     "question": "Which colour fits?",
+     "header": "Colour",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Red",
+       "description": "Warm"
+      },
+      {
+       "label": "Blue",
+       "description": "Cool"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "cases": {
+  "switch": {
+   "renderer": "fullscreen",
+   "bindings": null,
+   "runs": [
+    "1",
+    "2"
+   ],
+   "steps": [
+    {
+     "label": "baseline",
+     "input": [
+      {
+       "text": "Number the lines."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "Line120"
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "pgup1",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line072"
+     ],
+     "last": [
+      34,
+      "  Line105                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "pgup2",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line055"
+     ],
+     "last": [
+      34,
+      "  Line088                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "pgdn1",
+     "input": [
+      {
+       "keys": [
+        "PageDown"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line072"
+     ],
+     "last": [
+      34,
+      "  Line105                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "end1",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+End"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "pgup3",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line072"
+     ],
+     "last": [
+      34,
+      "  Line105                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "same-fs-typed",
+     "input": [
+      {
+       "text": "/tui fullscreen"
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line072"
+     ],
+     "last": [
+      34,
+      "  Line105                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "/tui fullscreen",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "same-fs",
+     "input": [
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line091"
+     ],
+     "last": [
+      29,
+      "  Line120"
+     ],
+     "row0": "  Line091",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "pgup4",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line075"
+     ],
+     "last": [
+      34,
+      "  Line108                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "to-classic-typed",
+     "input": [
+      {
+       "text": "/tui classic"
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line075"
+     ],
+     "last": [
+      34,
+      "  Line108                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "/tui classic",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "to-classic",
+     "input": [
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line092"
+     ],
+     "last": [
+      28,
+      "  Line120"
+     ],
+     "row0": "  Line092",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "cl-pgup1",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line092"
+     ],
+     "last": [
+      28,
+      "  Line120"
+     ],
+     "row0": "  Line092",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": true
+    },
+    {
+     "label": "cl-pgup2",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line092"
+     ],
+     "last": [
+      28,
+      "  Line120"
+     ],
+     "row0": "  Line092",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": true
+    },
+    {
+     "label": "cl-pgdn1",
+     "input": [
+      {
+       "keys": [
+        "PageDown"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line092"
+     ],
+     "last": [
+      28,
+      "  Line120"
+     ],
+     "row0": "  Line092",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "cl-end",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+End"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line092"
+     ],
+     "last": [
+      28,
+      "  Line120"
+     ],
+     "row0": "  Line092",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": true
+    },
+    {
+     "label": "cl-pgup3",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line092"
+     ],
+     "last": [
+      28,
+      "  Line120"
+     ],
+     "row0": "  Line092",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": true
+    },
+    {
+     "label": "same-cl-typed",
+     "input": [
+      {
+       "text": "/tui classic"
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line092"
+     ],
+     "last": [
+      28,
+      "  Line120"
+     ],
+     "row0": "  Line092",
+     "hint": "",
+     "draft": "/tui classic",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "same-cl",
+     "input": [
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line096"
+     ],
+     "last": [
+      24,
+      "  Line120"
+     ],
+     "row0": "  Line096",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "cl-pgup4",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line096"
+     ],
+     "last": [
+      24,
+      "  Line120"
+     ],
+     "row0": "  Line096",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": true
+    },
+    {
+     "label": "more",
+     "input": [
+      {
+       "text": "More lines."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "Line130"
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line110"
+     ],
+     "last": [
+      31,
+      "  Line130"
+     ],
+     "row0": "  Line110",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "cl-pgup5",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line110"
+     ],
+     "last": [
+      31,
+      "  Line130"
+     ],
+     "row0": "  Line110",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": true
+    },
+    {
+     "label": "to-fs-typed",
+     "input": [
+      {
+       "text": "/tui fullscreen"
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line110"
+     ],
+     "last": [
+      31,
+      "  Line130"
+     ],
+     "row0": "  Line110",
+     "hint": "",
+     "draft": "/tui fullscreen",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "to-fs",
+     "input": [
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line109"
+     ],
+     "last": [
+      32,
+      "  Line130"
+     ],
+     "row0": "  Line109",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "back-pgup",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line093"
+     ],
+     "last": [
+      28,
+      "  Line120"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "back-end",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+End"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line109"
+     ],
+     "last": [
+      32,
+      "  Line130"
+     ],
+     "row0": "  Line109",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    }
+   ],
+   "settingsAfterExit": {
+    "tui": "fullscreen",
+    "theme": "auto"
+   }
+  },
+  "switch-plain": {
+   "renderer": "fullscreen",
+   "bindings": null,
+   "runs": [
+    "1",
+    "2"
+   ],
+   "steps": [
+    {
+     "label": "baseline",
+     "input": [
+      {
+       "text": "Number the lines."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "Line120"
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "pgup1",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line072"
+     ],
+     "last": [
+      34,
+      "  Line105                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "pgup2",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line055"
+     ],
+     "last": [
+      34,
+      "  Line088                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "to-classic-typed",
+     "input": [
+      {
+       "text": "/tui classic"
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line055"
+     ],
+     "last": [
+      34,
+      "  Line088                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "/tui classic",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "to-classic",
+     "input": [
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "to-fs-typed",
+     "input": [
+      {
+       "text": "/tui fullscreen"
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "/tui fullscreen",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "to-fs",
+     "input": [
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "back-pgup",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line072"
+     ],
+     "last": [
+      34,
+      "  Line105                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "back-end",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+End"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    }
+   ],
+   "settingsAfterExit": {
+    "tui": "fullscreen",
+    "theme": "auto"
+   }
+  },
+  "bound-fs": {
+   "renderer": "fullscreen",
+   "bindings": "bound",
+   "runs": [
+    "1",
+    "2"
+   ],
+   "steps": [
+    {
+     "label": "baseline",
+     "input": [
+      {
+       "text": "Number the lines."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "Line120"
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "p1",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+P"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line072"
+     ],
+     "last": [
+      34,
+      "  Line105                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "p2",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+P"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line055"
+     ],
+     "last": [
+      34,
+      "  Line088                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "n1",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+N"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line072"
+     ],
+     "last": [
+      34,
+      "  Line105                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "n2",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+N"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "n3",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+N"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true
+    },
+    {
+     "label": "pgup",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line072"
+     ],
+     "last": [
+      34,
+      "  Line105                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "pgdn",
+     "input": [
+      {
+       "keys": [
+        "PageDown"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "top",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+Home"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      8,
+      "● Line001"
+     ],
+     "last": [
+      34,
+      "  Line027                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "p-top",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+P"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      8,
+      "● Line001"
+     ],
+     "last": [
+      34,
+      "  Line027                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true
+    },
+    {
+     "label": "n-top",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+N"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line011"
+     ],
+     "last": [
+      34,
+      "  Line044                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "end",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+End"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "alpha",
+     "input": [
+      {
+       "text": "alpha words"
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "alpha words",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "u-plain",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+U"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "beta",
+     "input": [
+      {
+       "text": "beta"
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "beta",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "sel-press",
+     "input": [
+      {
+       "mouse": {
+        "button": 0,
+        "row": 10,
+        "column": 2,
+        "release": false
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "beta",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true
+    },
+    {
+     "label": "sel-drag",
+     "input": [
+      {
+       "mouse": {
+        "button": 32,
+        "row": 12,
+        "column": 5,
+        "release": false
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "beta",
+     "selection": [
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       6
+      ]
+     ],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "sel-release",
+     "input": [
+      {
+       "mouse": {
+        "button": 0,
+        "row": 12,
+        "column": 5,
+        "release": true
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "beta",
+     "selection": [
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       6
+      ]
+     ],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true
+    },
+    {
+     "label": "u-sel",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+U"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "y",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+Y"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "beta",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "u-after",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+U"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "y2",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+Y"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "beta",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "clear-draft",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+U"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "clear-rest",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+K"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true
+    }
+   ],
+   "settingsAfterExit": {
+    "theme": "auto"
+   }
+  },
+  "bound-cl": {
+   "renderer": "classic",
+   "bindings": "bound",
+   "runs": [
+    "1",
+    "2"
+   ],
+   "steps": [
+    {
+     "label": "baseline",
+     "input": [
+      {
+       "text": "Number the lines."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "Line120"
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "p1",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+P"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "Number the lines.",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "n1",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+N"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "n2",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+N"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "pgup",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": true
+    },
+    {
+     "label": "pgdn",
+     "input": [
+      {
+       "keys": [
+        "PageDown"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": true
+    },
+    {
+     "label": "end",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+End"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": true
+    },
+    {
+     "label": "alpha",
+     "input": [
+      {
+       "text": "alpha words"
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "alpha words",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "u-plain",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+U"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "beta",
+     "input": [
+      {
+       "text": "beta"
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "beta",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "u-again",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+U"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "y",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+Y"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "beta",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "clear-draft",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+U"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    }
+   ],
+   "settingsAfterExit": {
+    "theme": "auto",
+    "tui": "default"
+   }
+  },
+  "unbound-fs": {
+   "renderer": "fullscreen",
+   "bindings": "unbound",
+   "runs": [
+    "1",
+    "2"
+   ],
+   "steps": [
+    {
+     "label": "baseline",
+     "input": [
+      {
+       "text": "Number the lines."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "Line120"
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "pgup",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true
+    },
+    {
+     "label": "pgdn",
+     "input": [
+      {
+       "keys": [
+        "PageDown"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true
+    },
+    {
+     "label": "p1",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+P"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line072"
+     ],
+     "last": [
+      34,
+      "  Line105                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "pgdn2",
+     "input": [
+      {
+       "keys": [
+        "PageDown"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line072"
+     ],
+     "last": [
+      34,
+      "  Line105                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true
+    },
+    {
+     "label": "pgup2",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      1,
+      "  Line072"
+     ],
+     "last": [
+      34,
+      "  Line105                                      Jump to bottom (ctrl+End) ↓"
+     ],
+     "row0": "❯ Number the lines.",
+     "hint": "Jump to bottom (ctrl+End) ↓",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true
+    },
+    {
+     "label": "n1",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+N"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "end",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+End"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": [
+      0,
+      "  Line088"
+     ],
+     "last": [
+      32,
+      "  Line120"
+     ],
+     "row0": "  Line088",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true
+    }
+   ],
+   "settingsAfterExit": {
+    "theme": "auto"
+   }
+  },
+  "unbound-cl": {
+   "renderer": "classic",
+   "bindings": "unbound",
+   "runs": [
+    "1",
+    "2"
+   ],
+   "steps": [
+    {
+     "label": "baseline",
+     "input": [
+      {
+       "text": "Number the lines."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "Line120"
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "pgup",
+     "input": [
+      {
+       "keys": [
+        "PageUp"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": true
+    },
+    {
+     "label": "pgdn",
+     "input": [
+      {
+       "keys": [
+        "PageDown"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": true
+    },
+    {
+     "label": "p1",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+P"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "Number the lines.",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "n1",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+N"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": false
+    },
+    {
+     "label": "end",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+End"
+       ]
+      }
+     ],
+     "buffer": "main",
+     "first": [
+      0,
+      "  Line089"
+     ],
+     "last": [
+      31,
+      "  Line120"
+     ],
+     "row0": "  Line089",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [],
+     "unchanged": true
+    }
+   ],
+   "settingsAfterExit": {
+    "theme": "auto",
+    "tui": "default"
+   }
+  },
+  "ask-false": {
+   "renderer": "fullscreen",
+   "bindings": null,
+   "runs": [
+    "2",
+    "3"
+   ],
+   "steps": [
+    {
+     "label": "reply",
+     "input": [
+      {
+       "text": "Say the words."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "romeo"
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "running",
+     "input": [
+      {
+       "text": "Ask me."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "esc to interrupt"
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "sel-press",
+     "input": [
+      {
+       "mouse": {
+        "button": 0,
+        "row": 8,
+        "column": 8,
+        "release": false
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "sel-drag",
+     "input": [
+      {
+       "mouse": {
+        "button": 32,
+        "row": 8,
+        "column": 20,
+        "release": false
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [
+      [
+       8,
+       8,
+       21
+      ]
+     ],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "sel-release",
+     "input": [
+      {
+       "mouse": {
+        "button": 0,
+        "row": 8,
+        "column": 20,
+        "release": true
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [
+      [
+       8,
+       8,
+       21
+      ]
+     ],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "dialog",
+     "input": [
+      {
+       "waitFor": "Which colour fits?"
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [
+      [
+       8,
+       8,
+       21
+      ]
+     ],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "copy",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "copy-2s",
+     "input": [],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "again",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "again-2s",
+     "input": [],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "esc",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false,
+     "dialog": true,
+     "footer": "  ⏸ manual mode on · ? for shortcuts"
+    }
+   ],
+   "settingsAfterExit": {
+    "theme": "auto"
+   },
+   "copyOnSelect": false,
+   "clipboard": [
+    "bravo charlie"
+   ]
+  },
+  "ask-true": {
+   "renderer": "fullscreen",
+   "bindings": null,
+   "runs": [
+    "2",
+    "3"
+   ],
+   "steps": [
+    {
+     "label": "reply",
+     "input": [
+      {
+       "text": "Say the words."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "romeo"
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "running",
+     "input": [
+      {
+       "text": "Ask me."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "esc to interrupt"
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "sel-press",
+     "input": [
+      {
+       "mouse": {
+        "button": 0,
+        "row": 8,
+        "column": 8,
+        "release": false
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true
+    },
+    {
+     "label": "sel-drag",
+     "input": [
+      {
+       "mouse": {
+        "button": 32,
+        "row": 8,
+        "column": 20,
+        "release": false
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [
+      [
+       8,
+       8,
+       21
+      ]
+     ],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "sel-release",
+     "input": [
+      {
+       "mouse": {
+        "button": 0,
+        "row": 8,
+        "column": 20,
+        "release": true
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [
+      [
+       8,
+       8,
+       21
+      ]
+     ],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "dialog",
+     "input": [
+      {
+       "waitFor": "Which colour fits?"
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [
+      [
+       8,
+       8,
+       21
+      ]
+     ],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "copy",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "copy-2s",
+     "input": [],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "again",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "again-2s",
+     "input": [],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "esc",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false,
+     "dialog": true,
+     "footer": "  ⏸ manual mode on · ? for shortcuts"
+    }
+   ],
+   "settingsAfterExit": {
+    "theme": "auto"
+   },
+   "copyOnSelect": true,
+   "clipboard": [
+    "bravo charlie"
+   ]
+  },
+  "under-false": {
+   "renderer": "fullscreen",
+   "bindings": null,
+   "runs": [
+    "1",
+    "2"
+   ],
+   "steps": [
+    {
+     "label": "reply",
+     "input": [
+      {
+       "text": "Say the words."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "romeo"
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "running",
+     "input": [
+      {
+       "text": "Ask me."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "esc to interrupt"
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "sel-press",
+     "input": [
+      {
+       "mouse": {
+        "button": 0,
+        "row": 8,
+        "column": 8,
+        "release": false
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "sel-drag",
+     "input": [
+      {
+       "mouse": {
+        "button": 32,
+        "row": 8,
+        "column": 20,
+        "release": false
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [
+      [
+       8,
+       8,
+       21
+      ]
+     ],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "sel-release",
+     "input": [
+      {
+       "mouse": {
+        "button": 0,
+        "row": 8,
+        "column": 20,
+        "release": true
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [
+      [
+       8,
+       8,
+       21
+      ]
+     ],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "dialog",
+     "input": [
+      {
+       "waitFor": "Which colour fits?"
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [
+      [
+       8,
+       8,
+       21
+      ]
+     ],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "copy",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "copy-2s",
+     "input": [],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "again",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "again-2s",
+     "input": [],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "esc",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false,
+     "dialog": true,
+     "footer": "  ⏸ manual mode on · ? for shortcuts"
+    }
+   ],
+   "settingsAfterExit": {
+    "theme": "auto"
+   },
+   "copyOnSelect": false,
+   "clipboard": [
+    "bravo charlie"
+   ]
+  },
+  "under-true": {
+   "renderer": "fullscreen",
+   "bindings": null,
+   "runs": [
+    "1",
+    "2"
+   ],
+   "steps": [
+    {
+     "label": "reply",
+     "input": [
+      {
+       "text": "Say the words."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "romeo"
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false
+    },
+    {
+     "label": "running",
+     "input": [
+      {
+       "text": "Ask me."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "waitFor": "esc to interrupt"
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "sel-press",
+     "input": [
+      {
+       "mouse": {
+        "button": 0,
+        "row": 8,
+        "column": 8,
+        "release": false
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "sel-drag",
+     "input": [
+      {
+       "mouse": {
+        "button": 32,
+        "row": 8,
+        "column": 20,
+        "release": false
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [
+      [
+       8,
+       8,
+       21
+      ]
+     ],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "sel-release",
+     "input": [
+      {
+       "mouse": {
+        "button": 0,
+        "row": 8,
+        "column": 20,
+        "release": true
+       }
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [
+      [
+       8,
+       8,
+       21
+      ]
+     ],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "dialog",
+     "input": [
+      {
+       "waitFor": "Which colour fits?"
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [
+      [
+       8,
+       8,
+       21
+      ]
+     ],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "copy",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "copy-2s",
+     "input": [],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "again",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "again-2s",
+     "input": [],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": null,
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": true,
+     "dialog": true,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    {
+     "label": "esc",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "buffer": "alternate",
+     "first": null,
+     "last": null,
+     "row0": "",
+     "hint": "",
+     "draft": "",
+     "selection": [],
+     "mouse": [
+      1000,
+      1002,
+      1003,
+      1006
+     ],
+     "unchanged": false,
+     "dialog": true,
+     "footer": "  ⏸ manual mode on · ? for shortcuts"
+    }
+   ],
+   "settingsAfterExit": {
+    "theme": "auto"
+   },
+   "copyOnSelect": true,
+   "clipboard": [
+    "bravo charlie"
+   ]
+  }
+ },
+ "coverage": [
+  "Two runs per case agreed on every member but these: in under-false the dialog opened before the first mouse report in run 1 and with it in run 2, so 'running' differs; in ask-true 'unchanged' at sel-press follows the spinner. The steps of the first run named in 'runs' are kept.",
+  "Fullscreen: Ctrl+P and Ctrl+N bound to scroll:pageUp and scroll:pageDown move the transcript as PageUp and PageDown do, by half of its 35 rows rounded down (17), and stop at its top and bottom. With pageup and pagedown bound to null those keys do nothing, at the bottom and from a scrolled view.",
+  "Classic: PageUp, PageDown and Ctrl+End change no row; the Scroll block does not apply, so Ctrl+P and Ctrl+N recall and leave the prompt history as without the file.",
+  "/tui naming the other renderer relaunches the Session: the fullscreen view comes back at its bottom whether or not it was scrolled before and whatever keys were pressed in classic, also after new output there. /tui naming the running renderer adds its result and shows the transcript's bottom. settings.json holds tui 'fullscreen' after both switch cases; the classic cases leave 'default'.",
+  "Ctrl+U bound to selection:clear with a shown selection and a draft clears the selection and also deletes the draft, as Ctrl+U without a selection does; Ctrl+Y then puts the deleted text back, so the kill buffer holds the draft. The key is not consumed by the clearing (bound-fs u-sel, y).",
+  "A selection made while a Turn runs stays drawn when the question dialog opens below the transcript rows it leaves. Ctrl+C clears it and leaves the dialog as it was; with copyOnSelect false it writes the selected text, with true the release wrote it and Ctrl+C writes nothing more; no copy notice is visible. The second Ctrl+C changes nothing and Esc declines. under-*: a drag made while the dialog is open also selects, and Ctrl+C then behaves the same.",
+  "Not covered: the classic renderer's own scrollback, a selection under other dialogs and panels, a transcript taller than the rows above the dialog while a selection is kept, other sizes, Windows Terminal itself."
+ ]
+}
