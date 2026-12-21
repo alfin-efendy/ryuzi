@@ -828,7 +828,7 @@ mod tests {
         };
         let worker = thread::spawn(move || {
             let mut connections = Vec::new();
-            for role in [b'o', b'i'] {
+            for role in *b"oi" {
                 let mut file = worker_end.accept().unwrap().into_file();
                 assert_eq!(read_frame(&mut file).unwrap().1[0], role);
                 file.write_all(&[b'h', 1, 0, 0, 0, role]).unwrap();
