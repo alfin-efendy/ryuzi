@@ -575,6 +575,15 @@ fn to_json<'js>(
     ctx: &Ctx<'js>,
     arguments: Vec<Value<'js>>,
 ) -> rquickjs::Result<Vec<serde_json::Value>> {
+    // A single numeric handle can be released even when the script has made writes to
+    // array indices throw. Do not build a script array for this scalar.
+    if let [value] = arguments.as_slice() {
+        if let Some(number) = value.as_number() {
+            if number.fract() == 0.0 && number.abs() < (1_u64 << 53) as f64 {
+                return Ok(vec![serde_json::Value::from(number as i64)]);
+            }
+        }
+    }
     let Some(json) = ctx.json_stringify(arguments)? else {
         return Ok(Vec::new());
     };

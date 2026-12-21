@@ -1874,6 +1874,7 @@ fn every_end_of_the_parent_drops_its_waiting_children_and_ends_its_running_ones(
                 "for (let n = 0; n < 18; n++) workflow('queued', n);
                  await agent('all called');
                  log('all called');
+                 await agent('end now');
                  {how}"
             ),
         );
@@ -1882,7 +1883,9 @@ fn every_end_of_the_parent_drops_its_waiting_children_and_ends_its_running_ones(
         assert_eq!(run.clock.pending(), 16, "{how}");
         recorder.answer("all called").value(None);
         recorder.until_logged("all called");
+        let end_now = recorder.answer("end now");
         assert_eq!(run.line(), (16, 1), "{how}");
+        end_now.value(None);
         if end == Outcome::Stopped {
             run.stop.stop();
         }
@@ -2277,7 +2280,7 @@ fn wide_values_cross_whole_and_a_copy_past_the_memory_bound_ends_the_run() {
 #[test]
 fn an_index_setter_on_the_array_prototype_makes_every_global_fail_where_the_script_can_catch() {
     // The runner hands a host call its arguments as a list, and the engine's JSON copy keeps its
-    // own list: such a setter refuses both, so no global reaches the host while it is set.
+    // own list: such a setter refuses both. Releasing existing numeric handles is tested below.
     let recorder = Recorder::echoing();
     let mut run = Run::start(
         &recorder,
@@ -2288,13 +2291,16 @@ fn an_index_setter_on_the_array_prototype_makes_every_global_fail_where_the_scri
          const results = {};
          const attempts = {
            agent: () => agent('refused'),
+           workflow: () => workflow('refused'),
            parallel: () => parallel([() => 1]),
+           pipeline: () => pipeline([1]),
            log: () => log('refused'),
+           phase: () => phase('refused'),
            console: () => console.log('refused'),
            spent: () => budget.spent(),
            timer: () => setTimeout(() => {}, 0),
          };
-         for (const name of ['agent', 'parallel', 'log', 'console', 'spent', 'timer']) {
+         for (const name of Object.keys(attempts)) {
            try { results[name] = ['ran', await attempts[name]()]; }
            catch (error) { results[name] = error instanceof Error; }
          }
@@ -2303,8 +2309,287 @@ fn an_index_setter_on_the_array_prototype_makes_every_global_fail_where_the_scri
     );
     assert_eq!(
         run.returned(),
-        json!({"agent": true, "parallel": true, "log": true, "console": true, "spent": true, "timer": true})
+        json!({"agent": true, "workflow": true, "parallel": true, "pipeline": true,
+            "log": true, "phase": true, "console": true, "spent": true, "timer": true})
     );
     assert_eq!(recorder.seen(), []);
     assert_eq!(run.clock.asked(), Vec::<Duration>::new());
+}
+
+#[test]
+fn waiting_children_keep_call_order_when_lookups_finish_in_reverse() {
+    let recorder = Recorder::new().child(named("queued"), "queued", QUEUED);
+    let mut run = Run::start(
+        &recorder,
+        "for (let i = 0; i < 16; i++) workflow('queued', i);
+         await agent('full');
+         const first = workflow('queued', 16);
+         const second = workflow('queued', 17);
+         await agent('lookups');
+         // Even an immediate agent reply must give both deferred lookup answers a turn.
+         await parallel([]);
+         log('both ready');
+         return await Promise.race([first, second]);",
+    );
+    until_all_run(&recorder, &prompts(0..16));
+    let (hold, lookup) = mpsc::channel();
+    *recorder.held_lookup.lock().unwrap() = Some(hold);
+    recorder.answer("full").value(None);
+    let held = lookup.recv_timeout(WATCHDOG).unwrap();
+    let lookups = recorder.answer("lookups");
+    held.complete(Ok(ChildScript {
+        name: "queued".into(),
+        body: QUEUED.into(),
+    }));
+    lookups.value(None);
+    recorder.until_logged("both ready");
+    assert_eq!(run.line(), (16, 2));
+    recorder.answer("child 0").value(None);
+    let next = recorder.wait("the next child", |state| {
+        state.running.iter().find_map(|(name, _)| {
+            matches!(name.as_str(), "child 16" | "child 17").then(|| name.clone())
+        })
+    });
+    assert_eq!(next, "child 16");
+    recorder.answer(&next).value(Some(json!(16)));
+    assert_eq!(run.returned(), json!(16));
+}
+
+#[test]
+fn a_failed_copy_releases_its_place_even_when_array_writes_throw() {
+    let recorder = Recorder::new().child(named("copy"), "copy", "return args;");
+    let mut run = Run::start(
+        &recorder,
+        "const child = workflow('copy', 42);
+         Object.defineProperty(Array.prototype, '0', {
+           configurable: true, set() { throw new Error('index setter'); }
+         });
+         let failed = false;
+         try { await child; } catch (error) { failed = error instanceof Error; }
+         delete Array.prototype[0];
+         await agent('check');
+         return failed;",
+    );
+    let check = recorder.answer("check");
+    assert_eq!(run.left(), 1, "only the host should hold the lineup");
+    check.value(None);
+    assert_eq!(run.returned(), json!(true));
+    assert_eq!(
+        recorder.seen(),
+        [
+            Seen::Child(named("copy")),
+            Seen::Agent(call("check", None, None))
+        ]
+    );
+}
+
+#[test]
+fn clearing_an_existing_timer_releases_it_even_when_array_writes_throw() {
+    let recorder = Recorder::new();
+    let mut run = Run::start(
+        &recorder,
+        "const id = setTimeout(() => log('unexpected'), 10);
+         Object.defineProperty(Array.prototype, '0', {
+           configurable: true, set() { throw new Error('index setter'); }
+         });
+         try { clearTimeout(id); } catch (error) { if (!(error instanceof Error)) throw error; }
+         delete Array.prototype[0];
+         await agent('check');
+         return true;",
+    );
+    let check = recorder.answer("check");
+    assert_eq!(run.clock.pending(), 0);
+    check.value(None);
+    assert_eq!(run.returned(), json!(true));
+    assert!(recorder.logs().is_empty());
+}
+
+#[test]
+fn invalid_array_lengths_do_not_drive_helper_loops() {
+    let recorder = Recorder::echoing();
+    let results = returned(
+        &recorder,
+        "const results = [];
+         for (const length of [-1, 'bad', NaN, Infinity, 2 ** 32 + 1]) {
+           const list = new Proxy([], { get(_, key) {
+             if (key === 'length') return length;
+             throw new Error('unexpected read');
+           } });
+           for (const helper of [parallel, pipeline]) {
+             try { await helper(list); results.push(false); }
+             catch (error) { results.push(error instanceof Error); }
+           }
+           console.log(list);
+         }
+         return results;",
+    );
+    assert_eq!(results, json!(vec![true; 10]));
+    let large = "[object: a list of more than 4096 items is not written]";
+    assert_eq!(recorder.logs(), ["[]", "[]", "[]", large, large]);
+}
+
+#[test]
+fn sparse_arrays_keep_their_indices_and_only_arrays_enter_the_helpers() {
+    let recorder = Recorder::echoing();
+    let results = attempts(
+        &recorder,
+        "(() => {
+           const sparse = [, 2, , 4];
+           const typed = new Uint8Array([1, 2]);
+           const like = { 0: 'item', length: 1 };
+           return {
+             piped: () => pipeline(sparse, (v, _, i) => [i, v]),
+             missing: () => parallel([, () => agent('unexpected')]),
+             typed: () => pipeline(typed),
+             like: () => parallel(like),
+             copied: () => agent('copy', { sparse, typed, like }),
+           };
+         })()",
+    );
+    assert_eq!(
+        results["piped"],
+        json!(["ran", [[0, null], [1, 2], [2, null], [3, 4]]])
+    );
+    for name in ["missing", "typed", "like"] {
+        assert!(results[name].is_string(), "{name}: {results:?}");
+    }
+    assert_eq!(results["copied"], json!(["ran", "copy"]));
+    assert_eq!(
+        recorder.agents(),
+        [call(
+            "copy",
+            Some(json!({
+                "sparse": [null, 2, null, 4], "typed": {"0": 1, "1": 2}, "like": {"0": "item", "length": 1}
+            })),
+            None
+        )]
+    );
+}
+
+#[test]
+fn a_throwing_second_key_stops_dispatch_but_console_keeps_later_keys() {
+    let recorder = Recorder::echoing().child(named("copy"), "copy", "return args;");
+    let value = returned(
+        &recorder,
+        "let reads = '';
+         const data = {
+           get a() { reads += 'a'; return 1; },
+           get b() { reads += 'b'; throw new Error('second'); },
+           get c() { reads += 'c'; return 3; }
+         };
+         const errors = [];
+         try { await agent('bad', data); } catch (error) { errors.push(error.message); }
+         try { await workflow('copy', data); } catch (error) { errors.push(error.message); }
+         console.log(data);
+         return [reads, errors];",
+    );
+    assert_eq!(value, json!(["abababc", ["second", "second"]]));
+    assert_eq!(
+        recorder.seen(),
+        [Seen::Child(named("copy")), log(r#"{"a":1,"c":3}"#)]
+    );
+}
+
+#[test]
+fn unpaired_surrogates_in_names_labels_and_keys_are_refused_before_dispatch() {
+    let recorder = Recorder::echoing();
+    let results = attempts(
+        &recorder,
+        r#"({
+            name: () => workflow('\ud800'),
+            phase: () => phase('\udfff'),
+            label: () => agent('bad', { label: '\ud800' }),
+            key: () => agent('bad', { ['\udfff']: 1 }),
+            pair: () => agent('\ud83c\udf1f'),
+        })"#,
+    );
+    for key in ["name", "phase", "label", "key"] {
+        assert!(results[key].is_string(), "{key}: {results:?}");
+    }
+    assert_eq!(results["pair"], json!(["ran", "🌟"]));
+    assert_eq!(recorder.seen(), [Seen::Agent(call("🌟", None, None))]);
+}
+
+#[test]
+fn json_numbers_and_enumerable_data_cross_without_calling_to_json_or_symbol_keys() {
+    let recorder = Recorder::echoing().child(named("copy"), "copy", "return args;");
+    let results = attempts(
+        &recorder,
+        "(() => {
+           const data = {
+             nums: [NaN, -0, Infinity],
+             toJSON() { throw new Error('converted'); },
+             get [Symbol('key')]() { throw new Error('read symbol'); }
+           };
+           return {
+             agent: () => agent('copy', data),
+             child: () => workflow('copy', data),
+             bigAgent: () => agent('bad', { n: 2n }),
+             bigChild: () => workflow('copy', 2n),
+             console: () => console.log(data, 2n),
+           };
+         })()",
+    );
+    let data = json!({"nums": [null, 0, null]});
+    assert_eq!(results["agent"], json!(["ran", "copy"]));
+    assert_eq!(results["child"], json!(["ran", data]));
+    assert!(results["bigAgent"].is_string() && results["bigChild"].is_string());
+    assert_eq!(recorder.agents(), [call("copy", Some(data), None)]);
+    assert_eq!(recorder.logs(), [r#"{"nums":[null,0,null]} [bigint]"#]);
+}
+
+#[test]
+fn an_inherited_then_changes_object_results_only_in_the_calling_context() {
+    let recorder = Recorder::echoing()
+        .reply("structured", Ok(json!({"score": 2})))
+        .reply("nothing", Ok(Value::Null))
+        .child(named("copy"), "copy", "log(args.key); return args.key;");
+    let value = returned(
+        &recorder,
+        "Object.prototype.then = function (resolve) { resolve('changed'); };
+         const values = [
+           await agent('text'),
+           await agent('structured', { k: 1 }),
+           await agent('nothing'),
+           await parallel([() => 1]),
+           await pipeline([2], n => n + 1),
+           typeof await workflow('copy', { key: 'original' }),
+           budget.spent()
+         ];
+         return JSON.stringify(values);",
+    );
+    assert_eq!(
+        value,
+        json!(r#"["text","changed",null,"changed","changed","undefined",0]"#)
+    );
+    assert_eq!(
+        recorder.agents(),
+        [
+            call("text", None, None),
+            call("structured", Some(json!({"k": 1})), None),
+            call("nothing", None, None),
+        ]
+    );
+    assert_eq!(recorder.logs(), ["[copy] original"]);
+    let recorder = Recorder::new().reply("structured", Ok(json!({"score": 2})));
+    assert_eq!(
+        returned(&recorder, "return await agent('structured');"),
+        json!({"score": 2})
+    );
+}
+
+#[test]
+fn failed_lookups_and_argument_copies_do_not_spend_the_next_thousand_places() {
+    let recorder = Recorder::new().child(named("copy"), "copy", "return args;");
+    let mut run = Run::start(
+        &recorder,
+        "let errors = 0;
+         for (let n = 0; n < 1000; n++) {
+           try { await workflow('missing'); } catch { errors++; }
+           try { await workflow('copy', 1n); } catch { errors++; }
+         }
+         return [errors, await workflow('copy', 'ok')];",
+    );
+    assert_eq!(run.returned(), json!([2000, "ok"]));
+    assert_eq!(run.left(), 0);
 }

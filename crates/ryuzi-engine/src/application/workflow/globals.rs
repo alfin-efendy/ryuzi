@@ -16,7 +16,7 @@
 //! for, so nothing of the run reaches the callbacks once the runner returned. The agents the
 //! application started are its own to end.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
@@ -299,8 +299,8 @@ struct Lineup {
 struct Line {
     /// How many threads run children.
     running: usize,
-    /// The children that wait for a thread, in the order of their calls.
-    waiting: VecDeque<Queued>,
+    /// Ready children by original lookup call number. Lookups may finish out of order.
+    waiting: BTreeMap<u64, Queued>,
     /// The run ended: no child starts any more.
     closed: bool,
 }
@@ -521,8 +521,10 @@ impl Globals {
     /// `workflow(nameOrRef, args)`: the child waits in line for a thread of the run, which
     /// answers once the child ended.
     fn workflow(&mut self, id: Value, mut carried: Value, answer: Answer) {
-        let Some((script, place)) = id.as_u64().and_then(|id| lock(&self.scripts).remove(&id))
-        else {
+        let Some(id) = id.as_u64() else {
+            return answer.error("workflow() needs a resolved child");
+        };
+        let Some((script, place)) = lock(&self.scripts).remove(&id) else {
             return answer.error("workflow() needs a resolved child");
         };
         if let Err(message) = check_lists("workflow", &carried) {
@@ -531,12 +533,15 @@ impl Globals {
         let args = carried.get_mut("args").map(Value::take);
         self.threads.retain(|thread| !thread.is_finished());
         let mut line = lock(&self.lineup.line);
-        line.waiting.push_back(Queued {
-            script,
-            args,
-            answer,
-            place,
-        });
+        line.waiting.insert(
+            id,
+            Queued {
+                script,
+                args,
+                answer,
+                place,
+            },
+        );
         if line.running == RUNNING_CHILDREN {
             return;
         }
@@ -550,7 +555,7 @@ impl Globals {
                 self.threads.push(thread);
             }
             Err(error) => {
-                let waiting = line.waiting.pop_back();
+                let waiting = line.waiting.remove(&id);
                 drop(line);
                 if let Some(waiting) = waiting {
                     let message = format!("the child workflow could not start: {error}");
@@ -666,8 +671,8 @@ fn serve(shared: &Arc<Shared>, lineup: &Lineup) {
     loop {
         let next = {
             let mut line = lock(&lineup.line);
-            match line.waiting.pop_front() {
-                Some(next) if !line.closed => next,
+            match line.waiting.pop_first() {
+                Some((_, next)) if !line.closed => next,
                 _ => {
                     line.running -= 1;
                     return;
