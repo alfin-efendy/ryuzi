@@ -48,7 +48,7 @@ Record the print cases above separately. In the case's `env`, add Git's `cmd` di
 ## Scope
 
 Owns: workflow-isolation.
-Touches shared: workflow agent working directory and cleanup.
+Touches shared: workflow agent working directory and cleanup. 47 to 51 change 44’s `agent()` host callback. Land one change at a time and rebase after each landing.
 Out of scope: remote isolation and F10 worktree hook events.
 
 ## Open questions

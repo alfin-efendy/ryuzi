@@ -61,7 +61,7 @@ Guard, true before this ticket (ledger row R3 is delivered): a call without `run
 ## Scope
 
 Owns: agent-background, and the state and proof of R6 and R23.
-Touches shared: the Agent tool's code in the engine, after 01 and 39.
+Touches shared: the Agent tool's code in the engine, after 01 and 39. 02, 03, 05 and 26 change Agent launch preparation in `application/tools/agent.rs`. Land one change at a time and rebase after each landing.
 Out of scope: the interactive rows (07), the progress summaries (06), and a file agent that declares `Agent` in its `tools` (ADR 0066 resolves that entry to nothing, and this ticket leaves it so). The default stall timeout without the variable is also out of scope: the reference derives it from its stream idle timeout (`Qia` in `chunk-4zpg8dzx.js`: 600000 ms with the stream watchdog off, otherwise the idle timeout plus 300000 ms), which Ryuzi does not have yet (F05's idle limits).
 
 ## Hints (may be stale)
