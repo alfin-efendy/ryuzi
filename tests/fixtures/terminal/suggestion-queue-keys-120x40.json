@@ -1,0 +1,3582 @@
+{
+  "case": "suggestion-queue-keys-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "51e234bc-763a-4b67-b742-6ba838e874e4",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, using the alternate screen",
+  "conditions": [
+    "Pin 22c67de30d21ccd5 (the reference build 2.1.337). One interactive launch per case with a fresh home, onboarded profile, app data and temporary directory. The trusted workspace {ws} holds alpha.txt, bravo.txt and charlie.txt. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Fullscreen with a loopback mock Provider, dead loopback proxy and telemetry off. No non-loopback connections or leftover processes recorded. Recorded on the host, outside a command sandbox.",
+    "HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile}, TEMP and TMP to {temp}, APPDATA to {home}\\AppData\\Roaming and LOCALAPPDATA to {home}\\AppData\\Local. WT_SESSION={wtSession} and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. HTTP_PROXY and HTTPS_PROXY point to http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost. DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1.",
+    "After the composer appeared, a 1500 ms wait preceded the start snapshot. Two prompts seeded the history, each typed, sent with Enter and its reply waited for with a 1500 ms wait before a snapshot: `alpha one` (SEED_ALPHA) and `bravo two` (SEED_BRAVO). Steps are recorded after that.",
+    "In the queue cases the third prompt `held prompt` is answered (HELD_DONE) 120000 ms after its request arrives, so the Turn runs through every step up to `released`, which waits for HELD_DONE; `queued-done` then waits up to 30 s for QUEUED_DONE, the reply to a queued prompt, if one is sent.",
+    "Keys use win32-input-mode records; text is typed one UTF-16 unit per key press. Each step's input is sent in one write per entry, and a 900 ms wait precedes its snapshot (300 ms after Ctrl+X in the lists cases' chord step, 600 ms after the held prompt's Enter). After the last snapshot Ctrl+C twice and a wait for exit."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "the comparator harness's loopback mock (driver/pymock.py), standing in for tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-N.sse"
+    ],
+    "replies": "Each case queues one text reply per main request, in order: the names under cases[].replies. The third reply of a queue case is held 120000 ms."
+  },
+  "cases": [
+    {
+      "name": "lists-ctrl",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO"
+      ],
+      "steps": [
+        {
+          "after": "slash",
+          "input": [
+            {
+              "text": "/"
+            }
+          ],
+          "rows": {
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "slash-n1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    /add-dir                    Add a working directory",
+            "32": "  ❯ /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "slash-n2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "  ❯ /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "slash-p1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    /add-dir                    Add a working directory",
+            "32": "  ❯ /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "slash-p2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "slash-p3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    /statusline                 Set up the status line",
+            "32": "    /team-onboarding            Help teammates ramp on Claude Code with a guide from your usage",
+            "33": "    /update-config              Change settings: hooks, permissions, environment variables",
+            "34": "    /verify                     Try your change and report if it works",
+            "35": "  ❯ /workflow-authoring         Load the reference for writing Workflow tool scripts",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "slash-n3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "slash-tab",
+          "input": [
+            {
+              "keys": [
+                "Tab"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ /add-dir  <path>",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "slash-clear",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+U"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo90}ctrl+y to paste deleted text",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "mention",
+          "input": [
+            {
+              "text": "@"
+            }
+          ],
+          "rows": {
+            "31": "    + alpha.txt",
+            "32": "    + bravo.txt",
+            "33": "    + charlie.txt",
+            "34": "    * claude (agent)              Catch-all for any task that doesn't fit a more specific age…",
+            "35": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "mention-n1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "  ❯ + alpha.txt",
+            "32": "    + bravo.txt",
+            "33": "    + charlie.txt",
+            "34": "    * claude (agent)              Catch-all for any task that doesn't fit a more specific age…",
+            "35": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "mention-n2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    + alpha.txt",
+            "32": "  ❯ + bravo.txt",
+            "33": "    + charlie.txt",
+            "34": "    * claude (agent)              Catch-all for any task that doesn't fit a more specific age…",
+            "35": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "mention-p1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "  ❯ + alpha.txt",
+            "32": "    + bravo.txt",
+            "33": "    + charlie.txt",
+            "34": "    * claude (agent)              Catch-all for any task that doesn't fit a more specific age…",
+            "35": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "mention-p2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "32": "    * Explore (agent)             Fast read-only search agent for locating code. Use it to fi…",
+            "33": "    * general-purpose (agent)     General-purpose agent for researching complex questions, se…",
+            "34": "    * Plan (agent)                Software architect agent for designing implementation plans…",
+            "35": "  ❯ * statusline-setup (agent)    Use this agent to configure the user's Claude Code status l…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "mention-p3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "32": "    * Explore (agent)             Fast read-only search agent for locating code. Use it to fi…",
+            "33": "    * general-purpose (agent)     General-purpose agent for researching complex questions, se…",
+            "34": "  ❯ * Plan (agent)                Software architect agent for designing implementation plans…",
+            "35": "    * statusline-setup (agent)    Use this agent to configure the user's Claude Code status l…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "mention-n3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "32": "    * Explore (agent)             Fast read-only search agent for locating code. Use it to fi…",
+            "33": "    * general-purpose (agent)     General-purpose agent for researching complex questions, se…",
+            "34": "    * Plan (agent)                Software architect agent for designing implementation plans…",
+            "35": "  ❯ * statusline-setup (agent)    Use this agent to configure the user's Claude Code status l…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "mention-tab",
+          "input": [
+            {
+              "keys": [
+                "Tab"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ @\"statusline-setup (agent)\"",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 30
+          }
+        },
+        {
+          "after": "mention-clear",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+U"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo90}ctrl+y to paste deleted text",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "nomatch",
+          "input": [
+            {
+              "text": "/zzzq"
+            }
+          ],
+          "rows": {
+            "35": "  No commands match \"/zzzq\"",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /zzzq",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 7
+          }
+        },
+        {
+          "after": "nomatch-p",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "─── History 2/2 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ bravo two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "nomatch-n",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ /zzzq",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "nomatch-clear",
+          "input": [
+            {
+              "keys": [
+                "End",
+                "Ctrl+U"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo90}ctrl+y to paste deleted text",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "chord-slash",
+          "input": [
+            {
+              "text": "/"
+            }
+          ],
+          "rows": {
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "chord-x",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+X"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "chord-p",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "chord-after",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    /add-dir                    Add a working directory",
+            "32": "  ❯ /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo two"
+        ],
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "lists-arrow",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO"
+      ],
+      "steps": [
+        {
+          "after": "slash",
+          "input": [
+            {
+              "text": "/"
+            }
+          ],
+          "rows": {
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "slash-n1",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    /add-dir                    Add a working directory",
+            "32": "  ❯ /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "slash-n2",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "  ❯ /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "slash-p1",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    /add-dir                    Add a working directory",
+            "32": "  ❯ /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "slash-p2",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "slash-p3",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    /statusline                 Set up the status line",
+            "32": "    /team-onboarding            Help teammates ramp on Claude Code with a guide from your usage",
+            "33": "    /update-config              Change settings: hooks, permissions, environment variables",
+            "34": "    /verify                     Try your change and report if it works",
+            "35": "  ❯ /workflow-authoring         Load the reference for writing Workflow tool scripts",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "slash-n3",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "slash-tab",
+          "input": [
+            {
+              "keys": [
+                "Tab"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ /add-dir  <path>",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "slash-clear",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+U"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo90}ctrl+y to paste deleted text",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "mention",
+          "input": [
+            {
+              "text": "@"
+            }
+          ],
+          "rows": {
+            "31": "    + alpha.txt",
+            "32": "    + bravo.txt",
+            "33": "    + charlie.txt",
+            "34": "    * claude (agent)              Catch-all for any task that doesn't fit a more specific age…",
+            "35": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "mention-n1",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "  ❯ + alpha.txt",
+            "32": "    + bravo.txt",
+            "33": "    + charlie.txt",
+            "34": "    * claude (agent)              Catch-all for any task that doesn't fit a more specific age…",
+            "35": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "mention-n2",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    + alpha.txt",
+            "32": "  ❯ + bravo.txt",
+            "33": "    + charlie.txt",
+            "34": "    * claude (agent)              Catch-all for any task that doesn't fit a more specific age…",
+            "35": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "mention-p1",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "  ❯ + alpha.txt",
+            "32": "    + bravo.txt",
+            "33": "    + charlie.txt",
+            "34": "    * claude (agent)              Catch-all for any task that doesn't fit a more specific age…",
+            "35": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "mention-p2",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "32": "    * Explore (agent)             Fast read-only search agent for locating code. Use it to fi…",
+            "33": "    * general-purpose (agent)     General-purpose agent for researching complex questions, se…",
+            "34": "    * Plan (agent)                Software architect agent for designing implementation plans…",
+            "35": "  ❯ * statusline-setup (agent)    Use this agent to configure the user's Claude Code status l…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "mention-p3",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "32": "    * Explore (agent)             Fast read-only search agent for locating code. Use it to fi…",
+            "33": "    * general-purpose (agent)     General-purpose agent for researching complex questions, se…",
+            "34": "  ❯ * Plan (agent)                Software architect agent for designing implementation plans…",
+            "35": "    * statusline-setup (agent)    Use this agent to configure the user's Claude Code status l…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "mention-n3",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "32": "    * Explore (agent)             Fast read-only search agent for locating code. Use it to fi…",
+            "33": "    * general-purpose (agent)     General-purpose agent for researching complex questions, se…",
+            "34": "    * Plan (agent)                Software architect agent for designing implementation plans…",
+            "35": "  ❯ * statusline-setup (agent)    Use this agent to configure the user's Claude Code status l…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "mention-tab",
+          "input": [
+            {
+              "keys": [
+                "Tab"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ @\"statusline-setup (agent)\"",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 30
+          }
+        },
+        {
+          "after": "mention-clear",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+U"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo90}ctrl+y to paste deleted text",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "nomatch",
+          "input": [
+            {
+              "text": "/zzzq"
+            }
+          ],
+          "rows": {
+            "35": "  No commands match \"/zzzq\"",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /zzzq",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 7
+          }
+        },
+        {
+          "after": "nomatch-p",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "─── History 2/2 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ bravo two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "nomatch-n",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ /zzzq",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "nomatch-clear",
+          "input": [
+            {
+              "keys": [
+                "End",
+                "Ctrl+U"
+              ]
+            }
+          ],
+          "rows": {
+            "35": "{padTo90}ctrl+y to paste deleted text",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "chord-slash",
+          "input": [
+            {
+              "text": "/"
+            }
+          ],
+          "rows": {
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "chord-x",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+X"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "chord-p",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "chord-after",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "31": "    /add-dir                    Add a working directory",
+            "32": "  ❯ /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo two"
+        ],
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "queue-empty-ctrl",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO",
+        "HELD_DONE",
+        "QUEUED_DONE",
+        "EXTRA_DONE"
+      ],
+      "steps": [
+        {
+          "after": "held",
+          "input": [
+            {
+              "text": "held prompt"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "hist-p",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ held prompt",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          }
+        },
+        {
+          "after": "hist-n",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q1",
+          "input": [
+            {
+              "text": "queued one"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q1-n",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q1-p",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ queued one",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          }
+        },
+        {
+          "after": "q1-p2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ held prompt",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          }
+        },
+        {
+          "after": "q1-n2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ queued one",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q1-back",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q2",
+          "input": [
+            {
+              "text": "queued two"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "22": "❯ queued two",
+            "23": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q2-p",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "32": "{spinner} {verb}…{elapsed}",
+            "33": "  ⎿  {tip}",
+            "35": "{ruleFullWidth}",
+            "36": "❯ queued one",
+            "37": "  queued two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          }
+        },
+        {
+          "after": "q2-p2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "32": "{spinner} {verb}…{elapsed}",
+            "33": "  ⎿  {tip}",
+            "35": "{ruleFullWidth}",
+            "36": "❯ queued one",
+            "37": "  queued two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 12
+          }
+        },
+        {
+          "after": "q2-back",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  queued two",
+            "22": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "released",
+          "input": [],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "● HELD_DONE",
+            "22": "✻ {pastVerb} for {duration} · done {clock}",
+            "24": "❯ queued one",
+            "25": "  queued two",
+            "27": "● QUEUED_DONE",
+            "29": "✻ {pastVerb} for {duration} · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "queued-done",
+          "input": [],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "● HELD_DONE",
+            "22": "✻ {pastVerb} for {duration} · done {clock}",
+            "24": "❯ queued one",
+            "25": "  queued two",
+            "27": "● QUEUED_DONE",
+            "29": "✻ {pastVerb} for {duration} · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo two",
+          "held prompt",
+          "queued one\nqueued two"
+        ],
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "queue-empty-arrow",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO",
+        "HELD_DONE",
+        "QUEUED_DONE",
+        "EXTRA_DONE"
+      ],
+      "steps": [
+        {
+          "after": "held",
+          "input": [
+            {
+              "text": "held prompt"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "hist-p",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ held prompt",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          }
+        },
+        {
+          "after": "hist-n",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q1",
+          "input": [
+            {
+              "text": "queued one"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q1-n",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q1-p",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ queued one",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          }
+        },
+        {
+          "after": "q1-p2",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "─── History 3/3 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ held prompt",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          }
+        },
+        {
+          "after": "q1-n2",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ queued one",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q1-back",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q2",
+          "input": [
+            {
+              "text": "queued two"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "22": "❯ queued two",
+            "23": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q2-p",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "32": "{spinner} {verb}…{elapsed}",
+            "33": "  ⎿  {tip}",
+            "35": "{ruleFullWidth}",
+            "36": "❯ queued one",
+            "37": "  queued two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          }
+        },
+        {
+          "after": "q2-p2",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "32": "{spinner} {verb}…{elapsed}",
+            "33": "  ⎿  {tip}",
+            "35": "{ruleFullWidth}",
+            "36": "❯ queued one",
+            "37": "  queued two",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 12
+          }
+        },
+        {
+          "after": "q2-back",
+          "input": [
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  queued two",
+            "22": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "released",
+          "input": [],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "● HELD_DONE",
+            "22": "✻ {pastVerb} for {duration} · done {clock}",
+            "24": "❯ queued one",
+            "25": "  queued two",
+            "27": "● QUEUED_DONE",
+            "29": "✻ {pastVerb} for {duration} · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "queued-done",
+          "input": [],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "● HELD_DONE",
+            "22": "✻ {pastVerb} for {duration} · done {clock}",
+            "24": "❯ queued one",
+            "25": "  queued two",
+            "27": "● QUEUED_DONE",
+            "29": "✻ {pastVerb} for {duration} · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo two",
+          "held prompt",
+          "queued one\nqueued two"
+        ],
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "queue-multiline-ctrl",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO",
+        "HELD_DONE",
+        "QUEUED_DONE",
+        "EXTRA_DONE"
+      ],
+      "steps": [
+        {
+          "after": "held",
+          "input": [
+            {
+              "text": "held prompt"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q1",
+          "input": [
+            {
+              "text": "queued one"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "ml",
+          "input": [
+            {
+              "text": "top line"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "middle line"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "last line"
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "{spinner} {verb}…{elapsed}",
+            "32": "  ⎿  {tip}",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "ml-mid",
+          "input": [
+            {
+              "keys": [
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "{spinner} {verb}…{elapsed}",
+            "32": "  ⎿  {tip}",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 13
+          }
+        },
+        {
+          "after": "ml-p1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "{spinner} {verb}…{elapsed}",
+            "32": "  ⎿  {tip}",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 10
+          }
+        },
+        {
+          "after": "ml-p2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "30": "{spinner} {verb}…{elapsed}",
+            "31": "  ⎿  {tip}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ queued one",
+            "35": "  top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 10
+          }
+        },
+        {
+          "after": "ml-p3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "30": "{spinner} {verb}…{elapsed}",
+            "31": "  ⎿  {tip}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ queued one",
+            "35": "  top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 34,
+            "column": 10
+          }
+        },
+        {
+          "after": "ml-n1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "30": "{spinner} {verb}…{elapsed}",
+            "31": "  ⎿  {tip}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ queued one",
+            "35": "  top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 10
+          }
+        },
+        {
+          "after": "ml-n2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "30": "{spinner} {verb}…{elapsed}",
+            "31": "  ⎿  {tip}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ queued one",
+            "35": "  top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 10
+          }
+        },
+        {
+          "after": "ml-n3",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "30": "{spinner} {verb}…{elapsed}",
+            "31": "  ⎿  {tip}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ queued one",
+            "35": "  top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          }
+        },
+        {
+          "after": "released",
+          "input": [],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "● HELD_DONE",
+            "22": "✻ {pastVerb} for {duration} · done {clock}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ queued one",
+            "35": "  top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          }
+        },
+        {
+          "after": "queued-done",
+          "input": [],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "● HELD_DONE",
+            "22": "✻ {pastVerb} for {duration} · done {clock}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ queued one",
+            "35": "  top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo two",
+          "held prompt"
+        ],
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "queue-multiline-arrow",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO",
+        "HELD_DONE",
+        "QUEUED_DONE",
+        "EXTRA_DONE"
+      ],
+      "steps": [
+        {
+          "after": "held",
+          "input": [
+            {
+              "text": "held prompt"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q1",
+          "input": [
+            {
+              "text": "queued one"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "ml",
+          "input": [
+            {
+              "text": "top line"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "middle line"
+            },
+            {
+              "keys": [
+                "Ctrl+J"
+              ]
+            },
+            {
+              "text": "last line"
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "{spinner} {verb}…{elapsed}",
+            "32": "  ⎿  {tip}",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          }
+        },
+        {
+          "after": "ml-mid",
+          "input": [
+            {
+              "keys": [
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left",
+                "Left"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "{spinner} {verb}…{elapsed}",
+            "32": "  ⎿  {tip}",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 13
+          }
+        },
+        {
+          "after": "ml-p1",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "{spinner} {verb}…{elapsed}",
+            "32": "  ⎿  {tip}",
+            "34": "{ruleFullWidth}",
+            "35": "❯ top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 10
+          }
+        },
+        {
+          "after": "ml-p2",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "30": "{spinner} {verb}…{elapsed}",
+            "31": "  ⎿  {tip}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ queued one",
+            "35": "  top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 10
+          }
+        },
+        {
+          "after": "ml-p3",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "30": "{spinner} {verb}…{elapsed}",
+            "31": "  ⎿  {tip}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ queued one",
+            "35": "  top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 34,
+            "column": 10
+          }
+        },
+        {
+          "after": "ml-n1",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "30": "{spinner} {verb}…{elapsed}",
+            "31": "  ⎿  {tip}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ queued one",
+            "35": "  top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 35,
+            "column": 10
+          }
+        },
+        {
+          "after": "ml-n2",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "30": "{spinner} {verb}…{elapsed}",
+            "31": "  ⎿  {tip}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ queued one",
+            "35": "  top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 10
+          }
+        },
+        {
+          "after": "ml-n3",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "30": "{spinner} {verb}…{elapsed}",
+            "31": "  ⎿  {tip}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ queued one",
+            "35": "  top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          }
+        },
+        {
+          "after": "released",
+          "input": [],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "● HELD_DONE",
+            "22": "✻ {pastVerb} for {duration} · done {clock}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ queued one",
+            "35": "  top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          }
+        },
+        {
+          "after": "queued-done",
+          "input": [],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "● HELD_DONE",
+            "22": "✻ {pastVerb} for {duration} · done {clock}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ queued one",
+            "35": "  top line",
+            "36": "  middle line",
+            "37": "  last line",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo two",
+          "held prompt"
+        ],
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "queue-list-ctrl",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO",
+        "HELD_DONE",
+        "QUEUED_DONE",
+        "EXTRA_DONE"
+      ],
+      "steps": [
+        {
+          "after": "held",
+          "input": [
+            {
+              "text": "held prompt"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q1",
+          "input": [
+            {
+              "text": "queued one"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "ql-slash",
+          "input": [
+            {
+              "text": "/"
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-p1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "    /statusline                 Set up the status line",
+            "32": "    /team-onboarding            Help teammates ramp on Claude Code with a guide from your usage",
+            "33": "    /update-config              Change settings: hooks, permissions, environment variables",
+            "34": "    /verify                     Try your change and report if it works",
+            "35": "  ❯ /workflow-authoring         Load the reference for writing Workflow tool scripts",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-p2",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "    /statusline                 Set up the status line",
+            "32": "    /team-onboarding            Help teammates ramp on Claude Code with a guide from your usage",
+            "33": "    /update-config              Change settings: hooks, permissions, environment variables",
+            "34": "  ❯ /verify                     Try your change and report if it works",
+            "35": "    /workflow-authoring         Load the reference for writing Workflow tool scripts",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-n1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "    /statusline                 Set up the status line",
+            "32": "    /team-onboarding            Help teammates ramp on Claude Code with a guide from your usage",
+            "33": "    /update-config              Change settings: hooks, permissions, environment variables",
+            "34": "    /verify                     Try your change and report if it works",
+            "35": "  ❯ /workflow-authoring         Load the reference for writing Workflow tool scripts",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-esc",
+          "input": [
+            {
+              "keys": [
+                "Escape"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-bs",
+          "input": [
+            {
+              "keys": [
+                "Backspace"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "ql-at",
+          "input": [
+            {
+              "text": "@"
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "    + alpha.txt",
+            "32": "    + bravo.txt",
+            "33": "    + charlie.txt",
+            "34": "    * claude (agent)              Catch-all for any task that doesn't fit a more specific age…",
+            "35": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-at-p1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+P"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "32": "    * Explore (agent)             Fast read-only search agent for locating code. Use it to fi…",
+            "33": "    * general-purpose (agent)     General-purpose agent for researching complex questions, se…",
+            "34": "    * Plan (agent)                Software architect agent for designing implementation plans…",
+            "35": "  ❯ * statusline-setup (agent)    Use this agent to configure the user's Claude Code status l…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-at-n1",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+N"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "  ❯ + alpha.txt",
+            "32": "    + bravo.txt",
+            "33": "    + charlie.txt",
+            "34": "    * claude (agent)              Catch-all for any task that doesn't fit a more specific age…",
+            "35": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-at-esc",
+          "input": [
+            {
+              "keys": [
+                "Escape"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-at-bs",
+          "input": [
+            {
+              "keys": [
+                "Backspace"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "released",
+          "input": [],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "● HELD_DONE",
+            "22": "✻ {pastVerb} for {duration} · done {clock}",
+            "24": "❯ queued one",
+            "26": "● QUEUED_DONE",
+            "28": "✻ {pastVerb} for {duration} · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "queued-done",
+          "input": [],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "● HELD_DONE",
+            "22": "✻ {pastVerb} for {duration} · done {clock}",
+            "24": "❯ queued one",
+            "26": "● QUEUED_DONE",
+            "28": "✻ {pastVerb} for {duration} · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo two",
+          "held prompt",
+          "queued one"
+        ],
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "queue-list-arrow",
+      "replies": [
+        "SEED_ALPHA",
+        "SEED_BRAVO",
+        "HELD_DONE",
+        "QUEUED_DONE",
+        "EXTRA_DONE"
+      ],
+      "steps": [
+        {
+          "after": "held",
+          "input": [
+            {
+              "text": "held prompt"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "q1",
+          "input": [
+            {
+              "text": "queued one"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "ql-slash",
+          "input": [
+            {
+              "text": "/"
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-p1",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "    /statusline                 Set up the status line",
+            "32": "    /team-onboarding            Help teammates ramp on Claude Code with a guide from your usage",
+            "33": "    /update-config              Change settings: hooks, permissions, environment variables",
+            "34": "    /verify                     Try your change and report if it works",
+            "35": "  ❯ /workflow-authoring         Load the reference for writing Workflow tool scripts",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-p2",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "    /statusline                 Set up the status line",
+            "32": "    /team-onboarding            Help teammates ramp on Claude Code with a guide from your usage",
+            "33": "    /update-config              Change settings: hooks, permissions, environment variables",
+            "34": "  ❯ /verify                     Try your change and report if it works",
+            "35": "    /workflow-authoring         Load the reference for writing Workflow tool scripts",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-n1",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "    /statusline                 Set up the status line",
+            "32": "    /team-onboarding            Help teammates ramp on Claude Code with a guide from your usage",
+            "33": "    /update-config              Change settings: hooks, permissions, environment variables",
+            "34": "    /verify                     Try your change and report if it works",
+            "35": "  ❯ /workflow-authoring         Load the reference for writing Workflow tool scripts",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-esc",
+          "input": [
+            {
+              "keys": [
+                "Escape"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-bs",
+          "input": [
+            {
+              "keys": [
+                "Backspace"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "ql-at",
+          "input": [
+            {
+              "text": "@"
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "    + alpha.txt",
+            "32": "    + bravo.txt",
+            "33": "    + charlie.txt",
+            "34": "    * claude (agent)              Catch-all for any task that doesn't fit a more specific age…",
+            "35": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-at-p1",
+          "input": [
+            {
+              "keys": [
+                "Up"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "32": "    * Explore (agent)             Fast read-only search agent for locating code. Use it to fi…",
+            "33": "    * general-purpose (agent)     General-purpose agent for researching complex questions, se…",
+            "34": "    * Plan (agent)                Software architect agent for designing implementation plans…",
+            "35": "  ❯ * statusline-setup (agent)    Use this agent to configure the user's Claude Code status l…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-at-n1",
+          "input": [
+            {
+              "keys": [
+                "Down"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "  ❯ + alpha.txt",
+            "32": "    + bravo.txt",
+            "33": "    + charlie.txt",
+            "34": "    * claude (agent)              Catch-all for any task that doesn't fit a more specific age…",
+            "35": "    * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-at-esc",
+          "input": [
+            {
+              "keys": [
+                "Escape"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          }
+        },
+        {
+          "after": "ql-at-bs",
+          "input": [
+            {
+              "keys": [
+                "Backspace"
+              ]
+            }
+          ],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "❯ queued one",
+            "21": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "{spinner} {verb}…{elapsed}",
+            "34": "  ⎿  {tip}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "released",
+          "input": [],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "● HELD_DONE",
+            "22": "✻ {pastVerb} for {duration} · done {clock}",
+            "24": "❯ queued one",
+            "26": "● QUEUED_DONE",
+            "28": "✻ {pastVerb} for {duration} · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "queued-done",
+          "input": [],
+          "rows": {
+            "18": "❯ held prompt",
+            "20": "● HELD_DONE",
+            "22": "✻ {pastVerb} for {duration} · done {clock}",
+            "24": "❯ queued one",
+            "26": "● QUEUED_DONE",
+            "28": "✻ {pastVerb} for {duration} · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        }
+      ],
+      "expected": {
+        "requestTexts": [
+          "alpha one",
+          "bravo two",
+          "held prompt",
+          "queued one"
+        ],
+        "exitCode": 0
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "header": "Claude Code v2.1.337 and Opus 5.5 in the opening header (not among the recorded rows).",
+      "lists": "The command menu lists the reference's commands and the @ list its built-in agents after the three files; Ryuzi's own commands and agents differ, so a replay compares where the selection is.",
+      "request": "Only the prompt text of each main request is recorded."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile subdirectory and {temp} its temp subdirectory. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the API key, loopback ports and terminal identifier.",
+    "Rows and columns start at zero. Only rows 17 to 39 are recorded, and of those only the ones that are not blank (the seeded prompts and replies above row 17 are left out). U+00A0 is a space and trailing spaces are trimmed. {padToN} pads to column N and {ruleFullWidth} is 120 horizontal strokes; the rule above a recalled entry carries its `History N/M` label as drawn.",
+    "Timed rows: `{spinner} {verb}…{elapsed}` is the spinner row (one animation frame of · ✢ ✳ ✶ ✻ ✽ *, a random verb and the elapsed time when shown), `  ⎿  {tip}` its tip row, and `✻ {pastVerb} for {duration} · done {clock}` a completion row.",
+    "drawnCursor is the one inverse cell (null when there is not exactly one).",
+    "requestTexts are the last prompt text block of each main request (one that offers tools), in order; a block that is a system reminder or starts with `# Environment` is not a prompt.",
+    "steps[].input lists what was sent since the previous snapshot: keys or text. `after` is the case file's snapshot label."
+  ],
+  "coverage": "One run of each case, each in its own launch, in pairs that differ only in the keys (Ctrl+P and Ctrl+N, or Up and Down): lists (the command menu opened with `/`: down twice, up across the first entry to the last, down back to the first, Tab; Ctrl+U; the @ list opened with `@`: down twice, up past the first entry to the last agent and one more, down, Tab; Ctrl+U; `/zzzq` and its no-match row: up recalls the history and down brings the draft back without the row; End and Ctrl+U; `/` again, Ctrl+X, then up, which does nothing to the list, then down), queue-empty (with the Turn held: up on the empty draft recalls the history and down brings it back; `queued one` queued; down leaves the queue; up takes the queued prompt back into the draft, cursor at its end; up again recalls the history and down brings the taken-back draft with the cursor at its start; Enter queues it again; `queued two` queued; up takes both back as one two-line draft; up moves to its first row; Enter queues the two lines as one prompt; after the release the queued draft is sent as one request), queue-multiline (with the Turn held and `queued one` queued: a three-line draft with the cursor at the end of its middle line; up moves to the first row; up there takes the queued prompt back before the draft, on a row of its own, with the cursor kept in the draft; up moves onto the prompt's row; down three times; nothing is sent after the release) and queue-list (with the Turn held and `queued one` queued: the command menu and the @ list each move with up and down and close with Esc, the queue stays and is sent after the release). In every pair the two keys drew the same rows and drawn cursor after every step and sent the same prompts; the queue-list pair differs only in a completion row's random verb. The hold of the first queue runs (45 s) ran out before their last steps; those runs are not used. Not recorded: emoji and argument lists, the classic renderer, other sizes, Vim mode, shell mode, a queued slash command, an image in a queued prompt, and a wrapped first line under queued prompts."
+}

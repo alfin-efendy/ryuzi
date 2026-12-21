@@ -928,6 +928,69 @@ mod tests {
         );
     }
 
+    /// suggestion-queue-keys-120x40.json, lists: Ctrl+P and Ctrl+N move an open list as Up and
+    /// Down do, wrapping at both ends, and recall no history; the no-match row takes neither, so
+    /// they recall as on a closed list, and the draft they bring back draws no no-match row until
+    /// it is typed in (chunk-7efwbsvy.js `Ni`, `Wi`, `q0`).
+    #[test]
+    fn ctrl_p_and_ctrl_n_move_an_open_list_as_up_and_down_do() {
+        let start = Instant::now();
+        // A composer whose history holds one prompt, with `text` typed.
+        let open = |text: &str| {
+            let paths = Listed(vec!["alpha.txt", "bravo.txt", "charlie.txt"]);
+            let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+            let mut composer = Composer::new(catalog, Some(Box::new(paths)));
+            typed(&mut composer, "bravo two", start);
+            press(&mut composer, Key::Enter, start);
+            typed(&mut composer, text, start);
+            composer
+        };
+        for (up, down) in [(Key::CtrlP, Key::CtrlN), (Key::Up, Key::Down)] {
+            for (text, keys, expected) in [
+                (
+                    "/",
+                    [down, up, up, down],
+                    [
+                        "/auto-mode-setup",
+                        "/add-dir",
+                        "/team-onboarding",
+                        "/add-dir",
+                    ],
+                ),
+                (
+                    "@",
+                    [down, down, up, up],
+                    ["alpha.txt", "bravo.txt", "alpha.txt", "charlie.txt"],
+                ),
+                (
+                    "/color ",
+                    [down, up, up, down],
+                    ["red", "default", "cyan", "default"],
+                ),
+            ] {
+                let mut composer = open(text);
+                for (key, expected) in keys.into_iter().zip(expected) {
+                    assert!(press(&mut composer, key, start).is_empty(), "{key:?}");
+                    assert_eq!(selected(&composer).as_deref(), Some(expected), "{key:?}");
+                    assert_eq!(composer.draft().text(), text, "{key:?} recalled");
+                }
+            }
+            let mut composer = open("/zzzq");
+            press(&mut composer, up, start);
+            assert_eq!(composer.draft().text(), "bravo two", "{up:?} on no match");
+            press(&mut composer, down, start);
+            assert_eq!(composer.draft().text(), "/zzzq", "{down:?} on no match");
+            assert_eq!(
+                composer.menu(),
+                None,
+                "{down:?} brings no no-match row back"
+            );
+            press(&mut composer, Key::End, start);
+            typed(&mut composer, "x", start);
+            assert_eq!(selected(&composer).as_deref(), Some("no match for /zzzqx"));
+        }
+    }
+
     #[test]
     fn esc_closes_the_menu_until_the_text_changes() {
         let start = Instant::now();

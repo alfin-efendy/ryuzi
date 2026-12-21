@@ -76,7 +76,7 @@ impl Composer {
                 (Vec::new(), true)
             }
             (Input::Key(key), old) => {
-                if !matches!(key, Key::Up | Key::Down)
+                if !matches!(key, Key::Up | Key::Down | Key::CtrlP | Key::CtrlN)
                     || !matches!(self.list, Some(List::Commands { .. }))
                 {
                     self.replaced_prompt = old;
@@ -131,6 +131,11 @@ impl Composer {
                 self.dismissed = false;
             }
             self.refresh(edited, now);
+            // A draft the history brings back draws no no-match row until it is typed in
+            // (fixtures/terminal/suggestion-queue-keys-120x40.json, lists, nomatch-n).
+            if recall && edited && matches!(self.list, Some(List::NoMatch)) {
+                self.list = None;
+            }
             self.end_clearing_for_redrawn_list(edited);
         }
         self.update_hints(lines, now);
@@ -404,6 +409,32 @@ impl Composer {
             (false, true) => self.history_up(),
             (false, false) => self.history_down(),
         }
+    }
+
+    /// Whether Up or Ctrl+P reaches the history from here: no list takes the key and the cursor
+    /// is on the draft's first row `width` cells wide. Queued prompts come back there before the
+    /// history (chunk-7efwbsvy.js `q0`; fixtures/terminal/suggestion-queue-keys-120x40.json).
+    pub fn up_reaches_history(&self, width: usize) -> bool {
+        let list_takes = match &self.list {
+            None | Some(List::NoMatch) => false,
+            Some(List::Choices { narrowed, .. }) => !narrowed,
+            Some(_) => true,
+        };
+        !list_takes && self.draft.position(&self.draft.rows(width)).0 == 0
+    }
+
+    /// Queued prompts taken back for editing: in place of the empty draft with the cursor at
+    /// their end (fixtures/terminal/queued-prompt-120x40.json, up), or before the draft on a row
+    /// of their own with the cursor kept in the draft
+    /// (fixtures/terminal/suggestion-queue-keys-120x40.json, queue-multiline).
+    pub fn take_back(&mut self, prompts: Draft) {
+        if self.draft.is_empty() {
+            self.restore(prompts, None);
+            return;
+        }
+        let cursor = prompts.chars().len() + 1 + self.draft.cursor();
+        self.draft = Draft::join(&[prompts, self.draft.clone()]);
+        self.draft.set_cursor(cursor);
     }
 
     /// Up on the draft's first row: the next older entry of this launch's history in place of the

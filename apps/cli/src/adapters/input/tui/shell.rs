@@ -540,7 +540,12 @@ impl Shell<'_> {
                 self.conversation.paste(&text);
                 return Vec::new();
             }
-            Input::Key(Key::Up) if self.composer.draft().is_empty() && self.has_prompts() => {
+            // Up and Ctrl+P take the queued prompts back on the draft's first row, before the
+            // history (chunk-vd2jpngb.js `Dr`; fixtures/terminal/suggestion-queue-keys-120x40.json).
+            Input::Key(Key::Up | Key::CtrlP)
+                if self.has_prompts()
+                    && self.composer.up_reaches_history(view::text_width(width)) =>
+            {
                 self.recall_waiting();
                 return Vec::new();
             }
@@ -1751,10 +1756,7 @@ impl Shell<'_> {
         if !prompts.is_empty() {
             self.conversation.recalled_prompts();
             self.conversation.queue_paused = false;
-            if !self.composer.draft().is_empty() {
-                prompts.push(self.composer.draft().clone());
-            }
-            self.composer.restore(draft::Draft::join(&prompts), None);
+            self.composer.take_back(draft::Draft::join(&prompts));
         }
     }
 

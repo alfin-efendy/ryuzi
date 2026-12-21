@@ -895,3 +895,334 @@ fn replay_queued_prompt(case: &Json) {
     check("done", frames.len() - 3);
     queue_requests(mock, case, (!failed).then_some(2));
 }
+
+/// fixtures/terminal/suggestion-queue-keys-120x40.json, queue-empty-ctrl: with a Turn held, Ctrl+P
+/// on the empty draft recalls the history until a prompt is queued, then takes the queued prompt
+/// back; Ctrl+N leaves the queue; two queued prompts come back as one draft and are sent as one.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn suggestion_queue_empty_ctrl() {
+    replay_suggestion_queue("queue-empty-ctrl");
+}
+
+/// suggestion-queue-keys-120x40.json, queue-empty-arrow: the same with Up and Down.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn suggestion_queue_empty_arrow() {
+    replay_suggestion_queue("queue-empty-arrow");
+}
+
+/// suggestion-queue-keys-120x40.json, queue-multiline-ctrl: Ctrl+P moves up a three-line draft
+/// to its first row, then takes the queued prompt back before the draft, whose cursor stays.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn suggestion_queue_multiline_ctrl() {
+    replay_suggestion_queue("queue-multiline-ctrl");
+}
+
+/// suggestion-queue-keys-120x40.json, queue-multiline-arrow: the same with Up and Down.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn suggestion_queue_multiline_arrow() {
+    replay_suggestion_queue("queue-multiline-arrow");
+}
+
+/// suggestion-queue-keys-120x40.json, queue-list-ctrl: over a queued prompt, Ctrl+P and Ctrl+N
+/// move the open command menu and @ list and leave the queue, which is sent after the Turn.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn suggestion_queue_list_ctrl() {
+    replay_suggestion_queue("queue-list-ctrl");
+}
+
+/// suggestion-queue-keys-120x40.json, queue-list-arrow: the same with Up and Down.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn suggestion_queue_list_arrow() {
+    replay_suggestion_queue("queue-list-arrow");
+}
+
+/// A recorded row with its layout placeholders filled in; the placeholders of a timed row stay.
+fn suggestion_row(text: &str) -> String {
+    let mut out = text.replace("{ruleFullWidth}", &"─".repeat(120));
+    while let Some(at) = out.find("{padTo") {
+        let end = out[at..].find('}').unwrap() + at;
+        let n: usize = out[at + 6..end].parse().unwrap();
+        let pad = " ".repeat(n - out[..at].chars().count());
+        out.replace_range(at..=end, &pad);
+    }
+    out
+}
+
+/// The rows of `screen`, or the recorded rows of a step (blank where none is recorded), 40 of them.
+fn suggestion_rows(screen: Option<&Json>, step: &Json) -> Vec<(usize, String)> {
+    let mut rows: Vec<(usize, String)> = (0..40).map(|at| (at, String::new())).collect();
+    match screen {
+        Some(screen) => {
+            for (at, text) in rows.iter_mut() {
+                *text = row(screen, *at)
+                    .replace('\u{a0}', " ")
+                    .trim_end()
+                    .to_owned();
+            }
+        }
+        None => {
+            let Json::Object(recorded) = &step["rows"] else {
+                panic!("rows")
+            };
+            for (at, text) in recorded {
+                rows[at.parse::<usize>().unwrap()].1 = suggestion_row(text.str());
+            }
+        }
+    }
+    rows
+}
+
+/// The rows from the rule above the draft to the rule under it.
+fn suggestion_draft(rows: &[(usize, String)]) -> Vec<(usize, String)> {
+    let rules: Vec<usize> = (0..rows.len())
+        .filter(|&at| rows[at].1.starts_with('─'))
+        .collect();
+    rows[rules[rules.len() - 2]..=rules[rules.len() - 1]].to_vec()
+}
+
+/// The queued prompts and their row under the held prompt, up to the spinner, without blanks.
+fn suggestion_queued(rows: &[(usize, String)]) -> Vec<String> {
+    let held = rows.iter().position(|(_, text)| text == "❯ held prompt");
+    rows[held.expect("the held prompt") + 1..]
+        .iter()
+        .map(|(_, text)| text.clone())
+        .filter(|text| !text.is_empty())
+        .take_while(|text| {
+            text.starts_with("❯ ") || (text.starts_with("  ") && !text.contains("Tip"))
+        })
+        .collect()
+}
+
+/// The list window right above the rule over the draft.
+fn suggestion_list(rows: &[(usize, String)]) -> Vec<String> {
+    let upper = suggestion_draft(rows)[0].0;
+    let mut list: Vec<String> = rows[..upper]
+        .iter()
+        .rev()
+        .take_while(|(_, text)| {
+            ["  ❯ ", "    /", "    +", "    *"]
+                .iter()
+                .any(|start| text.starts_with(start))
+        })
+        .map(|(_, text)| text.clone())
+        .collect();
+    list.reverse();
+    list
+}
+
+/// The marker's place in a list window, from its start when the window starts with `first`,
+/// else (as a negative count) from its end; a window shorter than five rows is the whole list.
+fn suggestion_place(list: &[String], first: &str, recorded: Option<i64>) -> Option<i64> {
+    let marker = list.iter().position(|text| text.starts_with("  ❯ "))? as i64;
+    let top = list[0][list[0].char_indices().nth(4).unwrap().0..].starts_with(first);
+    let end = marker - list.len() as i64;
+    Some(match (top, recorded) {
+        (true, Some(at)) if at < 0 && list.len() < 5 => end,
+        (true, _) => marker,
+        (false, _) => end,
+    })
+}
+
+/// The prompt texts of the Main Model's requests: the last text block of each request's user
+/// messages that is neither a reminder nor the environment.
+fn suggestion_prompts(log: &[Json]) -> Vec<String> {
+    log.iter()
+        .filter(|r| r["type"].str() == "request")
+        .map(|r| Json::parse(r["bodyUtf8"].str()))
+        .filter(|body| body.get("tools").is_some())
+        .map(|body| {
+            let texts: Vec<String> = body["messages"]
+                .array()
+                .iter()
+                .filter(|message| message["role"].str() == "user")
+                .flat_map(|message| match &message["content"] {
+                    Json::String(text) => vec![text.clone()],
+                    blocks => blocks
+                        .array()
+                        .iter()
+                        .filter(|block| block["type"].str() == "text")
+                        .map(|block| block["text"].str().to_owned())
+                        .collect(),
+                })
+                .filter(|text| !text.starts_with(['<', '#']))
+                .collect();
+            texts.last().expect("a prompt").clone()
+        })
+        .collect()
+}
+
+/// Replays `name` of fixtures/terminal/suggestion-queue-keys-120x40.json: two prompts seed the
+/// history, a third is held running, then each recorded step's input and a wait for its draft
+/// rows. Each step's rows from the rule above the draft to the rule under it, its drawn cursor,
+/// the queued prompts under the held one while it runs and an open list's selection are
+/// compared as recorded (Ryuzi's commands and agents differ from the reference's, so a list by
+/// where its selection is); after the release, the prompts each request sent.
+fn replay_suggestion_queue(name: &str) {
+    let fixture = common::fixture("terminal/suggestion-queue-keys-120x40.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .expect("the case");
+    let replies = case["replies"].strings();
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    for file in ["alpha.txt", "bravo.txt", "charlie.txt"] {
+        fs::write(ws.join(file), format!("{file}\n")).unwrap();
+    }
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    let mut args = vec!["--reply", "ok", "--target-model", MODEL, "--manual-ticks"]
+        .into_iter()
+        .map(String::from)
+        .collect::<Vec<_>>();
+    for (index, reply) in replies.iter().enumerate() {
+        let path = root.join(format!("reply{index}.sse"));
+        fs::write(&path, text_script(&format!("msg_{index}"), reply)).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&root, &args);
+    // A text reply is six events, each released by one tick.
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    for (index, prompt) in ["alpha one", "bravo two"].iter().enumerate() {
+        steps.push(release(&mock, 6));
+        steps.push(text(&format!("seed-{index}"), prompt));
+        steps.push(quick(keys(&format!("seed-{index}-enter"), &["Enter"])));
+        steps.push(wait_for(
+            &format!("seed-{index}-reply"),
+            &format!("● {}", replies[index]),
+        ));
+        steps.push(wait_gone(&format!("seed-{index}-done"), "esc to interrupt"));
+    }
+    let sent = case["expected"]["requestTexts"].strings();
+    let recorded = case["steps"].array();
+    // Ryuzi keeps a queued prompt in the history as it queues it, where the reference recalls
+    // only the prompts it sent (queue-empty, q1-p2: `History 3/3`), so a recall after a prompt
+    // was queued is compared by its label alone.
+    let mut queued = false;
+    let recalls_past_queue: Vec<bool> = recorded
+        .iter()
+        .map(|step| {
+            let rows = suggestion_rows(None, step);
+            queued |= rows.iter().any(|(_, text)| text.contains("⎿  Queued"));
+            queued && suggestion_draft(&rows)[0].1.contains(" History ")
+        })
+        .collect();
+    for (index, step) in recorded.iter().enumerate() {
+        let label = format!("step-{index}");
+        let inputs = step["input"].array();
+        for (at, input) in inputs.iter().enumerate() {
+            let action = match input.get("text") {
+                Some(typed) => text(&format!("{label}-{at}"), typed.str()),
+                None => {
+                    let names = input["keys"].strings();
+                    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                    keys(&format!("{label}-{at}"), &names)
+                }
+            };
+            steps.push(quick(action));
+        }
+        let wait = match step["after"].str() {
+            "held" => wait_for(&label, "esc to interrupt"),
+            "released" => {
+                steps.push(release(&mock, 6 * (replies.len() - 2)));
+                wait_for(&label, &format!("● {}", replies[2]))
+            }
+            "queued-done" if sent.len() > 3 => wait_for(&label, &format!("● {}", replies[3])),
+            "queued-done" => wait_gone(&label, "esc to interrupt"),
+            _ if recalls_past_queue[index] => wait_for(&label, "─── History "),
+            _ => {
+                // The draft's marker is followed by a no-break space on the screen.
+                let rows: Vec<(usize, String)> = suggestion_draft(&suggestion_rows(None, step))
+                    .into_iter()
+                    .map(|(at, text)| match text.as_str() {
+                        "❯" => (at, "❯\u{a0}".to_owned()),
+                        _ => (at, text.replacen("❯ ", "❯\u{a0}", 1)),
+                    })
+                    .collect();
+                wait_for(&label, &common::shell::rows_text(&rows, 40))
+            }
+        };
+        steps.push(wait);
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &[],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+        ],
+    );
+    let mut first = String::new();
+    for (index, step) in recorded.iter().enumerate() {
+        let context = format!("{name}: {}", step["after"].str());
+        let screen = capture.screen(&format!("step-{index}"));
+        let (want, shown) = (
+            suggestion_rows(None, step),
+            suggestion_rows(Some(screen), step),
+        );
+        if recalls_past_queue[index] {
+            let rule = &suggestion_draft(&shown)[0].1;
+            assert!(rule.starts_with("─── History "), "{context}: {rule}");
+            continue;
+        }
+        assert_eq!(
+            suggestion_draft(&shown),
+            suggestion_draft(&want),
+            "{context}: draft rows"
+        );
+        let cursor = &step["drawnCursor"];
+        common::shell::assert_drawn_cursor(
+            screen,
+            cursor["row"].integer() as usize,
+            cursor["column"].integer() as usize,
+            &context,
+        );
+        let running = want.iter().any(|(_, text)| text.starts_with("{spinner}"));
+        if running {
+            assert_eq!(
+                suggestion_queued(&shown),
+                suggestion_queued(&want),
+                "{context}: queued"
+            );
+        }
+        let (want_list, list) = (suggestion_list(&want), suggestion_list(&shown));
+        if want_list.is_empty() {
+            assert!(list.is_empty(), "{context}: no list in {list:#?}");
+            continue;
+        }
+        let opened = step["input"]
+            .array()
+            .iter()
+            .any(|input| input.get("text").is_some());
+        if opened {
+            first = want_list[0][want_list[0].char_indices().nth(4).unwrap().0..]
+                .split("  ")
+                .next()
+                .unwrap()
+                .to_owned();
+        }
+        let recorded = suggestion_place(&want_list, &first, None);
+        assert_eq!(
+            suggestion_place(&list, &first, recorded),
+            recorded,
+            "{context}: selection in {list:#?}"
+        );
+    }
+    assert_eq!(capture.exit_code(), 0, "{name}");
+    assert_eq!(
+        suggestion_prompts(&mock.finish_log()),
+        sent,
+        "{name}: prompts"
+    );
+}
