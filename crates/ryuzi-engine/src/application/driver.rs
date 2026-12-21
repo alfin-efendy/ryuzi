@@ -2293,6 +2293,16 @@ impl<E: Effects + Send + 'static> Handle<E> {
         spending.charge(provider, model, usage)
     }
 
+    /// The launcher of the background sub-agents a Turn of this Session queued in `parent`, the
+    /// Session's Actions, whose requests go out on that Turn's `outgoing` ([`Event::End`]).
+    pub fn launcher(
+        &self,
+        parent: &SharedActions<E>,
+        outgoing: Arc<Outgoing>,
+    ) -> launcher::Launcher<E> {
+        launcher::Launcher::new(parent, outgoing, self.owner.session.clone())
+    }
+
     /// The Session's running total: every priced reply of its Turns so far.
     pub fn total(&self) -> Usd {
         spend(&self.owner.session.spending).total
@@ -2410,6 +2420,7 @@ fn interrupt(shared: &Mutex<Shared>) -> Interrupted {
     Interrupted::Saved(saved)
 }
 
+pub mod launcher;
 mod summary;
 #[cfg(test)]
 mod tests;

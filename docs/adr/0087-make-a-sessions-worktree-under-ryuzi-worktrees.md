@@ -1,0 +1,44 @@
+# 0087. Make a Session's worktree under .ryuzi/worktrees on branch worktree-<name>
+
+- Status: accepted
+- Date: 2026-12-21
+- Decided by: the implementer of ticket f12-background-and-delegated-work/22, under the owner's delegation (the spec leaves the place to the builder)
+- Kind: parity, with identity substitution.
+- Deviates from reference: yes: the worktree folder, the lock reason, the base file and the configuration key carry Ryuzi's name
+- Spec: f12/R56; f12/R59
+- Amends: none
+- Amended by: none
+- Superseded by: none
+
+## Context
+
+`-w, --worktree [name]` makes a git worktree for the Session and runs the Session in it. The [F12 spec](../specs/2026-12-18-f12-background-and-delegated-work/spec.md) leaves the folder of that worktree to the builder, under "Left to the builder". [ADR 0005](0005-project-settings-under-ryuzi-directory.md) moves project settings and contributions to `.ryuzi/` but does not cover worktrees.
+
+The reference makes the worktree in `<repository>\.claude\worktrees\<folder>`, where the folder is the name with each `/` as `+`. The branch is `worktree-<folder>`. git locks the worktree with the reason `claude session <name> (pid N)`, which keeps the name as given. The reference also writes the base commit to `CLAUDE_BASE` in the worktree's git directory. When it turns on git's per-worktree configuration for a sparse checkout, it sets `claude.enabledWorktreeConfigExtension` in the repository's configuration. Tickets 23 to 26 of F12 remove, reopen and list these worktrees, so they need the same names.
+
+## Decision
+
+Ryuzi makes a Session's worktree with these names:
+
+- The folder is `<repository>\.ryuzi\worktrees\<folder>`. The folder is the name with each `/` as `+`. The repository is the nearest folder at or above the working directory that holds `.git`.
+- The branch is `worktree-<folder>`. It is made with `git worktree add --no-track -B`, so a branch with that name moves to the new base.
+- The git lock reason is `ryuzi session <name> (pid N)`. `<name>` is the name as given or generated, and `N` is the Session's process ID. The lock remains after print mode exits, as in the reference.
+- The base commit is written to `RYUZI_BASE` in the worktree's git directory. If Ryuzi enables git's per-worktree configuration for a sparse checkout, it records that with `ryuzi.enabledWorktreeConfigExtension = true` in the repository's configuration.
+
+The reference's other behaviour does not change: the name check and its refusal text, the generated name's form (adjective-gerund-noun), the base ref, the `worktree` settings and the refusal outside a git repository. A generated name uses Ryuzi's word lists, not the reference's.
+
+## Options not chosen
+
+- Keep the reference's `.claude\worktrees`. Ryuzi does not write to `.claude`, and ADR 0005 already moves the project folder.
+- Use a folder outside the repository, such as the profile. The reference keeps a worktree inside the repository it belongs to, and the recordings compare paths and `git status` output in that layout.
+
+## Consequences
+
+Worktrees appear as `?? .ryuzi/worktrees/<folder>/` in the main checkout. Neither Ryuzi nor the reference adds an ignore entry. Tickets 23 to 26 use the folder, branch and lock reason above. Worktrees that the reference made under `.claude\worktrees` are outside this layout. The tests in `apps/cli/tests/print/worktree.rs` assert the folder, branch and lock reason from the recordings after this substitution.
+
+## Evidence
+
+- [worktree-print.json](../../tests/fixtures/background/worktree-print.json): `named` (folder, branch, lock and base file), `slash` (`feat/c12` gives `feat+c12`, and the lock keeps `feat/c12`), `unnamed`, `taken`, `nogit` and `backslash`.
+- [worktree-settings-print.json](../../tests/fixtures/background/worktree-settings-print.json): `sparse` shows the configuration key, and `symlink` and the `baseref-*` cases show the settings.
+- [bg-worktree-permission.json](../../tests/fixtures/background/bg-worktree-permission.json), `expected.launch.worktree`: the same folder, branch and lock in a background Session.
+- `chunk-nxp9v23a.js`: the folder (`replaceAll("/","+")`), the branch (`worktree-`), the lock reason (`claude <kind> <name> (pid N)`), `CLAUDE_BASE` and `claude.enabledWorktreeConfigExtension`, by static reading.

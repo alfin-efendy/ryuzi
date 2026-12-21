@@ -22,10 +22,26 @@ const WAIT: Duration = Duration::from_secs(10);
 
 /// Effects that run every command and fetch one page, and keep the commands they ran. A command
 /// waits, without looking at its Cancel, until the test opens the gate when one is set.
+/// A background command ends at the first poll.
 #[derive(Clone, Default)]
-struct Ran(Arc<Mutex<Vec<String>>>, Arc<Mutex<Option<Receiver<()>>>>);
+struct Ran(
+    Arc<Mutex<Vec<String>>>,
+    Arc<Mutex<Option<Receiver<()>>>>,
+    Option<String>,
+);
 
 impl Effects for Ran {
+    fn start_task(&mut self, command: &ShellCommand<'_>, _: &str) -> Result<tools::Task, String> {
+        self.0.lock().unwrap().push(command.command.to_owned());
+        self.2 = Some("b1".into());
+        Ok(tools::Task {
+            id: "b1".into(),
+            file: PathBuf::from(r"D:\p\tasks\b1.output"),
+        })
+    }
+    fn ended_task(&mut self, _: Option<Duration>) -> Option<(String, i32)> {
+        self.2.take().map(|id| (id, 0))
+    }
     fn has_shell(&self) -> bool {
         true
     }
@@ -1299,11 +1315,13 @@ fn a_background_sub_agents_usage_comes_apart_from_the_turns() {
     ]);
     let mut chat = signed_in(&provider);
     let mut handle = Handle::new(environment());
+    handle.price_with(prices(false));
+    let actions = print_actions(&Ran::default());
     let (seen, result, spent, _) = limited(
         &mut handle,
         &mut chat,
         "Run the sub-agent.",
-        print_actions(&Ran::default()),
+        actions.clone(),
         Options::default(),
     );
     let turn = result.unwrap().expect("a Turn with Actions");
@@ -1312,6 +1330,9 @@ fn a_background_sub_agents_usage_comes_apart_from_the_turns() {
     assert_eq!(spent.apart.input_tokens, 12);
     assert_eq!(spent.isolated.input_tokens, 0);
     assert_eq!(provider.requests().len(), 3);
+    assert_eq!(handle.total(), usd("0.000444"));
+    let stats = &actions.lock().unwrap().agents.stats;
+    assert_eq!((stats.launched, stats.completed, stats.failed), (1, 1, 0));
 }
 
 /// print_budget_stops_before_tool_results_and_updates_the_remaining_amount: the second request
@@ -3362,3 +3383,5 @@ fn a_retry_journal_failure_reaches_the_client_even_when_later_writes_succeed() {
     let (_, result) = until_end(&submitted.events, &mut |_| None);
     assert!(matches!(result, Err(TurnError::Failed(why)) if why == "cannot save retry"));
 }
+
+mod launcher;
