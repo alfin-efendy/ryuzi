@@ -2241,6 +2241,24 @@ impl Frame<'_> {
         Some((above, skipped, room))
     }
 
+    /// The draft's row and the cell column in its text that the screen cell (`row`, `column`)
+    /// shows on a screen `width` x `height`: where a click there puts the cursor. The rows the
+    /// area scrolled away count, and the pointer's two cells, as the indent of the rows under
+    /// it, are not the text's (chunk-7efwbsvy.js `ZRt`: the input box's `onClick`, `Jk`;
+    /// fixtures/terminal/draft-clicks-120x40.json, scrolled and single).
+    pub(super) fn draft_cell(
+        &self,
+        width: usize,
+        height: usize,
+        row: usize,
+        column: usize,
+    ) -> Option<(usize, usize)> {
+        let (top, _) = self.room(width, height)?;
+        let (shown, skipped, _) = self.shown_draft(width, height);
+        let local = row.checked_sub(top).filter(|&local| local < shown)?;
+        Some((skipped + local, column.checked_sub(2)?))
+    }
+
     /// Whether the entry at `index` is drawn opened by a click: only where the transcript draws
     /// its entries collapsed.
     fn opened_by_click(&self, index: usize) -> bool {
@@ -3371,6 +3389,50 @@ pub(super) mod tests {
         assert_eq!(rows[37], "  line 20");
         assert_eq!(rows[38], rule(120));
         assert_eq!(inverse, [(37, 9)]);
+    }
+
+    /// fixtures/terminal/draft-clicks-120x40.json, scrolled and single: a cell of a shown draft
+    /// row is that row of the draft, counted past the rows scrolled away, and its column less the
+    /// pointer's two cells; the pointer's cells and the rows around the draft are not the draft's.
+    #[test]
+    fn a_screen_cell_of_the_draft_is_its_row_and_text_column() {
+        let frame = Frame {
+            workspace: "w",
+            draft: DraftView::new(&tall(20, 20), 120),
+            ..Default::default()
+        };
+        let cells = [
+            (23, 4),
+            (37, 2),
+            (30, 119),
+            (37, 1),
+            (23, 0),
+            (22, 4),
+            (38, 4),
+            (10, 4),
+        ];
+        let found: Vec<_> = cells
+            .iter()
+            .map(|&(row, column)| frame.draft_cell(120, 40, row, column))
+            .collect();
+        let expected = [
+            Some((5, 2)),
+            Some((19, 0)),
+            Some((12, 117)),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ];
+        assert_eq!(found, expected);
+        let frame = Frame {
+            workspace: "w",
+            draft: DraftView::new(&draft("alpha bravo charlie"), 120),
+            ..Default::default()
+        };
+        assert_eq!(frame.draft_cell(120, 40, 37, 10), Some((0, 8)));
+        assert_eq!(frame.draft_cell(120, 40, 36, 10), None);
     }
 
     #[test]

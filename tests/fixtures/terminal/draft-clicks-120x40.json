@@ -1,0 +1,6504 @@
+{
+ "case": "draft-clicks-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "dcaecc52-0da7-4365-b1d8-1e5ffeabe1a2",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Stock f02-87 (driver/f02_87_cases.py, label f02-87), one launch per case, measured 2026-12-21 on the host. Fresh trusted workspace, seeded profile with settings {\"theme\":\"auto\"} plus each case's settings, so the default renderer is fullscreen except in the classic case. NO_COLOR set. Loopback scripted Provider; a title request gets 'ok'. Each case's replies answer its prompts in order, each a text reply that ends the Turn.",
+  "Mouse reports are raw SGR 1006 input: ESC [ < button ; column ; row M for a press (button 0) or a motion with the button held (32), m for a release; column and row are one based on the wire. Every other row and column in this file is zero based. A click is a press and a release at the same cell in one write.",
+  "Each case types its prompts and waits for their replies, then enters its draft (draft: text typed at once, lines typed with Ctrl+J between them, or a paste) before the first recorded step. A trial is a click, a one-character marker typed after it and Backspace, which takes the marker out again; the last trial keeps its marker and Enter sends the draft. Snapshots are taken after the step's output was quiet for 400 ms (4 s at most) and a further 250 ms (600 ms after Ctrl+R, Ctrl+O and Esc).",
+  "rows lists every row that is not blank, trailing spaces removed, when the screen differs from the snapshot before; 'same' marks a screen equal to the one before. {completion} is the completion row with its random verb, seconds and clock; {stamp} is a reply's clock in the detailed transcript; {spinner} a running Turn's spinner row and {tip} its tip row. inverse lists the cells drawn in inverse video as row, first column and the column after the last; with NO_COLOR the draft's cursor is one of them. sent is the user text of the last main request, the draft Enter sent.",
+  "A stand-in powershell.exe first on PATH (tools/clipboard-stand-in) logged the text of every clipboard write; no real clipboard was written. writes lists the writes of an input: each on the input after which the copy notice naming its length first shows (the stand-in's log time, read against the capture's clock, came seconds later). modes lists the mouse modes the comparator set (h) and reset (l), apart from the effect of the reports the harness wrote."
+ ],
+ "cases": [
+  {
+   "name": "single",
+   "run": "f02-87/single/run-2",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [],
+   "replies": [
+    "DONE-SINGLE"
+   ],
+   "draft": {
+    "text": "alpha bravo charlie"
+   },
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 1,
+   "sent": "alpha bXravo charlie",
+   "steps": [
+    {
+     "label": "draft",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "inside",
+     "input": {
+      "raw": "\u001b[<0;11;38M\u001b[<0;11;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       10,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "inside-mark",
+     "input": {
+      "text": "1"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha br1avo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "inside-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       10,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "margin-0",
+     "input": {
+      "raw": "\u001b[<0;1;38M\u001b[<0;1;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       10,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "margin-0-mark",
+     "input": {
+      "text": "4"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha br4avo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "margin-0-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       10,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "start",
+     "input": {
+      "raw": "\u001b[<0;15;38M\u001b[<0;15;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ]
+    },
+    {
+     "label": "start-mark",
+     "input": {
+      "text": "2"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo 2charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       15,
+       16
+      ]
+     ]
+    },
+    {
+     "label": "start-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ]
+    },
+    {
+     "label": "margin-1",
+     "input": {
+      "raw": "\u001b[<0;2;38M\u001b[<0;2;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ]
+    },
+    {
+     "label": "margin-1-mark",
+     "input": {
+      "text": "6"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo 6charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       15,
+       16
+      ]
+     ]
+    },
+    {
+     "label": "margin-1-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ]
+    },
+    {
+     "label": "end-cell",
+     "input": {
+      "raw": "\u001b[<0;22;38M\u001b[<0;22;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "end-cell-mark",
+     "input": {
+      "text": "3"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie3",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       22,
+       23
+      ]
+     ]
+    },
+    {
+     "label": "end-cell-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "inside-2",
+     "input": {
+      "raw": "\u001b[<0;6;38M\u001b[<0;6;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "inside-2-mark",
+     "input": {
+      "text": "7"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alp7ha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       6,
+       7
+      ]
+     ]
+    },
+    {
+     "label": "inside-2-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "rule-above",
+     "input": {
+      "raw": "\u001b[<0;11;37M\u001b[<0;11;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "rule-above-mark",
+     "input": {
+      "text": "8"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alp8ha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       6,
+       7
+      ]
+     ]
+    },
+    {
+     "label": "rule-above-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "rule-below",
+     "input": {
+      "raw": "\u001b[<0;13;39M\u001b[<0;13;39m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "rule-below-mark",
+     "input": {
+      "text": "9"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alp9ha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       6,
+       7
+      ]
+     ]
+    },
+    {
+     "label": "rule-below-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "footer",
+     "input": {
+      "raw": "\u001b[<0;17;40M\u001b[<0;17;40m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "footer-mark",
+     "input": {
+      "text": "0"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alp0ha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       6,
+       7
+      ]
+     ]
+    },
+    {
+     "label": "footer-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "transcript",
+     "input": {
+      "raw": "\u001b[<0;10;21M\u001b[<0;10;21m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "transcript-mark",
+     "input": {
+      "text": "q"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpqha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       6,
+       7
+      ]
+     ]
+    },
+    {
+     "label": "transcript-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "past",
+     "input": {
+      "raw": "\u001b[<0;61;38M\u001b[<0;61;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "past-mark",
+     "input": {
+      "text": "5"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie5",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       22,
+       23
+      ]
+     ]
+    },
+    {
+     "label": "past-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "batch",
+     "input": {
+      "raw": "\u001b[<0;5;38M\u001b[<0;5;38m\u001b[<0;18;38M\u001b[<0;18;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       17,
+       18
+      ]
+     ]
+    },
+    {
+     "label": "batch-mark",
+     "input": {
+      "text": "w"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo chawrlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       18,
+       19
+      ]
+     ]
+    },
+    {
+     "label": "batch-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       17,
+       18
+      ]
+     ]
+    },
+    {
+     "label": "last",
+     "input": {
+      "raw": "\u001b[<0;10;38M\u001b[<0;10;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       9,
+       10
+      ]
+     ]
+    },
+    {
+     "label": "last-mark",
+     "input": {
+      "text": "X"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bXravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       10,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "sent",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ alpha bXravo charlie",
+      "8": "● DONE-SINGLE",
+      "10": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "wrapped",
+   "run": "f02-87/wrapped/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [],
+   "replies": [
+    "DONE-WRAPPED"
+   ],
+   "draft": {
+    "text": "lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15 lima16 lima17 lima18 lima19"
+   },
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 1,
+   "sent": "lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15 lima16X lima17 lima18 lima19",
+   "steps": [
+    {
+     "label": "draft",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "                                                                                                    ◐ medium · /effort",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       29,
+       30
+      ]
+     ]
+    },
+    {
+     "label": "row2-inside",
+     "input": {
+      "raw": "\u001b[<0;12;38M\u001b[<0;12;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "row2-inside-mark",
+     "input": {
+      "text": "1"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "                                                                                                    ◐ medium · /effort",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  lima16 li1ma17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ]
+    },
+    {
+     "label": "row2-inside-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "                                                                                                    ◐ medium · /effort",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "row2-start",
+     "input": {
+      "raw": "\u001b[<0;3;38M\u001b[<0;3;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "row2-start-mark",
+     "input": {
+      "text": "2"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  2lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "label": "row2-start-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "row1-past",
+     "input": {
+      "raw": "\u001b[<0;118;37M\u001b[<0;118;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       113,
+       114
+      ]
+     ]
+    },
+    {
+     "label": "row1-past-mark",
+     "input": {
+      "text": "3"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima153",
+      "37": "  lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       114,
+       115
+      ]
+     ]
+    },
+    {
+     "label": "row1-past-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       113,
+       114
+      ]
+     ]
+    },
+    {
+     "label": "row2-past",
+     "input": {
+      "raw": "\u001b[<0;61;38M\u001b[<0;61;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       29,
+       30
+      ]
+     ]
+    },
+    {
+     "label": "row2-past-mark",
+     "input": {
+      "text": "4"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  lima16 lima17 lima18 lima194",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       30,
+       31
+      ]
+     ]
+    },
+    {
+     "label": "row2-past-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       29,
+       30
+      ]
+     ]
+    },
+    {
+     "label": "row1-space",
+     "input": {
+      "raw": "\u001b[<0;114;37M\u001b[<0;114;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       113,
+       114
+      ]
+     ]
+    },
+    {
+     "label": "row1-space-mark",
+     "input": {
+      "text": "5"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima155",
+      "37": "  lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       114,
+       115
+      ]
+     ]
+    },
+    {
+     "label": "row1-space-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       113,
+       114
+      ]
+     ]
+    },
+    {
+     "label": "row1-last",
+     "input": {
+      "raw": "\u001b[<0;113;37M\u001b[<0;113;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       112,
+       113
+      ]
+     ]
+    },
+    {
+     "label": "row1-last-mark",
+     "input": {
+      "text": "6"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima165",
+      "37": "  lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       113,
+       114
+      ]
+     ]
+    },
+    {
+     "label": "row1-last-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       112,
+       113
+      ]
+     ]
+    },
+    {
+     "label": "row1-inside",
+     "input": {
+      "raw": "\u001b[<0;21;37M\u001b[<0;21;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       20,
+       21
+      ]
+     ]
+    },
+    {
+     "label": "row1-inside-mark",
+     "input": {
+      "text": "7"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima702 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "row1-inside-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       20,
+       21
+      ]
+     ]
+    },
+    {
+     "label": "row2-margin",
+     "input": {
+      "raw": "\u001b[<0;1;38M\u001b[<0;1;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       20,
+       21
+      ]
+     ]
+    },
+    {
+     "label": "row2-margin-mark",
+     "input": {
+      "text": "8"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima802 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "row2-margin-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  lima16 lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       20,
+       21
+      ]
+     ]
+    },
+    {
+     "label": "last",
+     "input": {
+      "raw": "\u001b[<0;9;38M\u001b[<0;9;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       8,
+       9
+      ]
+     ]
+    },
+    {
+     "label": "last-mark",
+     "input": {
+      "text": "X"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "37": "  lima16X lima17 lima18 lima19",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       9,
+       10
+      ]
+     ]
+    },
+    {
+     "label": "sent",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ lima00 lima01 lima02 lima03 lima04 lima05 lima06 lima07 lima08 lima09 lima10 lima11 lima12 lima13 lima14 lima15",
+      "7": "  lima16X lima17 lima18 lima19",
+      "9": "● DONE-WRAPPED",
+      "11": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "broken",
+   "run": "f02-87/broken/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [],
+   "replies": [
+    "DONE-BROKEN"
+   ],
+   "draft": {
+    "text": "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij"
+   },
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 1,
+   "sent": "abcdefghijabcdefghijabcdefghXijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij",
+   "steps": [
+    {
+     "label": "draft",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "                                                                                                    ◐ medium · /effort",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef",
+      "37": "  ghijabcdefghij",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       16,
+       17
+      ]
+     ]
+    },
+    {
+     "label": "row1-past",
+     "input": {
+      "raw": "\u001b[<0;120;37M\u001b[<0;120;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "row1-past-mark",
+     "input": {
+      "text": "1"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "                                                                                                    ◐ medium · /effort",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef",
+      "37": "  1ghijabcdefghij",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "label": "row1-past-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "                                                                                                    ◐ medium · /effort",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef",
+      "37": "  ghijabcdefghij",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "row1-edge",
+     "input": {
+      "raw": "\u001b[<0;119;37M\u001b[<0;119;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "row1-edge-mark",
+     "input": {
+      "text": "2"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef",
+      "37": "  2ghijabcdefghij",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "label": "row1-edge-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef",
+      "37": "  ghijabcdefghij",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "row1-last",
+     "input": {
+      "raw": "\u001b[<0;118;37M\u001b[<0;118;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       117,
+       118
+      ]
+     ]
+    },
+    {
+     "label": "row1-last-mark",
+     "input": {
+      "text": "3"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcde3",
+      "37": "  fghijabcdefghij",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "row1-last-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef",
+      "37": "  ghijabcdefghij",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       117,
+       118
+      ]
+     ]
+    },
+    {
+     "label": "row2-start",
+     "input": {
+      "raw": "\u001b[<0;3;38M\u001b[<0;3;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "row2-start-mark",
+     "input": {
+      "text": "4"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef",
+      "37": "  4ghijabcdefghij",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "label": "row2-start-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef",
+      "37": "  ghijabcdefghij",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "row2-past",
+     "input": {
+      "raw": "\u001b[<0;41;38M\u001b[<0;41;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       16,
+       17
+      ]
+     ]
+    },
+    {
+     "label": "row2-past-mark",
+     "input": {
+      "text": "5"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef",
+      "37": "  ghijabcdefghij5",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       17,
+       18
+      ]
+     ]
+    },
+    {
+     "label": "row2-past-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef",
+      "37": "  ghijabcdefghij",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       16,
+       17
+      ]
+     ]
+    },
+    {
+     "label": "last",
+     "input": {
+      "raw": "\u001b[<0;31;37M\u001b[<0;31;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       30,
+       31
+      ]
+     ]
+    },
+    {
+     "label": "last-mark",
+     "input": {
+      "text": "X"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ abcdefghijabcdefghijabcdefghXijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcde",
+      "37": "  fghijabcdefghij",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       31,
+       32
+      ]
+     ]
+    },
+    {
+     "label": "sent",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ abcdefghijabcdefghijabcdefghXijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdef",
+      "7": "  ghijabcdefghij",
+      "9": "● DONE-BROKEN",
+      "11": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "explicit",
+   "run": "f02-87/explicit/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [],
+   "replies": [
+    "DONE-EXPLICIT"
+   ],
+   "draft": {
+    "lines": [
+     "漢字テスト 👍 one",
+     "two",
+     "three ✨"
+    ]
+   },
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 1,
+   "sent": "漢字テスト 👍 one\ntwXo\nthree ✨",
+   "steps": [
+    {
+     "label": "draft",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "33": "                                                                                             ctrl+g to edit in Notepad",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       10,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "wide-left",
+     "input": {
+      "raw": "\u001b[<0;7;36M\u001b[<0;7;36m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       35,
+       6,
+       8
+      ]
+     ]
+    },
+    {
+     "label": "wide-left-mark",
+     "input": {
+      "text": "1"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "33": "                                                                                                    ◐ medium · /effort",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字1テスト 👍 one",
+      "36": "  two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       35,
+       7,
+       9
+      ]
+     ]
+    },
+    {
+     "label": "wide-left-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "33": "                                                                                                    ◐ medium · /effort",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       35,
+       6,
+       8
+      ]
+     ]
+    },
+    {
+     "label": "wide-right",
+     "input": {
+      "raw": "\u001b[<0;10;36M\u001b[<0;10;36m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       35,
+       8,
+       10
+      ]
+     ]
+    },
+    {
+     "label": "wide-right-mark",
+     "input": {
+      "text": "2"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "33": "                                                                                                    ◐ medium · /effort",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テ2スト 👍 one",
+      "36": "  two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       35,
+       9,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "wide-right-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "33": "                                                                                                    ◐ medium · /effort",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       35,
+       8,
+       10
+      ]
+     ]
+    },
+    {
+     "label": "emoji-right",
+     "input": {
+      "raw": "\u001b[<0;15;36M\u001b[<0;15;36m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       35,
+       13,
+       15
+      ]
+     ]
+    },
+    {
+     "label": "emoji-right-mark",
+     "input": {
+      "text": "3"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "33": "                                                                                                    ◐ medium · /effort",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 3👍 one",
+      "36": "  two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       35,
+       14,
+       16
+      ]
+     ]
+    },
+    {
+     "label": "emoji-right-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "33": "                                                                                                    ◐ medium · /effort",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       35,
+       13,
+       15
+      ]
+     ]
+    },
+    {
+     "label": "short-past",
+     "input": {
+      "raw": "\u001b[<0;31;37M\u001b[<0;31;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "short-past-mark",
+     "input": {
+      "text": "4"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  two4",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       6,
+       7
+      ]
+     ]
+    },
+    {
+     "label": "short-past-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "row-start",
+     "input": {
+      "raw": "\u001b[<0;3;37M\u001b[<0;3;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "row-start-mark",
+     "input": {
+      "text": "5"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  5two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "label": "row-start-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "inside-two",
+     "input": {
+      "raw": "\u001b[<0;4;37M\u001b[<0;4;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "label": "inside-two-mark",
+     "input": {
+      "text": "6"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  t6wo",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       4,
+       5
+      ]
+     ]
+    },
+    {
+     "label": "inside-two-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "label": "first-past",
+     "input": {
+      "raw": "\u001b[<0;41;36M\u001b[<0;41;36m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       35,
+       19,
+       20
+      ]
+     ]
+    },
+    {
+     "label": "first-past-mark",
+     "input": {
+      "text": "7"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one7",
+      "36": "  two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       35,
+       20,
+       21
+      ]
+     ]
+    },
+    {
+     "label": "first-past-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       35,
+       19,
+       20
+      ]
+     ]
+    },
+    {
+     "label": "sparkle-right",
+     "input": {
+      "raw": "\u001b[<0;10;38M\u001b[<0;10;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       8,
+       10
+      ]
+     ]
+    },
+    {
+     "label": "sparkle-right-mark",
+     "input": {
+      "text": "8"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  two",
+      "37": "  three 8✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       9,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "sparkle-right-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       8,
+       10
+      ]
+     ]
+    },
+    {
+     "label": "third-past",
+     "input": {
+      "raw": "\u001b[<0;51;38M\u001b[<0;51;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       10,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "third-past-mark",
+     "input": {
+      "text": "9"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  two",
+      "37": "  three ✨9",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "third-past-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  two",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       10,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "last",
+     "input": {
+      "raw": "\u001b[<0;5;37M\u001b[<0;5;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       4,
+       5
+      ]
+     ]
+    },
+    {
+     "label": "last-mark",
+     "input": {
+      "text": "X"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ 漢字テスト 👍 one",
+      "36": "  twXo",
+      "37": "  three ✨",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "sent",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ 漢字テスト 👍 one",
+      "7": "  twXo",
+      "8": "  three ✨",
+      "10": "● DONE-EXPLICIT",
+      "12": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "scrolled",
+   "run": "f02-87/scrolled/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [],
+   "replies": [
+    "DONE-SCROLLED"
+   ],
+   "draft": {
+    "lines": [
+     "row01 ab",
+     "row02 abab",
+     "row03 ababab",
+     "row04 ",
+     "row05 ab",
+     "row06 abab",
+     "row07 ababab",
+     "row08 ",
+     "row09 ab",
+     "row10 abab",
+     "row11 ababab",
+     "row12 ",
+     "row13 ab",
+     "row14 abab",
+     "row15 ababab",
+     "row16 ",
+     "row17 ab",
+     "row18 abab",
+     "row19 ababab",
+     "row20 ",
+     "row21 ab",
+     "row22 abab"
+    ]
+   },
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 1,
+   "sent": "row01 ab\nrow02 abab\nrow03 ababab\nrow04 \nrow05 ab\nrow06 abab\nrow07 ababab\nrow08 \nrow09 ab\nrow10 abab\nrow11 ababab\nrow12 \nrow13 ab\nrow14 abab\nroXw15 ababab\nrow16 \nrow17 ab\nrow18 abab\nrow19 ababab\nrow20 \nrow21 ab\nrow22 abab",
+   "steps": [
+    {
+     "label": "draft",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "─── ↑ 7 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "  row08",
+      "24": "  row09 ab",
+      "25": "  row10 abab",
+      "26": "  row11 ababab",
+      "27": "  row12",
+      "28": "  row13 ab",
+      "29": "  row14 abab",
+      "30": "  row15 ababab",
+      "31": "  row16",
+      "32": "  row17 ab",
+      "33": "  row18 abab",
+      "34": "  row19 ababab",
+      "35": "  row20",
+      "36": "  row21 ab",
+      "37": "  row22 abab",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ]
+    },
+    {
+     "label": "first-shown",
+     "input": {
+      "raw": "\u001b[<0;5;24M\u001b[<0;5;24m"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "❯ row01 ab",
+      "24": "  row02 abab",
+      "25": "  row03 ababab",
+      "26": "  row04",
+      "27": "  row05 ab",
+      "28": "  row06 abab",
+      "29": "  row07 ababab",
+      "30": "  row08",
+      "31": "  row09 ab",
+      "32": "  row10 abab",
+      "33": "  row11 ababab",
+      "34": "  row12",
+      "35": "  row13 ab",
+      "36": "  row14 abab",
+      "37": "  row15 ababab",
+      "38": "─── ↓ 7 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       30,
+       4,
+       5
+      ]
+     ]
+    },
+    {
+     "label": "first-shown-mark",
+     "input": {
+      "text": "A"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "❯ row01 ab",
+      "24": "  row02 abab",
+      "25": "  row03 ababab",
+      "26": "  row04",
+      "27": "  row05 ab",
+      "28": "  row06 abab",
+      "29": "  row07 ababab",
+      "30": "  roAw08",
+      "31": "  row09 ab",
+      "32": "  row10 abab",
+      "33": "  row11 ababab",
+      "34": "  row12",
+      "35": "  row13 ab",
+      "36": "  row14 abab",
+      "37": "  row15 ababab",
+      "38": "─── ↓ 7 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       30,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "first-shown-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "❯ row01 ab",
+      "24": "  row02 abab",
+      "25": "  row03 ababab",
+      "26": "  row04",
+      "27": "  row05 ab",
+      "28": "  row06 abab",
+      "29": "  row07 ababab",
+      "30": "  row08",
+      "31": "  row09 ab",
+      "32": "  row10 abab",
+      "33": "  row11 ababab",
+      "34": "  row12",
+      "35": "  row13 ab",
+      "36": "  row14 abab",
+      "37": "  row15 ababab",
+      "38": "─── ↓ 7 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       30,
+       4,
+       5
+      ]
+     ]
+    },
+    {
+     "label": "top-row",
+     "input": {
+      "raw": "\u001b[<0;4;24M\u001b[<0;4;24m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       23,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "label": "top-row-mark",
+     "input": {
+      "text": "B"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "❯ rBow01 ab",
+      "24": "  row02 abab",
+      "25": "  row03 ababab",
+      "26": "  row04",
+      "27": "  row05 ab",
+      "28": "  row06 abab",
+      "29": "  row07 ababab",
+      "30": "  row08",
+      "31": "  row09 ab",
+      "32": "  row10 abab",
+      "33": "  row11 ababab",
+      "34": "  row12",
+      "35": "  row13 ab",
+      "36": "  row14 abab",
+      "37": "  row15 ababab",
+      "38": "─── ↓ 7 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       23,
+       4,
+       5
+      ]
+     ]
+    },
+    {
+     "label": "top-row-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "❯ row01 ab",
+      "24": "  row02 abab",
+      "25": "  row03 ababab",
+      "26": "  row04",
+      "27": "  row05 ab",
+      "28": "  row06 abab",
+      "29": "  row07 ababab",
+      "30": "  row08",
+      "31": "  row09 ab",
+      "32": "  row10 abab",
+      "33": "  row11 ababab",
+      "34": "  row12",
+      "35": "  row13 ab",
+      "36": "  row14 abab",
+      "37": "  row15 ababab",
+      "38": "─── ↓ 7 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       23,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "label": "batch",
+     "input": {
+      "raw": "\u001b[<0;5;38M\u001b[<0;5;38m\u001b[<0;6;26M\u001b[<0;6;26m"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "─── ↑ 2 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "  row03 ababab",
+      "24": "  row04",
+      "25": "  row05 ab",
+      "26": "  row06 abab",
+      "27": "  row07 ababab",
+      "28": "  row08",
+      "29": "  row09 ab",
+      "30": "  row10 abab",
+      "31": "  row11 ababab",
+      "32": "  row12",
+      "33": "  row13 ab",
+      "34": "  row14 abab",
+      "35": "  row15 ababab",
+      "36": "  row16",
+      "37": "  row17 ab",
+      "38": "─── ↓ 5 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       30,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "batch-mark",
+     "input": {
+      "text": "C"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "─── ↑ 2 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "  row03 ababab",
+      "24": "  row04",
+      "25": "  row05 ab",
+      "26": "  row06 abab",
+      "27": "  row07 ababab",
+      "28": "  row08",
+      "29": "  row09 ab",
+      "30": "  rowC10 abab",
+      "31": "  row11 ababab",
+      "32": "  row12",
+      "33": "  row13 ab",
+      "34": "  row14 abab",
+      "35": "  row15 ababab",
+      "36": "  row16",
+      "37": "  row17 ab",
+      "38": "─── ↓ 5 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       30,
+       6,
+       7
+      ]
+     ]
+    },
+    {
+     "label": "batch-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "─── ↑ 2 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "  row03 ababab",
+      "24": "  row04",
+      "25": "  row05 ab",
+      "26": "  row06 abab",
+      "27": "  row07 ababab",
+      "28": "  row08",
+      "29": "  row09 ab",
+      "30": "  row10 abab",
+      "31": "  row11 ababab",
+      "32": "  row12",
+      "33": "  row13 ab",
+      "34": "  row14 abab",
+      "35": "  row15 ababab",
+      "36": "  row16",
+      "37": "  row17 ab",
+      "38": "─── ↓ 5 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       30,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "bottom-shown",
+     "input": {
+      "raw": "\u001b[<0;5;38M\u001b[<0;5;38m"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "─── ↑ 7 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "  row08",
+      "24": "  row09 ab",
+      "25": "  row10 abab",
+      "26": "  row11 ababab",
+      "27": "  row12",
+      "28": "  row13 ab",
+      "29": "  row14 abab",
+      "30": "  row15 ababab",
+      "31": "  row16",
+      "32": "  row17 ab",
+      "33": "  row18 abab",
+      "34": "  row19 ababab",
+      "35": "  row20",
+      "36": "  row21 ab",
+      "37": "  row22 abab",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       32,
+       4,
+       5
+      ]
+     ]
+    },
+    {
+     "label": "bottom-shown-mark",
+     "input": {
+      "text": "D"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "─── ↑ 7 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "  row08",
+      "24": "  row09 ab",
+      "25": "  row10 abab",
+      "26": "  row11 ababab",
+      "27": "  row12",
+      "28": "  row13 ab",
+      "29": "  row14 abab",
+      "30": "  row15 ababab",
+      "31": "  row16",
+      "32": "  roDw17 ab",
+      "33": "  row18 abab",
+      "34": "  row19 ababab",
+      "35": "  row20",
+      "36": "  row21 ab",
+      "37": "  row22 abab",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       32,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "bottom-shown-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "─── ↑ 7 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "  row08",
+      "24": "  row09 ab",
+      "25": "  row10 abab",
+      "26": "  row11 ababab",
+      "27": "  row12",
+      "28": "  row13 ab",
+      "29": "  row14 abab",
+      "30": "  row15 ababab",
+      "31": "  row16",
+      "32": "  row17 ab",
+      "33": "  row18 abab",
+      "34": "  row19 ababab",
+      "35": "  row20",
+      "36": "  row21 ab",
+      "37": "  row22 abab",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       32,
+       4,
+       5
+      ]
+     ]
+    },
+    {
+     "label": "bottom-past",
+     "input": {
+      "raw": "\u001b[<0;61;38M\u001b[<0;61;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ]
+    },
+    {
+     "label": "bottom-past-mark",
+     "input": {
+      "text": "E"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "─── ↑ 7 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "  row08",
+      "24": "  row09 ab",
+      "25": "  row10 abab",
+      "26": "  row11 ababab",
+      "27": "  row12",
+      "28": "  row13 ab",
+      "29": "  row14 abab",
+      "30": "  row15 ababab",
+      "31": "  row16",
+      "32": "  row17 ab",
+      "33": "  row18 abab",
+      "34": "  row19 ababab",
+      "35": "  row20",
+      "36": "  row21 ab",
+      "37": "  row22 ababE",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       13,
+       14
+      ]
+     ]
+    },
+    {
+     "label": "bottom-past-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "─── ↑ 7 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "  row08",
+      "24": "  row09 ab",
+      "25": "  row10 abab",
+      "26": "  row11 ababab",
+      "27": "  row12",
+      "28": "  row13 ab",
+      "29": "  row14 abab",
+      "30": "  row15 ababab",
+      "31": "  row16",
+      "32": "  row17 ab",
+      "33": "  row18 abab",
+      "34": "  row19 ababab",
+      "35": "  row20",
+      "36": "  row21 ab",
+      "37": "  row22 abab",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ]
+    },
+    {
+     "label": "rule-above",
+     "input": {
+      "raw": "\u001b[<0;5;23M\u001b[<0;5;23m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ]
+    },
+    {
+     "label": "rule-above-mark",
+     "input": {
+      "text": "F"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "─── ↑ 7 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "  row08",
+      "24": "  row09 ab",
+      "25": "  row10 abab",
+      "26": "  row11 ababab",
+      "27": "  row12",
+      "28": "  row13 ab",
+      "29": "  row14 abab",
+      "30": "  row15 ababab",
+      "31": "  row16",
+      "32": "  row17 ab",
+      "33": "  row18 abab",
+      "34": "  row19 ababab",
+      "35": "  row20",
+      "36": "  row21 ab",
+      "37": "  row22 ababF",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       13,
+       14
+      ]
+     ]
+    },
+    {
+     "label": "rule-above-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "─── ↑ 7 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "  row08",
+      "24": "  row09 ab",
+      "25": "  row10 abab",
+      "26": "  row11 ababab",
+      "27": "  row12",
+      "28": "  row13 ab",
+      "29": "  row14 abab",
+      "30": "  row15 ababab",
+      "31": "  row16",
+      "32": "  row17 ab",
+      "33": "  row18 abab",
+      "34": "  row19 ababab",
+      "35": "  row20",
+      "36": "  row21 ab",
+      "37": "  row22 abab",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ]
+    },
+    {
+     "label": "last",
+     "input": {
+      "raw": "\u001b[<0;5;31M\u001b[<0;5;31m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       30,
+       4,
+       5
+      ]
+     ]
+    },
+    {
+     "label": "last-mark",
+     "input": {
+      "text": "X"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "22": "─── ↑ 7 more ───────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "  row08",
+      "24": "  row09 ab",
+      "25": "  row10 abab",
+      "26": "  row11 ababab",
+      "27": "  row12",
+      "28": "  row13 ab",
+      "29": "  row14 abab",
+      "30": "  roXw15 ababab",
+      "31": "  row16",
+      "32": "  row17 ab",
+      "33": "  row18 abab",
+      "34": "  row19 ababab",
+      "35": "  row20",
+      "36": "  row21 ab",
+      "37": "  row22 abab",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       30,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "sent",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ row01 ab",
+      "7": "  row02 abab",
+      "8": "  row03 ababab",
+      "9": "  row04",
+      "10": "  row05 ab",
+      "11": "  row06 abab",
+      "12": "  row07 ababab",
+      "13": "  row08",
+      "14": "  row09 ab",
+      "15": "  row10 abab",
+      "16": "  row11 ababab",
+      "17": "  row12",
+      "18": "  row13 ab",
+      "19": "  row14 abab",
+      "20": "  roXw15 ababab",
+      "21": "  row16",
+      "22": "  row17 ab",
+      "23": "  row18 abab",
+      "24": "  row19 ababab",
+      "25": "  row20",
+      "26": "  row21 ab",
+      "27": "  row22 abab",
+      "29": "● DONE-SCROLLED",
+      "31": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "empty",
+   "run": "f02-87/empty/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [],
+   "replies": [
+    "DONE-EMPTY"
+   ],
+   "draft": null,
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 1,
+   "sent": "M",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "empty-click",
+     "input": {
+      "raw": "\u001b[<0;11;38M\u001b[<0;11;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "empty-mark",
+     "input": {
+      "text": "E"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ E",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "label": "empty-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "margin-click",
+     "input": {
+      "raw": "\u001b[<0;1;38M\u001b[<0;1;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "margin-mark",
+     "input": {
+      "text": "M"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ M",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "label": "sent",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ M",
+      "8": "● DONE-EMPTY",
+      "10": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "search",
+   "run": "f02-87/search/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [
+    "history entry one"
+   ],
+   "replies": [
+    "HIST-DONE",
+    "DONE-SEARCH"
+   ],
+   "draft": {
+    "text": "alpha bravo charlie"
+   },
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 2,
+   "sent": "alpha brXavo charlie",
+   "steps": [
+    {
+     "label": "draft",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ history entry one",
+      "8": "● HIST-DONE",
+      "10": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "search",
+     "input": {
+      "keys": [
+       "Ctrl+R"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ history entry one",
+      "8": "● HIST-DONE",
+      "10": "{completion}",
+      "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "28": "  Search prompts · everywhere",
+      "29": "  No prompts match \"alpha bravo charlie\"",
+      "37": "  ⌕ alpha bravo charlie",
+      "39": "  ctrl+s to change scope · Esc to cancel"
+     },
+     "inverse": [
+      [
+       37,
+       23,
+       24
+      ]
+     ]
+    },
+    {
+     "label": "search-click",
+     "input": {
+      "raw": "\u001b[<0;11;38M\u001b[<0;11;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       23,
+       24
+      ]
+     ]
+    },
+    {
+     "label": "search-mark",
+     "input": {
+      "text": "h"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ history entry one",
+      "8": "● HIST-DONE",
+      "10": "{completion}",
+      "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "28": "  Search prompts · everywhere",
+      "29": "  No prompts match \"alpha bravo charlieh\"",
+      "37": "  ⌕ alpha bravo charlieh",
+      "39": "  ctrl+s to change scope · Esc to cancel"
+     },
+     "inverse": [
+      [
+       37,
+       24,
+       25
+      ]
+     ]
+    },
+    {
+     "label": "search-click-2",
+     "input": {
+      "raw": "\u001b[<0;11;39M\u001b[<0;11;39m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       24,
+       25
+      ]
+     ]
+    },
+    {
+     "label": "search-leave",
+     "input": {
+      "keys": [
+       "Escape"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ history entry one",
+      "8": "● HIST-DONE",
+      "10": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "after",
+     "input": {
+      "raw": "\u001b[<0;11;38M\u001b[<0;11;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       10,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "after-mark",
+     "input": {
+      "text": "X"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ history entry one",
+      "8": "● HIST-DONE",
+      "10": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha brXavo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "sent",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ history entry one",
+      "8": "● HIST-DONE",
+      "10": "{completion}",
+      "12": "❯ alpha brXavo charlie",
+      "14": "● DONE-SEARCH",
+      "16": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ctrlo",
+   "run": "f02-87/ctrlo/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [
+    "Say hello."
+   ],
+   "replies": [
+    "HELLO-DONE",
+    "DONE-CTRLO"
+   ],
+   "draft": {
+    "text": "alpha bravo charlie"
+   },
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 2,
+   "sent": "alpha br12avo charlie",
+   "steps": [
+    {
+     "label": "draft",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "left",
+     "input": {
+      "keys": [
+       "Left"
+      ]
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       20,
+       21
+      ]
+     ]
+    },
+    {
+     "label": "before-1",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "                                                                                               {stamp} claude-opus-5-5",
+      "9": "● HELLO-DONE",
+      "11": "{completion}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "inverse": []
+    },
+    {
+     "label": "before-2",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       20,
+       21
+      ]
+     ]
+    },
+    {
+     "label": "click",
+     "input": {
+      "raw": "\u001b[<0;11;38M\u001b[<0;11;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       10,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "after-1",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "                                                                                               {stamp} claude-opus-5-5",
+      "9": "● HELLO-DONE",
+      "11": "{completion}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "inverse": []
+    },
+    {
+     "label": "after-2",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       10,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "mark",
+     "input": {
+      "text": "1"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha br1avo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "detail-1",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "                                                                                               {stamp} claude-opus-5-5",
+      "9": "● HELLO-DONE",
+      "11": "{completion}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "inverse": []
+    },
+    {
+     "label": "detail-click",
+     "input": {
+      "raw": "\u001b[<0;5;38M\u001b[<0;5;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": []
+    },
+    {
+     "label": "detail-2",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha br1avo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "detail-mark",
+     "input": {
+      "text": "2"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha br12avo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ]
+    },
+    {
+     "label": "sent",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "12": "❯ alpha br12avo charlie",
+      "14": "● DONE-CTRLO",
+      "16": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "drag",
+   "run": "f02-87/drag/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [
+    "Say hello."
+   ],
+   "replies": [
+    "HELLO-DONE",
+    "DONE-DRAG"
+   ],
+   "draft": {
+    "text": "alpha bravo charlie"
+   },
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 3,
+   "unattributed": [],
+   "mainRequests": 2,
+   "sent": "alpha bravo ch4arlie123",
+   "steps": [
+    {
+     "label": "draft",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "draft-drag-press",
+     "input": {
+      "raw": "\u001b[<0;5;38M"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "draft-drag-move",
+     "input": {
+      "raw": "\u001b[<32;13;38M"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       4,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "draft-drag-release",
+     "input": {
+      "raw": "\u001b[<0;13;38m"
+     },
+     "writes": [
+      "pha bravo"
+     ],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "35": "                                                           copied 9 chars to clipboard · turn off auto-copy in /config",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       4,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "draft-drag-mark",
+     "input": {
+      "text": "1"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "35": "                                                           copied 9 chars to clipboard · turn off auto-copy in /config",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie1",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       22,
+       23
+      ]
+     ]
+    },
+    {
+     "label": "transcript-drag-press",
+     "input": {
+      "raw": "\u001b[<0;3;9M"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       22,
+       23
+      ]
+     ]
+    },
+    {
+     "label": "transcript-drag-move",
+     "input": {
+      "raw": "\u001b[<32;9;9M"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       8,
+       2,
+       9
+      ],
+      [
+       37,
+       22,
+       23
+      ]
+     ]
+    },
+    {
+     "label": "transcript-drag-release",
+     "input": {
+      "raw": "\u001b[<0;9;9m"
+     },
+     "writes": [
+      "HELLO-D"
+     ],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "35": "                                                           copied 7 chars to clipboard · turn off auto-copy in /config",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie1",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       8,
+       2,
+       9
+      ],
+      [
+       37,
+       22,
+       23
+      ]
+     ]
+    },
+    {
+     "label": "transcript-drag-mark",
+     "input": {
+      "text": "2"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "35": "                                                           copied 7 chars to clipboard · turn off auto-copy in /config",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie12",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       23,
+       24
+      ]
+     ]
+    },
+    {
+     "label": "cross-drag-press",
+     "input": {
+      "raw": "\u001b[<0;7;38M"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       23,
+       24
+      ]
+     ]
+    },
+    {
+     "label": "cross-drag-move",
+     "input": {
+      "raw": "\u001b[<32;7;9M"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie12",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       8,
+       6,
+       120
+      ],
+      [
+       9,
+       0,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       0,
+       120
+      ],
+      [
+       12,
+       0,
+       120
+      ],
+      [
+       13,
+       0,
+       120
+      ],
+      [
+       14,
+       0,
+       120
+      ],
+      [
+       15,
+       0,
+       120
+      ],
+      [
+       16,
+       0,
+       120
+      ],
+      [
+       17,
+       0,
+       120
+      ],
+      [
+       18,
+       0,
+       120
+      ],
+      [
+       19,
+       0,
+       120
+      ],
+      [
+       20,
+       0,
+       120
+      ],
+      [
+       21,
+       0,
+       120
+      ],
+      [
+       22,
+       0,
+       120
+      ],
+      [
+       23,
+       0,
+       120
+      ],
+      [
+       24,
+       0,
+       120
+      ],
+      [
+       25,
+       0,
+       120
+      ],
+      [
+       26,
+       0,
+       120
+      ],
+      [
+       27,
+       0,
+       120
+      ],
+      [
+       28,
+       0,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       0,
+       120
+      ],
+      [
+       31,
+       0,
+       120
+      ],
+      [
+       32,
+       0,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       23,
+       24
+      ]
+     ]
+    },
+    {
+     "label": "cross-drag-release",
+     "input": {
+      "raw": "\u001b[<0;7;9m"
+     },
+     "writes": [
+      "O-DONE\n\nWorked for 0s · done 5:09 PM\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ alpha"
+     ],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "35": "                                                         copied 190 chars to clipboard · turn off auto-copy in /config",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie12",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       8,
+       6,
+       120
+      ],
+      [
+       9,
+       0,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       0,
+       120
+      ],
+      [
+       12,
+       0,
+       120
+      ],
+      [
+       13,
+       0,
+       120
+      ],
+      [
+       14,
+       0,
+       120
+      ],
+      [
+       15,
+       0,
+       120
+      ],
+      [
+       16,
+       0,
+       120
+      ],
+      [
+       17,
+       0,
+       120
+      ],
+      [
+       18,
+       0,
+       120
+      ],
+      [
+       19,
+       0,
+       120
+      ],
+      [
+       20,
+       0,
+       120
+      ],
+      [
+       21,
+       0,
+       120
+      ],
+      [
+       22,
+       0,
+       120
+      ],
+      [
+       23,
+       0,
+       120
+      ],
+      [
+       24,
+       0,
+       120
+      ],
+      [
+       25,
+       0,
+       120
+      ],
+      [
+       26,
+       0,
+       120
+      ],
+      [
+       27,
+       0,
+       120
+      ],
+      [
+       28,
+       0,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       0,
+       120
+      ],
+      [
+       31,
+       0,
+       120
+      ],
+      [
+       32,
+       0,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       23,
+       24
+      ]
+     ]
+    },
+    {
+     "label": "cross-drag-mark",
+     "input": {
+      "text": "3"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "35": "                                                         copied 190 chars to clipboard · turn off auto-copy in /config",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie123",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       24,
+       25
+      ]
+     ]
+    },
+    {
+     "label": "clear",
+     "input": {
+      "raw": "\u001b[<0;17;38M\u001b[<0;17;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       16,
+       17
+      ]
+     ]
+    },
+    {
+     "label": "clear-mark",
+     "input": {
+      "text": "4"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo ch4arlie123",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       17,
+       18
+      ]
+     ]
+    },
+    {
+     "label": "sent",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Say hello.",
+      "8": "● HELLO-DONE",
+      "10": "{completion}",
+      "12": "❯ alpha bravo ch4arlie123",
+      "14": "● DONE-DRAG",
+      "16": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "vars-clicks",
+   "run": "f02-87/vars-clicks/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {
+    "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1"
+   },
+   "prompts": [],
+   "replies": [
+    "DONE-VARS"
+   ],
+   "draft": {
+    "text": "alpha bravo charlie"
+   },
+   "modes": [
+    "h1000",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 1,
+   "sent": "alpha bravo charlieX",
+   "steps": [
+    {
+     "label": "draft",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlie",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "last",
+     "input": {
+      "raw": "\u001b[<0;11;38M\u001b[<0;11;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "last-mark",
+     "input": {
+      "text": "X"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ alpha bravo charlieX",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       22,
+       23
+      ]
+     ]
+    },
+    {
+     "label": "sent",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ alpha bravo charlieX",
+      "8": "● DONE-VARS",
+      "10": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "classic",
+   "run": "f02-87/classic/run-1",
+   "settings": {
+    "theme": "auto",
+    "tui": "default"
+   },
+   "env": {},
+   "prompts": [],
+   "replies": [
+    "DONE-CLASSIC"
+   ],
+   "draft": {
+    "text": "alpha bravo charlie"
+   },
+   "modes": [
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 1,
+   "sent": "alpha bravo charlieX",
+   "steps": [
+    {
+     "label": "draft",
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "6": "❯ alpha bravo charlie",
+      "7": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "8": "  ⏸ manual mode on                                                                                  ◐ medium · /effort"
+     },
+     "inverse": [
+      [
+       6,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "bottom",
+     "input": {
+      "raw": "\u001b[<0;11;38M\u001b[<0;11;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       6,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "bottom-mark",
+     "input": {
+      "text": "1"
+     },
+     "writes": [],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "6": "❯ alpha bravo charlie1",
+      "7": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "8": "  ⏸ manual mode on                                                                                  ◐ medium · /effort"
+     },
+     "inverse": [
+      [
+       6,
+       22,
+       23
+      ]
+     ]
+    },
+    {
+     "label": "bottom-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "6": "❯ alpha bravo charlie",
+      "7": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "8": "  ⏸ manual mode on                                                                                  ◐ medium · /effort"
+     },
+     "inverse": [
+      [
+       6,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "row-5",
+     "input": {
+      "raw": "\u001b[<0;11;6M\u001b[<0;11;6m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       6,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "row-5-mark",
+     "input": {
+      "text": "2"
+     },
+     "writes": [],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "6": "❯ alpha bravo charlie2",
+      "7": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "8": "  ⏸ manual mode on                                                                                  ◐ medium · /effort"
+     },
+     "inverse": [
+      [
+       6,
+       22,
+       23
+      ]
+     ]
+    },
+    {
+     "label": "row-5-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "6": "❯ alpha bravo charlie",
+      "7": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "8": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       6,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "row-6",
+     "input": {
+      "raw": "\u001b[<0;11;7M\u001b[<0;11;7m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       6,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "row-6-mark",
+     "input": {
+      "text": "3"
+     },
+     "writes": [],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "6": "❯ alpha bravo charlie3",
+      "7": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "8": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       6,
+       22,
+       23
+      ]
+     ]
+    },
+    {
+     "label": "row-6-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "6": "❯ alpha bravo charlie",
+      "7": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "8": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       6,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "last",
+     "input": {
+      "raw": "\u001b[<0;11;8M\u001b[<0;11;8m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       6,
+       21,
+       22
+      ]
+     ]
+    },
+    {
+     "label": "last-mark",
+     "input": {
+      "text": "X"
+     },
+     "writes": [],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "6": "❯ alpha bravo charlieX",
+      "7": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "8": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       6,
+       22,
+       23
+      ]
+     ]
+    },
+    {
+     "label": "sent",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ alpha bravo charlieX",
+      "7": "● DONE-CLASSIC",
+      "9": "{completion}",
+      "11": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "12": "❯ ",
+      "13": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "14": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       12,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "vim",
+   "run": "f02-87/vim/run-1",
+   "settings": {
+    "theme": "auto",
+    "editorMode": "vim"
+   },
+   "env": {},
+   "prompts": [],
+   "replies": [
+    "DONE-VIM"
+   ],
+   "draft": {
+    "lines": [
+     "alpha bravo charlie",
+     "delta echo foxtrot golf hotel"
+    ]
+   },
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 1,
+   "sent": "alpha bravo chrlie\ndeta eZcho foxtrot golf hotel",
+   "steps": [
+    {
+     "label": "draft",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "                                                                                             ctrl+g to edit in Notepad",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ alpha bravo charlie",
+      "37": "  delta echo foxtrot golf hotel",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  -- INSERT -- ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       31,
+       32
+      ]
+     ]
+    },
+    {
+     "label": "insert",
+     "input": {
+      "raw": "\u001b[<0;11;37M\u001b[<0;11;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       10,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "insert-mark",
+     "input": {
+      "text": "1"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "                                                                                             ctrl+g to edit in Notepad",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ alpha br1avo charlie",
+      "37": "  delta echo foxtrot golf hotel",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  -- INSERT -- ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "insert-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "                                                                                                    ◐ medium · /effort",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ alpha bravo charlie",
+      "37": "  delta echo foxtrot golf hotel",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  -- INSERT -- ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       10,
+       11
+      ]
+     ]
+    },
+    {
+     "label": "normal",
+     "input": {
+      "keys": [
+       "Escape"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "                                                                                                    ◐ medium · /effort",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ alpha bravo charlie",
+      "37": "  delta echo foxtrot golf hotel",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       9,
+       10
+      ]
+     ]
+    },
+    {
+     "label": "normal-click",
+     "input": {
+      "raw": "\u001b[<0;17;37M\u001b[<0;17;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       16,
+       17
+      ]
+     ]
+    },
+    {
+     "label": "normal-x",
+     "input": {
+      "keys": [
+       "x"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "                                                                                                    ◐ medium · /effort",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ alpha bravo chrlie",
+      "37": "  delta echo foxtrot golf hotel",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       36,
+       16,
+       17
+      ]
+     ]
+    },
+    {
+     "label": "normal-past",
+     "input": {
+      "raw": "\u001b[<0;61;37M\u001b[<0;61;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       20,
+       21
+      ]
+     ]
+    },
+    {
+     "label": "normal-past-x",
+     "input": {
+      "keys": [
+       "x"
+      ]
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       20,
+       21
+      ]
+     ]
+    },
+    {
+     "label": "normal-col",
+     "input": {
+      "raw": "\u001b[<0;5;37M\u001b[<0;5;37m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       36,
+       4,
+       5
+      ]
+     ]
+    },
+    {
+     "label": "normal-j",
+     "input": {
+      "keys": [
+       "j"
+      ]
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       4,
+       5
+      ]
+     ]
+    },
+    {
+     "label": "normal-j-x",
+     "input": {
+      "keys": [
+       "x"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "34": "                                                                                                    ◐ medium · /effort",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ alpha bravo chrlie",
+      "37": "  deta echo foxtrot golf hotel",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       4,
+       5
+      ]
+     ]
+    },
+    {
+     "label": "normal-row2",
+     "input": {
+      "raw": "\u001b[<0;9;38M\u001b[<0;9;38m"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ alpha bravo chrlie",
+      "37": "  deta echo foxtrot golf hotel",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       8,
+       9
+      ]
+     ]
+    },
+    {
+     "label": "normal-i",
+     "input": {
+      "keys": [
+       "i"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ alpha bravo chrlie",
+      "37": "  deta echo foxtrot golf hotel",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  -- INSERT -- ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       8,
+       9
+      ]
+     ]
+    },
+    {
+     "label": "normal-mark",
+     "input": {
+      "text": "Z"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ alpha bravo chrlie",
+      "37": "  deta eZcho foxtrot golf hotel",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  -- INSERT -- ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       9,
+       10
+      ]
+     ]
+    },
+    {
+     "label": "normal-esc",
+     "input": {
+      "keys": [
+       "Escape"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯ alpha bravo chrlie",
+      "37": "  deta eZcho foxtrot golf hotel",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       8,
+       9
+      ]
+     ]
+    },
+    {
+     "label": "sent",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ alpha bravo chrlie",
+      "7": "  deta eZcho foxtrot golf hotel",
+      "9": "● DONE-VIM",
+      "11": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "hidden",
+   "run": "f02-87/hidden/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [],
+   "replies": [
+    "DONE-HIDDEN"
+   ],
+   "draft": {
+    "paste": "abc‮def ghi"
+   },
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 1,
+   "sent": "abcdeXf ghi",
+   "steps": [
+    {
+     "label": "draft",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ abc�def ghi",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       13,
+       14
+      ]
+     ]
+    },
+    {
+     "label": "after-hidden",
+     "input": {
+      "raw": "\u001b[<0;8;38M\u001b[<0;8;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       8,
+       9
+      ]
+     ]
+    },
+    {
+     "label": "after-hidden-mark",
+     "input": {
+      "text": "1"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ abc�de1f ghi",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       9,
+       10
+      ]
+     ]
+    },
+    {
+     "label": "after-hidden-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ abc�def ghi",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       8,
+       9
+      ]
+     ]
+    },
+    {
+     "label": "on-hidden",
+     "input": {
+      "raw": "\u001b[<0;6;38M\u001b[<0;6;38m"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ abc�def ghi",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       6,
+       7
+      ]
+     ]
+    },
+    {
+     "label": "on-hidden-mark",
+     "input": {
+      "text": "2"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ abc�2def ghi",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       7,
+       8
+      ]
+     ]
+    },
+    {
+     "label": "on-hidden-bs",
+     "input": {
+      "keys": [
+       "Backspace"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ abc�def ghi",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       6,
+       7
+      ]
+     ]
+    },
+    {
+     "label": "review",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                        Removed 1 invisible character · review and press Enter to send",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ abcdef ghi",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ]
+    },
+    {
+     "label": "held",
+     "input": {
+      "raw": "\u001b[<0;8;38M\u001b[<0;8;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       7,
+       8
+      ]
+     ]
+    },
+    {
+     "label": "held-mark",
+     "input": {
+      "text": "X"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                        Removed 1 invisible character · review and press Enter to send",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ abcdeXf ghi",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       8,
+       9
+      ]
+     ]
+    },
+    {
+     "label": "sent",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ abcdeXf ghi",
+      "8": "● DONE-HIDDEN",
+      "10": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "held",
+   "run": "f02-87/held/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [],
+   "replies": [
+    "DONE-HELD"
+   ],
+   "draft": {
+    "paste": "abc‮def ghi"
+   },
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 1,
+   "sent": "abcdeXYf ghi",
+   "steps": [
+    {
+     "label": "draft",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ abc�def ghi",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       13,
+       14
+      ]
+     ]
+    },
+    {
+     "label": "review",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                        Removed 1 invisible character · review and press Enter to send",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ abcdef ghi",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ]
+    },
+    {
+     "label": "col-3",
+     "input": {
+      "raw": "\u001b[<0;4;38M\u001b[<0;4;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "label": "col-4",
+     "input": {
+      "raw": "\u001b[<0;5;38M\u001b[<0;5;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       4,
+       5
+      ]
+     ]
+    },
+    {
+     "label": "col-5",
+     "input": {
+      "raw": "\u001b[<0;6;38M\u001b[<0;6;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ]
+    },
+    {
+     "label": "col-6",
+     "input": {
+      "raw": "\u001b[<0;7;38M\u001b[<0;7;38m"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ abcdef ghi",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       6,
+       7
+      ]
+     ]
+    },
+    {
+     "label": "col-8",
+     "input": {
+      "raw": "\u001b[<0;9;38M\u001b[<0;9;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       8,
+       9
+      ]
+     ]
+    },
+    {
+     "label": "col-11",
+     "input": {
+      "raw": "\u001b[<0;12;38M\u001b[<0;12;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "col-30",
+     "input": {
+      "raw": "\u001b[<0;31;38M\u001b[<0;31;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ]
+    },
+    {
+     "label": "col-7",
+     "input": {
+      "raw": "\u001b[<0;8;38M\u001b[<0;8;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       7,
+       8
+      ]
+     ]
+    },
+    {
+     "label": "mark",
+     "input": {
+      "text": "X"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ abcdeXf ghi",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       8,
+       9
+      ]
+     ]
+    },
+    {
+     "label": "edited-8",
+     "input": {
+      "raw": "\u001b[<0;9;38M\u001b[<0;9;38m"
+     },
+     "writes": [],
+     "same": true,
+     "inverse": [
+      [
+       37,
+       8,
+       9
+      ]
+     ]
+    },
+    {
+     "label": "edited-mark",
+     "input": {
+      "text": "Y"
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ abcdeXYf ghi",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       9,
+       10
+      ]
+     ]
+    },
+    {
+     "label": "sent",
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "writes": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ abcdeXYf ghi",
+      "8": "● DONE-HELD",
+      "10": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "coverage": [
+  "Recorded at 120x40 in fullscreen: clicks inside a word, at a word's start, on the cell after the text and past it, on the pointer's two cells, on the rules above and below the draft, on the footer row and on the transcript area, in a one-row draft (single); on both rows of a draft wrapped at a space, on the trailing space's cell and past it (wrapped); on a word broken at the row's edge, on its last cell and past it (broken); on either half of a wide character, an emoji's right half, the end of a short row and the start of the row after Ctrl+J (explicit, the draft of composer-editing-120x40.json); on a draft of 22 rows that shows 15, its first rows scrolled away, and two clicks in one write (scrolled); on an empty draft (empty); during Ctrl+R history search and after leaving it (search); around two Ctrl+O pairs and inside the detailed transcript (ctrlo); a drag inside the draft, a transcript drag and a drag from the draft into the transcript (drag); CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1 (vars-clicks); the classic renderer (classic); Vim's INSERT and NORMAL (vim); a draft with a hidden character, before and after Enter holds it for review (hidden, held).",
+  "A click on a character of the draft's text puts the cursor before the character whose cells hold the clicked cell, either half of a wide character before it (explicit wide-left, wide-right, emoji-right, sparkle-right); a click on the cell after a row's text or further right puts it at the row's end: before the space a word wrap ended the row with (wrapped row1-past, row1-space), at the next row's start after a word broken at the edge, so that it is drawn there (broken row1-past, row1-edge), at the line's end before an explicit line break (explicit short-past, first-past). The next typed character goes in at that place, and Enter sends the edited text (sent; mainRequests). chunk-7efwbsvy.js ZRt: the input box's onClick (Jk) adds the viewport's first row to the clicked local row and passes the local column to getTypingOffset (chunk-vd2jpngb.js), which steps back before a space only at a wrapped row's end.",
+  "The pointer's two cells, on the first row and on the rows under it, the rules, the footer row, the notice row and the transcript area are not the input box: a click there leaves the cursor where it was (single margin-0, margin-1, rule-above, rule-below, footer, transcript; wrapped row2-margin; scrolled rule-above, whose rule says how many rows are above).",
+  "A tall draft shows the rows around the cursor (the rule says '↑ N more' and '↓ N more'): a click on a shown row maps through the rows scrolled away, and the view then centres the new cursor row (scrolled first-shown, bottom-shown). Of two clicks in one write, the second is read on the view the first one's cursor move left: (37,4) then (25,5) put the cursor on 'row10', not on 'row03' (scrolled batch). In a one-row draft the second click of a write wins (single batch).",
+  "An empty draft and its pointer cells take no click: the next character goes in as it would without it (empty). During Ctrl+R history search a click changes neither the query's cursor nor the draft; Esc gives the draft back with its cursor at its end and a later click moves it (search). The detailed transcript shows no draft: a click on its rows does nothing, and the draft's cursor is the one before Ctrl+O, also one a click moved (ctrlo).",
+  "A press on the draft, a motion and a release select the screen cells between them and copy their text ('pha bravo'), and leave the cursor where it was; the next character clears the selection. A drag from the draft into the transcript selects every row between them; a press on the draft clears the transcript's selection (drag; writes).",
+  "CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1 (modes 1000 and 1006 only): a click leaves the cursor. The classic renderer sets no mouse mode, and the reports the harness writes move nothing.",
+  "Vim (editorMode vim): in INSERT a click moves the cursor as without Vim; in NORMAL a click on a character puts the cursor on it (x deletes it), past a row's end on the line's end, where x deletes nothing; j after a click aims for the clicked column (Jk calls forgetColumnRef).",
+  "A hidden character (U+202E, drawn by the console as one replacement cell) takes no cell for a click: (37,7) lands after 'e', (37,5) after the hidden character (hidden). The draft Enter holds for review after removing it maps as any other (held).",
+  "Every run left no process of its own and made no connection beyond 127.0.0.1. The clipboard stand-in recorded the drag case's writes only.",
+  "Not recorded, from the source only (chunk-7efwbsvy.js ZRt and Jk): the IDE selection chip before the text (Nf), whose cells Jk discounts, needs an IDE; plugin decorations (texts) need a plugin painting the prompt; a selected footer item, which Jk clears first (ar(rk)), has no Ryuzi counterpart. Not recorded either: a click inside a paste placeholder or an image chip (Jk sets the offset without snapping), a double click on the draft, a click in Vim's visual modes, while a command menu is open, during a Turn, in shell mode and at other sizes."
+ ]
+}

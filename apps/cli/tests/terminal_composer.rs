@@ -4623,3 +4623,469 @@ fn history_keys_ctrl_p_on_the_empty_draft() {
 fn history_keys_up_on_the_empty_draft() {
     replay_history_keys("arrow-empty");
 }
+
+const DRAFT_CLICKS: &str = "terminal/draft-clicks-120x40.json";
+
+/// One recorded input of a draft-clicks case and the screen after it: its rows (a 'same' step
+/// repeats the rows before), its inverse cells and the clipboard writes after it.
+struct DraftClick {
+    label: String,
+    input: Json,
+    rows: Vec<String>,
+    inverse: Vec<(usize, usize, usize)>,
+    writes: Vec<String>,
+}
+
+fn draft_clicks_case<'a>(fixture: &'a Json, name: &str) -> &'a Json {
+    fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"))
+}
+
+/// The case's rows before its first input, and each input with the screen after it, as Ryuzi's
+/// console draws them ([`without_replacement`]).
+fn draft_clicks(case: &Json) -> (Vec<String>, Vec<DraftClick>) {
+    let mut rows = vec![String::new(); 40];
+    let mut start = Vec::new();
+    let mut inputs = Vec::new();
+    for step in case["steps"].array() {
+        if let Some(listed) = step.get("rows") {
+            rows = vec![String::new(); 40];
+            for (at, text) in common::shell::fixture_rows(listed, 120, "") {
+                rows[at] = text;
+            }
+        }
+        let inverse: Vec<(usize, usize, usize)> = step["inverse"]
+            .array()
+            .iter()
+            .map(|run| {
+                let at = |i: usize| run[i].integer() as usize;
+                (at(0), at(1), at(2))
+            })
+            .collect();
+        let (shown, inverse) = without_replacement(&rows, &inverse);
+        let Some(input) = step.get("input") else {
+            start = shown;
+            continue;
+        };
+        inputs.push(DraftClick {
+            label: step["label"].str().to_owned(),
+            input: input.clone(),
+            rows: shown,
+            inverse,
+            writes: step["writes"].strings(),
+        });
+    }
+    (start, inputs)
+}
+
+/// The recorded `rows` and `inverse` cells as Ryuzi's console draws them: the hidden U+202E,
+/// which the comparator's console draws as one replacement cell, takes none in Ryuzi's
+/// (prompt-cleaning-120x40.json's display-only rows, R54), so the cells after it are one to the
+/// left. The rows of draft-clicks that show it hold narrow characters only.
+fn without_replacement(
+    rows: &[String],
+    inverse: &[(usize, usize, usize)],
+) -> (Vec<String>, Vec<(usize, usize, usize)>) {
+    let mut moved = inverse.to_vec();
+    let rows = rows
+        .iter()
+        .enumerate()
+        .map(|(at, text)| {
+            let Some(column) = text.chars().position(|c| c == '\u{fffd}') else {
+                return text.clone();
+            };
+            for run in moved.iter_mut().filter(|run| run.0 == at && run.1 > column) {
+                *run = (run.0, run.1 - 1, run.2 - 1);
+            }
+            text.replace('\u{fffd}', "")
+        })
+        .collect();
+    (rows, moved)
+}
+
+/// Whether a recorded row is compared: the comparator's own header rows and the detailed
+/// transcript's footer are other requirements', and a row masked as a Turn's spinner or tip is
+/// drawn by its own timer.
+fn draft_click_compared(text: &str) -> bool {
+    !(text.contains("Claude Code v")
+        || text.contains("API Usage Billing")
+        || text
+            .chars()
+            .any(|c| matches!(c, '▐' | '▛' | '▜' | '▝' | '▘' | '▀'))
+        || text.starts_with("  Showing detailed transcript")
+        || text == "{spinner}"
+        || text == "{tip}")
+}
+
+/// A row without the timed notices the comparison leaves out, whose recorded snapshots came
+/// later after their start than the replay's: the effort notice of the launch's first seconds,
+/// at the end of the notice row or of the classic footer, the editor hint the draft's second line
+/// shows for 5 s (composer-editing-120x40.json timedEffects) and the 5 s notice of the removed
+/// invisible characters (prompt-review-120x40.json).
+fn untimed(text: &str) -> String {
+    let text = text.trim_end_matches(' ');
+    let text = text.strip_suffix("◐ medium · /effort").unwrap_or(text);
+    let text = text.strip_suffix(EDITOR_HINT).unwrap_or(text);
+    let text = text.trim_end_matches(' ');
+    if text.trim_start().starts_with("Removed ") && text.ends_with("review and press Enter to send")
+    {
+        return String::new();
+    }
+    text.to_owned()
+}
+
+/// A recorded row without the comparator's timed agents suffix, which Ryuzi omits (ADR 0025).
+fn without_agents_suffix(text: &str) -> String {
+    text.strip_suffix(" · ← for agents")
+        .unwrap_or(text)
+        .to_owned()
+}
+
+/// The recorded rows among `compared` that changed from `before` to `after` and can be waited
+/// for.
+fn draft_click_changes(
+    before: &[String],
+    after: &[String],
+    compared: &dyn Fn(usize) -> bool,
+) -> Vec<(usize, String)> {
+    (5..40)
+        .filter(|&at| compared(at) && untimed(&before[at]) != untimed(&after[at]))
+        .filter(|&at| draft_click_compared(&after[at]) && !after[at].contains('{'))
+        .map(|at| (at, without_agents_suffix(&untimed(&after[at]))))
+        .collect()
+}
+
+/// What a draft-clicks replay saw: the capture, the recorded inputs, the clipboard writes, the
+/// prompts sent and the probe's home.
+type DraftReplay = (Capture, Vec<DraftClick>, Vec<String>, Vec<String>, String);
+
+/// Replays a draft-clicks case: its prompts against its replies, its draft, then each recorded
+/// input, waiting for the rows among `compared` it changed (not required, so that a failure lists
+/// the screens), or for quiet output when it moved only the cursor.
+fn replay_draft_clicks(
+    fixture: &Json,
+    name: &str,
+    compared: &dyn Fn(usize) -> bool,
+) -> DraftReplay {
+    let case = draft_clicks_case(fixture, name);
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(&case["settings"].to_text());
+    let dir = probe.dir("mock");
+    let replies = case["replies"].strings();
+    let mut queue = Vec::new();
+    for (at, reply) in replies.iter().enumerate() {
+        let path = dir.join(format!("reply-{at}.sse"));
+        let script = common::mock::text_script(&format!("msg_click_{at}"), reply);
+        fs::write(&path, script).unwrap();
+        queue.push(path.display().to_string());
+    }
+    let args: Vec<&str> = queue
+        .iter()
+        .flat_map(|path| ["--queue-events", path.as_str()])
+        .collect();
+    let mock = MockProvider::start_with(&dir, &args);
+    let log = probe.dir("clipboard").join("writes.jsonl");
+    fs::write(&log, "").unwrap();
+    let mut steps = vec![composer()];
+    for (index, prompt) in case["prompts"].strings().iter().enumerate() {
+        steps.extend([
+            text(&format!("prompt-{index}"), prompt),
+            keys(&format!("send-{index}"), &["Enter"]),
+            wait_for(
+                &format!("reply-{index}"),
+                &format!("{}\n\n✻ ", replies[index]),
+            ),
+        ]);
+    }
+    let draft = &case["draft"];
+    if let Some(typed) = draft.get("text") {
+        steps.push(text("draft", typed.str()));
+    } else if let Some(pasted) = draft.get("paste") {
+        steps.push(paste("draft", pasted.str()));
+    } else if let Some(lines) = draft.get("lines") {
+        for (index, line) in lines.strings().iter().enumerate() {
+            if index > 0 {
+                steps.push(keys(&format!("draft-newline-{index}"), &["Ctrl+J"]));
+            }
+            steps.push(text(&format!("draft-{index}"), line));
+        }
+    }
+    let (start, inputs) = draft_clicks(case);
+    let changed = draft_click_changes(&vec![String::new(); 40], &start, compared);
+    if !changed.is_empty() {
+        let shown = common::shell::rows_text(&changed, 40);
+        steps.push(common::shell::observe_text("draft shown", &shown, 5000));
+    }
+    let mut before = start;
+    for input in &inputs {
+        let label = &input.label;
+        let step = |label: &str| {
+            if let Some(seq) = input.input.get("raw") {
+                raw(label, seq.str())
+            } else if let Some(typed) = input.input.get("text") {
+                text(label, typed.str())
+            } else {
+                let names = input.input["keys"].strings();
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                keys(label, &names)
+            }
+        };
+        let changed = draft_click_changes(&before, &input.rows, compared);
+        if changed.is_empty() {
+            steps.push(step(label));
+        } else {
+            // A reply is waited for with the completion row under it.
+            let reply = changed.iter().find_map(|(_, text)| text.strip_prefix("● "));
+            let shown = match reply {
+                Some(reply) => format!("{reply}\n\n✻ "),
+                None => common::shell::rows_text(&changed, 40),
+            };
+            steps.push(quick(step(&format!("{label} input"))));
+            steps.push(common::shell::observe_text(label, &shown, 5000));
+        }
+        before = input.rows.clone();
+    }
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let mut extra = vec![
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ("ANTHROPIC_SMALL_FAST_MODEL", "claude-haiku-5-5".into()),
+        ("CLIPBOARD_STAND_IN_LOG", log.to_string_lossy().into_owned()),
+    ];
+    if let Json::Object(env) = &case["env"] {
+        for (key, value) in env {
+            let key = match key.as_str() {
+                "CLAUDE_CODE_DISABLE_MOUSE_CLICKS" => "RYUZI_DISABLE_MOUSE_CLICKS",
+                other => panic!("no Ryuzi name for {other}"),
+            };
+            extra.push((key, value.str().to_owned()));
+        }
+    }
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        (120, 40),
+        &steps,
+        &extra,
+    );
+    let writes = fs::read_to_string(log)
+        .unwrap()
+        .lines()
+        .map(|line| Json::parse(line)["stdin"].str().to_owned())
+        .collect();
+    let home = probe.home.display().to_string();
+    (capture, inputs, writes, sent_prompts(&mock), home)
+}
+
+/// The rows of `screen` that differ from the `recorded` rows the comparison reads
+/// ([`draft_click_compared`] and `compared`): '{completion}' is a completion row with any verb
+/// and '{stamp}' a reply's clock; the timed notices are left out ([`untimed`]).
+fn draft_click_differences(
+    screen: &Json,
+    recorded: &[String],
+    compared: impl Fn(usize) -> bool,
+    home: &str,
+) -> Vec<String> {
+    let mut differences = Vec::new();
+    for (at, want) in recorded.iter().enumerate() {
+        if !draft_click_compared(want) || !compared(at) {
+            continue;
+        }
+        let want = without_agents_suffix(&untimed(want));
+        let actual = untimed(&row(screen, at).replace(home, "<run>"));
+        let same = if want == "{completion}" {
+            actual.starts_with("✻ ")
+        } else if let Some((_, model)) = want.split_once("{stamp} ") {
+            actual.ends_with(&format!(" {model}"))
+        } else {
+            actual == want
+        };
+        if !same {
+            differences.push(format!("row {at}: expected {want:?}, got {actual:?}"));
+        }
+    }
+    differences
+}
+
+fn draft_click_failure(
+    name: &str,
+    label: &str,
+    differences: &[String],
+    screen: &Json,
+    home: &str,
+) -> String {
+    let rows: Vec<String> = (0..40)
+        .map(|at| format!("{at:2}|{}", row(screen, at).replace(home, "<run>")))
+        .collect();
+    format!(
+        "{name} {label}:\n{}\n{}",
+        differences.join("\n"),
+        rows.join("\n")
+    )
+}
+
+/// Replays `name` and compares, after each input, the rows and the inverse cells, at the end the
+/// clipboard writes and the text Enter sent.
+fn assert_draft_clicks(name: &str) {
+    let fixture = common::fixture(DRAFT_CLICKS);
+    let case = draft_clicks_case(&fixture, name);
+    let (capture, inputs, writes, sent, home) = replay_draft_clicks(&fixture, name, &|_| true);
+    let mut failures = Vec::new();
+    let mut recorded_writes = Vec::new();
+    for input in &inputs {
+        let screen = capture.screen(&input.label);
+        let mut differences = draft_click_differences(screen, &input.rows, |_| true, &home);
+        let actual = inverse_runs(screen);
+        if actual != input.inverse {
+            differences.push(format!(
+                "inverse: expected {:?}, got {actual:?}",
+                input.inverse
+            ));
+        }
+        recorded_writes.extend(input.writes.iter().cloned());
+        if !differences.is_empty() {
+            let failure = draft_click_failure(name, &input.label, &differences, screen, &home);
+            failures.push(failure);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    assert_eq!(writes, recorded_writes, "{name}: clipboard writes");
+    assert_eq!(sent.last(), Some(&case["sent"].str().to_owned()), "{name}");
+    assert_eq!(capture.exit_code(), 0);
+}
+
+/// fixtures/terminal/draft-clicks-120x40.json, single: a click inside a word, at its start and
+/// on the cell after the text puts the cursor before the character under it, or at the text's
+/// end; the pointer's cells, the rules, the footer row and the transcript area move nothing; of
+/// two clicks in one write the second wins; Enter sends the marker where the last click put it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_click_in_a_one_row_draft_moves_its_cursor_as_recorded() {
+    assert_draft_clicks("single");
+}
+
+/// draft-clicks, wrapped and broken: past a row's text the cursor goes before the space a word
+/// wrap ended it with, or to the next row's start after a word broken at the edge; the indent of
+/// a later row moves nothing.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_click_on_either_side_of_a_soft_wrap_as_recorded() {
+    assert_draft_clicks("wrapped");
+    assert_draft_clicks("broken");
+}
+
+/// draft-clicks, explicit: either half of a wide character, the end of a short row and the row
+/// after Ctrl+J.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_click_on_wide_characters_and_explicit_rows_as_recorded() {
+    assert_draft_clicks("explicit");
+}
+
+/// draft-clicks, scrolled: a click maps through the rows scrolled away and the view recentres on
+/// the new cursor row; the second click of one write is read on the view the first one left.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_click_in_a_scrolled_draft_as_recorded() {
+    assert_draft_clicks("scrolled");
+}
+
+/// draft-clicks, empty and search: an empty draft and the history search take no click, and a
+/// click after leaving the search moves the cursor.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_empty_draft_and_the_history_search_take_no_click_as_recorded() {
+    assert_draft_clicks("empty");
+    assert_draft_clicks("search");
+}
+
+/// draft-clicks, ctrlo: two Ctrl+O before and after a click keep the cursor the click put, and a
+/// click in the detailed transcript moves nothing.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_detailed_transcript_keeps_a_clicked_cursor_as_recorded() {
+    assert_draft_clicks("ctrlo");
+}
+
+/// draft-clicks, vars-clicks and classic: with clicks off and in the classic renderer a click
+/// leaves the cursor.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn clicks_off_and_the_classic_renderer_leave_the_draft_cursor_as_recorded() {
+    assert_draft_clicks("vars-clicks");
+    assert_draft_clicks("classic");
+}
+
+/// draft-clicks, vim: INSERT moves as without Vim; in NORMAL the cursor goes on the clicked
+/// character, past a row's end to the line's end, where x deletes nothing; j then aims for the
+/// clicked column.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_click_in_vim_modes_as_recorded() {
+    assert_draft_clicks("vim");
+}
+
+/// draft-clicks, hidden and held: a hidden character takes no cell for a click; the draft held
+/// for review after its removal maps as any other.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_click_around_a_hidden_character_and_on_a_held_draft_as_recorded() {
+    assert_draft_clicks("hidden");
+    assert_draft_clicks("held");
+}
+
+/// draft-clicks, drag: a press on the draft released on another cell is no click, so the cursor
+/// stays and the next character goes in where it was; the transcript's drag selects and copies
+/// as recorded. The comparator's selection of the draft's own cells (its inverse runs on and
+/// from the draft, the copies 'pha bravo' and of the drag into the transcript, their notices) is
+/// R22's and not drawn by Ryuzi: there only the draft's rows and the cursor's cell are compared.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_drag_from_the_draft_leaves_its_cursor_as_recorded() {
+    let fixture = common::fixture(DRAFT_CLICKS);
+    let case = draft_clicks_case(&fixture, "drag");
+    let draft_rows = |at: usize| (36..=38).contains(&at);
+    let (capture, inputs, writes, sent, home) = replay_draft_clicks(&fixture, "drag", &draft_rows);
+    let cursor = |runs: &[(usize, usize, usize)]| -> Vec<(usize, usize, usize)> {
+        runs.iter()
+            .copied()
+            .filter(|&(row, from, to)| row == 37 && to == from + 1)
+            .collect()
+    };
+    let transcript = |runs: &[(usize, usize, usize)]| -> Vec<(usize, usize, usize)> {
+        runs.iter().copied().filter(|&(row, ..)| row < 36).collect()
+    };
+    let mut failures = Vec::new();
+    let mut transcript_writes = Vec::new();
+    for input in &inputs {
+        let screen = capture.screen(&input.label);
+        let mut differences = draft_click_differences(screen, &input.rows, draft_rows, &home);
+        let actual = inverse_runs(screen);
+        // The transcript drag's selection is its own, until the next press clears it.
+        let own = input.label.starts_with("transcript-drag-") && !input.label.ends_with("-mark");
+        if cursor(&actual) != cursor(&input.inverse)
+            || (own && transcript(&actual) != transcript(&input.inverse))
+        {
+            differences.push(format!(
+                "inverse: expected {:?}, got {actual:?}",
+                input.inverse
+            ));
+        }
+        if own {
+            transcript_writes.extend(input.writes.iter().cloned());
+        }
+        if !differences.is_empty() {
+            let failure = draft_click_failure("drag", &input.label, &differences, screen, &home);
+            failures.push(failure);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    assert_eq!(writes, transcript_writes, "drag: clipboard writes");
+    assert_eq!(sent.last(), Some(&case["sent"].str().to_owned()), "drag");
+    assert_eq!(capture.exit_code(), 0);
+}

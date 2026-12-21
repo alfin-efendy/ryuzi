@@ -496,6 +496,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         spelling: super::spelling::Spelling::new(&Default::default()),
         selection: Default::default(),
         expanded: Default::default(),
+        draft_press: None,
     }
 }
 
@@ -14795,6 +14796,45 @@ fn a_click_after_scrolling_past_a_wrapped_row_opens_the_group_under_it() {
         start + Duration::from_secs(2),
     );
     assert_eq!(shell.screen(), pinned);
+}
+
+/// fixtures/terminal/draft-clicks-120x40.json, single and drag: a press and a release on one cell
+/// of the draft's text put its cursor there; a press moved off its cell, or released on another,
+/// moves nothing, nor does a click on the pointer's cells.
+#[test]
+fn a_click_on_the_draft_moves_its_cursor_and_a_drag_does_not() {
+    let provider = anthropic().shared();
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
+    let mut shell = shell(&mut boot, conversation);
+    let start = Instant::now();
+    shell.composer.prefill("alpha bravo charlie", start);
+    let row = shell
+        .screen()
+        .iter()
+        .position(|row| row == "❯\u{a0}alpha bravo charlie")
+        .expect("the draft's row");
+    // Each report at the one-based column of the screen and the draft's one-based row.
+    let mouse = |shell: &mut Shell, reports: &[(u8, usize, char)]| {
+        let text: String = reports
+            .iter()
+            .map(|(button, column, end)| format!("\x1b[<{button};{column};{}{end}", row + 1))
+            .collect();
+        for input in keys::Parser::default().push(&text) {
+            shell.input(input, start, WIDTH, HEIGHT);
+        }
+    };
+    // Column 11: the 'a' of "bravo".
+    mouse(&mut shell, &[(0, 11, 'M'), (0, 11, 'm')]);
+    assert_eq!(shell.composer.draft().cursor(), 8);
+    mouse(&mut shell, &[(0, 5, 'M'), (32, 13, 'M'), (0, 13, 'm')]);
+    mouse(&mut shell, &[(0, 5, 'M'), (0, 13, 'm')]);
+    assert_eq!(shell.composer.draft().cursor(), 8);
+    // A motion report inside the pressed cell leaves it a click.
+    mouse(&mut shell, &[(0, 17, 'M'), (32, 17, 'M'), (0, 17, 'm')]);
+    assert_eq!(shell.composer.draft().cursor(), 14);
+    mouse(&mut shell, &[(0, 1, 'M'), (0, 1, 'm')]);
+    assert_eq!(shell.composer.draft().cursor(), 14);
 }
 
 /// grouped-bash-120x40.json, classic c4-active-2: the read before printf appears once, even
