@@ -1008,7 +1008,16 @@ fn a_background_sub_agent_launches_none() {
 #[test]
 fn a_turn_that_reaches_max_turns_leaves_its_launched_sub_agent() {
     let argv = [ARGS, &["--max-turns", "1"]].concat();
-    let run = ToolRun::new(&argv, &Setup::default(), |_| vec![delegate(unset())]);
+    let run = ToolRun::new(&argv, &Setup::default(), |workspace| {
+        // Keep the child outstanding until shutdown closes its connection. The mock's
+        // default reply could otherwise finish it before the main Turn reaches its limit.
+        let gate = workspace.join("child.gate");
+        let reply = text_script("msg_child", "SUB_ALPHA");
+        vec![
+            delegate(unset()),
+            format!("@match {CHILD}\n@hold {}\n\n{reply}", gate.display()),
+        ]
+    });
     let main = run
         .requests
         .iter()
