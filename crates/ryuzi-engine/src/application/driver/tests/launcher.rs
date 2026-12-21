@@ -46,6 +46,154 @@ fn interrupting_print_mode_ends_the_main_and_child_requests() {
     held_print_request(Stop::Interrupt);
 }
 
+#[test]
+fn stopping_a_print_agent_stops_its_adopted_descendants() {
+    let provider = Arc::new(Loopback::default());
+    let main = provider.conversation("Launch.");
+    let outer = provider.conversation("Outer.");
+    let inner = provider.conversation("Inner.");
+    let _leaf = provider.conversation("Leaf.");
+    let mut chat = signed_in_to(provider.clone());
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = print_actions(&ran);
+    handle.actions = Some(actions.clone());
+    handle.start_agents_at_launch(move || ran.clone(), || {});
+    main.send((vec![agent("outer", "Outer", "Outer.")], Usage::default()))
+        .unwrap();
+    main.send((vec![text("Done.")], Usage::default())).unwrap();
+    for (sender, name) in [(&outer, "Inner"), (&inner, "Leaf")] {
+        let launch = call(
+            name,
+            "Agent",
+            serde_json::json!({
+                "description": name, "prompt": format!("{name}."), "run_in_background": true
+            }),
+        );
+        sender.send((vec![launch], Usage::default())).unwrap();
+    }
+    let (_, result, _, _) = limited(
+        &mut handle,
+        &mut chat,
+        "Launch.",
+        actions.clone(),
+        Options::default(),
+    );
+    result.unwrap();
+    let held = ["Outer.", "Inner.", "Leaf."]
+        .map(|name| provider.conversations.lock().unwrap()[name].clone());
+    until(|| {
+        provider.sent("Outer.") == 2
+            && provider.sent("Inner.") == 2
+            && held.iter().all(|gate| gate.try_lock().is_err())
+    });
+    {
+        let mut actions = actions.lock().unwrap();
+        assert!(actions.notification().is_none());
+        let tasks: Vec<_> = actions.agents.active().cloned().collect();
+        assert_eq!(tasks.len(), 3);
+        for (i, task) in tasks.iter().enumerate() {
+            let launched = task.launched.as_ref().unwrap();
+            assert_eq!(launched.depth, i + 1);
+            assert_eq!(
+                launched.parent.as_ref(),
+                i.checked_sub(1).map(|p| &tasks[p].task.id)
+            );
+        }
+        actions.agents.stop(&tasks[0].task.id).unwrap();
+        assert!(
+            !actions.running(),
+            "descendants of a stopped agent are still active"
+        );
+    }
+    until(|| held.iter().all(|gate| gate.try_lock().is_ok()));
+    drop(handle);
+    let mut actions = actions.lock().unwrap();
+    assert!(actions.notification().is_none());
+    assert!(!actions.running());
+}
+
+#[test]
+fn closing_the_shell_joins_its_held_sub_agent() {
+    let provider = Arc::new(Loopback::default());
+    let _held = provider.conversation("Say C.");
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = launching(&ran);
+    let ((_, done, _), _asked) = launch_one(&provider, &mut handle, &actions, &ran);
+    let gate = provider.conversations.lock().unwrap()["Say C."].clone();
+    until(|| gate.try_lock().is_err());
+    drop(handle);
+    assert!(gate.try_lock().is_ok(), "request still pending at shutdown");
+    assert_eq!(done.try_recv().unwrap().outcome, Outcome::Stopped);
+    assert!(!actions.lock().unwrap().running());
+}
+
+/// The outer agent's Agent tool runs a foreground sub-agent. Hold its request until
+/// another, later background request has actually stalled.
+#[test]
+fn the_watchdog_defers_while_a_foreground_agent_tool_runs() {
+    let provider = Arc::new(Loopback::default());
+    let main = provider.conversation("Launch.");
+    let outer = provider.conversation("Outer.");
+    let inner = provider.conversation("Inner.");
+    let _held = provider.conversation("Held.");
+    let mut chat = signed_in_to(provider.clone());
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = print_actions(&ran);
+    actions
+        .lock()
+        .unwrap()
+        .set_subagent_limits(tools::agent::Limits {
+            stall: Some(Duration::from_millis(500)),
+            ..Default::default()
+        });
+    handle.actions = Some(actions.clone());
+    handle.start_agents_at_launch(move || ran.clone(), || {});
+    main.send((vec![agent("outer", "Outer", "Outer.")], Usage::default()))
+        .unwrap();
+    outer
+        .send((vec![agent("inner", "Inner", "Inner.")], Usage::default()))
+        .unwrap();
+    let submitted = handle.submit(turn(
+        &mut chat,
+        "Launch.",
+        Some((actions.clone(), None)),
+        &Kept::default(),
+    ));
+    until(|| provider.sent("Inner.") == 1);
+    main.send((vec![agent("held", "Held", "Held.")], Usage::default()))
+        .unwrap();
+    main.send((vec![text("Done.")], Usage::default())).unwrap();
+    let (_, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+    result.unwrap();
+    let mut notices = Vec::new();
+    until(|| {
+        notices.extend(actions.lock().unwrap().notification_batch());
+        notices
+            .iter()
+            .any(|n| n.ended.call == "held" && n.summary.contains("Agent stalled"))
+    });
+    let gate = provider.conversations.lock().unwrap()["Inner."].clone();
+    assert!(
+        gate.try_lock().is_err(),
+        "the foreground tool was interrupted"
+    );
+    inner
+        .send((vec![text("Inner done.")], Usage::default()))
+        .unwrap();
+    outer
+        .send((vec![text("Outer done.")], Usage::default()))
+        .unwrap();
+    until(|| {
+        notices.extend(actions.lock().unwrap().notification_batch());
+        notices.len() == 2
+    });
+    assert!(notices[1].notice.contains("<result>Outer done.</result>"));
+    assert_eq!(counted(&actions), (2, 2, 1));
+}
+
 enum Stop {
     Exit,
     Task,
@@ -125,6 +273,10 @@ fn held_print_request(stop: Stop) {
     assert!(
         waiting.try_lock().is_ok(),
         "request still pending at shutdown"
+    );
+    assert!(
+        !actions.lock().unwrap().running(),
+        "task still active at shutdown"
     );
     assert!(actions.lock().unwrap().notification().is_none());
 }

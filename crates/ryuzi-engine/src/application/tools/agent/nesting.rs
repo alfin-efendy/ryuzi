@@ -74,13 +74,19 @@ impl Limits {
 pub(super) struct Running(Arc<AtomicUsize>);
 
 impl Running {
+    #[cfg(test)]
     fn count(&self) -> usize {
         self.0.load(Ordering::SeqCst)
     }
 
-    fn slot(&self) -> Slot {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        Slot(self.0.clone())
+    fn slot(&self, limit: usize) -> Option<Slot> {
+        // Different workers can prepare launches together. Check and reserve in one update.
+        self.0
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+                (n < limit).then(|| n + 1)
+            })
+            .ok()
+            .map(|_| Slot(self.0.clone()))
     }
 }
 
@@ -101,17 +107,7 @@ pub(super) struct Place {
     pub(super) depth: usize,
     pub(super) parent: Option<String>,
     /// Held until the sub-agent ends: dropping it gives the place up.
-    _slot: Option<Slot>,
-}
-
-impl Default for Place {
-    fn default() -> Self {
-        Place {
-            depth: 1,
-            parent: None,
-            _slot: None,
-        }
-    }
+    _slot: Slot,
 }
 
 impl Runner {
@@ -174,29 +170,29 @@ impl Stats {
 /// under the refused launches; the call counts nothing else (subagent-limits-print.json,
 /// concurrency). The first sentences are the comparator's (chunk-g998fret.js, `Ro`); the
 /// guidance after them is Ryuzi's own (ADR 0025, ADR 0079).
-pub(super) fn refused<E: Effects>(actions: &mut Actions<E>) -> Option<String> {
-    let limit = actions.agents.limits.concurrent;
-    if actions.agents.running.count() < limit {
-        return None;
-    }
-    actions.agents.stats.refused_concurrency += 1;
-    Some(format!(
+fn refused(limit: usize) -> String {
+    format!(
         "Concurrent subagent limit reached. You can run {limit} subagents at once. Leave this \
          launch: calling Agent again now is refused the same way, so finish the work with your \
          own tools or wait for a running sub-agent to end. The user can raise \
          RYUZI_MAX_CONCURRENT_SUBAGENTS to allow more at once."
-    ))
+    )
 }
 
 /// Where a sub-agent the call that runs on `actions` launches stands: one level below the
 /// sub-agent whose call it is, if any, and among the sub-agents running.
-pub(super) fn place<E: Effects>(actions: &Actions<E>) -> Place {
+pub(super) fn place<E: Effects>(actions: &mut Actions<E>) -> Result<Place, String> {
+    let limit = actions.agents.limits.concurrent;
+    let Some(slot) = actions.agents.running.slot(limit) else {
+        actions.agents.stats.refused_concurrency += 1;
+        return Err(refused(limit));
+    };
     let owner = actions.agent_owner.as_ref();
-    Place {
+    Ok(Place {
         depth: owner.map_or(1, |owner| owner.depth + 1),
         parent: owner.map(|owner| owner.id.clone()),
-        _slot: Some(actions.agents.running.slot()),
-    }
+        _slot: slot,
+    })
 }
 
 /// Keeps the Agent tool from `child`, the judgement of a sub-agent at `depth`, once that depth
@@ -287,6 +283,43 @@ impl<E: Effects> Actions<E> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::tools::tests::{places, Memory};
+
+    /// Both workers saw the last place free. The second reservation must still fail.
+    #[test]
+    fn two_workers_cannot_take_the_same_last_place() {
+        let mut a = Memory::default();
+        let mut b = Memory::default();
+        let mut first = Actions::new(Default::default(), places(), &mut a);
+        let mut second = Actions::new(Default::default(), places(), &mut b);
+        first.agents.limits.concurrent = 1;
+        second.agents = first.agents.for_worker();
+        assert_eq!(first.agents.running.count(), 0);
+        assert_eq!(second.agents.running.count(), 0);
+        let winner = place(&mut first).unwrap();
+        let loser = place(&mut second);
+        assert_eq!(second.agents.running.count(), 1);
+        assert_eq!(second.agents.stats.refused_concurrency, 1);
+        assert!(loser.is_err());
+        drop(winner);
+        assert_eq!(second.agents.running.count(), 0);
+    }
+
+    #[test]
+    fn a_queued_subtask_counts_until_it_is_discarded() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Default::default(), places(), &mut memory);
+        actions.enable_agents(&Default::default(), Vec::new(), None);
+        actions.agents.limits.concurrent = 1;
+        actions.queue_subtask("First", &[], "model").unwrap();
+        assert_eq!(actions.agents.running.count(), 1);
+        assert!(actions.queue_subtask("Second", &[], "model").is_err());
+        actions.agents.discard_launches();
+        assert_eq!(actions.agents.running.count(), 0);
+        actions.queue_subtask("Third", &[], "model").unwrap();
+        actions.leave_session();
+        assert_eq!(actions.agents.running.count(), 0);
+    }
 
     #[test]
     fn the_limits_are_read_under_ryuzi_names_with_the_comparators_defaults() {
@@ -332,8 +365,8 @@ mod tests {
     #[test]
     fn a_slot_counts_until_it_is_given_up() {
         let running = Running::default();
-        let first = running.slot();
-        let second = running.clone().slot();
+        let first = running.slot(2).unwrap();
+        let second = running.clone().slot(2).unwrap();
         assert_eq!(running.count(), 2);
         drop(first);
         assert_eq!(running.count(), 1);

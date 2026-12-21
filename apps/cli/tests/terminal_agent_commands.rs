@@ -759,21 +759,16 @@ fn a_background_sub_agent_launches_a_nested_one_and_hears_of_its_end() {
             .collect()
     };
     let (main, outers, inners) = (of("main"), of("outer"), of("inner"));
-    let offered: Vec<String> = (outers[0]["tools"].as_array().unwrap().iter())
-        .map(|tool| tool["name"].as_str().unwrap().to_owned())
-        .collect();
     let subagent_tools: Vec<String> = (expected["requests"]["subagentTools"].array().iter())
         .map(|name| name.str().to_owned())
         .filter(|name| name != "DeferredToolPlaceholder")
         .collect();
-    // Agent among the recorded tools. The shell offers its sub-agents AskUserQuestion besides,
-    // which the recording's do not have: not this replay's subject.
-    assert!(offered.contains(&"Agent".to_owned()));
-    for tool in &subagent_tools {
-        assert!(offered.contains(tool), "{tool} in {offered:?}");
-    }
-    assert!(result_text(outers[1], "toolu_ag_nest_sub1")
-        .starts_with("Async agent launched successfully."));
+    assert_eq!(tool_names(outers[0]), subagent_tools);
+    assert_eq!(tool_names(inners[0]), subagent_tools);
+    assert!(tool_names(main[0]).contains(&"AskUserQuestion".to_owned()));
+    let inner_launch = result_text(outers[1], "toolu_ag_nest_sub1");
+    let outer_launch = result_text(main[1], "toolu_ag_nest_1");
+    assert!(inner_launch.starts_with("Async agent launched successfully."));
     assert_eq!(inners.len(), 1);
     let notice = |body: &Value| last_user_blocks(body).join("\n");
     // The comparator's own words in a notice are Ryuzi's own in its notices (ADR 0025).
@@ -837,6 +832,15 @@ fn a_background_sub_agent_launches_a_nested_one_and_hears_of_its_end() {
             .unwrap_or_else(|| panic!("the metadata of {description}"))
     };
     let (outer_id, _) = find("Outer agent");
+    let (inner_id, _) = find("Inner agent");
+    assert_eq!(task_id(&inner_end), *inner_id);
+    assert_eq!(task_id(&outer_end), *outer_id);
+    assert!(inner_launch
+        .lines()
+        .any(|line| line == format!("agentId: {inner_id}")));
+    assert!(outer_launch
+        .lines()
+        .any(|line| line == format!("agentId: {outer_id}")));
     for recorded_meta in expected["files"]["metadata"].array() {
         let (_, meta) = find(recorded_meta["description"].str());
         let Json::Object(members) = recorded_meta else {

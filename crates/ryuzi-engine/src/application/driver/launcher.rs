@@ -191,7 +191,21 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         ask: Sender<Asked>,
         cancel: Cancel,
     ) -> (String, Receiver<Completion>) {
-        let (id, completion, _) = self.spawn(child, ask, cancel);
+        let mut workers = lock(&self.session.workers);
+        if workers.closed {
+            drop(workers);
+            cancel.stop();
+            let id = child.task.task.id;
+            let (done, completion) = mpsc::channel();
+            let _ = done.send(Completion {
+                usage: Usage::default(),
+                outcome: Outcome::Stopped,
+            });
+            return (id, completion);
+        }
+        workers.active.retain(|(_, thread)| !thread.is_finished());
+        let (id, completion, worker) = self.spawn(child, ask, cancel.clone());
+        workers.active.push((cancel, worker));
         (id, completion)
     }
 
@@ -247,7 +261,10 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     if let Err(why) = &opened {
                         return Err(TurnError::Failed(why.clone()));
                     }
-                    let reply = watched(stall, interrupt, |interrupt, event| {
+                    // A tool's helper request and a foreground Agent call run on this same
+                    // thread. Only the background agent's own requests have a watchdog.
+                    let timeout = stall.filter(|_| agent.is_some_and(|turn| turn.id == id));
+                    let reply = watched(timeout, interrupt, |interrupt, event| {
                         outgoing.isolated(request, agent, event, interrupt)
                     });
                     let replied = match &reply {
@@ -478,19 +495,11 @@ pub(super) fn start<E: Effects + Send + 'static>(
         if let Some(kept) = (starting.nesting.keep.as_ref()).and_then(|keep| keep(&child.task)) {
             child = child.with_transcript(kept);
         }
-        let mut workers = lock(&starting.session.workers);
-        if workers.closed {
-            drop(workers);
-            cancel.stop();
-            return;
-        }
-        workers.active.retain(|(_, thread)| !thread.is_finished());
-        let (_, _, worker) = launcher.spawn(child, ask, cancel.clone());
-        workers.active.push((cancel, worker));
+        launcher.launch(child, ask, cancel);
     }
 }
 
-/// Print mode owns the workers even after TaskStop removes a task from Actions.
+/// The Session owns every worker even after TaskStop removes its task from Actions.
 #[derive(Default)]
 pub(super) struct Workers {
     closed: bool,

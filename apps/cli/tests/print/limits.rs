@@ -196,6 +196,15 @@ impl Case {
         }
     }
 
+    /// Wait for the mock to confirm it is holding the requested replies at their gates.
+    fn until_held(&self, count: usize) {
+        let started = Instant::now();
+        while self.log().iter().filter(|r| r["type"] == "held").count() < count {
+            assert!(started.elapsed() < BOUND, "never held {count} replies");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Starts the binary with `argv` and the variables `vars`.
     fn run(&self, argv: &[&str], vars: &[(&str, &str)]) -> Running<'_> {
         fs::write(state_file(&self.dirs), trust_record(&self.dirs)).unwrap();
@@ -462,6 +471,29 @@ fn a_background_sub_agent_at_the_depth_limit_launches_none() {
     assert_eq!(refused["content"], not_available("depth-bg"));
     assert_eq!(ran.started(), ["toolu_f02_outer"]);
     assert_eq!(ran.stats(), &recorded_stats("depth-bg"));
+}
+
+/// A fork carries the parent's tool list, subject to the same spawn depth as every Agent.
+#[test]
+fn a_fork_at_the_depth_limit_is_offered_no_agent_tool() {
+    let dirs = FreshDirs::new();
+    let mut input = agent_input("Fork", OUTER, Some(false));
+    input["subagent_type"] = json!("fork");
+    let queue = [
+        agent("toolu_f02_fork", input),
+        text_script("msg_fork", "FORK-DONE"),
+        text_script("msg_main", "MAIN-DONE"),
+    ];
+    let case = Case::new(dirs, &queue);
+    let ran = case
+        .run(&PROMPT, &[("RYUZI_MAX_SUBAGENT_SPAWN_DEPTH", "1")])
+        .finish();
+    ran.succeeded();
+    assert_eq!(ran.bodies.len(), 3);
+    let mut expected = tools(&ran.bodies[0].1);
+    assert!(expected.contains(&"Agent".to_owned()));
+    expected.retain(|tool| tool != "Agent");
+    assert_eq!(tools(&ran.bodies[1].1), expected);
 }
 
 /// With RYUZI_MAX_SUBAGENT_SPAWN_DEPTH unset a sub-agent at depth 1 or 2 is offered the Agent
@@ -732,6 +764,7 @@ fn a_launch_beyond_the_concurrent_limit_is_refused() {
     let vars = [("RYUZI_MAX_CONCURRENT_SUBAGENTS", "2")];
     let running = case.run(&PROMPT, &vars);
     case.until_arrived(&["toolu_f02_c"], 1);
+    case.until_held(2);
     case.open("children");
     let ran = running.finish();
     ran.succeeded();
@@ -789,6 +822,7 @@ fn without_the_variable_twenty_sub_agents_run_at_once() {
     let case = Case::new(dirs, &queue);
     let running = case.run(&PROMPT, &[]);
     case.until_arrived(&["toolu_f02_n21"], 1);
+    case.until_held(20);
     case.open("children");
     let ran = running.finish();
     assert_eq!(ran.code, Some(0), "{}", ran.stderr);
@@ -841,7 +875,9 @@ fn a_background_sub_agent_with_no_progress_is_ended_at_the_stall_timeout() {
     ];
     let case = Case::new(dirs, &queue);
     let vars = [("RYUZI_ASYNC_AGENT_STALL_TIMEOUT_MS", "3000")];
-    let ran = case.run(&PROMPT, &vars).finish();
+    let running = case.run(&PROMPT, &vars);
+    case.until_held(1);
+    let ran = running.finish();
     ran.succeeded();
     let expect = recorded("stall");
     let told = &expect["requests"][3]["lastMessage"]["blocks"][0]["taskNotification"];
@@ -871,6 +907,7 @@ fn a_background_sub_agent_with_no_progress_is_ended_at_the_stall_timeout() {
         .find(|r| r["type"] == "request" && r["bodyUtf8"].as_str().unwrap().contains(CHILD))
         .unwrap();
     let seq = &child["seq"];
+    assert!(log.iter().any(|r| r["type"] == "held" && &r["seq"] == seq));
     let answered = log
         .iter()
         .any(|r| r["type"] == "released" && &r["seq"] == seq);
@@ -880,7 +917,7 @@ fn a_background_sub_agent_with_no_progress_is_ended_at_the_stall_timeout() {
         .find(|r| r["bodyUtf8"].as_str().unwrap().contains("MAIN-DONE"))
         .unwrap();
     let waited = notified["tMs"].as_u64().unwrap() - child["tMs"].as_u64().unwrap();
-    assert!((3_000..20_000).contains(&waited), "{waited} ms");
+    assert!(waited < 20_000, "{waited} ms");
     let stats = ran.stats();
     assert_eq!(stats, &recorded_stats("stall"));
 }

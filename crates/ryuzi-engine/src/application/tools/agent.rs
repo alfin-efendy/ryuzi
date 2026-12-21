@@ -421,6 +421,8 @@ pub struct Runner {
     /// running, and whether the background sub-agent these Actions run waited for its own.
     limits: Limits,
     running: nesting::Running,
+    /// Background ancestors of this worker, even across print mode's hand-over.
+    ancestors: Vec<(String, Cancel)>,
     parked: bool,
 }
 
@@ -428,12 +430,15 @@ pub struct Runner {
 /// command and hooks. The child's own effects own its background processes.
 pub(super) struct Active {
     pub task: Background,
-    cancel: Cancel,
+    ancestors: Vec<(String, Cancel)>,
+    cancel: Option<Cancel>,
 }
 
 impl Drop for Active {
     fn drop(&mut self) {
-        self.cancel.stop();
+        if let Some(cancel) = &self.cancel {
+            cancel.stop();
+        }
     }
 }
 
@@ -456,8 +461,17 @@ impl Runner {
     }
 
     pub fn stop(&mut self, id: &str) -> Option<Background> {
+        let stopped = self.remove(id)?;
+        // Print mode takes over nested tasks. Their immediate parent may already have
+        // finished, so checking parentAgentId alone would miss a grandchild.
+        self.active
+            .retain(|a| !a.ancestors.iter().any(|(parent, _)| parent == id));
+        Some(stopped.task.clone())
+    }
+
+    fn remove(&mut self, id: &str) -> Option<Active> {
         let index = self.active.iter().position(|a| a.task.task.id == id)?;
-        Some(self.active.remove(index).task.clone())
+        Some(self.active.remove(index))
     }
 }
 
@@ -495,12 +509,29 @@ impl<E: Effects> Actions<E> {
         }
     }
 
+    /// The Session ended. Even if a Client still shares these Actions, a launch or a
+    /// hand-over waiting in the channel must not keep a task alive.
+    pub(in crate::application) fn discard_agents(&mut self) {
+        self.agents.discard_launches();
+        self.agents.active.clear();
+        while let Ok(arrived) = self.arrivals.1.try_recv() {
+            (arrived.then)();
+        }
+    }
+
     /// Takes up the end that `arrived`: its notification names the background tasks still
     /// running after it here, not in the sub-agent's own Actions
     /// (fixtures/background/print-concurrency-print.json, two-children).
     fn take_arrival(&mut self, arrived: super::Arrived) {
         if let Some(active) = arrived.adopted {
-            self.agents.active.push(active);
+            // A stop can beat a hand-over already in the channel.
+            if !active
+                .ancestors
+                .iter()
+                .any(|(_, cancel)| cancel.is_cancelled())
+            {
+                self.agents.active.push(active);
+            }
             return;
         }
         let queued = self.taken.len();
@@ -528,31 +559,41 @@ impl<E: Effects> Actions<E> {
         worker.tool_results.clone_from(&self.tool_results);
         worker.read.clone_from(&self.read);
         let cancel = Cancel::default();
+        worker.agents.ancestors.clone_from(&self.agents.ancestors);
+        worker
+            .agents
+            .ancestors
+            .push((queued.child.turn.id.clone(), cancel.clone()));
         self.agents.active.push(Active {
             task: queued.task(None, Vec::new()),
-            cancel: cancel.clone(),
+            ancestors: self.agents.ancestors.clone(),
+            cancel: Some(cancel.clone()),
         });
         worker.agents.queued.push_back(queued);
         Some((worker, cancel))
     }
 
     pub fn finish_agent(&mut self, id: &str, end: Option<Notification>) {
-        if self.agents.stop(id).is_some() {
-            if let Some(end) = end {
-                // The worker counted how it ended in statistics of its own; the Session's count
-                // it once its end is taken up.
-                let stats = &mut self.agents.stats;
-                match end.ended.launched.as_ref().and_then(|a| a.end.as_ref()) {
-                    Some(Ok(_)) => stats.completed += 1,
-                    Some(Err(_)) => stats.failed += 1,
-                    None => {}
-                }
-                if let Some(launched) = &end.ended.launched {
-                    stats.usage = std::mem::take(&mut stats.usage) + launched.usage.clone();
-                    stats.absorb(&launched.stats);
-                }
-                self.taken.push_back(end);
+        let Some(end) = end else {
+            self.agents.stop(id);
+            return;
+        };
+        if let Some(mut active) = self.agents.remove(id) {
+            // An ordinary completion leaves adopted descendants running.
+            active.cancel = None;
+            // The worker counted how it ended in statistics of its own; the Session's count
+            // it once its end is taken up.
+            let stats = &mut self.agents.stats;
+            match end.ended.launched.as_ref().and_then(|a| a.end.as_ref()) {
+                Some(Ok(_)) => stats.completed += 1,
+                Some(Err(_)) => stats.failed += 1,
+                None => {}
             }
+            if let Some(launched) = &end.ended.launched {
+                stats.usage = std::mem::take(&mut stats.usage) + launched.usage.clone();
+                stats.absorb(&launched.stats);
+            }
+            self.taken.push_back(end);
         }
     }
 
@@ -1335,10 +1376,7 @@ fn prepare<E: Effects>(
             return Err(NO_REPOSITORY.to_owned());
         }
     }
-    if let Some(text) = nesting::refused(actions) {
-        return Err(text);
-    }
-    let place = nesting::place(actions);
+    let place = nesting::place(actions)?;
     let apart = actions.agents.fork == Fork::Apart;
     let stats = &mut actions.agents.stats;
     stats.launched_at(place.depth);
@@ -1362,12 +1400,6 @@ fn prepare<E: Effects>(
     let started = Instant::now();
     let id = task_id(started);
     let prompt = call.text("prompt").expect("validated Agent prompt");
-    let shell = actions.has_shell();
-    let mut context = actions.agents.context.clone();
-    let mut child = actions.judged().clone();
-    child.agents = Scope::Child(Vec::new());
-    child.active_agent = Some(name.to_owned());
-    nesting::limit_depth(&mut child, place.depth, &actions.agents.limits);
     if forked {
         let mut messages = history.to_vec();
         let mut blocks: Vec<Content> = (history.last().into_iter())
@@ -1388,14 +1420,25 @@ fn prepare<E: Effects>(
         messages.push(Message::UserBlocks(blocks));
         let description = call.text("description").unwrap_or_default();
         let named = (call.id.as_str(), name, description);
-        let mut forked = fork_child(actions, id, started, named, prompt, messages, model);
-        nesting::limit_depth(
-            &mut judged(&forked.judgement),
-            place.depth,
-            &actions.agents.limits,
-        );
-        forked.place = place;
-        return Ok(forked);
+        return Ok(fork_child(
+            actions,
+            (id, started),
+            place,
+            named,
+            prompt,
+            messages,
+            model,
+        ));
+    }
+    let shell = actions.has_shell();
+    let mut context = actions.agents.context.clone();
+    let mut child = actions.judged().clone();
+    child.agents = Scope::Child(Vec::new());
+    child.active_agent = Some(name.to_owned());
+    nesting::limit_depth(&mut child, place.depth, &actions.agents.limits);
+    // The shell keeps questions to the main conversation (nested-agents-120x40.json).
+    if child.entrypoint == Entrypoint::Shell {
+        child.agent_exclusions.push(super::question::SPEC.name);
     }
     let (model, effort) = chosen(call, defined.map(|d| &**d), &actions.agents.defaults);
     let model = match (model, actions.agents.models.clone()) {
@@ -1486,8 +1529,8 @@ fn task_id(started: Instant) -> String {
 /// (AgentTurn::fork).
 fn fork_child<E: Effects>(
     actions: &Actions<E>,
-    id: String,
-    started: Instant,
+    (id, started): (String, Instant),
+    place: nesting::Place,
     (call, kind, description): (&str, &str, &str),
     prompt: &str,
     messages: Vec<Message>,
@@ -1497,7 +1540,9 @@ fn fork_child<E: Effects>(
     let mut child = actions.judged().clone();
     child.agents = Scope::Child(Vec::new());
     child.active_agent = Some(FORK.to_owned());
-    let tools = actions.judged().offered_for(shell, model);
+    nesting::limit_depth(&mut child, place.depth, &actions.agents.limits);
+    let mut tools = actions.judged().offered_for(shell, model);
+    tools.retain(|tool| !child.withheld_by_agent(tool.name));
     Child {
         turn: AgentTurn::fork(id),
         call: call.to_owned(),
@@ -1513,7 +1558,7 @@ fn fork_child<E: Effects>(
         one_shot: false,
         background: false,
         fork: Some((messages, tools)),
-        place: nesting::Place::default(),
+        place,
     }
 }
 
@@ -1569,6 +1614,7 @@ impl<E: Effects> Actions<E> {
         history: &[Message],
         model: &str,
     ) -> Result<Subtask, String> {
+        let place = nesting::place(self)?;
         let started = Instant::now();
         let id = task_id(started);
         let name = subtask_name(task);
@@ -1578,7 +1624,15 @@ impl<E: Effects> Actions<E> {
         let mut messages = history.to_vec();
         messages.push(Message::User(format!("{FORK_FRAME}{task}")));
         let named = ("", name.as_str(), description.as_str());
-        let child = fork_child(self, id.clone(), started, named, task, messages, model);
+        let child = fork_child(
+            self,
+            (id.clone(), started),
+            place,
+            named,
+            task,
+            messages,
+            model,
+        );
         launch(self, "", &description, child)?;
         Ok(Subtask { id, name })
     }

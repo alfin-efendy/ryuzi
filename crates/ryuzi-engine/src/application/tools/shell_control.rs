@@ -122,7 +122,7 @@ impl<E: Effects> Actions<E> {
     /// ([`Actions::take_up_ends`]) belongs to the Session left, whose output files go here: it
     /// is dropped, never delivered into the next one.
     pub fn leave_session(&mut self) {
-        self.agents.active.clear();
+        self.discard_agents();
         self.taken.clear();
         self.untold.clear();
         if let Some((id, _)) = self.session.take() {
