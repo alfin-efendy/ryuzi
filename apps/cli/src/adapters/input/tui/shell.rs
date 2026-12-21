@@ -2985,7 +2985,15 @@ impl Shell<'_> {
                         .iter()
                         .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
                         .flat_map(|entry| {
-                            let mut rows = entry.transcript_rows(width, frame.verbose, true);
+                            let mut rows = match entry {
+                                Entry::Reply { text, .. } => view::classic_reply_rows(
+                                    text,
+                                    width,
+                                    frame.colours,
+                                    frame.plain_code,
+                                ),
+                                _ => entry.transcript_rows(width, frame.verbose, true),
+                            };
                             rows.push(String::new());
                             rows
                         }),
@@ -3043,6 +3051,13 @@ impl Shell<'_> {
                     digits,
                     permission: numbered == Some(true),
                     draft: (draft.text(), wrap::cells(&before)),
+                    question: self.conversation.reader_question(),
+                    group: self.conversation.reader_group(
+                        Instant::now(),
+                        width,
+                        self.transcript.last(),
+                    ),
+                    ran: self.conversation.reader_ran(),
                 };
                 let rendering = Instant::now();
                 let (lines, caret) = reader::lines(&frame, &extra, width);

@@ -3,10 +3,10 @@ id: f02-terminal-interaction/00
 type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
-approved: "2026-12-21 by alfin-efendy (delegated to the orchestrator: fourth ticket pass after the final review, tickets 78 to 85, decision D48 on the ledger's ticket cell, 2026-12-21)"
-approved_digest: "sha256:6e2a33a8d6af970478e66e413e9ff4beee93485745497559738ee5fb712cee6d"
+approved: "2026-12-21 by alfin-efendy (delegated to the orchestrator: sixth ticket pass after spike 88, mermaid code fences: ADR 0087, decision D28, requirements R82 to R86, tickets 89 to 96, 2026-12-21)"
+approved_digest: "sha256:c28bac51477968073bb01a0b788d1845bef3f66f1a06ef811d996799dc712130"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
-spec_digest: "sha256:b91fed5261c5764a7d9ab87d84bb39734fe540a8011b2eb27415bb267159a742"
+spec_digest: "sha256:87664785a757793094eb261ec36b4ba894564ffeee83df987793e16fb7dffbcc"
 method: flow
 tracker: local
 tracker_container: ""
@@ -75,6 +75,9 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 1 | 83 Read questions and grouped calls in screen-reader mode | story | none | M | medium | review |
 | 1 | 84 Review cleaned prompts before queuing and respect shell mode | story | none | M | medium | review |
 | 1 | 85 Share the detailed clock and check terminal integration after the merges | task | none | M | low | review |
+| 1 | 86 Open and close a result in the transcript with a click | story | none | M | medium | review |
+| 1 | 87 Move the draft cursor with a click | story | none | M | medium | review |
+| 1 | 88 Determine how Ryuzi draws Mermaid fences in replies | spike | none | M | medium | decision |
 | 2 | 03 A key runs the action its context binds it to | story | 02 | M | medium | review |
 | 2 | 16 The classic renderer offers fullscreen and a failed start turns it off | story | 15 | M | medium | review |
 | 2 | 18 Custom themes and the highlighting toggle work | story | 17 | M | low | review |
@@ -83,6 +86,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 2 | 35 Notifications, announcements and break nudges are shown | story | 37 | M | low | review |
 | 2 | 52 The question dialog shows option previews and takes notes | story | 38 | M | medium | review |
 | 2 | 74 Clean invisible characters on Enter and hold prompts for review | story | 43 | M | medium | review |
+| 2 | 89 Keep the original fence when Mermaid drawing falls back | story | 88 | S | medium | review |
 | 3 | 04 Every other context has the reference's default keys | story | 03 | M | low | review |
 | 3 | 06 The composer matches its editing, paste and clearing recordings | story | 03 | M | low | review |
 | 3 | 07 The composer searches the history, stashes the draft and undoes edits | story | 03 | M | low | review |
@@ -94,6 +98,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 3 | 57 The effort indicator returns after a key notice expires | story | 03 | S | medium | review |
 | 3 | 60 Repeating the stop chord stops running background work | story | 03 | S | medium | review |
 | 3 | 65 Draw Edit result lines and changed words even with highlighting off | story | 18 | M | medium | review |
+| 3 | 90 Prepare Mermaid drawings for the reply renderer | task | 89 | M | high | review |
 | 4 | 05 The keybindings file rebinds, unbinds and chords actions | story | 03, 04 | M | medium | review |
 | 4 | 24 Verbose output and the detailed transcript show full results and reply times | story | 04 | M | low | review |
 | 4 | 26 Keys scroll the fullscreen transcript and preserve partial rows | story | 04 | M | medium | review |
@@ -103,6 +108,8 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 4 | 61 Run the published highlighter on demand within time and memory bounds | task | 55 | M | high | review |
 | 4 | 68 Ctrl+C asks before cancelling a dialog and Esc cancels at once | story | 04 | M | medium | review |
 | 4 | 69 Ctrl+Y puts deleted text back in the draft | story | 06, 07 | M | medium | review |
+| 4 | 91 Draw Mermaid participants and messages between them | story | 90 | M | medium | review |
+| 4 | 93 Draw simple Mermaid flowcharts in the available columns | story | 90 | M | medium | review |
 | 5 | 25 The /focus command toggles focus view | story | 03, 24 | S | low | review |
 | 5 | 27 The mouse selects and copies text in the fullscreen renderer | story | 03, 26 | M | medium | review |
 | 5 | 31 subagentStatusLine draws a line for each background agent | story | 30 | M | medium | review |
@@ -118,16 +125,20 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 5 | 73 Show reply and completion times in the configured IANA zone | story | 24 | M | medium | review |
 | 5 | 75 Browse and remove images in a question’s text option | story | 09, 52, 68 | M | medium | review |
 | 5 | 76 Count Bash reads and searches in the grouped tool row | story | 23, 24 | M | medium | review |
+| 5 | 92 Draw Mermaid self messages, notes and numbered exchanges | story | 91 | M | medium | review |
+| 5 | 94 Route Mermaid branches and retry crowded layouts | story | 93 | M | medium | review |
 | 6 | 46 Vim operators select inner and surrounding text objects | story | 45 | M | medium | review |
 | 6 | 59 Banner and step offers open the lesson tour after onboarding | story | 24, 58 | S | medium | review |
 | 6 | 63 Apply the reference grammar rules and measure work per call | task | 62 | M | medium | review |
+| 6 | 95 Draw Mermaid return paths and subgraph summaries | story | 94 | M | medium | review |
 | 7 | 47 Vim puts saved text back and repeats or undoes a change | story | 07, 46 | M | medium | review |
 | 7 | 64 Draw fenced reply blocks in the recorded colours | story | 63 | M | medium | review |
 | 7 | 66 Colour context and additions in Edit results by theme and colour level | story | 63, 65 | M | medium | review |
+| 7 | 96 Verify Mermaid replies with both diagram kinds active | task | 92, 95 | S | medium | review |
 | 8 | 67 Stop highlighting at the message and diff limits | story | 64, 66 | M | medium | review |
 | 9 | 77 Highlight Cedar policy blocks with an original grammar | story | 67 | M | medium | review |
 
-9 waves; at most 34 tickets to build at the same time.
+9 waves; at most 36 tickets to build at the same time.
 
 ## Coverage
 
@@ -208,12 +219,21 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R77 | 57 |
 | R78 | 74, 84 |
 | R79 | 76 |
+| R80 | 86 |
+| R81 | 87 |
+| R82 | 88 (spike), 89, 90, 96 |
+| R83 | 89, 90, 91, 92, 93, 95, 96 |
+| R84 | 93, 94, 95, 96 |
+| R85 | 91, 92, 96 |
+| R86 | 90, 91, 93, 94, 95, 96 |
 | SC1 | 01 |
 | SC2 | 01 |
 
 ## Risks and gates
 
-- Tickets 78 to 84 settle the final review against build 2.1.337 before changing behaviour. Task 85 uses existing evidence. The five drafts keep their gates.
+- Tickets 86 and 87 record result clicks and draft clicks separately. Merge the transcript and composer branches of `Shell::mouse` together and rerun both replays with selection. Neither needs the other's behaviour.
+- [D28](../spec.md#decision-log) answers spike 88. Ticket 89 replays the source baseline. Review the reply path and shared limits in 90 before sequence work (91–92) and flowcharts (93–95) proceed separately. Merge their ledger proofs together. Ticket 96 checks both against the same recording. Keep the fresh-profile difference open until its ADR is reviewed.
+- Tickets 78 to 84 settle the final review against build 2.1.337 before changing behaviour. Task 85 uses existing evidence. The five earlier drafts keep their gates.
 - Merge the key changes by function. Tickets 78 and 79 share `Shell::dispatch` with paging in 80 and the reader in 83. Tickets 80 and 82 touch different branches of `Shell::bind`. Recheck the combined dispatch order with 85.
 
 - The tickets whose first criterion records the reference (every ticket with an `unmeasured` row) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.

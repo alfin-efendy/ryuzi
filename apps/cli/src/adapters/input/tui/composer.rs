@@ -191,6 +191,42 @@ mod tests {
         composer.handle(Input::Key(key), at, WIDTH, ROWS)
     }
 
+    #[test]
+    fn word_keys_follow_the_draft_in_insert_and_normal_mode() {
+        use super::super::keys::Parser;
+
+        let mut composer = fresh();
+        composer.set_vim(&Default::default());
+        let now = Instant::now();
+        typed(&mut composer, "alpha beta gamma delta", now);
+        for mode in ["INSERT", "NORMAL"] {
+            for (sequence, offset) in [
+                ("\x1b[1;5D", 17),
+                ("\x1b[1;3D", 11),
+                ("\x1b[1;5C", 16),
+                ("\x1b[1;3C", 22),
+            ] {
+                let [Input::Key(key)] = Parser::default().push(sequence)[..] else {
+                    panic!("{sequence:?}");
+                };
+                press(&mut composer, key.unbound(), now);
+                assert_eq!(composer.vim_mode(), Some(mode));
+                assert_eq!(composer.draft.cursor(), offset);
+            }
+            press(&mut composer, Key::Esc, now);
+        }
+        // As with other Ctrl keys, the first press in VISUAL returns to NORMAL.
+        press(&mut composer, Key::Char('v'), now);
+        assert_eq!(composer.vim_mode(), Some("VISUAL"));
+        let at = composer.draft.cursor();
+        let [Input::Key(key)] = Parser::default().push("\x1b[1;5D")[..] else {
+            panic!("missing Ctrl+Left");
+        };
+        press(&mut composer, key.unbound(), now);
+        assert_eq!(composer.vim_mode(), Some("NORMAL"));
+        assert_eq!(composer.draft.cursor(), at);
+    }
+
     fn typed(composer: &mut Composer, text: &str, at: Instant) {
         for c in text.chars() {
             press(composer, Key::Char(c), at);
