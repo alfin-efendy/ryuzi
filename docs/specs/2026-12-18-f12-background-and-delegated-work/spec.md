@@ -4,8 +4,8 @@ spec_id: f12-background-and-delegated-work
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:e0bf988aa97435cb9aa0926fa98f0d97061e53b86242d7fcbfd9bdfcf380bc40"
+approved: "2026-12-21 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:845764ee5db8dfe270a080af8b07bfae838ad4ed6c8ec502bb81a4d0a7e09af9"
 language: id
 published: []
 tickets: docs/specs/2026-12-18-f12-background-and-delegated-work/tickets/
@@ -56,9 +56,9 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R14** | `--agents <json-or-file>` defines custom agent types for the Session from JSON or, in print mode, from a file. | chunk-ht86dyvc.js: ".option("--agents <json-or-file>"" | in |
 | **R15** | `--agent <agent>` and the `agent` setting run the main conversation as the named agent, with its system prompt, tool restrictions and Model. | chunk-ht86dyvc.js: ".option("--agent <agent>","Agent for the current session" | in |
 | **R16** | A sub-agent's tool calls are judged by the Session's permission rules and permission mode, in print mode and on the interactive screen. | chunk-g998fret.js: "Subagents inherit the parent session's permission mode;"; research/register.md, "Sub-agent Bash call with no permission rule" | in |
-| **R17** | A sub-agent delivers its final report through the SubagentHandback tool unless `CLAUDE_CODE_DISABLE_SUBAGENT_HANDBACK` is set. | chunk-dy1shxyf.js: "name:Qc,searchHint:"deliver your final report to the agent that spawned you"" | in |
+| **R17** | Eligible sub-agents deliver a final report through SubagentHandback only when the spawner and the child's derived permission mode are both auto. `CLAUDE_CODE_DISABLE_SUBAGENT_HANDBACK` disables the offer. This waits for auto permission mode (product-parity/D21). | chunk-hqqbswma.js: "e.mode==="auto"" and chunk-4zpg8dzx.js: "H3a(Wt)&&Xo(Wt).mode==="auto"" | deferred: server and web-app phase |
 | **R18** | The ListAgents tool and `/list-agents` list the sub-agents, teammates and other Sessions a message can reach, with their state; `CLAUDE_CODE_DISABLE_SUBAGENT_NAMES` turns sub-agent names off. | chunk-k56wtb0k.js: "searchHint:"list agents you can SendMessage to""; research/register.md, "ListAgents and SendMessage after a tool search" | in |
-| **R19** | The SendMessage tool sends a message to a named sub-agent, a teammate or the main conversation, and an unreachable or malformed recipient gets the recorded result. | chunk-nkgzbsyw.js: "name:kn,searchHint:"send messages to agent teammates""; research/register.md, "ListAgents and SendMessage after a tool search" | in |
+| **R19** | SendMessage reaches a named sub-agent, teammate or the main conversation. A running sub-agent takes the message at its next tool round. If it finishes first or has already completed, it resumes with the message and notifies again. Unreachable or malformed recipients get the recorded result. | chunk-nkgzbsyw.js: "case"agent-live"", "case"agent-stopped"" | in |
 | **R20** | Sessions on the same machine exchange messages (SendMessage to another Session, `notify_when_idle`), and `crossSessionInbound` accepts, holds or refuses inbound messages. | chunk-nkgzbsyw.js: "notify_when_idle:q0(M().optional()).describe("Ask a session ON THIS MACHINE" | in |
 | **R21** | Messages to Sessions on another machine or in the cloud, through Remote Control (`isolatePeerMachines`, the SendMessage `options`); they wait for Ryuzi's own hosts (product-parity/D17, product-parity/D19). | chunk-w5hzhzjk.js: "Require explicit approval before SendMessage can reach a peer session on another machine via Remote" | deferred: server and web-app phase |
 | **R22** | Background sub-agents report progress summaries, switched by `CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES` and `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES`. | chunk-gw03y702.js: "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES:()=>cR" | in |
@@ -111,13 +111,15 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R69** | `skipWorkflowUsageWarning`, whose warning auto permission mode shows before a workflow; it waits for auto mode, the first item of the server and web-app phase (product-parity/D21). | chunk-w5hzhzjk.js: "skipWorkflowUsageWarning:()=>M().optional().describe("@internal Whether the user has accepted the multi-" | deferred: server and web-app phase |
 | **R70** | The `ultracode` keyword in a prompt, switched by `workflowKeywordTriggerEnabled`, and the `ultracode` setting turn a Turn or the Session to workflow orchestration. | chunk-w5hzhzjk.js: "workflowKeywordTriggerEnabled:()=>M().optional().describe('Enabl" | in |
 | **R71** | `/workflows` browses the running and completed workflows. | chunk-z1v0c16v.js: "type:"local-jsx",name:"workflows",aliases:[],description:"Browse running and completed workflows"" | in |
-| **R72** | Server-launched workflow Sessions (`/workflow-launch-exec`, `CLAUDE_WORKFLOW_NAME_ONLY`); `/__remote-workflow` is F14's. They wait for Ryuzi's own server (product-parity/D5, product-parity/D19). | chunk-apeq4vjx.js: "type:"local",name:"workflow-launch-exec",description:"Execute a server-launched workflow handoff" | deferred: server and web-app phase |
+| **R72** | Server-launched workflow Sessions (`/workflow-launch-exec`, `CLAUDE_WORKFLOW_NAME_ONLY`) include server-authored runs that hide the script, journal its digest and refuse an edited script on resume. They wait for Ryuzi’s server (product-parity/D5, product-parity/D19). `/__remote-workflow` belongs to F14. | chunk-6nwfvavx.js: "serverAuthoredCarrier:u=!1", "withholdScriptFromSdkEvents:u" and chunk-gwsjqgy4.js: "hiddenScriptSha256:Ve(g)" | deferred: server and web-app phase |
 | **R73** | CronCreate schedules a recurring or one-shot prompt for the Session (durable on request), CronList lists the jobs and CronDelete cancels one; `CLAUDE_CODE_DISABLE_CRON` turns them off. | chunk-rz4hgjf2.js: "searchHint:"schedule a recurring or one-shot prompt"" | in |
 | **R74** | ScheduleWakeup self-paces the dynamic `/loop`: it schedules the next tick, records a no-op tick, or stops the loop, under `CLAUDE_CODE_LOOP_KEEPALIVE` and `CLAUDE_CODE_LOOP_PERSISTENT`. | chunk-706v46py.js: "The /loop input to fire on wake-up." | in |
 | **R75** | `--proactivity <level>`, `CLAUDE_CODE_PROACTIVE` and `CLAUDE_CODE_DISABLE_PROACTIVITY` set how much the Session acts on its own between prompts. | chunk-ht86dyvc.js: "new wi("--proactivity <level>",void 0)" | in |
 | **R76** | The variables the reference passes between its own processes for background Sessions, teammates and relaunches (the `CLAUDE_BG_*` handoff names, `CLAUDE_JOB_DIR`, `CLAUDE_CODE_SESSION_KIND` and the others in the surface list), `--parent-session-id` (analytics only) and the `taskOutputMaxChars` setting (no effect). | chunk-ht86dyvc.js: "new wi("--parent-session-id <id>","Parent session ID for analytics correlation")" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
 | **R77** | The SendFile tool, which sends files to another Session on the same machine; this build enables it only under `S("tengu_send_file",!1)`, a feature flag that defaults off and that only the vendor's service can turn on. | chunk-9183rhzk.js: "function fKt(){return Yl()&&S("tengu_send_file",!1)}" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D46) |
 | **R78** | `/batch` researches and plans a large change, then runs it in parallel background agents that each open a pull request. | chunk-q28p4etq.js: "name:"batch",menuDescription:"Plan a large change; background agents each open a PR",description:"Rese" | in |
+| **R79** | With workflows and bundled skills enabled, the user runs `/deep-research <question>` by name. The command asks for Workflow with `name` set to `deep-research` and the question in `args`. The Model cannot invoke the command on its own by default. The workflow searches the web, checks claims and returns a cited report. | chunk-5zsab5k8.js: "disableModelInvocation:i,offeredToTenants:!0", "e="deep-research"" and chunk-g2z69syr.js: "kind:"workflow"" | in |
+| **R80** | Each available named workflow contributes a slash command tagged `[dynamic workflow]`. Submitting it prompts the Model to call Workflow with that name and any trimmed argument. The command’s invocation settings govern Model selection. | chunk-g2z69syr.js: "kind:"workflow"", "getPromptForCommand", "disableModelInvocation" | in |
 
 Acceptance examples:
 
@@ -134,7 +136,7 @@ Notes on the rows:
 - R27 owns the background task: its id, its output file and its notification. The Bash and PowerShell input `run_in_background` and the Bash timeout belong to F08.
 - R31 and R8 own what the background views show. Their keys are keybinding actions of F02 (`task:background`, `chat:killAgents`, the `agents:*` actions).
 - R36 takes the tools of background MCP tasks, by the run notes' rule that the tools of background tasks are F12's. The MCP client itself belongs to F11.
-- R61's `isolation: "remote"` runs the sub-agent in the vendor's cloud; that part belongs with R21 to the server and web-app phase.
+- R61 includes the local fallback for `isolation: "remote"`. Cloud execution waits with R21 for the server and web-app phase. Workflow’s `agent()` refuses remote isolation in this build (R66).
 
 ## Current state
 
@@ -212,6 +214,15 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D10 | `skipWorkflowUsageWarning` is deferred to the server and web-app phase, whose first item is auto permission mode, because it only changes that mode (product-parity/D21) | deferred; in | deferred | agent's call |
 | D11 | The F12 environment variables are the names of the two env-var searches that name sub-agents, agents, background work, the background service, worktrees, teams, tmux sessions of background work, workflows, cron, loops, proactivity, polling or MCP tasks, less those other families list and those of other subjects (Completeness) | this filter; every name read one by one | this filter | agent's call |
 | D12 | `/fork` stays with F06, which names forking in its subjects and comes first in family order | F06; F12 | F06 | agent's call |
+| D13 | Both Clients use one engine launcher. Background sub-agents run alongside the main conversation and one another. Supersede ADR 0072 when print mode changes (2026-12-21) | shared launcher or serial queue | shared launcher | the orchestrator's ruling under the owner's delegation |
+| D14 | Offer command Monitor and persistent watches in the shell. Keep ws refused and R30 partial under ADR 0070 (2026-12-21) | command only or both sources | command only | the orchestrator's ruling under the owner's delegation |
+| D15 | Run workflow scripts unchanged in a separate bounded QuickJS context behind an application port. Keep the highlighter separate (ADRs 0074 and 0085) (2026-12-21) | reuse QuickJS or add another runtime | reuse QuickJS | the orchestrator's ruling under the owner's delegation |
+| D16 | Run workflow agents together through the shared launcher. One gate per run makes excess calls wait. Use the reference processor formula and RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS override (2026-12-21) | concurrent or serial | concurrent | the orchestrator's ruling under the owner's delegation |
+| D17 | Ship deep-research with original prompts and the reference stages. Resolve custom workflows before plugin workflows and plugins before built-ins. At default settings only the user invokes the bundled command (2026-12-21) | ship the bundled workflow or omit it | ship it | the orchestrator's ruling under the owner's delegation |
+| D18 | Defer SubagentHandback with auto permission mode under product-parity/D21. Both the spawning conversation and the derived child mode must be auto. Progress summaries remain in scope (2026-12-21) | defer R17 or offer it in default mode | defer R17 | the orchestrator's ruling under the owner's delegation |
+| D19 | Continue a completed local sub-agent with its history on SendMessage, including a message pending when it finishes (2026-12-21) | resume or lose pending delivery | resume and notify again | the orchestrator's ruling under the owner's delegation |
+| D20 | Read literal workflow metadata and scan refusal tokens without rewriting scripts. Use QuickJS compilation and interrupts. Track parser-dependent refusal differences in R66 (2026-12-21) | local reader or vendored parser | local reader and existing engine | the orchestrator's ruling under the owner's delegation |
+| D21 | Expose named workflows as prompt commands. The Model makes the Workflow call under its normal permission rules (2026-12-21) | direct dispatch or prompt expansion | prompt expansion | the orchestrator's ruling under the owner's delegation |
 
 ## Left to the builder
 

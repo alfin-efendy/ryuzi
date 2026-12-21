@@ -3,7 +3,7 @@ id: f12-background-and-delegated-work/23
 type: story
 title: "rm removes a background Session and bgIsolation chooses its folder"
 status: ready-for-agent
-blocked_by: [16, 22, 25]
+blocked_by: [16, 17, 22, 25, 40]
 covers: [R46, R54]
 areas: [background-rm]
 size: M
@@ -30,9 +30,11 @@ The open work of R46, R54. Spec: f12-background-and-delegated-work R46, R54. The
 Consumes (exists at this ticket's base):
 - The code, tests and fixtures that the ledger rows of R46, R54 name (existing).
 - `ledger rows R39, R40 of the family are delivered` (from 16)
-- `ledger rows R56, R59 of the family are delivered` (from 22)
+- `ledger rows R41, R43, R45 of the family are delivered` (from 17)
+- `background Sessions pass -w through to Session startup and wait for attached approval` (from 40)
+- `Session worktree creation applies the branch, folder, lock and settings of 22` (from 22)
 - `an accepted ADR in docs/adr/ that records the folder where Ryuzi creates a worktree, the rule that names its branch and the reason text of its git lock` (from 22)
-- `ledger rows R58 of the family are delivered` (from 25)
+- `EnterWorktree and ExitWorktree change and restore the working directory` (from 25)
 Produces (exact, because later tickets and the ledger build on it):
 - `ledger rows R46, R54 of the family are delivered`
 

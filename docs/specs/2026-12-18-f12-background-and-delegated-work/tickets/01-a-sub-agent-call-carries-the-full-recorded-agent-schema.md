@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-Print mode offers the Agent tool with all seven input properties that the reference's print offer records, and it accepts a call that carries any of them. Ryuzi also follows a new recording of what the reference does with the four properties of R1 that the offer does not list (`name`, `team_name`, `mode` and `cwd`). Demo path: run a print-mode Turn on the mock Provider and read the Agent tool in the first request, then script an Agent call that carries `model`, `effort` and `isolation` and read its result.
+Print mode offers the Agent tool with all seven input properties that the reference's print offer records, and it accepts a call that carries any of them. Ryuzi also follows a new recording of what the reference does with the four properties of R1 that the offer does not list (`name`, `team_name`, `mode` and `cwd`). Demo path: run a print-mode Turn on the mock Provider and read the Agent tool in the first request, then script an Agent call that carries `model` and `effort` and read its result.
 
 ## Why
 
@@ -37,11 +37,13 @@ Produces (exact, because later tickets and the ledger build on it):
 ## Acceptance criteria
 
 - [ ] AC1 Given a print-mode run on the mock Provider, then the Agent tool of request 1 has the input properties `description` (string), `prompt` (string), `subagent_type` (string), `model` (string, enum `sonnet`, `opus`, `haiku`, `fable`), `effort` (string, enum `low`, `medium`, `high`, `xhigh`, `max`), `run_in_background` (boolean) and `isolation` (string, enum `worktree`, `remote`), in this order. `description` and `prompt` are required, and `additionalProperties` is `false`. Today the tool offers four of the seven. Verify: an AS3 test with the mock Provider that compares request 1 with `expected.toolDefinitions.Agent.input_schema` of `tests/fixtures/background/subagent-offer-print.json`.
-- [ ] AC2 Given a scripted Agent call that carries `model` `opus`, `effort` `high` and `isolation` `worktree` besides `description` and `prompt`, then the call is accepted as valid input and its result starts with `Async agent launched successfully.`, not a `tool_use_error`. Today the call is refused as invalid input. Verify: an AS3 test with the mock Provider that compares the tool result and the stream records.
-- [ ] AC3 Given the new recording of the reference that this ticket adds, with one scripted Agent call each for `name`, `team_name`, `mode`, `cwd` (an absolute path of the run's workspace) and `isolation` `remote` (the harness has no remote service, so the recording shows the refusal), then Ryuzi's tool result and its sub-agent request for each case equal the recording. A `cwd` case compares the working directory that the sub-agent's request names. Identity spans are substituted by ADR 0003. Long guidance prose in a result is compared by the facts it carries (ADR 0025, ADR 0079). Verify: an AS3 test with the mock Provider against `tests/fixtures/background/` plus the new recording this ticket adds.
+- [ ] AC2 A call carrying the recorded Model and effort aliases passes input validation. Check the two isolation values at the schema boundary without launching a worktree or remote Session. Verify: unit tests against AC1's enums and an AS3 print recording with `model` set to `opus` and `effort` to `high`. Compare acceptance and the launch result with the recording.
+- [ ] AC3 Given the new recording of the reference that this ticket adds, with one scripted Agent call each for `name`, `team_name`, `mode`, `cwd` (an absolute path of the run's workspace) and `isolation` `remote` (compare local validation only), then Ryuzi's tool result and its sub-agent request for each case equal the recording. A `cwd` case compares the working directory that the sub-agent's request names. Identity spans are substituted by ADR 0003. Long guidance prose in a result is compared by the facts it carries (ADR 0025, ADR 0079). Verify: an AS3 test with the mock Provider against `tests/fixtures/background/` plus the new recording this ticket adds.
 - [ ] AC4 The ledger row of R1 names its new proof, states for each of `name`, `team_name`, `mode` and `cwd` what the recording shows, and carries the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
+
+Record first through the measurement harness on loopback without sign-in. Run one comparator process at a time. Keep each case entirely print or entirely terminal and prepare files only before its first launch. Save normalized cases under `tests/fixtures/background/`. Follow a recording over the ticket and report the difference. Stop for a conflict with source, two unresolved behaviours or a decision needing an unplanned ADR. Match names, types, parsed text and screen rows exactly after identity substitutions (ADRs 0001, 0003–0005). Compare Model guidance by the facts specified here, using Ryuzi's own wording per Provider (ADRs 0025 and 0079).
 
 The family spec's Testing decisions: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records.
 
@@ -49,6 +51,7 @@ Guard, true before this ticket: the Agent description names `general-purpose` an
 
 ## Edge cases to pin
 
+- The description explains delegation, the type and prompt, when the call returns, and how completion reaches the parent. Compare these facts and `expected.toolDefinitions.Agent.markers` subject to the fork guard.
 - The reference's offer lists no `name`, `team_name`, `mode` or `cwd` (the recorded offer has seven properties, and the reference's source adds `cwd` only to the schema of an internal spawn). AC3 records what a call that carries them does, so that the offer and the validation agree.
 
 ## Scope

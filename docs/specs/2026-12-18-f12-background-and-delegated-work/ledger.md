@@ -22,7 +22,6 @@ The ticket cell of a `partial`, `measured` or `unmeasured` row names the work ti
 | R14 | unmeasured | gap: no recording of `--agents`, and Ryuzi has no such option | f12-background-and-delegated-work/05 |
 | R15 | unmeasured | gap: no recording of `--agent` or the `agent` setting, and Ryuzi has neither | f12-background-and-delegated-work/05 |
 | R16 | delivered | `apps/cli/tests/tool_loop/agent.rs::bash_denied; apps/cli/tests/tool_loop/agent.rs::bash_allowed; apps/cli/tests/tool_loop/agent.rs::deny_agent; apps/cli/tests/tool_loop/agent.rs::parent_ask; apps/cli/tests/tool_loop/agent.rs::parent_server; apps/cli/tests/tool_loop/agent.rs::ignored_agent_settings; apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs::subagent_bash; apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs::subagent_bash_prompt; apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs::subagent_bash_prompt_background_run_1; apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs::subagent_write_modes` | f12-background-and-delegated-work/08 |
-| R17 | unmeasured | gap: no recording of SubagentHandback, and Ryuzi has no such tool | f12-background-and-delegated-work/06 |
 | R18 | measured | `tests/fixtures/background/list-agents-and-send-message-120x40.json` gap: ListAgents and `/list-agents` are not built | f12-background-and-delegated-work/09 |
 | R19 | measured | `tests/fixtures/background/list-agents-and-send-message-120x40.json` gap: SendMessage is not built | f12-background-and-delegated-work/09 |
 | R20 | unmeasured | gap: no recording of messages between Sessions; cross-session SendMessage, `notify_when_idle` and `crossSessionInbound` are not built | f12-background-and-delegated-work/10 |
@@ -77,3 +76,5 @@ The ticket cell of a `partial`, `measured` or `unmeasured` row names the work ti
 | R74 | unmeasured | gap: no recording of ScheduleWakeup or the dynamic `/loop` | f12-background-and-delegated-work/34 |
 | R75 | unmeasured | gap: no recording of proactivity | f12-background-and-delegated-work/35 |
 | R78 | unmeasured | gap: added by the final review of 2026-12-18; nothing records the reference's behaviour yet, and Ryuzi has no proof of it | f12-background-and-delegated-work/26 |
+| R79 | unmeasured | gap: no recording of the bundled deep-research run and no Ryuzi workflow for it | f12-background-and-delegated-work/55 |
+| R80 | unmeasured | gap: no recording of custom workflow command expansion and no Ryuzi command generator | f12-background-and-delegated-work/58 |
