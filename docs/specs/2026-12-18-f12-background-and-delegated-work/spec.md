@@ -4,8 +4,8 @@ spec_id: f12-background-and-delegated-work
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:e0bf988aa97435cb9aa0926fa98f0d97061e53b86242d7fcbfd9bdfcf380bc40"
+approved: "2026-12-21 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:40867a6682ab1859b7f5336c3190e224a73592519c94ccf4485136727d4826a6"
 language: id
 published: []
 tickets: docs/specs/2026-12-18-f12-background-and-delegated-work/tickets/
