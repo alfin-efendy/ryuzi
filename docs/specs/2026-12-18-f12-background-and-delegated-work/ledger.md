@@ -64,7 +64,7 @@ The ticket cell of a `partial`, `measured` or `unmeasured` row names the work ti
 | R59 | unmeasured | gap: no recording of the `worktree` settings | f12-background-and-delegated-work/22 |
 | R61 | unmeasured | gap: no recording of a sub-agent in a worktree | f12-background-and-delegated-work/26 |
 | R62 | unmeasured | gap: no recording of agent teams | f12-background-and-delegated-work/27 |
-| R63 | unmeasured | gap: no recording of a teammate process | f12-background-and-delegated-work/27 |
+| R63 | unmeasured | gap: no recording of a teammate process | f12-background-and-delegated-work/70 |
 | R64 | unmeasured | gap: no recording of observer agents | f12-background-and-delegated-work/28 |
 | R65 | unmeasured | gap: no recording of coordinator mode | f12-background-and-delegated-work/29 |
 | R66 | unmeasured | gap: no recording of the Workflow tool, and Ryuzi has none | f12-background-and-delegated-work/30 |
