@@ -3938,6 +3938,161 @@ fn command_gutter() {
     }
 }
 
+/// fixtures/background/subagent-types-shell-120x40.json: RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS
+/// (the comparator's CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS, ADR 0004) removes the built-in
+/// types in print mode only: the interactive shell's request still lists all four. The recorded
+/// claude and claude-code-guide are not built.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_built_in_switch_leaves_the_shell_list_whole() {
+    let fixture = common::fixture("background/subagent-types-shell-120x40.json");
+    assert_eq!(
+        fixture["env"]["CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS"].str(),
+        "1"
+    );
+    let launch = &fixture["launches"][0];
+    let recorded = &launch["requests"][0];
+    let model = recorded["model"].str();
+    let expected: Vec<&str> = (recorded["agentTypes"].array().iter())
+        .map(Json::str)
+        .filter(|name| !matches!(*name, "claude" | "claude-code-guide"))
+        .collect();
+    assert_eq!(
+        expected,
+        ["Explore", "general-purpose", "Plan", "statusline-setup"]
+    );
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let queue = probe.dir("queue").join("reply.sse");
+    fs::write(&queue, text_script("msg_ok", "OK.")).unwrap();
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--target-model",
+            model,
+            "--queue-events",
+            queue.to_str().unwrap(),
+        ],
+    );
+    let steps = [
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "Reply with ok."),
+        keys("send", &["Enter"]),
+        wait_for("reply", "OK."),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let capture = probe.launch_with(
+        &launch["args"]
+            .array()
+            .iter()
+            .map(Json::str)
+            .collect::<Vec<_>>(),
+        &ws,
+        SIZE,
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS", "1".to_owned()),
+        ],
+    );
+    assert!(capture.waited("reply"));
+    let bodies: Vec<Json> = (mock.finish().iter())
+        .map(|request| Json::parse(request["bodyUtf8"].str()))
+        .filter(|body| body["model"].str() == model && !body["tools"].array().is_empty())
+        .collect();
+    let content = &bodies[0]["messages"][1]["content"];
+    let environment = match content {
+        Json::String(text) => text.as_str(),
+        blocks => blocks.array()[0]["text"].str(),
+    };
+    let at = environment
+        .find("Agent types the Agent tool can start:")
+        .expect("a list of agent types");
+    let listed: Vec<&str> = (environment[at..].lines().skip(1))
+        .take_while(|line| line.starts_with("- "))
+        .map(|line| line[2..].split_once(':').unwrap().0)
+        .collect();
+    assert_eq!(listed, expected);
+    assert!(environment.contains(common::AGENT_TYPES));
+}
+
+/// f12-background-and-delegated-work/05 AC7: the shell started with `--agents` and `--agent`
+/// sends its first request as the agent, as print mode does
+/// (fixtures/background/agent-options-120x40.json): the definition's prompt alone as the
+/// instructions, only the tools its `tools` and `disallowedTools` leave (without the
+/// comparator's DeferredToolPlaceholder, which this build does not have), the prompt as a plain
+/// string and no list of agent types.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_shell_runs_as_the_agent_the_options_name() {
+    let fixture = common::fixture("background/agent-options-120x40.json");
+    let recorded = &fixture["expected"]["requests"][0];
+    let model = recorded["model"].str();
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let queue = probe.dir("queue").join("reply.sse");
+    let reply = fixture["provider"]["queue"][0]["text"].str();
+    fs::write(&queue, text_script("msg_tty", reply)).unwrap();
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--target-model",
+            model,
+            "--queue-events",
+            queue.to_str().unwrap(),
+        ],
+    );
+    let steps = [
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "Do the work."),
+        keys("send", &["Enter"]),
+        wait_for("reply", reply),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let args: Vec<&str> = fixture["args"].array().iter().map(Json::str).collect();
+    let capture = probe.launch_with(
+        &args,
+        &ws,
+        SIZE,
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert!(capture.waited("reply"));
+    let bodies: Vec<Json> = (mock.finish().iter())
+        .map(|request| Json::parse(request["bodyUtf8"].str()))
+        .filter(|body| body["model"].str() == model && body["messages"].array().len() == 2)
+        .collect();
+    let first = &bodies[0];
+    assert_eq!(
+        first["system"][2]["text"].str(),
+        recorded["instructions"].str()
+    );
+    let tools: Vec<&str> = (first["tools"].array().iter())
+        .map(|tool| tool["name"].str())
+        .collect();
+    let expected: Vec<&str> = (recorded["toolsOffered"].array().iter())
+        .map(Json::str)
+        .filter(|name| *name != "DeferredToolPlaceholder")
+        .collect();
+    assert_eq!(tools, expected);
+    assert_eq!(
+        first["messages"][0]["content"].str(),
+        recorded["firstMessage"]["string"].str()
+    );
+    let content = &first["messages"][1]["content"];
+    let environment = match content {
+        Json::String(text) => text.as_str(),
+        blocks => blocks.array()[0]["text"].str(),
+    };
+    assert!(!environment.contains("Agent types the Agent tool can start:"));
+}
+
 #[path = "terminal_shell/detailed.rs"]
 mod detailed;
 #[path = "terminal_shell/focus.rs"]

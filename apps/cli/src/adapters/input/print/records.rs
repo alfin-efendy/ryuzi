@@ -903,6 +903,31 @@ impl Records {
                 string(&result.content),
                 entry(("permission_decision", decision(*grant))),
             ),
+            // The tool's own check reports no reason type
+            // (fixtures/background/worktree-tools-print.json, enter-named).
+            Report::Worktree { grant, record } => {
+                let decision = match grant {
+                    Grant::Workspace => {
+                        object(&[("decision", string("accept")), ("source", string("config"))])
+                    }
+                    grant => decision(*grant),
+                };
+                (record.to_string(), entry(("permission_decision", decision)))
+            }
+            // An input error is reported as it is, a refusal after "Error: ", neither with a
+            // meta (name-space and already-and-switch).
+            Report::Refused if tools::worktree::is_tool(&call.name) => {
+                let text = result
+                    .content
+                    .strip_prefix("<tool_use_error>")
+                    .and_then(|s| s.strip_suffix("</tool_use_error>"))
+                    .unwrap_or(&result.content);
+                let used = match text.starts_with("InputValidationError") {
+                    true => text.to_owned(),
+                    false => format!("Error: {text}"),
+                };
+                (string(&used), String::new())
+            }
             // Print mode asks nobody, so a call is never declined there.
             Report::Rejected | Report::Declined => (
                 string("User rejected tool use"),
@@ -2072,6 +2097,13 @@ fn reported(call: &ToolUse, hook: Meta) -> Meta {
         {
             Meta::Unanswered
         }
+        // A worktree call's own question, in any mode
+        // (fixtures/background/worktree-tools-print.json, switch-unknown).
+        Meta::Unasked {
+            approval: Approval::Worktree,
+            child: false,
+            ..
+        } => Meta::Unanswered,
         Meta::Unasked { .. } => Meta::Ordinary,
         hook => hook,
     }
@@ -2087,6 +2119,14 @@ fn denial_meta(session: &str, call: &ToolUse, result: &ToolResult, kind: Meta) -
             }
             Meta::AskedByRule | Meta::DeniedByRule { .. } => {
                 notice["decision_reason_type"] = json!("rule")
+            }
+            Meta::Unanswered => {
+                if let Some((kind, reason)) =
+                    tools::worktree::denial_reason(&call.name, &result.content)
+                {
+                    notice["decision_reason_type"] = json!(kind);
+                    notice["decision_reason"] = json!(reason);
+                }
             }
             _ => {}
         }

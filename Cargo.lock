@@ -1510,6 +1510,7 @@ dependencies = [
  "regex",
  "regex-syntax",
  "ring",
+ "rquickjs",
  "rustix 1.1.6",
  "rustls",
  "serde_json",

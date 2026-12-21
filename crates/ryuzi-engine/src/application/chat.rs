@@ -652,9 +652,12 @@ impl Inventory {
 }
 
 /// The agent owns its turn across tool rounds. Its parent supplies the Session on first send.
+/// A fork's requests carry its parent's context (fixtures/background/subagent-types-print.json,
+/// fork-unset, request 2).
 pub struct AgentTurn {
     pub id: String,
     turn: OnceLock<Arc<RequestTurn>>,
+    fork: bool,
 }
 
 impl AgentTurn {
@@ -662,6 +665,14 @@ impl AgentTurn {
         Self {
             id,
             turn: OnceLock::new(),
+            fork: false,
+        }
+    }
+
+    pub fn fork(id: String) -> Self {
+        Self {
+            fork: true,
+            ..Self::new(id)
         }
     }
 }
@@ -804,6 +815,9 @@ impl Outgoing {
     ) -> Result<Reply, TurnError> {
         let (provider, credential, model) = self.responder().ok_or(TurnError::Cut)?;
         model.clone_into(&mut request.model);
+        if agent.is_some_and(|agent| agent.fork) {
+            request.context = self.request.context.clone();
+        }
         let turn = match agent {
             Some(agent) => {
                 let parent = self

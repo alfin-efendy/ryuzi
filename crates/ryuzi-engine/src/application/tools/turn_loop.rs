@@ -364,6 +364,8 @@ pub fn run_with_hooks<E: Effects>(
         let mut announcements = Vec::new();
         let mut reminders = Vec::new();
         let mut directories = Vec::new();
+        // The environment updates of the batch's moves into and out of a worktree.
+        let mut moves = Vec::new();
         let mut exited_plan = None;
         let mut said = Vec::new();
         let mut stopped = false;
@@ -786,6 +788,8 @@ pub fn run_with_hooks<E: Effects>(
                         before,
                         ask,
                         observe,
+                        &wire,
+                        &model,
                     )?
                 } else if call.name.starts_with("mcp__") {
                     actions.run_mcp(
@@ -941,6 +945,7 @@ pub fn run_with_hooks<E: Effects>(
             observe(Step::Answered(call, &answered, &report), meta);
             drop(committing);
             results.push(Content::ToolResult(answered));
+            moves.extend(actions.take_moved());
             // Keep Read attachments in discovery order after the whole batch.
             if call.name == "Read" && matches!(report, Report::Ran { .. }) {
                 actions.discover_skills(call, &mut announcements);
@@ -1005,6 +1010,13 @@ pub fn run_with_hooks<E: Effects>(
         for note in post_notes {
             record(&note, None)?;
             messages.push(note);
+        }
+        // Each move of the working directory is told right after the results
+        // (fixtures/background/worktree-tools-print.json, enter-named).
+        for update in moves {
+            let update = Message::System(update);
+            record(&update, None)?;
+            messages.push(update);
         }
         // Like the initial listing, these go to the Provider without a journal or screen event.
         messages.extend(announcements);

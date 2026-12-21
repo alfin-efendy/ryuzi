@@ -35,6 +35,9 @@ mod structured_output;
 #[cfg(windows)]
 #[path = "print/worktree.rs"]
 mod worktree;
+#[cfg(windows)]
+#[path = "print/worktree_tools.rs"]
+mod worktree_tools;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -4166,6 +4169,8 @@ fn assert_stream_like(actual: &Json, template: &Json, path: &str, workspace: &st
                         "Agent",
                         "Bash",
                         "Edit",
+                        "EnterWorktree",
+                        "ExitWorktree",
                         "Glob",
                         "Grep",
                         "Monitor",
