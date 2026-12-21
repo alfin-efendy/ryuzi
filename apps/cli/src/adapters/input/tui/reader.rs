@@ -93,12 +93,7 @@ impl Caret {
 
 /// A true or false value of a variable, or none for any other.
 fn yes_or_no(value: Option<String>) -> Option<bool> {
-    let value = value?.trim().to_ascii_lowercase();
-    match value.as_str() {
-        "1" | "true" | "yes" | "on" => Some(true),
-        "0" | "false" | "no" | "off" => Some(false),
-        _ => None,
-    }
+    crate::adapters::input::variable::yes_or_no(&value?)
 }
 
 fn yes(value: Option<String>) -> bool {
@@ -475,7 +470,7 @@ impl Writer {
 
     /// A key ends the hold and takes the announcements kept below the frame away at once, before
     /// the key's own frame (fixtures/terminal/screen-reader-120x40.json: `x` typed after
-    /// `[accept edits on]`, also under `CLAUDE_AX_PREPARK_MS`).
+    /// `[accept edits on]`, also under `RYUZI_AX_PREPARK_MS`).
     pub(super) fn end_announcements(&mut self, now: Instant) -> String {
         self.hold_until = None;
         if self.held.is_empty() {
@@ -709,6 +704,13 @@ fn erase(count: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn yes_or_no_reads_the_shared_table() {
+        for &(value, expected) in crate::adapters::input::variable::CASES {
+            assert_eq!(yes_or_no(value.map(str::to_owned)), expected, "{value:?}");
+        }
+    }
 
     fn settings(var: &[(&str, &str)], flag: bool) -> Option<Settings> {
         Settings::read(flag, |name| {
