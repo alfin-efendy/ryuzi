@@ -461,7 +461,10 @@ fn ctrl_c_copies_a_selection_kept_under_the_question_dialog() {
                 assert_eq!(row(screen, at), row(dialog, at), "{name} {label} row {at}");
             }
         }
-        assert!(shows(capture.screen("declined"), "Declined to answer"), "{name}");
+        assert!(
+            shows(capture.screen("declined"), "Declined to answer"),
+            "{name}"
+        );
         assert!(!shows(capture.screen("declined"), ARMED_EXIT), "{name}");
         assert_eq!(writes, case["clipboard"].strings(), "{name}");
     }

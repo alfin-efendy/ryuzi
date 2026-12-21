@@ -3142,7 +3142,13 @@ fn page_keys_stay_with_the_fullscreen_transcript_across_renderer_switches() {
     assert_eq!(shell.scroll, 0);
     assert!(shell.anchor.is_none());
 
-    for key in [Key::PageUp, Key::PageUp, Key::PageDown, Key::CtrlEnd, Key::PageUp] {
+    for key in [
+        Key::PageUp,
+        Key::PageUp,
+        Key::PageDown,
+        Key::CtrlEnd,
+        Key::PageUp,
+    ] {
         shell.key(key);
         assert_eq!(shell.scroll, 0, "{key:?}");
         assert!(shell.anchor.is_none(), "{key:?}");
