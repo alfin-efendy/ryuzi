@@ -112,10 +112,10 @@ impl Composer {
             }
         }
         self.vim_mode_after(vim_before);
-        if effects
+        let submitted = effects
             .iter()
-            .any(|effect| matches!(effect, Effect::Submit(_)))
-        {
+            .any(|effect| matches!(effect, Effect::Submit(_)));
+        if submitted {
             self.forget_undo();
             self.restore_stash(now);
         }
@@ -145,11 +145,17 @@ impl Composer {
         effects
             .into_iter()
             .filter(|effect| match effect {
-                Effect::History(text) if self.history.last() == Some(text) => false,
                 Effect::History(text) => {
-                    self.history.push(text.clone());
-                    self.history_at.push(now);
-                    true
+                    let new = self.history.last() != Some(text);
+                    if new {
+                        self.history.push(text.clone());
+                        self.history_at.push(now);
+                    }
+                    self.recall_order.push(RecallEntry {
+                        at: self.history.len() - 1,
+                        submitted,
+                    });
+                    new
                 }
                 _ => true,
             })
@@ -417,7 +423,7 @@ impl Composer {
     /// Whether Up or Ctrl+P reaches the history from here: no list takes the key and the cursor
     /// is on the draft's first row `width` cells wide. Queued prompts come back there before the
     /// history (chunk-7efwbsvy.js `q0`; fixtures/terminal/suggestion-queue-keys-120x40.json).
-    pub fn up_reaches_history(&self, width: usize) -> bool {
+    pub(in super::super) fn up_reaches_history(&self, width: usize) -> bool {
         let list_takes = match &self.list {
             None | Some(List::NoMatch) => false,
             Some(List::Choices { narrowed, .. }) => !narrowed,
@@ -430,9 +436,28 @@ impl Composer {
     /// their end (fixtures/terminal/queued-prompt-120x40.json, up), or before the draft on a row
     /// of their own with the cursor kept in the draft
     /// (fixtures/terminal/suggestion-queue-keys-120x40.json, queue-multiline).
-    pub fn take_back(&mut self, prompts: Draft) {
+    pub(in super::super) fn take_back(&mut self, prompts: &[Draft]) {
+        // A second Up recalls the held prompt (queue-empty, q1-p2). Remove just the
+        // submissions returned for editing, leaving intervening commands in place.
+        for prompt in prompts.iter().rev() {
+            if let Some(at) = self
+                .recall_order
+                .iter()
+                .rposition(|entry| entry.submitted && self.history[entry.at] == *prompt)
+            {
+                self.recall_order.remove(at);
+            }
+        }
+        // The returned message supplies the mode (chunk-7efwbsvy.js KIe). Only
+        // prompts are taken from the queue, never shell commands.
+        self.shell = false;
+        self.browsing = None;
+        self.list = None;
+        self.completed_prompt = None;
+        self.replaced_prompt = None;
+        let prompts = Draft::join(prompts);
         if self.draft.is_empty() {
-            self.restore(prompts, None);
+            self.draft = prompts;
             return;
         }
         let cursor = prompts.chars().len() + 1 + self.draft.cursor();
@@ -495,9 +520,15 @@ impl Composer {
     /// commands, which start with '!', in shell mode, the others otherwise
     /// (fixtures/terminal/composer-shell-history-120x40.json).
     fn recalled(&self) -> Vec<usize> {
-        (0..self.history.len())
-            .filter(|&at| self.history[at].text().starts_with('!') == self.shell)
-            .collect()
+        let mut entries = Vec::new();
+        for entry in &self.recall_order {
+            if entries.last() != Some(&entry.at)
+                && self.history[entry.at].text().starts_with('!') == self.shell
+            {
+                entries.push(entry.at);
+            }
+        }
+        entries
     }
 
     /// The history entry at `at` as the draft shows it: a shell command without its '!'.

@@ -1756,7 +1756,7 @@ impl Shell<'_> {
         if !prompts.is_empty() {
             self.conversation.recalled_prompts();
             self.conversation.queue_paused = false;
-            self.composer.take_back(draft::Draft::join(&prompts));
+            self.composer.take_back(&prompts);
         }
     }
 

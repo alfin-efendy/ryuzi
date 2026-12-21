@@ -1103,18 +1103,6 @@ fn replay_suggestion_queue(name: &str) {
     }
     let sent = case["expected"]["requestTexts"].strings();
     let recorded = case["steps"].array();
-    // Ryuzi keeps a queued prompt in the history as it queues it, where the reference recalls
-    // only the prompts it sent (queue-empty, q1-p2: `History 3/3`), so a recall after a prompt
-    // was queued is compared by its label alone.
-    let mut queued = false;
-    let recalls_past_queue: Vec<bool> = recorded
-        .iter()
-        .map(|step| {
-            let rows = suggestion_rows(None, step);
-            queued |= rows.iter().any(|(_, text)| text.contains("⎿  Queued"));
-            queued && suggestion_draft(&rows)[0].1.contains(" History ")
-        })
-        .collect();
     for (index, step) in recorded.iter().enumerate() {
         let label = format!("step-{index}");
         let inputs = step["input"].array();
@@ -1137,7 +1125,6 @@ fn replay_suggestion_queue(name: &str) {
             }
             "queued-done" if sent.len() > 3 => wait_for(&label, &format!("● {}", replies[3])),
             "queued-done" => wait_gone(&label, "esc to interrupt"),
-            _ if recalls_past_queue[index] => wait_for(&label, "─── History "),
             _ => {
                 // The draft's marker is followed by a no-break space on the screen.
                 let rows: Vec<(usize, String)> = suggestion_draft(&suggestion_rows(None, step))
@@ -1171,11 +1158,6 @@ fn replay_suggestion_queue(name: &str) {
             suggestion_rows(None, step),
             suggestion_rows(Some(screen), step),
         );
-        if recalls_past_queue[index] {
-            let rule = &suggestion_draft(&shown)[0].1;
-            assert!(rule.starts_with("─── History "), "{context}: {rule}");
-            continue;
-        }
         assert_eq!(
             suggestion_draft(&shown),
             suggestion_draft(&want),

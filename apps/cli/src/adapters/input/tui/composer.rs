@@ -111,6 +111,9 @@ pub struct Composer {
     history: Vec<Draft>,
     /// When each history entry was added, for the ages the history search shows.
     history_at: Vec<Instant>,
+    /// Up and Down skip prompts taken back from the queue. The history file and Ctrl+R
+    /// still see the original entries.
+    recall_order: Vec<RecallEntry>,
     /// The history search Ctrl+R opened, while it is open.
     search: Option<history_search::Search>,
     /// The draft Ctrl+S stashed, which the next submit brings back.
@@ -140,6 +143,13 @@ pub struct Composer {
     /// The shell commands of the prompt history file for this Workspace, newest first, which a
     /// shell draft is completed from.
     shell_commands: Vec<String>,
+}
+
+/// Repeated submissions can share a history entry. Taking one back keeps the earlier one.
+#[derive(Debug)]
+struct RecallEntry {
+    at: usize,
+    submitted: bool,
 }
 
 /// A history entry shown in place of the draft: its place counted from the newest (1), its

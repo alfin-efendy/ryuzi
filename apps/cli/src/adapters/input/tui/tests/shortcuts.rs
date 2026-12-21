@@ -419,6 +419,67 @@ fn running_turn_ctrl_p_takes_queued_prompts_back_as_up_does() {
 }
 
 #[test]
+fn taking_back_a_queued_prompt_leaves_the_sent_prompt_newest() {
+    for (up, down) in [(Key::CtrlP, Key::CtrlN), (Key::Up, Key::Down)] {
+        for queued in [
+            &["queued one"][..],
+            &["queued one", "queued two"],
+            &["held prompt"],
+        ] {
+            let mut boot = Boot::default();
+            let (mut shell, _hold) = scripted(&mut boot, vec![Delta::Text("late".into())], None);
+            shell.enter("held prompt");
+            for prompt in queued {
+                shell.enter(prompt);
+            }
+            shell.key(up);
+            assert_eq!(shell.composer.draft().text(), queued.join("\n"));
+            for _ in queued {
+                shell.key(up);
+            }
+            assert_eq!(shell.composer.draft().text(), "held prompt", "{up:?}");
+            assert_eq!(
+                shell.composer.history_label().as_deref(),
+                Some("History 1/1")
+            );
+            shell.key(down);
+            assert_eq!(shell.composer.draft().text(), queued.join("\n"));
+            assert_eq!(shell.composer.draft().cursor(), 0);
+        }
+    }
+}
+
+#[test]
+fn taking_back_a_queued_prompt_clears_the_old_drafts_no_match_row() {
+    let mut boot = Boot::default();
+    let (mut shell, _hold) = scripted(&mut boot, vec![Delta::Text("late".into())], None);
+    shell.enter("held prompt");
+    shell.enter("queued one");
+    for c in "/zzzq".chars() {
+        shell.key(Key::Char(c));
+    }
+    assert!(shell.composer.menu().is_some());
+    shell.key(Key::CtrlP);
+    assert_eq!(shell.composer.draft().text(), "queued one\n/zzzq");
+    assert_eq!(shell.composer.menu(), None);
+}
+
+#[test]
+fn taking_back_a_queued_prompt_restores_prompt_mode() {
+    let mut boot = Boot::default();
+    let (mut shell, _hold) = scripted(&mut boot, vec![Delta::Text("late".into())], None);
+    shell.enter("held prompt");
+    shell.enter("queued one");
+    for c in "!draft".chars() {
+        shell.key(Key::Char(c));
+    }
+    assert!(shell.composer.shell_mode());
+    shell.key(Key::CtrlP);
+    assert_eq!(shell.composer.draft().text(), "queued one\ndraft");
+    assert!(!shell.composer.shell_mode());
+}
+
+#[test]
 fn running_turn_sends_the_queued_prompt_on_control_enter() {
     let mut boot = Boot::default();
     let (mut shell, _hold) = scripted(&mut boot, vec![Delta::Text("late".into())], None);
