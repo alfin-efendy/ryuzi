@@ -569,7 +569,12 @@ fn masked(row: &str) -> String {
     if let Some(at) = row.find("ws-") {
         let drawn = &row[at + 3..];
         let hex = |s: &str| s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'));
-        if drawn.len() >= 11 && hex(&drawn[..2]) && &drawn[2..4] == " [" && hex(&drawn[4..10]) {
+        if drawn.len() >= 11
+            && hex(&drawn[..2])
+            && &drawn[2..4] == " ["
+            && hex(&drawn[4..10])
+            && drawn[10..].starts_with(']')
+        {
             row.replace_range(at..at + 14, "ws-{suffix} [{short}]");
         }
     }
@@ -689,6 +694,7 @@ fn list_agents_and_sends(names: bool) {
             "SendMessage",
             send("@general-purpose", "Say AGAIN_DONE."),
         ),
+        use_script("toolu_sm4", "SendMessage", send("alpha", "Say HELLO.")),
         text_script("msg_sent", &sent),
     ];
     let mut args = Vec::new();
@@ -806,7 +812,7 @@ fn list_agents_and_sends(names: bool) {
     let is_sub = |body: &Value| body["messages"][0].to_string().contains(prompt);
     let main: Vec<&Value> = bodies.iter().filter(|body| !is_sub(body)).collect();
     let subs: Vec<&Value> = bodies.iter().filter(|body| is_sub(body)).collect();
-    assert_eq!(main.len(), 10, "main requests");
+    assert_eq!(main.len(), 11, "main requests");
     assert_eq!(subs.len(), 1, "sub-agent requests");
     // ListAgents is offered to main directly in its recorded place, restricted to Ryuzi's tools;
     // SendMessage only from the request after the search, as an ordinary tool (ADR 0058).
@@ -823,6 +829,27 @@ fn list_agents_and_sends(names: bool) {
         .unwrap();
     searched.insert(at, "SendMessage".into());
     assert_eq!(tool_names(main[1]), searched);
+    let send = main[1]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "SendMessage")
+        .unwrap();
+    assert!(send.get("defer_loading").is_none());
+    let recorded_send = &earlier["expected"]["definitions"]["SendMessage"]["input_schema"];
+    let mut schema = send["input_schema"].clone();
+    schema.as_object_mut().unwrap().remove("$schema");
+    for field in schema["properties"].as_object_mut().unwrap().values_mut() {
+        field.as_object_mut().unwrap().remove("description");
+    }
+    assert_eq!(
+        schema,
+        serde_json::from_str::<Value>(&recorded_send.to_text()).unwrap()
+    );
+    // Guidance facts (ADR 0079): how to find a recipient and when to wait for a reply.
+    let guidance = send["description"].as_str().unwrap();
+    assert!(guidance.contains("ListAgents") && guidance.contains("agent ID"));
+    assert!(guidance.contains("Do not wait") && guidance.contains("arrives later"));
     let listed = main[0]["tools"]
         .as_array()
         .unwrap()
@@ -840,6 +867,12 @@ fn list_agents_and_sends(names: bool) {
     assert!(listed.get("defer_loading").is_none());
     // The sub-agent is offered neither; SendMessage is announced to both as deferred.
     let sub_tools = tool_names(subs[0]);
+    let child: Vec<_> = fixture["expected"]["requests"]["subagentTools"]
+        .strings()
+        .into_iter()
+        .filter(|name| common::SUBAGENT_OFFERED.contains(&name.as_str()))
+        .collect();
+    assert_eq!(sub_tools, child);
     assert!(!(sub_tools.iter()).any(|name| name == "ListAgents" || name == "SendMessage"));
     for body in [main[0], subs[0]] {
         let environment = texts(&body["messages"][1]).concat();
@@ -873,10 +906,28 @@ fn list_agents_and_sends(names: bool) {
         .as_str()
         .unwrap()
         .to_owned();
-    for name in ["ListAgents", "SendMessage"] {
-        assert!(found.contains(&format!("\"name\":\"{name}\"")), "{found}");
+    let definitions: Vec<Value> = found
+        .strip_prefix("<functions>\n")
+        .unwrap()
+        .strip_suffix("\n</functions>")
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let json = line
+                .strip_prefix("<function>")
+                .unwrap()
+                .strip_suffix("</function>")
+                .unwrap();
+            serde_json::from_str(json).unwrap()
+        })
+        .collect();
+    let hits = earlier["expected"]["searchResult"]["content"].array();
+    assert_eq!(definitions.len(), hits.len());
+    for (definition, hit) in definitions.iter().zip(hits) {
+        assert_eq!(definition["name"], hit["tool_name"].str());
     }
-    assert!(found.contains(r#""notify_when_idle":{"#), "{found}");
+    assert_eq!(definitions[0]["parameters"], listed["input_schema"]);
+    assert_eq!(definitions[1]["parameters"], send["input_schema"]);
     // The empty listing (listResults[0]; facts: this Session's name and ref, no agent
     // reachable) and the one with the completed agent (listResult textEnd).
     let empty = result_of(last, "toolu_la1")["content"]
@@ -889,10 +940,12 @@ fn list_agents_and_sends(names: bool) {
         "{own}"
     );
     assert!(rest.starts_with("No agent is reachable"), "{rest}");
+    assert!(own.contains("ref in the brackets") && rest.contains("no other Ryuzi session"));
     let full = result_of(last, "toolu_la2")["content"]
         .as_str()
         .unwrap()
         .to_owned();
+    assert_eq!(own, full.split_once("\n\n").unwrap().0);
     let launch_result = result_of(last, agent["id"].str())["content"]
         .as_str()
         .unwrap()
@@ -919,15 +972,31 @@ fn list_agents_and_sends(names: bool) {
         masked(&end)
     );
     // A missing name: one JSON object without the error mark; `*` and the at sign: refused.
+    let answer_of = |result: &Value| -> Value {
+        assert!(result.get("is_error").is_none());
+        let content = &result["content"];
+        assert!(content.is_array(), "expected one text block, got {content}");
+        let blocks = content.as_array().unwrap();
+        let recorded = earlier["launches"][1]["toolResults"][1]["content"].array();
+        assert_eq!(blocks.len(), recorded.len());
+        assert_eq!(blocks[0]["type"], recorded[0]["type"].str());
+        serde_json::from_str(blocks[0]["text"].as_str().unwrap()).unwrap()
+    };
     let missing = result_of(last, "toolu_sm1");
-    assert!(missing.get("is_error").is_none());
-    let answer: Value = serde_json::from_str(missing["content"].as_str().unwrap()).unwrap();
+    let answer = answer_of(&missing);
     assert_eq!(answer["success"], false);
     let message = answer["message"].as_str().unwrap();
     assert!(
         message.starts_with("No agent named 'nobody' is reachable.\n"),
         "{message}"
     );
+    assert!(message.contains("ListAgents") && message.contains("everyone you can message"));
+    // nonames-1 found alpha. Until tickets 56 and 57 provide delivery and resumption,
+    // Ryuzi explains the refusal in its own words, with either setting.
+    let known = answer_of(&result_of(last, "toolu_sm4"));
+    assert_eq!(known["success"], false);
+    let message = known["message"].as_str().unwrap();
+    assert!(message.contains("alpha is a sub-agent") && message.contains("cannot deliver"));
     for (id, recorded) in [
         ("toolu_sm2", &launch["sendResults"][1]),
         ("toolu_sm3", &run3["toolResults"][2]),

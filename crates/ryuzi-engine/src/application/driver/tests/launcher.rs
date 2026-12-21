@@ -9,6 +9,7 @@ use crate::application::chat::{Catalog, Request};
 use crate::application::driver::launcher::{
     Asked, ChildRequest, Completion, Launcher, Outcome, Transcript,
 };
+use crate::application::tools::messaging::Status;
 use crate::application::tools::RecordDetail;
 use crate::domain::permission::{Kind, Source};
 use crate::domain::turn::Timeline;
@@ -127,6 +128,10 @@ fn held_print_request(stop: Stop) {
         "request still pending at shutdown"
     );
     assert!(actions.lock().unwrap().notification().is_none());
+    assert_eq!(
+        actions.lock().unwrap().listed_agents()[0].status,
+        Status::Killed
+    );
 }
 
 /// A conversation's replies, as the test hands them over.
@@ -434,6 +439,9 @@ fn two_held_sub_agents_run_across_a_main_request_and_each_ends_once() {
 
     let mut actions = actions.lock().unwrap();
     assert_eq!(actions.agents.active().count(), 0);
+    let listed = actions.listed_agents();
+    assert_eq!(listed[0].status, Status::Killed);
+    assert_eq!(listed[1].status, Status::Completed);
     let told = actions.notification_batch();
     let ids: Vec<&str> = told.iter().map(|n| n.ended.task.id.as_str()).collect();
     assert_eq!(ids, [b_id.as_str()]);
@@ -639,11 +647,13 @@ fn a_reported_reply_is_charged_once_on_failure_or_session_exit() {
         let mut actions = actions.lock().unwrap();
         assert_eq!(actions.agents.active().count(), 0);
         if leaving {
+            assert!(actions.listed_agents().is_empty());
             assert_eq!(end.outcome, Outcome::Stopped);
             assert_eq!(stats, (1, 0, 0));
             assert!(actions.notification_batch().is_empty());
             assert!(ran.0.lock().unwrap().is_empty());
         } else {
+            assert_eq!(actions.listed_agents()[0].status, Status::Failed);
             assert_eq!(
                 end.outcome,
                 Outcome::Failed("Error: Reached max turns (1)".into())

@@ -751,11 +751,6 @@ impl<E: Effects> Actions<E> {
         if name == "NotebookEdit" && notebook_edit(call).is_none() {
             return invalid();
         }
-        // TaskStop checks its input and looks its task up before its permission decision, so an
-        // ID that names no task is refused without a question and lists no denial
-        // (fixtures/background/bg-unknown-stop-print.json). A command that has ended is no task
-        // even before the Turn takes its end up (bk-stop-ended-print.json); an end taken up here
-        // is told before the call's result, as any other ([`Actions::ended_now`]).
         // SendMessage refuses a broadcast and a team address before any lookup or question
         // (fixtures/background/list-agents-command-120x40.json, sends).
         if name == messaging::SEND.name {
@@ -763,6 +758,11 @@ impl<E: Effects> Actions<E> {
                 return refused(text);
             }
         }
+        // TaskStop checks its input and looks its task up before its permission decision, so an
+        // ID that names no task is refused without a question and lists no denial
+        // (fixtures/background/bg-unknown-stop-print.json). A command that has ended is no task
+        // even before the Turn takes its end up (bk-stop-ended-print.json); an end taken up here
+        // is told before the call's result, as any other ([`Actions::ended_now`]).
         if name == bash::STOP.name {
             let id = match bash::stop_target(&call.input) {
                 Ok(id) => id,

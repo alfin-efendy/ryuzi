@@ -1495,7 +1495,6 @@ pub(super) fn worked_row(elapsed: Duration, clock: &str) -> String {
     format!("✻ Worked for {} · done {clock}", duration(elapsed))
 }
 
-// fixtures/context/tool-search-120x40.json: discovery itself draws no row.
 /// The rows under a ListAgents or SendMessage call named `tool` that ran (`Some(true)`) or was
 /// refused (`Some(false)`) with `content`: none for a listing, the answer's row for a send that
 /// ran, the error for a refused one; None for any other outcome, drawn as any tool's.
@@ -1512,6 +1511,7 @@ pub(super) fn message_rows(tool: &str, ran: Option<bool>, content: &str) -> Opti
     }
 }
 
+// fixtures/context/tool-search-120x40.json: discovery itself draws no row.
 pub(super) fn search_error(content: &str, transcript: &mut Vec<Entry>) {
     if let Some(issue) = content
         .strip_prefix("<tool_use_error>")

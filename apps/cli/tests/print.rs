@@ -1579,7 +1579,7 @@ fn print_lists_agents_for_the_list_agents_command() {
             .str()
             .replace("Claude sessions", "Ryuzi sessions");
         let tail = recorded.split_once("[{short}]").unwrap().1;
-        assert_eq!(rest.strip_prefix(']').unwrap_or(rest), tail, "{name}");
+        assert_eq!(rest.strip_prefix(']').unwrap(), tail, "{name}");
         assert_eq!(run.stderr(), expect["stderr"].str(), "{name}");
         assert_eq!(
             run.output.status.code(),

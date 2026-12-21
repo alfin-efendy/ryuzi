@@ -266,10 +266,11 @@ impl Judgement {
             || (worktree::is_tool(name)
                 && (self.entrypoint == Entrypoint::Shell
                     || matches!(self.agents, agent::Scope::Child(_))))
-            // ListAgents is the main conversation's alone; a sub-agent is offered neither it nor
-            // SendMessage, which stays among its deferred tools
-            // (fixtures/background/list-agents-command-120x40.json, expected.requests).
-            || (name == messaging::LIST.name && matches!(self.agents, agent::Scope::Child(_)))
+            // The shell's child inherits the Client's capabilities, but both ListAgents and
+            // AskUserQuestion are absent from its offer (list-agents-command-120x40.json,
+            // expected.requests.subagentTools and subagent-run-120x40.json, request 4).
+            || ((name == messaging::LIST.name || name == question::SPEC.name)
+                && matches!(self.agents, agent::Scope::Child(_)))
             || self.policy.disables(name, server)
     }
 
@@ -817,6 +818,7 @@ impl<E: Effects> Actions<E> {
     /// working directory added at launch, by a prompt's choice or by /add-dir (measured on the
     /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
     pub fn clear_session(&mut self) {
+        self.agents.listed.clear();
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         {
             let mut judged = self.judged();

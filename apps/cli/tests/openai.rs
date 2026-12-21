@@ -210,9 +210,12 @@ fn assert_chat_request(request: &Json, model: &str, workspace: &Path, prompt: &s
         assert_eq!(schema["additionalProperties"], Json::Bool(false));
         // ListAgents names no required member (list-agents-and-send-message-120x40.json,
         // expected.definitions.ListAgents).
-        let required = schema.get("required").map(Json::array).unwrap_or_default();
-        for required in required {
-            assert!(schema["properties"].get(required.str()).is_some());
+        if function["name"].str() == "ListAgents" {
+            assert!(schema.get("required").is_none());
+        } else {
+            for required in schema["required"].array() {
+                assert!(schema["properties"].get(required.str()).is_some());
+            }
         }
     }
     assert_eq!(names, common::OFFERED);

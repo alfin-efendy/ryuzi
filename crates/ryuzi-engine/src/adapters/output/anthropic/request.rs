@@ -401,12 +401,13 @@ fn echoed(call: &ToolUse) -> Map<String, Value> {
     }
 }
 
-/// A tool_result's content: its text, or a list of one image block, `{type, source: {type, data,
-/// media_type}}` (fixtures/context/read-tool-results-print.json, the PNG case).
+/// A tool_result carries a string, a single text block (SendMessage), or an image
+/// with any surrounding caption and source (fixtures/context/read-tool-results-print.json).
 fn tool_result(result: &ToolResult) -> Value {
     let ToolResult {
         tool_use_id,
         content,
+        text_block,
         image,
         outcome,
     } = result;
@@ -423,6 +424,7 @@ fn tool_result(result: &ToolResult) -> Value {
                 None => json!([block]),
             }
         }
+        None if *text_block => json!([{"type": "text", "text": content}]),
         None => Value::from(content.as_str()),
     };
     // An error result that ran, such as a command's nonzero exit, has the members of one that

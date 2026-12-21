@@ -5,7 +5,7 @@
 //! chunk-k56wtb0k.js, chunk-wyfs82a7.js `Mna` and `gxc`, and chunk-nkgzbsyw.js). Other Sessions
 //! (ticket 10), teammates (27) and the delivery to a sub-agent (56) or its resumption (57) are
 //! not built: a sub-agent the lookup finds is not sent to.
-use super::{Actions, Effects, Grant, Report, ToolResult, ToolSpec, ToolUse};
+use super::{Actions, Effects, Entrypoint, Grant, Report, ToolResult, ToolSpec, ToolUse};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::OnceLock;
@@ -71,6 +71,7 @@ pub struct Listed {
     pub kind: String,
     pub started: Instant,
     pub status: Status,
+    ended: Option<Instant>,
 }
 
 impl Listed {
@@ -85,15 +86,29 @@ impl Listed {
             kind: kind.to_owned(),
             started,
             status: Status::Running,
+            ended: None,
         }
+    }
+
+    pub(super) fn finish(&mut self, status: Status) {
+        self.status = status;
+        self.ended = Some(Instant::now());
+    }
+
+    /// Ordinary ended tasks expire after 30 seconds (chunk-apeq4vjx.js EYr,
+    /// chunk-s8tbmrxs.js yW and B). Check on launch as well as on lookup so
+    /// a Session that never asks for a listing also releases old recipients.
+    pub(super) fn retained(&self, now: Instant) -> bool {
+        self.ended
+            .is_none_or(|end| now.saturating_duration_since(end) < Duration::from_secs(30))
     }
 }
 
 /// The name other sessions use for this one and its ref: the workspace folder's name with two
 /// hexadecimal characters, and six in brackets (list-agents-command-120x40.json, `{suffix}` and
 /// `{short}`). The comparator takes them from its registration on the machine, which Ryuzi does
-/// not have yet (ticket 71); Ryuzi derives both from a value drawn once per process, so they stay
-/// the same for the process's life.
+/// not have yet (ticket 71). Use the Session ID when available, or a process seed for a
+/// standalone command with no journal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
     pub name: String,
@@ -110,6 +125,10 @@ pub fn identity(root: &Path) -> Identity {
             .as_nanos();
         format!("{}:{nanos}", std::process::id())
     });
+    session_identity(root, seed)
+}
+
+fn session_identity(root: &Path, seed: &str) -> Identity {
     let folder = root
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -310,18 +329,33 @@ pub fn shown(content: &str) -> Option<String> {
 }
 
 impl<E: Effects> Actions<E> {
+    fn listed_agents_at(&mut self, now: Instant) -> Vec<Listed> {
+        self.agents.listed.retain(|agent| agent.retained(now));
+        self.agents.listed.clone()
+    }
+
     /// The sub-agents of this conversation from their launches on, with the ends that arrived
     /// taken up first, so that each state is current.
     pub fn listed_agents(&mut self) -> Vec<Listed> {
-        self.take_up_ends();
-        self.agents.listed.clone()
+        // Only drain the agent channel. Polling unrelated commands here could join a
+        // command thread under the Actions lock. Preserve print mode's end records.
+        let pending = self.taken.len();
+        self.take_arrivals();
+        if self.taken.len() > pending && self.judged().entrypoint == Entrypoint::Print {
+            self.untold.extend(self.taken.range(pending..).cloned());
+        }
+        self.listed_agents_at(Instant::now())
     }
 
     /// The Identity of this Session.
     fn identity(&self) -> Identity {
         let places = self.places();
         let root = places.root().map(Path::to_path_buf);
-        identity(&root.unwrap_or_else(|| self.cwd()))
+        let root = root.unwrap_or_else(|| self.cwd());
+        match &self.session {
+            Some((id, _)) => session_identity(&root, id),
+            None => identity(&root),
+        }
     }
 
     /// What /list-agents prints now.
@@ -342,7 +376,11 @@ impl<E: Effects> Actions<E> {
             shell: None,
             change: None,
         };
-        (ToolResult::ran(&call.id, text, None), report)
+        let result = ToolResult {
+            text_block: call.name == SEND.name,
+            ..ToolResult::ran(&call.id, text, None)
+        };
+        (result, report)
     }
 }
 

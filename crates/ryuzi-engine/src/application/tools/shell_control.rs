@@ -123,6 +123,8 @@ impl<E: Effects> Actions<E> {
     /// is dropped, never delivered into the next one.
     pub fn leave_session(&mut self) {
         self.agents.active.clear();
+        self.agents.queued.clear();
+        self.agents.listed.clear();
         self.taken.clear();
         self.untold.clear();
         if let Some((id, _)) = self.session.take() {

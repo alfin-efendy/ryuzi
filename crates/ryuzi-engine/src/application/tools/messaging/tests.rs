@@ -1,4 +1,5 @@
-use super::super::tests::call;
+use super::super::tests::{call, places, Memory};
+use super::super::{agent, Cancel, Policy};
 use super::*;
 
 fn identity() -> Identity {
@@ -15,6 +16,7 @@ fn agent(id: &str, name: Option<&str>, status: Status, started: Instant) -> List
         kind: "general-purpose".into(),
         started,
         status,
+        ended: None,
     }
 }
 
@@ -224,8 +226,7 @@ fn the_schemas_have_the_recorded_members() {
 /// list-agents-and-send-message-120x40.json, run 3).
 #[test]
 fn main_is_offered_list_agents_and_send_message_answers_through_the_actions() {
-    use super::super::tests::{places, Memory};
-    use super::super::{agent, deferred, Check, Policy};
+    use super::super::{deferred, Check};
     let has = |tools: Vec<ToolSpec>, name: &str| tools.iter().any(|tool| tool.name == name);
     let mut memory = Memory::default();
     let mut actions = Actions::new(Policy::default(), places(), &mut memory);
@@ -273,4 +274,88 @@ fn main_is_offered_list_agents_and_send_message_answers_through_the_actions() {
     assert!(!has(child.offered(), "ListAgents"));
     assert!(!has(child.offered(), "SendMessage"));
     assert!(!child.available("ListAgents"));
+}
+
+fn launch(actions: &mut Actions<&mut Memory>, id: &str) {
+    let input = r#"{"name":"alpha","description":"Worker Alpha","prompt":"Look."}"#;
+    let (_, report) = agent::run(
+        actions,
+        &call(id, "Agent", input),
+        Grant::Mode,
+        &mut |_| panic!("the launch only queues work"),
+        &Cancel::default(),
+        &mut Vec::new(),
+        &mut |_, _, _| None,
+    )
+    .unwrap();
+    assert!(matches!(report, Report::Ran { .. }));
+}
+
+#[test]
+fn discarding_an_interrupted_turns_queued_launch_ends_its_listing() {
+    let mut memory = Memory::default();
+    let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+    actions.enable_agents(&Default::default(), Vec::new(), None);
+    launch(&mut actions, "a");
+    assert_eq!(actions.listed_agents()[0].status, Status::Running);
+    actions.agents.discard_launches();
+    assert_eq!(actions.listed_agents()[0].status, Status::Killed);
+}
+
+#[test]
+fn leaving_a_session_drops_its_list_and_pending_launches() {
+    let mut memory = Memory::default();
+    let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+    actions.enable_agents(&Default::default(), Vec::new(), None);
+    launch(&mut actions, "a");
+    actions.leave_session();
+    assert!(actions.listed_agents().is_empty());
+    assert!(!actions.agents.has_launches());
+}
+
+#[test]
+fn a_fresh_session_does_not_list_the_previous_sessions_recipients() {
+    let mut memory = Memory::default();
+    let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+    actions.enable_agents(&Default::default(), Vec::new(), None);
+    launch(&mut actions, "a");
+    actions.agents.discard_launches();
+    actions.clear_session();
+    assert!(actions.listed_agents().is_empty());
+}
+
+/// Ordinary terminal tasks become eligible for eviction 30 seconds after ending
+/// (chunk-apeq4vjx.js EYr and chunk-s8tbmrxs.js yW, B). Running work stays listed.
+#[test]
+fn ended_agents_expire_while_a_long_running_agent_stays_listed() {
+    let mut memory = Memory::default();
+    let mut other = Memory::default();
+    let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+    actions.enable_agents(&Default::default(), Vec::new(), None);
+    launch(&mut actions, "a");
+    let (_worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+    let id = actions.listed_agents()[0].id.clone();
+    let before = Instant::now();
+    actions.stop_agents();
+    assert!(cancel.is_cancelled());
+    let after = Instant::now();
+    launch(&mut actions, "b");
+    let recent = actions.listed_agents_at(before + Duration::from_secs(29));
+    assert_eq!(lookup(&recent, &id).unwrap().status, Status::Killed);
+    let later = actions.listed_agents_at(after + Duration::from_secs(30));
+    assert!(lookup(&later, &id).is_none());
+    assert_eq!(later.len(), 1);
+    assert_eq!(later[0].status, Status::Running);
+}
+
+#[test]
+fn different_sessions_in_one_process_have_stable_independent_refs() {
+    let mut memory = Memory::default();
+    let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+    actions.set_session("one", "one".into());
+    let first = actions.identity();
+    assert_eq!(first, actions.identity());
+    actions.leave_session();
+    actions.set_session("two", "two".into());
+    assert_ne!(first.reference, actions.identity().reference);
 }

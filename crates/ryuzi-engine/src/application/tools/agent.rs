@@ -435,7 +435,9 @@ impl Runner {
     }
 
     pub fn discard_launches(&mut self) {
-        self.queued.clear();
+        while let Some(queued) = self.queued.pop_front() {
+            self.mark(&queued.child.turn.id, Status::Killed);
+        }
     }
 
     pub fn has_launches(&self) -> bool {
@@ -447,15 +449,19 @@ impl Runner {
     }
 
     pub fn stop(&mut self, id: &str) -> Option<Background> {
+        self.finish(id, Status::Killed)
+    }
+
+    fn finish(&mut self, id: &str, status: Status) -> Option<Background> {
         let index = self.active.iter().position(|a| a.task.task.id == id)?;
-        self.mark(id, Status::Killed);
+        self.mark(id, status);
         Some(self.active.remove(index).task.clone())
     }
 
     /// Gives the listed sub-agent `id` the state `status`.
     fn mark(&mut self, id: &str, status: Status) {
         if let Some(listed) = self.listed.iter_mut().find(|listed| listed.id == id) {
-            listed.status = status;
+            listed.finish(status);
         }
     }
 }
@@ -530,21 +536,23 @@ impl<E: Effects> Actions<E> {
     }
 
     pub fn finish_agent(&mut self, id: &str, end: Option<Notification>) {
-        if self.agents.stop(id).is_some() {
+        let status = match end
+            .as_ref()
+            .and_then(|n| n.ended.launched.as_ref()?.end.as_ref())
+        {
+            Some(Ok(_)) => Status::Completed,
+            Some(Err(_)) => Status::Failed,
+            None => Status::Killed,
+        };
+        if self.agents.finish(id, status).is_some() {
             if let Some(end) = end {
                 // The worker counted how it ended in statistics of its own; the Session's count
                 // it once its end is taken up.
-                let ended = end.ended.launched.as_ref().and_then(|a| a.end.as_ref());
-                let status = match ended {
-                    Some(Err(_)) => Status::Failed,
-                    _ => Status::Completed,
-                };
-                self.agents.mark(id, status);
                 let stats = &mut self.agents.stats;
-                match ended {
-                    Some(Ok(_)) => stats.completed += 1,
-                    Some(Err(_)) => stats.failed += 1,
-                    None => {}
+                match status {
+                    Status::Completed => stats.completed += 1,
+                    Status::Failed => stats.failed += 1,
+                    Status::Running | Status::Killed => {}
                 }
                 if let Some(launched) = &end.ended.launched {
                     stats.usage = std::mem::take(&mut stats.usage) + launched.usage.clone();
@@ -1863,6 +1871,8 @@ pub(super) fn run_with_questions<E: Effects>(
         let listed = Listed::launched(call, &child.turn.id, &child.kind, child.started);
         return match launch(actions, &call.id, description, child) {
             Ok(text) => {
+                let now = Instant::now();
+                actions.agents.listed.retain(|agent| agent.retained(now));
                 actions.agents.listed.push(listed);
                 Ok((ToolResult::ran(&call.id, text, None), ran))
             }
