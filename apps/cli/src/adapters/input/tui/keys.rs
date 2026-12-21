@@ -141,6 +141,11 @@ impl Key {
     /// The editing key after binding lookup.
     pub(super) fn handler(self) -> Key {
         match self {
+            // The draft reads modified arrows as Meta+B/F and Alt+Delete as Ctrl+K
+            // (chunk-vd2jpngb.js). Only share their actions after binding lookup.
+            Self::Modified(d) if d.name == Name::Left && (d.ctrl || d.meta) => Self::Meta('b'),
+            Self::Modified(d) if d.name == Name::Right && (d.ctrl || d.meta) => Self::Meta('f'),
+            Self::Modified(d) if d.name == Name::Delete && d.meta => Self::CtrlK,
             Self::Modified(decoded) => decoded
                 .key(None)
                 .unwrap_or_else(|| Decoded::new(decoded.name, 1).key(None).unwrap_or(self)),
@@ -714,6 +719,10 @@ impl Decoded {
     /// These keys can share an editing action without sharing a binding. Shift with Left, Right,
     /// Home or End is bound to the selection's keys (fixtures/terminal/mouse-selection-120x40.json).
     fn needs_modifiers(self, key: Key) -> bool {
+        // ESC b/f already have their own Meta letter bindings despite their arrow names.
+        if matches!(key, Key::Left | Key::Right) && (self.ctrl || self.meta) {
+            return true;
+        }
         let shifted = self.shift && !self.ctrl && !self.meta;
         (matches!(
             self.name,
@@ -762,11 +771,11 @@ impl Decoded {
             (false, false, false, Name::Tab) => Key::Tab,
             (false, false, _, Name::Backspace) => Key::Backspace,
             (true, false, _, Name::Backspace) => Key::MetaBackspace,
-            (false, false, false, Name::Delete) => Key::Delete,
+            (_, _, _, Name::Delete) if !shift || ctrl || meta => Key::Delete,
             (false, false, false, Name::Up) => Key::Up,
             (false, false, false, Name::Down) => Key::Down,
-            (false, false, false, Name::Left) => Key::Left,
-            (false, false, false, Name::Right) => Key::Right,
+            (_, _, _, Name::Left) if !shift || ctrl || meta => Key::Left,
+            (_, _, _, Name::Right) if !shift || ctrl || meta => Key::Right,
             (false, false, false, Name::Home) => Key::Home,
             (false, false, false, Name::End) => Key::End,
             (false, false, false, Name::PageUp) => Key::PageUp,
@@ -1373,6 +1382,47 @@ mod tests {
             "\x1b[27;5~",
         ] {
             assert_eq!(decoded(sequence, AltGr::Off), None, "{sequence:?}");
+        }
+    }
+
+    #[test]
+    fn word_keys_keep_their_binding_before_the_editor_handles_them() {
+        for (sequence, name, modifier, handler) in [
+            ("\x1b[1;5D", Name::Left, 5, Key::Meta('b')),
+            ("\x1b[1;5C", Name::Right, 5, Key::Meta('f')),
+            ("\x1b[1;3D", Name::Left, 3, Key::Meta('b')),
+            ("\x1b[1;3C", Name::Right, 3, Key::Meta('f')),
+            ("\x1b[1;6D", Name::Left, 6, Key::Meta('b')),
+            ("\x1b[1;6C", Name::Right, 6, Key::Meta('f')),
+            ("\x1b[1;4D", Name::Left, 4, Key::Meta('b')),
+            ("\x1b[1;4C", Name::Right, 4, Key::Meta('f')),
+            ("\x1b[57417;5u", Name::Left, 5, Key::Meta('b')),
+            ("\x1b[57418;3u", Name::Right, 3, Key::Meta('f')),
+        ] {
+            let [Input::Key(key)] = keys(sequence)[..] else {
+                panic!("{sequence:?}")
+            };
+            assert_eq!(
+                key.decoded(),
+                Some(Decoded::new(name, modifier)),
+                "{sequence:?}"
+            );
+            assert_eq!(key.unbound(), handler, "{sequence:?}");
+        }
+    }
+
+    #[test]
+    fn word_keys_distinguish_alt_delete_from_ctrl_delete() {
+        for (sequence, handler) in [
+            ("\x1b[3;5~", Key::Delete),
+            ("\x1b[3;3~", Key::CtrlK),
+            ("\x1b[57426;5u", Key::Delete),
+            ("\x1b[57426;3u", Key::CtrlK),
+        ] {
+            let [Input::Key(key)] = keys(sequence)[..] else {
+                panic!("{sequence:?}")
+            };
+            assert_eq!(key.unbound(), handler);
         }
     }
 
