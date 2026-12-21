@@ -42,13 +42,16 @@ fn placed(value: &Value, ws: &Path) -> Value {
 /// One run of the recorded case `name`: its queue in order, in a trusted workspace that holds
 /// sub/note.txt, with Read and the case's own tools allowed.
 fn run(name: &str) -> ToolRun {
-    let case = case(name);
+    run_case(name, &case(name), false)
+}
+
+fn run_case(name: &str, case: &Value, repository: bool) -> ToolRun {
     let allowed = match name {
         "cwd-glob" => r#"["Read","Glob"]"#,
         "cwd-bash" => r#"["Read","Bash"]"#,
         _ => r#"["Read"]"#,
     };
-    let setup = Setup {
+    let mut setup = Setup {
         trusted: true,
         files: vec![("ws/sub/note.txt", "NOTE-F12\n")],
         settings: vec![(
@@ -57,6 +60,9 @@ fn run(name: &str) -> ToolRun {
         )],
         ..Setup::default()
     };
+    if repository {
+        setup.files.push(("ws/.git/HEAD", "ref: refs/heads/main\n"));
+    }
     ToolRun::new(ARGS, &setup, |ws| {
         let queue = case["queue"].as_array().unwrap();
         let script = |(n, reply): (usize, &Value)| match reply.get("queuedToolUse") {
@@ -347,4 +353,28 @@ fn worktree_isolation_outside_a_repository_is_refused() {
     let records = records(&given);
     assert_eq!(kinds(&records), recorded_kinds(&case));
     assert_eq!(stats(&records), recorded_stats(&case));
+}
+
+fn refuses_isolation_in_repository(isolation: &str) {
+    let mut listed = case("listed");
+    listed["queue"][0]["queuedToolUse"]["input"]["isolation"] = json!(isolation);
+    let given = run_case("listed", &listed, true);
+    assert_eq!(given.requests.len(), 2);
+    let (text, error) = result_text(&given, 1);
+    assert!(error, "{text}");
+    assert!(text.contains("cannot create a worktree"), "{text}");
+    assert!(text.contains("without isolation"), "{text}");
+    let records = records(&given);
+    assert_eq!(kinds(&records), recorded_kinds(&listed));
+    assert_eq!(stats(&records), recorded_stats(&listed));
+}
+
+#[test]
+fn worktree_isolation_in_repository_is_refused() {
+    refuses_isolation_in_repository("worktree");
+}
+
+#[test]
+fn remote_isolation_in_repository_is_refused() {
+    refuses_isolation_in_repository("remote");
 }
