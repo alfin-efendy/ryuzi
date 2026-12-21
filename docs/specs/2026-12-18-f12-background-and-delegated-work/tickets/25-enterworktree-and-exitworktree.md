@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/25
 type: story
 title: "EnterWorktree and ExitWorktree"
-status: ready-for-agent
+status: done
 blocked_by: [22]
 covers: [R58]
 areas: [worktree-tools]

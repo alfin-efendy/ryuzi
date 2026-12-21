@@ -438,7 +438,7 @@ impl<E: Effects> Actions<E> {
     /// comment of that date: "2. Yes, and don’t ask again for: cp *" for
     /// `cp --target-directory=.. a.txt`, saved and asked again). A file change outside them
     /// is offered acceptEdits with its folder, or in acceptEdits its folder alone.
-    fn question(
+    pub(super) fn question(
         &self,
         judged: &Judgement,
         call: &ToolUse,
@@ -722,6 +722,9 @@ impl<E: Effects> Actions<E> {
             let text = format!("<tool_use_error>{text}</tool_use_error>");
             Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused)
         };
+        if worktree::is_tool(name) {
+            return self.worktree_check(call, &judged);
+        }
         if let Err(text) = valid_numbers(call) {
             return match text {
                 Some(text) => Check::Refuse(
@@ -1511,6 +1514,7 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
             "Ryuzi requested permissions to read from {}, but you haven't granted it yet.",
             path.display()
         ),
+        Ask::Worktree(question) => question.clone(),
         Ask::Rule
         | Ask::Mcp
         | Ask::Skill { .. }

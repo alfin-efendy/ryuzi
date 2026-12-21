@@ -1,6 +1,7 @@
 //! The root command line: what an argument list asks for, the diagnostics it can earn, and how a
 //! query's answer reaches stdout.
 
+pub mod background;
 pub mod doctor;
 mod help;
 mod hidden;
@@ -119,6 +120,21 @@ pub enum Invocation {
     Update,
     /// `doctor`: a short fixed diagnosis that discloses no data.
     Doctor,
+    /// `--bg [prompt]`: a new Session handed to the background service, with `session_id` when a
+    /// `--session-id` was given and is ignored (ADR 0089).
+    Background {
+        prompt: Option<String>,
+        session_id: bool,
+    },
+    /// `daemon run`: the profile's background service (ADR 0089).
+    Service {
+        origin: String,
+        spawned_by: String,
+    },
+    /// `--bg-pty-host`: the worker of one background Session, with the Session's command.
+    Worker {
+        session: Vec<String>,
+    },
     /// Not implemented yet; it must not report success.
     Unsupported,
 }
@@ -428,6 +444,8 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
         })
     };
     match Some(args) {
+        Some(args) if let Some(role) = background::role(args) => Ok(role),
+        Some(args) if let Some(launch) = background::parse(args) => launch,
         Some(["mcp", "serve"]) => Ok(Invocation::Mcp(mcp::Command::Serve)),
         Some(["mcp", command @ ("add" | "remove"), rest @ ..]) => mcp::parse(command, rest),
         Some(["--resume" | "-r"]) => shell(Reopen::Pick, None),

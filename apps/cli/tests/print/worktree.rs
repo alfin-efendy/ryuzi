@@ -28,7 +28,7 @@ fn recording(name: &str) -> Value {
 
 /// The comparator's spellings in a recorded text as Ryuzi's: its project folder `.claude`
 /// (ADR 0005) and, by ADR 0087, the lock reason, the base file and the configuration key.
-fn ours(recorded: &str) -> String {
+pub(super) fn ours(recorded: &str) -> String {
     recorded
         .replace(".claude", ".ryuzi")
         .replace("claude session ", "ryuzi session ")
@@ -48,14 +48,14 @@ fn git_folder() -> PathBuf {
 }
 
 /// The launch PATH of the recordings: the Windows folders and git's.
-fn path_with_git() -> String {
+pub(super) fn path_with_git() -> String {
     let system = env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
     format!(r"{system}\System32;{system};{}", git_folder().display())
 }
 
 /// Use the same line endings for preparation, the Session and inspection, without loading
 /// machine-wide settings such as a hooks directory or URL rewrites.
-fn git_environment(dirs: &FreshDirs) -> Vec<(&'static str, String)> {
+pub(super) fn git_environment(dirs: &FreshDirs) -> Vec<(&'static str, String)> {
     let mut vars = dirs.git_guard();
     vars.extend([
         ("GIT_CONFIG_NOSYSTEM", "1".into()),
@@ -67,7 +67,7 @@ fn git_environment(dirs: &FreshDirs) -> Vec<(&'static str, String)> {
 }
 
 /// Runs git in `dir` with the run's environment and a fixed author.
-fn git(dirs: &FreshDirs, dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dirs: &FreshDirs, dir: &Path, args: &[&str]) -> String {
     let output = Command::new(git_folder().join("git.exe"))
         .args(args)
         .current_dir(dir)
@@ -88,7 +88,7 @@ fn git(dirs: &FreshDirs, dir: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-fn put(path: &Path, text: &str) {
+pub(super) fn put(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
 }
@@ -117,7 +117,7 @@ fn repository(
     BTreeMap::from([("head".to_owned(), head)])
 }
 
-fn commit(dirs: &FreshDirs, dir: &Path, file: &str, message: &str) -> String {
+pub(super) fn commit(dirs: &FreshDirs, dir: &Path, file: &str, message: &str) -> String {
     put(&dir.join(file), &format!("{message}\n"));
     git(dirs, dir, &["add", "-A"]);
     git(dirs, dir, &["commit", "-q", "-m", message]);
@@ -606,7 +606,7 @@ fn check_worktree(dirs: &FreshDirs, name: &str, names: &Names, worktree: &Value)
 }
 
 /// Every string in `value`, depth first.
-fn strings(value: &Value, out: &mut Vec<String>) {
+pub(super) fn strings(value: &Value, out: &mut Vec<String>) {
     match value {
         Value::String(text) => out.push(text.clone()),
         Value::Array(items) => items.iter().for_each(|item| strings(item, out)),
