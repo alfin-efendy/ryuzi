@@ -18,9 +18,14 @@ use serde_json::Value;
 
 pub mod validation;
 
-/// The largest script the Workflow tool accepts, in bytes (chunk-xs8qwraz.js `qP`). A runner
-/// refuses a longer body before it starts anything.
+/// The script limit (chunk-xs8qwraz.js `qP`), in bytes for a file and UTF-16 code units for text.
 pub const SCRIPT_BYTES: usize = 524_288;
+
+/// The length in UTF-16 code units if the inline script or the runner's body is too long.
+pub(crate) fn overlong_script(text: &str) -> Option<usize> {
+    let units = text.encode_utf16().count();
+    (units > SCRIPT_BYTES).then_some(units)
+}
 
 /// The bounds of every run outside tests. The time is the reference's: a script that runs this
 /// long without waiting for the host is stopped (chunk-dy1shxyf.js `co`). The memory and the stack
@@ -197,7 +202,7 @@ pub enum Outcome {
 /// Why a body was not run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// The body is longer than [`SCRIPT_BYTES`].
+    /// The body exceeds the UTF-16 limit. Report its actual size in UTF-8 bytes.
     TooLarge { bytes: usize },
     /// The body is not the body of one async function: the engine's `SyntaxError`.
     Syntax(String),

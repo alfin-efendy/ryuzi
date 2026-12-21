@@ -37,7 +37,7 @@ A run uses its own thread with twice the stack bound, and the caller waits for i
 | A stretch without waiting for the host | 30 s | the reference: chunk-dy1shxyf.js `co=30000` |
 | The engine's memory | 256 MiB | Ryuzi's own; the reference has none |
 | The stack | 4 MiB, on a thread of 8 MiB | Ryuzi's own |
-| The body | 524,288 bytes | the reference: chunk-xs8qwraz.js `qP=524288` |
+| The body | 524,288 UTF-16 code units | chunk-xs8qwraz.js `qP=524288` and chunk-619fhr2y.js `UP`, as amended below |
 
 The interrupt handler ends a run when a stretch has run 30 s, the allocator refused an allocation, or the caller set `Stop`. QuickJS calls the handler every 10,000 polls of its interpreter and its regular expression matcher. The runner also checks these conditions when the job queue is empty and immediately before handing each call to the host. A synchronous host call already in progress must return on its own.
 
@@ -45,7 +45,7 @@ A stretch starts when the runner starts running the script and after each delaye
 
 The reference's loop guard throws an error the script can catch. A handler that then yields to the host can resume on the next turn. QuickJS makes the interrupt uncatchable, so that same run ends with `Exhausted(Time)` in Ryuzi.
 
-A caught allocation failure still ends the run. A recursion past the stack bound throws a `RangeError` that the script may catch, as in the reference. The runner refuses a body over 524,288 bytes before it starts anything.
+A caught allocation failure still ends the run. A recursion past the stack bound throws a `RangeError` that the script may catch, as in the reference. The runner checks the length of the body before starting its thread.
 
 The reference limits each run to 1,000 calls to `agent()` (chunk-8srvyna2.js `$oa=1000`). For sizing we allowed two copies of each result at 64,000 UTF-16 code units. The measured peak below fits in 256 MiB. The limit covers allocations in QuickJS. The host owns its own data and work.
 
@@ -61,7 +61,7 @@ The reference limits each run to 1,000 calls to `agent()` (chunk-8srvyna2.js `$o
 | No `require`, `process`, `fetch` or `fs` in a fresh context | No module loader, so `import()` rejects, and none of QuickJS's `std` or `os` modules |
 | A catchable loop guard and a `vm` timeout after 30 s without yielding (chunk-dy1shxyf.js `sr`) | The interrupt ends the run even inside a `try` block |
 | Unhandled rejections are swallowed (chunk-dy1shxyf.js `Ei`) | QuickJS has no rejection tracker, so it ignores them too |
-| Refused when the tool validates the script: `import()`, `with`, `await using`, more than 1,000 parameters, the `__wRg$` prefix, writes to `super` members, an ambiguous `/` | The amendment of 2026-12-21 below |
+| Checks at validation and compilation for `import()`, `with`, `await using`, more than 1,000 parameters, the `__wRg$` prefix, writes to `super` members and an ambiguous `/` | The amendment of 2026-12-21 below |
 | Stand-ins for `Proxy` and `bind`, and sealed host values (chunk-t2cfn2f4.js `uUe`, `mFi`) | Not copied. They guard a context that shares Bun's heap with the host. Ryuzi's context shares no object with the host |
 
 ### Amendment of 2026-12-21 (ticket f12-background-and-delegated-work/41: checking a script before it runs)
@@ -69,7 +69,7 @@ The reference limits each run to 1,000 calls to `agent()` (chunk-8srvyna2.js `$o
 [Decision D20](../specs/2026-12-18-f12-background-and-delegated-work/spec.md#decision-log) chose a local reader and the engine already in use over a vendored JavaScript parser. QuickJS checks syntax, but it gives no syntax tree from which to read `meta`. Its interrupt already ends a long loop, so nothing in a script is rewritten. Before a run, the application reads a script's `meta` and checks the script in the reference's two stages (chunk-8d7sd4x9.js `validateInput` and `call`). The code is in `crates/ryuzi-engine/src/application/workflow/validation.rs`, behind the same port ([ADR 0074](0074-keep-one-executable-in-layers-with-dependencies-pointing-inward.md)). It names no engine type.
 
 - **The literal reader** (`validation/meta.rs`) follows the reference's own reader (chunk-619fhr2y.js `z`, `T`, `W`, `L`, `v` and `_`). It accepts the forms that reader accepts, splits off the body and keeps the fields of `M` and `X`. It never runs the `meta` statement. It names the rule and the place a script breaks, with the reasons of the reference's parser (`I`, `G` and `K`): a late or computed `meta`, a call, `${…}`, a method or accessor, a spread, a hole, a computed key, or one of the keys `__proto__`, `constructor` and `prototype`. Discovery reads only `meta`, so its body does not need to be valid.
-- **The bounds.** An inline script may hold 524,288 UTF-16 code units (`UP`). A script file may hold 524,288 bytes (chunk-b9n4x7ks.js `oen`).
+- **The bounds.** Validation counts the inline script and the runner counts its body in UTF-16 code units. Both accept up to 524,288 units (`UP`). A script file may hold 524,288 bytes (chunk-b9n4x7ks.js `oen`).
 - **The compile-only step.** `Runner::check` compiles a body in both functions used by a run, and runs none of it. Top-level `await` and `return` stay valid. Validation reports the line and column in the script, the engine's message, the line itself and a caret. The report begins with the reference's `Invalid workflow script: `; the rest is in Ryuzi's words ([ADR 0079](0079-word-the-prose-sent-to-the-provider-for-each-provider.md)).
 - **The token scan** (`validation/scan.rs`) reads names, strings, templates, regular expressions and comments, including `<!--`. Validation refuses an inline script that directly reads `Date.now` or `Math.random`, or uses `new Date` without arguments (chunk-gwsjqgy4.js `ZUr`). Computed reads such as `Date['now']`, and a bare `Date()`, pass validation and meet the runtime guards in the table above. Compilation refuses `import()`, `await using`, and names beginning with `__wRg$` (chunk-dy1shxyf.js `Ti`). The engine's strict mode refuses `with` at validation, where the reference's module parse refuses it.
 - **Two stages.** Each failure tells whether it came from validation or compilation. Ticket f12-background-and-delegated-work/43 compares both at the tool's boundary.
@@ -80,10 +80,9 @@ Matching tokens instead of a syntax tree has limits:
 - `meta` cannot use forms that only the reference's parser accepts: a key in other letters or digits, a number not in decimal, a value in parentheses.
 - Module syntax, such as `import … from`, fails at validation. The reference refuses it at compilation.
 - An `import(…)` followed by a block counts as a method named `import`.
+- The scan follows QuickJS for HTML-style line comments. The reference's module parser reads the markers as operators (chunk-p47dhze5.js `readToken`), so it can report a syntax error where QuickJS accepts a comment.
 
 Its parser lets the reference also refuse a function of more than 1,000 parameters (chunk-w22kd6jb.js `a5n`), a write to a `super` member (`Ti`, behind a flag), and a `/` that its parser and its engine read differently (chunk-5j9ffekg.js `ZAo` and `exo`, behind a flag). Ryuzi leaves each of these to QuickJS. QuickJS compiles and runs 1,001 parameters (its limit is 65,534), a write to a `super` member, and each `/` as it reads it. These reference cases were read from source and not measured.
-
-The runner keeps its own limit of 524,288 bytes per body. Validation can accept a body of non-ASCII text that the runner then refuses.
 
 ## Options not chosen
 

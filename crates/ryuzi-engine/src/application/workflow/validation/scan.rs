@@ -24,7 +24,7 @@ pub enum Construct {
     Reserved(String),
 }
 
-/// What the scan found, each the first in the body, as a byte offset in the body.
+/// The first finding of each check, with byte offsets in the body.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Found {
     /// A direct, uncomputed read of `Date.now` or `Math.random`, or `new Date` without arguments.
@@ -35,6 +35,8 @@ pub(super) struct Found {
 pub(super) fn scan(body: &str) -> Found {
     let tokens = Lexer::tokens(body);
     let mut found = Found::default();
+    // Ti checks declarations in a second walk, after imports and reserved names.
+    let mut declaration = None;
     for (i, token) in tokens.iter().enumerate() {
         let refused = match &token.kind {
             Kind::Name { name, .. } | Kind::Private(name) if name.starts_with(RESERVED) => {
@@ -54,7 +56,10 @@ pub(super) fn scan(body: &str) -> Found {
                     None
                 }
                 ("import", false) if dynamic_import(&tokens, i) => Some(Construct::Import),
-                ("await", false) if await_using(&tokens, i) => Some(Construct::AwaitUsing),
+                ("await", false) if await_using(&tokens, i) => {
+                    declaration.get_or_insert((token.start, Construct::AwaitUsing));
+                    None
+                }
                 _ => None,
             },
             _ => None,
@@ -63,6 +68,7 @@ pub(super) fn scan(body: &str) -> Found {
             found.refused.get_or_insert((token.start, construct));
         }
     }
+    found.refused = found.refused.or(declaration);
     found
 }
 

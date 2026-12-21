@@ -141,6 +141,18 @@ fn escaped_strings_are_unescaped() {
 }
 
 #[test]
+fn meta_keeps_the_text_on_either_side_of_a_lone_surrogate() {
+    let script = r"export const meta = { name: 'n', description: 'a\uD800b\uDC00c' };";
+    assert_eq!(meta(script), named("n", "a\u{fffd}b\u{fffd}c"));
+}
+
+#[test]
+fn unfinished_meta_reports_the_end_of_the_input() {
+    let script = "\u{feff}export const meta = {\r\n  name: 'n',\r\n  description: 'end";
+    assert_eq!(broken(script), (Rule::Unfinished, at(3, 20)));
+}
+
+#[test]
 fn plain_templates_are_text() {
     let script = "export const meta = { name: 'n', description: 'd', \
                   title: `line one\r\nline two\rthree $ {x} \\${y} $`};";
@@ -299,6 +311,7 @@ fn values_that_are_not_literals_are_refused_with_their_rule_and_place() {
         ("`a${b}`", Rule::Interpolation, 2),
         ("{ get y() { while (true) {} } }", Rule::Method, 2),
         ("{ m() {} }", Rule::Method, 2),
+        ("{ 'next step' /* label */ () {} }", Rule::Method, 2),
         ("{ async m() {} }", Rule::Method, 2),
         ("{ *g() {} }", Rule::Method, 2),
         ("{ ...base }", Rule::Spread, 2),
@@ -539,6 +552,10 @@ fn inline_clock_and_random_reads_are_refused_at_validation() {
         ("const at = Date.n\\u006fw();", "Date"),
         ("return `at ${Date.now()}`;", "Date"),
         (
+            "return `outer ${`inner ${M\\u{61}th?.random()}`}`;",
+            "M\\u{61}th",
+        ),
+        (
             "const pick = (list) => list[Math.floor(Math.random() * list.length)];",
             "Math.random",
         ),
@@ -557,6 +574,7 @@ fn inline_clock_and_random_reads_are_refused_at_validation() {
     }
     let lines = [
         ("const at = Date\n  .now();", at(2, 12)),
+        ("return Math /* pick\r\n */ ?.\n random();", at(2, 8)),
         // `/` after a name divides: `a / Date.now / g`.
         ("const a = 4, g = 2;\nconst x = a\n/Date.now/g;", at(4, 2)),
         ("<!-- an old comment\nreturn Date.now();", at(3, 8)),
@@ -593,6 +611,7 @@ fn lookalikes_and_inert_text_are_not_clock_reads() {
         "return 'Date.now()' + \"Math.random()\" + 'new Date()';",
         "// Date.now()\n/* new Date() */\nreturn 1;",
         "return `Date.now() and new Date() and ${'Math.random()'}`;",
+        "return `outer ${`inner Date.now() ${'Math.random()'}`}`;",
         "return /Date.now|Math.random|new Date()/.test('x');",
         "if (true) /Date.now/.test('x');\nreturn 1;",
         "class Clock { #now = 0; now() { return this.#now; } }\nreturn new Clock().now();",
@@ -732,6 +751,23 @@ fn refused_constructs_pass_validation_and_fail_compilation() {
 }
 
 #[test]
+fn imports_and_reserved_names_are_checked_before_await_using() {
+    // Ti visits imports and reserved names in its full walk before it checks declarations.
+    for (statement, construct) in [
+        ("import('helper');", Construct::Import),
+        ("__wRg$item;", Construct::Reserved("__wRg$item".into())),
+    ] {
+        assert_eq!(
+            refused(&format!("await using handle = open();\n{statement}")),
+            Failure::Refused {
+                construct,
+                at: at(3, 1)
+            }
+        );
+    }
+}
+
+#[test]
 fn lookalikes_of_refused_constructs_compile() {
     for body in [
         "const loader = { import(path) { return path; } };\nreturn loader.import('x');",
@@ -822,6 +858,10 @@ fn each_failure_says_its_facts_in_ryuzis_words() {
         "{text}"
     );
     let text = inline("return Math.random();").unwrap_err().to_string();
+    assert!(
+        text.starts_with("Workflow scripts must be deterministic: "),
+        "{text}"
+    );
     for fact in [
         "Date.now()",
         "Math.random()",

@@ -19,7 +19,7 @@ use std::fmt;
 pub use meta::{Meta, Phase, Rule};
 pub use scan::{Construct, RESERVED};
 
-use super::{Runner, SCRIPT_BYTES};
+use super::{overlong_script, Runner, SCRIPT_BYTES};
 
 /// The start of every validation failure's text, which callers parse.
 pub const INVALID: &str = "Invalid workflow script: ";
@@ -150,8 +150,7 @@ pub fn compile(validated: &Validated) -> Result<(), Failure> {
 
 /// The script's `meta` and the byte offset of its body.
 fn split(script: &str) -> Result<(Meta, usize), Failure> {
-    let units = script.encode_utf16().count();
-    if units > SCRIPT_BYTES {
+    if let Some(units) = overlong_script(script) {
         return Err(Failure::TooLarge { units });
     }
     let read = meta::read(script).map_err(|broken| Failure::Meta {
@@ -285,10 +284,9 @@ impl fmt::Display for Failure {
             }
             Failure::Nondeterministic { at } => write!(
                 f,
-                "An inline workflow script cannot read the clock or random numbers, because a resumed run \
-                 must repeat its steps: Date.now(), Math.random() and new Date() without arguments are \
-                 unavailable (line {}, column {}). Add timestamps after the workflow returns, or pass \
-                 them in args.",
+                "Workflow scripts must be deterministic: a resumed run must repeat its steps. \
+                 Inline scripts cannot use Date.now(), Math.random() or new Date() without arguments \
+                 (line {}, column {}). Add timestamps after the workflow returns, or pass them in args.",
                 at.line, at.column
             ),
             Failure::Refused { construct, at } => {

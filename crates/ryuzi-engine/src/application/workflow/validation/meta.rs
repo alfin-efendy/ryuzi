@@ -396,7 +396,7 @@ impl<'a> Reader<'a> {
                 let next = self.peek_at(self.skipped(self.at + name.len()));
                 let accessor = matches!(name, "get" | "set" | "async")
                     && next.is_some_and(|c| matches!(c, '[' | '\'' | '"' | '*') || is_name_part(c));
-                if next == Some('(') || accessor {
+                if accessor {
                     return self.broken(Rule::Method);
                 }
                 if matches!(next, Some(',' | '}')) {
@@ -407,13 +407,19 @@ impl<'a> Reader<'a> {
                 name.to_owned()
             }
         };
+        self.skip();
+        if self.peek() == Some('(') {
+            return Err(Broken {
+                rule: Rule::Method,
+                at: start,
+            });
+        }
         if matches!(key.as_str(), "__proto__" | "constructor" | "prototype") {
             return Err(Broken {
                 rule: Rule::Reserved(key),
                 at: start,
             });
         }
-        self.skip();
         if self.peek() != Some(':') {
             return self.broken(Rule::Unfinished);
         }
