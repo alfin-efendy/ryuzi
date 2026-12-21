@@ -72,7 +72,7 @@ use crate::application::chat::Chat;
 use crate::application::model::ModelSources;
 use crate::domain::command::Catalog;
 use boot::Boot;
-pub use boot::{run, EnvironmentKey, Launched, Models};
+pub use boot::{run, EnvironmentKey, Hosted, Launched, Models};
 use composer::{Composer, Effect, EXIT_WINDOW};
 #[cfg(test)]
 use dialogs::Answer;

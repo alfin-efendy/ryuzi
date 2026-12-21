@@ -36,7 +36,7 @@ use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
 use crate::adapters::input::session::{self as sessions, Opened};
 use crate::adapters::output::frame_timing::{self, Phases};
-use crate::adapters::output::{clipboard, commands, history, process, profile, settings};
+use crate::adapters::output::{clipboard, commands, daemon, history, process, profile, settings};
 use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
 use crate::application::tools::bash::AfterMove;
@@ -114,6 +114,8 @@ pub(super) struct Shell<'a> {
     pub(super) spelling: Spelling,
     /// The transcript text selected with the mouse.
     pub(super) selection: Selection,
+    /// A background Session's registration, which follows whether the Session is busy.
+    pub(super) registration: Option<daemon::Registration>,
 }
 
 /// What the screen-reader mode keeps between frames: the digits typed into a numbered prompt,
@@ -1994,6 +1996,9 @@ impl Shell<'_> {
                     *first = false;
                 }
             }
+        }
+        if let Some(registration) = &mut self.registration {
+            registration.update(self.conversation.busy());
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {

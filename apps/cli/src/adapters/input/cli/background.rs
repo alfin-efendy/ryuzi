@@ -75,8 +75,9 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     }))
 }
 
-/// The service's roles: `daemon run --origin <origin> --spawned-by <json>`, the service, and
-/// `--bg-pty-host <pipe> <columns> <rows> -- <command>`, the worker of one Session.
+/// The service's roles: `daemon run --origin <origin> --spawned-by <json>`, the service,
+/// `--bg-pty-host <pipe> <columns> <rows> -- <command>`, the worker of one Session, and the
+/// Session's own process its worker starts.
 pub(super) fn role(args: &[&str]) -> Option<Invocation> {
     if !daemon::ENABLED {
         return None;
@@ -88,17 +89,38 @@ pub(super) fn role(args: &[&str]) -> Option<Invocation> {
                 spawned_by: (*spawned_by).to_owned(),
             })
         }
-        ["--bg-pty-host", _, columns, rows, "--", session @ ..]
-            if !session.is_empty()
-                && columns.parse::<u16>().is_ok()
-                && rows.parse::<u16>().is_ok() =>
-        {
+        ["--bg-pty-host", pipe, columns, rows, "--", session @ ..] if !session.is_empty() => {
             Some(Invocation::Worker {
+                pipe: (*pipe).to_owned(),
+                columns: columns.parse().ok()?,
+                rows: rows.parse().ok()?,
                 session: session.iter().map(|word| (*word).to_owned()).collect(),
             })
         }
-        _ => None,
+        _ => hosted(args, env::var(daemon::JOB_VARIABLE).ok().as_deref()),
     }
+}
+
+/// The Session's process of the background job `job`: `--session-id <id>` with the prompt as
+/// the one operand or after `--` (domain::background::Launch::arguments), when `job` is the
+/// Session's short id.
+fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
+    let ["--session-id", id, rest @ ..] = args else {
+        return None;
+    };
+    if job != Some(background::short_id(id)) || !crate::application::session::is_uuid(id) {
+        return None;
+    }
+    let prompt = match rest {
+        [] => None,
+        ["--", prompt] => Some(*prompt),
+        [prompt] if !prompt.starts_with('-') => Some(*prompt),
+        _ => return None,
+    };
+    Some(Invocation::Hosted {
+        session_id: (*id).to_owned(),
+        prompt: prompt.map(str::to_owned),
+    })
 }
 
 /// `--bg [prompt]`: checks the launch, makes sure the profile's service runs, hands it the new
@@ -192,14 +214,34 @@ fn failed(failure: daemon::Failure) -> String {
     }
 }
 
+/// The shell of the background Session `session_id`: a new Session of that id, launched with
+/// no option, as its worker starts it.
+pub fn shell(session_id: String) -> Invocation {
+    Invocation::Interactive {
+        slash_commands: true,
+        model: None,
+        fallback: None,
+        permissions: Default::default(),
+        system: Default::default(),
+        reopen: super::Reopen::Named(session_id),
+        plugin_dirs: Vec::new(),
+        mcp_config: None,
+        strict_mcp_config: false,
+        spinner_settings: None,
+        prefill: None,
+        worktree: None,
+        agents: Default::default(),
+    }
+}
+
 /// `daemon run`: the profile's background service.
 pub fn serve(origin: &str, spawned_by: &str) -> ExitCode {
     ExitCode::from(daemon::supervise(origin, spawned_by))
 }
 
 /// `--bg-pty-host`: the worker of one background Session.
-pub fn host(session: &[String]) -> ExitCode {
-    ExitCode::from(daemon::host(session))
+pub fn host(pipe: &str, columns: u16, rows: u16, session: &[String]) -> ExitCode {
+    ExitCode::from(daemon::host(pipe, columns, rows, session))
 }
 
 #[cfg(test)]
@@ -296,11 +338,50 @@ mod tests {
             "Say \"hi\".",
         ];
         match role(&worker) {
-            Some(Invocation::Worker { session }) => assert_eq!(session, &worker[5..]),
+            Some(Invocation::Worker {
+                pipe,
+                columns: 200,
+                rows: 50,
+                session,
+            }) => {
+                assert_eq!(pipe, worker[1]);
+                assert_eq!(session, &worker[5..]);
+            }
             _ => panic!("no worker role"),
         }
         assert!(role(&["daemon", "run"]).is_none());
         assert!(role(&worker[..5]).is_none());
+    }
+
+    /// The Session's process takes its prompt as the one operand, or after `--` when it starts
+    /// like an option, and only as the process its worker started for that Session.
+    #[test]
+    fn the_sessions_process_takes_its_prompt_whole() {
+        let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+        let hosted = |args: &[&str], job| match hosted(args, job) {
+            Some(Invocation::Hosted { session_id, prompt }) => {
+                assert_eq!(session_id, id);
+                Some(prompt)
+            }
+            _ => None,
+        };
+        let job = Some("0c12c12c");
+        assert_eq!(
+            hosted(&["--session-id", id, "Say hello."], job),
+            Some(Some("Say hello.".into()))
+        );
+        assert_eq!(
+            hosted(&["--session-id", id, "--", "--model sonnet"], job),
+            Some(Some("--model sonnet".into()))
+        );
+        assert_eq!(hosted(&["--session-id", id], job), Some(None));
+        assert_eq!(hosted(&["--session-id", id, "--model", "x"], job), None);
+        assert_eq!(hosted(&["--session-id", id, "a", "b"], job), None);
+        assert_eq!(hosted(&["--session-id", id, "Say hello."], None), None);
+        assert_eq!(
+            hosted(&["--session-id", id, "Say hello."], Some("deadbeef")),
+            None
+        );
     }
 
     /// chunk-06334fgv.js `pJt`: `padEnd(26)` after the identity substitution.

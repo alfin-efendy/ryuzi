@@ -4,11 +4,15 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 #[cfg(windows)]
+mod console;
+#[cfg(windows)]
 mod detached;
 #[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
 mod private;
+#[cfg(windows)]
+mod terminal;
 #[cfg(windows)]
 mod windows;
 
@@ -36,6 +40,8 @@ pub const COLD_WAIT: Duration = Duration::from_secs(30);
 pub const ACKNOWLEDGEMENT_WAIT: Duration = Duration::from_secs(6);
 /// How long the service waits for a new worker to register.
 const REGISTRATION_WAIT: Duration = Duration::from_secs(5);
+/// The variable through which a worker tells the Session's process the short id of its job.
+pub const JOB_VARIABLE: &str = "RYUZI_BACKGROUND_JOB";
 
 /// The background files of one profile.
 pub struct Profile {
@@ -231,6 +237,66 @@ impl Log {
     }
 }
 
+/// A background Session's own registration, `sessions/<pid>.json` in the profile: written by the
+/// Session's process when its shell opens, rewritten when the Session turns busy or idle, and
+/// removed when the process ends on its own (ADR 0089). A process that is ended from outside
+/// leaves it behind.
+pub struct Registration {
+    path: PathBuf,
+    record: Value,
+}
+
+impl Registration {
+    /// Registers this process as the Session `session_id` of the job `job`, working in
+    /// `workspace` under `name`, `busy` or idle.
+    pub fn start(
+        job: &str,
+        session_id: &str,
+        workspace: &Path,
+        name: &str,
+        busy: bool,
+    ) -> Option<Registration> {
+        let pid = std::process::id();
+        let path = super::profile::data_dir()?
+            .join("sessions")
+            .join(format!("{pid}.json"));
+        let record = serde_json::json!({
+            "pid": pid,
+            "sessionId": session_id,
+            "cwd": workspace.to_string_lossy(),
+            "startedAt": process::now_ms(),
+            "kind": "bg",
+            "jobId": job,
+            "name": name,
+            "status": status(busy),
+        });
+        write_json(&path, &record).ok()?;
+        Some(Registration { path, record })
+    }
+
+    /// Records whether the Session is `busy`, when that changed.
+    pub fn update(&mut self, busy: bool) {
+        if self.record["status"] != status(busy) {
+            self.record["status"] = status(busy).into();
+            let _ = write_json(&self.path, &self.record);
+        }
+    }
+}
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn status(busy: bool) -> &'static str {
+    if busy {
+        "busy"
+    } else {
+        "idle"
+    }
+}
+
 /// The fault a test asks the service for, in builds made for tests only.
 #[cfg(feature = "testing")]
 fn fault(name: &str) -> bool {
@@ -264,7 +330,7 @@ mod elsewhere {
         1
     }
 
-    pub fn host(_: &[String]) -> u8 {
+    pub fn host(_: &str, _: u16, _: u16, _: &[String]) -> u8 {
         1
     }
 }

@@ -493,6 +493,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         images: Default::default(),
         spelling: super::spelling::Spelling::new(&Default::default()),
         selection: Default::default(),
+        registration: None,
     }
 }
 

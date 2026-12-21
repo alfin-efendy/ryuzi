@@ -111,14 +111,20 @@ fn instance(name: &[u16], flags: u32) -> io::Result<OwnedHandle> {
 pub struct Connection(File);
 
 impl Connection {
-    /// Check the Windows peer before sending the control key on this connection.
-    pub(super) fn verify(&self, holder: &super::Holder) -> io::Result<()> {
+    /// The id of the process that serves this connection.
+    pub(super) fn server(&self) -> io::Result<u32> {
         use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
         let mut pid = 0;
         // SAFETY: the pipe is open and pid is writable.
         if unsafe { GetNamedPipeServerProcessId(self.0.as_raw_handle(), &mut pid) } == 0 {
             return Err(io::Error::last_os_error());
         }
+        Ok(pid)
+    }
+
+    /// Check the Windows peer before sending the control key on this connection.
+    pub(super) fn verify(&self, holder: &super::Holder) -> io::Result<()> {
+        let pid = self.server()?;
         if pid != holder.pid || !holder.alive() {
             return Err(io::Error::new(
                 ErrorKind::PermissionDenied,
@@ -164,6 +170,11 @@ impl Connection {
     /// Waits until the other end has read everything sent, which fails once it has closed.
     pub fn delivered(&mut self) -> io::Result<()> {
         self.0.sync_all()
+    }
+
+    /// The connection as a stream of bytes.
+    pub fn into_file(self) -> File {
+        self.0
     }
 }
 

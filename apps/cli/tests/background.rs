@@ -4,14 +4,15 @@
 //!
 //! Each test has its own profile, so its own service, and reaches no other. It ends the service
 //! and the workers its profile records (daemon.lock and the roster, each process by its id and
-//! start time) and checks that none of them is left; a guard does the same when a test fails.
+//! start time), with the pseudo-console and the Session's process beneath each worker, and checks
+//! that none of them is left; a guard does the same when a test fails.
 #![cfg(windows)]
 
 mod common;
 
 use std::ffi::c_void;
 use std::fs;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
@@ -21,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use common::mock::MockProvider;
 use common::FreshDirs;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const FIXTURE: &str = include_str!("../../../tests/fixtures/background/bg-launch-piped.json");
 const DUMMY_KEY: &str = "sk-ant-mock-not-a-real-key";
@@ -65,25 +66,45 @@ fn the_recorded_blocks_pad_each_hint_to_26_columns() {
     );
 }
 
-/// One run of a Client: its pid, status and both streams, read to their end.
+/// One run of a Client: its pid, status, the time it exited as Windows recorded it (milliseconds
+/// since the epoch) and both streams, read to their end.
 struct Run {
     pid: u32,
     status: ExitStatus,
+    exited: u64,
     stdout: String,
     stderr: String,
 }
 
 /// A temporary profile and Workspace: the Workspace trusted, as the recording seeds it, and the
-/// Provider variables pointing at a mock that must see no request.
+/// Provider variables pointing at a mock.
 struct Probe {
     dirs: FreshDirs,
     profile: PathBuf,
     workspace: PathBuf,
+    /// The Provider key of each launch.
+    key: &'static str,
 }
 
 impl Probe {
     fn new() -> Probe {
         Probe::in_folders(None, None)
+    }
+
+    /// A probe whose profile is seeded as the recording seeds it, so a background Session's
+    /// shell opens without a dialog: onboarding completed, the dummy key approved and the
+    /// Workspace trusted (bg-launch-piped.json, conditions).
+    fn seeded() -> Probe {
+        let mut probe = Probe::new();
+        let key = probe.workspace.to_string_lossy().replace('\\', "/");
+        let state = json!({
+            "hasCompletedOnboarding": true,
+            "customApiKeyResponses": {"approved": [common::shell::KEY_FINGERPRINT], "rejected": []},
+            "projects": {key: {"hasTrustDialogAccepted": true}},
+        });
+        fs::write(probe.profile.join(".ryuzi.json"), state.to_string()).unwrap();
+        probe.key = common::shell::DUMMY_KEY;
+        probe
     }
 
     /// A probe whose profile and Workspace are the folders `profile` and `workspace` below the
@@ -107,17 +128,27 @@ impl Probe {
             dirs,
             profile,
             workspace,
+            key: DUMMY_KEY,
         }
     }
 
+    /// The environment of bg-launch-piped.json's runs: the Provider at the mock, which also
+    /// refuses every other connection as the proxy, no nonessential traffic and a minimal PATH.
     fn command(&self, cwd: &Path, args: &[&str], mock: &MockProvider) -> Command {
         let mut command = self.dirs.command(args);
         command
             .current_dir(cwd)
             .env("RYUZI_CONFIG_DIR", &self.profile)
-            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
-            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
-            .env("ANTHROPIC_BASE_URL", mock.base_url());
+            .env("ANTHROPIC_API_KEY", self.key)
+            .env("ANTHROPIC_MODEL", MAIN_MODEL)
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env("HTTPS_PROXY", mock.base_url())
+            .env("HTTP_PROXY", mock.base_url())
+            .env("NO_PROXY", "127.0.0.1,localhost")
+            .env("RYUZI_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+            .env("DISABLE_TELEMETRY", "1")
+            .env("DISABLE_AUTOUPDATER", "1")
+            .env("PATH", r"C:\Windows\System32;C:\Windows");
         command
     }
 
@@ -142,6 +173,171 @@ impl Probe {
 
     fn mock(&self) -> MockProvider {
         MockProvider::start(self.dirs.harness(), "unused")
+    }
+
+    /// The recording's mock: each request for the main Model is held and released one event
+    /// per tick, and every other request gets the label reply at once.
+    fn held_mock(&self) -> MockProvider {
+        MockProvider::start_with(
+            self.dirs.harness(),
+            &[
+                "--manual-ticks",
+                "--target-model",
+                MAIN_MODEL,
+                "--reply",
+                "Probe greeting",
+                "--respond",
+                "reply:Hello from the mock.",
+            ],
+        )
+    }
+
+    /// The registration `sessions/<pid>.json` of the Session of the job `short`, once written.
+    fn session(&self, short: &str) -> Option<Value> {
+        let entries = fs::read_dir(self.profile.join("sessions")).ok()?;
+        entries
+            .flatten()
+            .filter_map(|entry| fs::read_to_string(entry.path()).ok())
+            .filter_map(|text| serde_json::from_str::<Value>(&text).ok())
+            .find(|record| record["jobId"] == short)
+    }
+
+    /// The Session journal of `session` in the profile, once written.
+    fn journal(&self, session: &str) -> Option<String> {
+        let projects = fs::read_dir(self.profile.join("projects")).ok()?;
+        projects
+            .flatten()
+            .map(|project| project.path().join(format!("{session}.jsonl")))
+            .find_map(|path| fs::read_to_string(path).ok())
+    }
+
+    /// Sends `request` with the profile's control key on its service's control pipe and returns
+    /// the answer.
+    fn control(&self, mut request: Value) -> Value {
+        let key = |name: &str| fs::read_to_string(self.profile.join("daemon").join(name)).unwrap();
+        let name = format!(r"\\.\pipe\ryuzi-daemon-{}-control", key("pipe.key").trim());
+        request["proto"] = 1.into();
+        request["auth"] = key("control.key").trim().into();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut pipe = loop {
+            match fs::OpenOptions::new().read(true).write(true).open(&name) {
+                Ok(pipe) => break pipe,
+                Err(_) if Instant::now() < deadline => thread::sleep(Duration::from_millis(50)),
+                Err(error) => panic!("the control pipe: {error}"),
+            }
+        };
+        writeln!(pipe, "{request}").unwrap();
+        let mut line = String::new();
+        BufReader::new(pipe).read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    /// The output of the Session `short`'s pseudo-console that its service has kept.
+    fn screen_output(&self, short: &str) -> String {
+        let answer = self.control(json!({"op": "terminal", "short": short}));
+        assert_eq!(answer["ok"], true, "{answer}");
+        answer["output"].as_str().unwrap().to_owned()
+    }
+}
+
+/// The text of a console's output: each cursor step forward (`ESC [ n C`) as that many spaces,
+/// each line break kept, and every other control sequence left out.
+fn text_of(output: &str) -> String {
+    let mut text = String::new();
+    let mut chars = output.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => match chars.next() {
+                Some('[') => {
+                    let mut parameters = String::new();
+                    while let Some(&next) = chars.peek() {
+                        chars.next();
+                        if ('@'..='~').contains(&next) {
+                            if next == 'C' {
+                                let steps = parameters.parse().unwrap_or(1);
+                                text.extend(std::iter::repeat_n(' ', steps));
+                            }
+                            break;
+                        }
+                        parameters.push(next);
+                    }
+                }
+                Some(']') => {
+                    while let Some(next) = chars.next() {
+                        if next == '\u{7}'
+                            || (next == '\u{1b}' && chars.next_if_eq(&'\\').is_some())
+                        {
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            '\r' => {}
+            c => text.push(c),
+        }
+    }
+    text
+}
+
+/// The longest run of the rule character `─` in `text`: a rule spans the console's width.
+fn longest_rule(text: &str) -> usize {
+    (text.split(|c| c != '─'))
+        .map(|run| run.chars().count())
+        .max()
+        .unwrap_or(0)
+}
+
+/// How many rows the longest full clear in `output` erases: from the home position, erased rows
+/// joined by line feeds.
+fn cleared_rows(output: &str) -> usize {
+    let row = "\u{1b}[K\r\n";
+    (output.match_indices("\u{1b}[H"))
+        .map(|(at, home)| {
+            let rest = &output[at + home.len()..];
+            let feeds = rest.len() - rest.trim_start_matches(row).len();
+            feeds / row.len() + usize::from(rest[feeds..].starts_with("\u{1b}[K"))
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// The Model the Turn's requests name (bg-launch-piped.json, conditions).
+const MAIN_MODEL: &str = "claude-opus-5-5";
+
+/// The requests the mock has logged for the main Model: the Turns' requests, by their bodies.
+fn main_requests(mock: &MockProvider) -> Vec<Value> {
+    (mock.log().iter())
+        .filter(|record| record["type"].str() == "request")
+        .filter_map(|record| serde_json::from_str::<Value>(record["bodyUtf8"].str()).ok())
+        .filter(|body| body["model"] == MAIN_MODEL)
+        .collect()
+}
+
+/// Waits up to `limit` for `check` to give a value.
+fn wait_for<T>(limit: Duration, what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(value) = check() {
+            return value;
+        }
+        assert!(Instant::now() < deadline, "{what} within {limit:?}");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The text of the last user message of a Messages request.
+fn last_user_text(request: &Value) -> String {
+    let message = (request["messages"].as_array().unwrap().iter())
+        .rfind(|message| message["role"] == "user")
+        .unwrap();
+    match &message["content"] {
+        Value::String(text) => text.clone(),
+        content => (content.as_array().unwrap().iter())
+            .rev()
+            .find_map(|block| block["text"].as_str())
+            .unwrap_or_default()
+            .to_owned(),
     }
 }
 
@@ -190,6 +386,7 @@ fn run(mut command: Command) -> Run {
     Run {
         pid: child.id(),
         status,
+        exited: processes::exit_time(&child),
         stdout,
         stderr,
     }
@@ -227,8 +424,28 @@ mod processes {
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     const WAIT_OBJECT_0: u32 = 0;
 
+    const SNAPSHOT_PROCESSES: u32 = 0x0000_0002;
+
+    /// PROCESSENTRY32W.
+    #[repr(C)]
+    struct Entry {
+        size: u32,
+        usage: u32,
+        pid: u32,
+        heap: usize,
+        module: u32,
+        threads: u32,
+        parent: u32,
+        priority: i32,
+        flags: u32,
+        exe: [u16; 260],
+    }
+
     #[link(name = "kernel32")]
     extern "system" {
+        fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> *mut c_void;
+        fn Process32FirstW(snapshot: *mut c_void, entry: *mut Entry) -> i32;
+        fn Process32NextW(snapshot: *mut c_void, entry: *mut Entry) -> i32;
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
         fn GetProcessTimes(
             process: *mut c_void,
@@ -267,6 +484,25 @@ mod processes {
         (ok != 0).then_some((handle, creation))
     }
 
+    /// When the ended process `child` exited, in milliseconds since the epoch.
+    pub fn exit_time(child: &std::process::Child) -> u64 {
+        use std::os::windows::io::AsRawHandle;
+        let (mut creation, mut exit, mut kernel, mut user) = (0, 0, 0, 0);
+        // SAFETY: the child's handle is open and the four pointers are valid for writes.
+        let ok = unsafe {
+            GetProcessTimes(
+                child.as_raw_handle(),
+                &mut creation,
+                &mut exit,
+                &mut kernel,
+                &mut user,
+            )
+        };
+        assert_ne!(ok, 0, "the Client's times");
+        // A FILETIME counts 100 ns steps from 1601.
+        (exit - 116_444_736_000_000_000) / 10_000
+    }
+
     /// The start time of the running process `pid`.
     pub fn started(pid: u32) -> Option<u64> {
         let (handle, started) = open(pid)?;
@@ -295,6 +531,89 @@ mod processes {
             }
             WaitForSingleObject(handle.0, 10_000) == WAIT_OBJECT_0
         }
+    }
+
+    /// A process another one started: its id, start time and executable's name.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Child {
+        pub pid: u32,
+        pub started: u64,
+        pub exe: String,
+    }
+
+    /// The processes that run now with the process `pid` that started at `started` as their
+    /// parent, and started after it, so that a reused id is not taken for the parent.
+    pub fn children(pid: u32, started: u64) -> Vec<Child> {
+        let mut found = Vec::new();
+        // SAFETY: the snapshot is a new handle closed below; each entry is written with its size.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(SNAPSHOT_PROCESSES, 0);
+            if snapshot as isize == -1 {
+                return found;
+            }
+            let snapshot = Handle(snapshot);
+            let mut entry: Entry = std::mem::zeroed();
+            entry.size = std::mem::size_of::<Entry>() as u32;
+            let mut more = Process32FirstW(snapshot.0, &mut entry) != 0;
+            while more {
+                if entry.parent == pid {
+                    let end = entry.exe.iter().position(|&c| c == 0).unwrap_or(260);
+                    let exe = String::from_utf16_lossy(&entry.exe[..end]);
+                    if let Some(child) = self::started(entry.pid).filter(|child| *child >= started)
+                    {
+                        found.push(Child {
+                            pid: entry.pid,
+                            started: child,
+                            exe,
+                        });
+                    }
+                }
+                more = Process32NextW(snapshot.0, &mut entry) != 0;
+            }
+        }
+        found
+    }
+
+    /// Every process beneath the process `pid` that started at `started`.
+    pub fn descendants(pid: u32, started: u64) -> Vec<Child> {
+        let mut found = children(pid, started);
+        let mut next = 0;
+        while next < found.len() {
+            let child = found[next].clone();
+            found.extend(children(child.pid, child.started));
+            next += 1;
+        }
+        found
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn EnumWindows(callback: extern "system" fn(*mut c_void, isize) -> i32, data: isize)
+            -> i32;
+        fn GetWindowThreadProcessId(window: *mut c_void, pid: *mut u32) -> u32;
+        fn IsWindowVisible(window: *mut c_void) -> i32;
+    }
+
+    extern "system" fn visible(window: *mut c_void, data: isize) -> i32 {
+        // SAFETY: `data` is the address of the vector `visible_windows` passes, alive while
+        // EnumWindows runs; the window handle comes from Windows.
+        unsafe {
+            let found = &mut *(data as *mut Vec<u32>);
+            let mut pid = 0;
+            GetWindowThreadProcessId(window, &mut pid);
+            if IsWindowVisible(window) != 0 {
+                found.push(pid);
+            }
+        }
+        1
+    }
+
+    /// How many visible top-level windows the process `pid` has.
+    pub fn visible_windows(pid: u32) -> usize {
+        let mut found: Vec<u32> = Vec::new();
+        // SAFETY: the callback only writes to `found`, which outlives the call.
+        unsafe { EnumWindows(visible, (&raw mut found) as isize) };
+        found.iter().filter(|owner| **owner == pid).count()
     }
 
     /// Waits up to `limit` for the process `pid` names, when it started at `started`, to end.
@@ -343,8 +662,15 @@ impl Owned {
                 found.extend(worker["pid"].as_u64().zip(worker["procStart"].as_u64()));
             }
         }
-        for (pid, started) in found {
-            let process = (pid as u32, started);
+        let mut found: Vec<(u32, u64)> = (found.into_iter())
+            .map(|(pid, started)| (pid as u32, started))
+            .collect();
+        // The pseudo-console and the Session's process beneath each worker, and theirs.
+        for (pid, started) in found.clone().into_iter().chain(self.recorded.clone()) {
+            let beneath = processes::descendants(pid, started);
+            found.extend(beneath.into_iter().map(|child| (child.pid, child.started)));
+        }
+        for process in found {
             if !self.recorded.contains(&process) {
                 self.recorded.push(process);
             }
@@ -397,9 +723,16 @@ fn published_cli_keeps_background_launches_unsupported() {
             "{}",
         ],
         &["--bg-pty-host", "pipe", "200", "50", "--", "ryuzi"],
+        &[
+            "--session-id",
+            "0c12c12c-1111-4222-8333-c12c12c00001",
+            "Say hello.",
+        ],
     ] {
         let mut command = probe.dirs.command_of(&binary, args);
-        command.env("RYUZI_CONFIG_DIR", &probe.profile);
+        command
+            .env("RYUZI_CONFIG_DIR", &probe.profile)
+            .env("RYUZI_BACKGROUND_JOB", "0c12c12c");
         let result = run(command);
         assert_eq!(result.status.code(), Some(1), "{args:?}");
         assert_eq!(result.stderr, "ryuzi: unsupported invocation\n", "{args:?}");
@@ -730,7 +1063,8 @@ fn quoted_prompt_text_and_paths_with_spaces_reach_the_session_unchanged() {
 }
 
 /// Prompts that a Windows command line could split or expand: each reaches the worker as the one
-/// last argument it confirms, never as a further argument or an option.
+/// last argument it confirms, never as a further argument or an option; a prompt that starts like
+/// an option follows `--`, so the Session's own process does not take it as one.
 #[test]
 fn awkward_prompts_reach_the_worker_as_one_argument() {
     let probe = Probe::new();
@@ -753,9 +1087,13 @@ fn awkward_prompts_reach_the_worker_as_one_argument() {
             prompt
         );
         let roster = probe.read("daemon/roster.json");
-        let launched = &roster["workers"][&short]["dispatch"]["launch"]["args"];
-        assert_eq!(launched.as_array().unwrap().len(), 3, "{launched}");
-        assert_eq!(launched[2], prompt);
+        let launched = roster["workers"][&short]["dispatch"]["launch"]["args"].clone();
+        let session = launched[1].as_str().unwrap();
+        let expected = match prompt.starts_with('-') {
+            true => json!(["--session-id", session, "--", prompt]),
+            false => json!(["--session-id", session, prompt]),
+        };
+        assert_eq!(launched, expected);
     }
     assert!(mock.finish().is_empty());
     owned.end();
@@ -975,5 +1313,365 @@ fn a_silent_service_is_not_reported_as_backgrounded() {
     assert_eq!(run.status.code(), Some(1));
     nothing_transferred(&probe);
     assert!(mock.finish().is_empty());
+    owned.end();
+}
+
+/// The worker of `short` in the profile's roster: its process id and start time.
+fn worker_of(probe: &Probe, short: &str) -> (u32, u64) {
+    let roster = probe.read("daemon/roster.json");
+    let worker = &roster["workers"][short];
+    (number(&worker["pid"]) as u32, number(&worker["procStart"]))
+}
+
+/// Waits until the Session of `short` has registered, and returns its registration.
+fn registered(probe: &Probe, short: &str) -> Value {
+    wait_for(
+        Duration::from_secs(60),
+        "the Session's registration",
+        || probe.session(short),
+    )
+}
+
+/// Waits until the output of `short`'s console has stopped growing for a second, and returns it.
+fn settled_output(probe: &Probe, short: &str) -> String {
+    let mut last = probe.screen_output(short);
+    let mut since = Instant::now();
+    wait_for(Duration::from_secs(30), "a quiet console", || {
+        thread::sleep(Duration::from_millis(200));
+        let now = probe.screen_output(short);
+        if now.len() != last.len() {
+            last = now;
+            since = Instant::now();
+            return None;
+        }
+        (since.elapsed() >= Duration::from_secs(1)).then(|| last.clone())
+    })
+}
+
+/// AC1 at AS4 against `expected.processes[1]` and `expected.profile`: two Sessions at once, each
+/// with its own id, worker, terminal pipe and job. Each worker owns one pseudo-console host and
+/// the Session's process, and none of the three shows a window. Resizing one Session's console
+/// repaints only that Session.
+#[test]
+fn each_session_runs_in_a_pseudo_console_of_its_own() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let mut shorts = Vec::new();
+    for _ in 0..2 {
+        let run = probe.bg(&["--bg"], &mock);
+        owned.record();
+        assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
+        shorts.push(short_of(&run.stdout));
+    }
+    assert_ne!(shorts[0], shorts[1]);
+    let nonce = fs::read_to_string(probe.profile.join("daemon/pipe.key")).unwrap();
+    for file in [
+        "daemon.lock",
+        "daemon.log",
+        "daemon.status.json",
+        "daemon/control.key",
+        "daemon/pipe.key",
+        "daemon/roster.json",
+    ] {
+        assert!(probe.exists(file), "{file}");
+    }
+    let roster = probe.read("daemon/roster.json");
+    for short in &shorts {
+        assert!(probe.exists(&format!("daemon/pty-pids/{short}.pid")));
+        let job = probe.read(&format!("jobs/{short}/state.json"));
+        let session = job["sessionId"].as_str().unwrap();
+        let worker = &roster["workers"][short];
+        assert_eq!(
+            worker["ptySock"],
+            format!(r"\\.\pipe\ryuzi-daemon-{}-pty-{short}", nonce.trim())
+        );
+        assert_eq!(
+            worker["dispatch"]["launch"]["args"],
+            json!(["--session-id", session])
+        );
+        let record = registered(&probe, short);
+        owned.record();
+        let (pid, started) = worker_of(&probe, short);
+        let mut beneath = processes::children(pid, started);
+        beneath.sort_by(|a, b| a.exe.cmp(&b.exe));
+        let names: Vec<&str> = beneath.iter().map(|child| child.exe.as_str()).collect();
+        assert_eq!(names, ["conhost.exe", "ryuzi.exe"], "{beneath:?}");
+        assert_eq!(number(&record["pid"]) as u32, beneath[1].pid);
+        assert_eq!(record["sessionId"], session);
+        assert_eq!(record["kind"], "bg");
+        assert_eq!(record["name"], short.as_str());
+        for process in [pid, beneath[0].pid, beneath[1].pid] {
+            assert_eq!(
+                processes::visible_windows(process),
+                0,
+                "{process} shows a window"
+            );
+        }
+    }
+    // Each console starts at 200 columns by 50 rows: its composer's rules span 200 columns, and
+    // its first frame clears 50 rows, each but the last followed by a line feed.
+    for short in &shorts {
+        wait_for(
+            Duration::from_secs(30),
+            "the composer's first frame",
+            || (longest_rule(&text_of(&probe.screen_output(short))) > 0).then_some(()),
+        );
+    }
+    let first = settled_output(&probe, &shorts[0]);
+    let second = settled_output(&probe, &shorts[1]);
+    for output in [&first, &second] {
+        assert_eq!(longest_rule(&text_of(output)), 200);
+        assert_eq!(cleared_rows(output), 50, "{output:?}");
+    }
+    let resized =
+        probe.control(json!({"op": "resize", "short": shorts[0], "cols": 120, "rows": 40}));
+    assert_eq!(resized, json!({"ok": true, "op": "resize"}));
+    let repainted = wait_for(
+        Duration::from_secs(20),
+        "the resized Session's repaint",
+        || {
+            let now = probe.screen_output(&shorts[0]);
+            (now.len() > first.len()).then_some(now)
+        },
+    );
+    assert!(repainted.starts_with(&first));
+    let repaint = settled_output(&probe, &shorts[0])[first.len()..].to_owned();
+    assert_eq!(longest_rule(&text_of(&repaint)), 120, "{repaint:?}");
+    assert!(!repaint.contains("\u{1b}[41;"), "{repaint:?}");
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(
+        probe.screen_output(&shorts[1]),
+        second,
+        "the other Session changed"
+    );
+    let unknown =
+        probe.control(json!({"op": "resize", "short": "00000000", "cols": 80, "rows": 24}));
+    assert_eq!(unknown["code"], "ENOJOB");
+    // What the service types into a console reaches that Session's draft.
+    let typed =
+        probe.control(json!({"op": "terminal", "short": shorts[1], "input": "typed words"}));
+    assert_eq!(typed["ok"], true, "{typed}");
+    wait_for(Duration::from_secs(20), "the typed draft", || {
+        text_of(&probe.screen_output(&shorts[1]))
+            .contains("typed words")
+            .then_some(())
+    });
+    assert!(
+        main_requests(&mock).is_empty(),
+        "a Session without a prompt asked the Model"
+    );
+    // Once the service ends, each worker ends, and with it its pseudo-console and its Session.
+    owned.record();
+    let lock = probe.read("daemon.lock");
+    let service = (number(&lock["pid"]) as u32, number(&lock["procStartFt"]));
+    let mut beneath = Vec::new();
+    for short in &shorts {
+        let worker = worker_of(&probe, short);
+        beneath.push(worker);
+        let tree = processes::descendants(worker.0, worker.1);
+        assert!(tree.len() >= 2, "{tree:?}");
+        beneath.extend(tree.iter().map(|child| (child.pid, child.started)));
+    }
+    assert!(processes::end(service.0, service.1));
+    for (pid, started) in beneath {
+        assert!(
+            processes::ends_within(pid, started, Duration::from_secs(15)),
+            "{pid} outlived the service"
+        );
+    }
+    owned.end();
+}
+
+/// AC2 at AS4 against `expected.streams`, `expected.launches[0]` and agents-list-piped.json
+/// `expected.running`: the Client has exited before the Turn's first request; the Session runs
+/// its prompt with the held mock, busy under the prompt's name, and once the Turn is released the
+/// same worker and Session wait idle at an empty prompt with the Turn in their journal. Only the
+/// main Turn's request is compared.
+#[test]
+fn a_session_runs_its_prompt_after_the_client_exits_and_waits_idle() {
+    let launch = &fixture()["expected"]["launches"][0];
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.held_mock();
+    let run = probe.bg(&["--bg", "Say hello."], &mock);
+    owned.record();
+    assert_eq!(run.status.code(), Some(0));
+    assert_eq!(run.stderr, ryuzi(&launch["stderrUtf8"]));
+    let short = short_of(&run.stdout);
+    assert_eq!(run.stdout, block("ryuzi", &short, None));
+    let session = probe.read(&format!("jobs/{short}/state.json"))["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let worker = worker_of(&probe, &short);
+
+    let request = wait_for(Duration::from_secs(60), "the Turn's request", || {
+        main_requests(&mock).into_iter().next()
+    });
+    assert_eq!(last_user_text(&request), "Say hello.");
+    let busy = registered(&probe, &short);
+    owned.record();
+    // The Session opened its shell, and so asked the Model, only after the Client had exited.
+    assert!(
+        run.exited <= number(&busy["startedAt"]),
+        "the Session started at {} before the Client exited at {}",
+        busy["startedAt"],
+        run.exited
+    );
+    assert_eq!(busy["status"], "busy", "{busy}");
+    assert_eq!(busy["name"], "Say hello.");
+    assert_eq!(busy["sessionId"], session.as_str());
+    assert_eq!(busy["cwd"], probe.workspace.to_string_lossy().as_ref());
+    assert_eq!(busy["kind"], "bg");
+    assert!(number(&busy["startedAt"]) > 0);
+    let pid = number(&busy["pid"]) as u32;
+    let children = processes::children(worker.0, worker.1);
+    assert!(
+        children.iter().any(|child| child.pid == pid),
+        "{children:?}"
+    );
+    assert_eq!(
+        probe.read(&format!("jobs/{short}/state.json"))["state"],
+        "working"
+    );
+
+    mock.tick(100);
+    let idle = wait_for(Duration::from_secs(60), "an idle Session", || {
+        probe
+            .session(&short)
+            .filter(|record| record["status"] == "idle")
+    });
+    assert_eq!(idle["pid"], busy["pid"]);
+    assert_eq!(idle["startedAt"], busy["startedAt"]);
+    // The label request that renames the Session after its Turn is ticket 21's.
+    assert_eq!(idle["name"], "Say hello.");
+    assert_eq!(
+        probe.read(&format!("jobs/{short}/state.json"))["state"],
+        "working"
+    );
+    assert_eq!(worker_of(&probe, &short), worker, "the worker changed");
+    assert!(processes::running(worker.0, worker.1));
+    let journal = wait_for(Duration::from_secs(10), "the reply in the journal", || {
+        probe
+            .journal(&session)
+            .filter(|text| text.contains("Hello from the mock."))
+    });
+    assert!(journal.contains("Say hello."));
+    let output = text_of(&settled_output(&probe, &short));
+    assert!(output.contains("Hello from the mock."), "{output:?}");
+    // The composer last drawn is empty: its prompt sign, then only the caret's blank cell.
+    let composer = output.rfind(">\u{a0}").expect("the composer");
+    let draft = output[composer + 3..].lines().next().unwrap_or_default();
+    assert_eq!(draft.trim(), "", "{output:?}");
+    assert_eq!(main_requests(&mock).len(), 1, "the Turn asked again");
+    owned.end();
+}
+
+/// AC2 at AS4 against `negativePaths[4]` and agents-list-piped.json `expected.idleWithoutPrompt`:
+/// a Session launched without a prompt registers idle under its short id and runs no Turn.
+#[test]
+fn a_session_without_a_prompt_runs_no_turn() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.held_mock();
+    let run = probe.bg(&["--bg"], &mock);
+    owned.record();
+    assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
+    let short = short_of(&run.stdout);
+    assert_eq!(run.stdout, block("ryuzi", &short, Some(IDLE)));
+    let record = registered(&probe, &short);
+    owned.record();
+    assert_eq!(record["status"], "idle");
+    assert_eq!(record["name"], short.as_str());
+    let job = probe.read(&format!("jobs/{short}/state.json"));
+    assert_eq!(
+        (&job["state"], &job["tempo"]),
+        (&json!("working"), &json!("blocked"))
+    );
+    settled_output(&probe, &short);
+    assert_eq!(probe.session(&short).unwrap()["status"], "idle");
+    assert!(
+        main_requests(&mock).is_empty(),
+        "a Turn ran without a prompt"
+    );
+    assert!(probe.journal(job["sessionId"].as_str().unwrap()).is_none());
+    owned.end();
+}
+
+/// AC3 at AS4 (ADR 0025, spec D6): a Session launched without `--permission-mode` runs in the
+/// default mode, so the Model's Bash call waits for a permission no one gives. No `marker` folder
+/// appears, the call's result is never sent, and the Session stays alive.
+#[test]
+fn a_background_session_asks_before_bash_runs() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let script = probe.dirs.harness().join("bash-marker.sse");
+    let input = r#"{"command":"mkdir marker","description":"Create a marker folder"}"#;
+    fs::write(
+        &script,
+        common::mock::tool_use_script("msg_marker", "toolu_marker", "Bash", input),
+    )
+    .unwrap();
+    let mock = MockProvider::start_with(
+        probe.dirs.harness(),
+        &[
+            "--target-model",
+            MAIN_MODEL,
+            "--reply",
+            "Probe greeting",
+            "--queue-events",
+            script.to_str().unwrap(),
+        ],
+    );
+    let run = probe.bg(&["--bg", "Make a marker folder."], &mock);
+    owned.record();
+    assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
+    let short = short_of(&run.stdout);
+    let args = &probe.read("daemon/roster.json")["workers"][&short]["dispatch"]["launch"]["args"];
+    assert_eq!(
+        args.as_array().unwrap().len(),
+        3,
+        "an option was passed: {args}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let output = loop {
+        let output = probe.screen_output(&short);
+        if text_of(&output).contains("Do you want to proceed?") {
+            break output;
+        }
+        if Instant::now() > deadline {
+            let log: Vec<String> = (mock.log().iter())
+                .map(|record| record.to_text().chars().take(400).collect())
+                .collect();
+            panic!(
+                "no permission question: {:?}
+{log:#?}",
+                &output[output.len().saturating_sub(6000)..]
+            );
+        }
+        thread::sleep(Duration::from_millis(200));
+    };
+    owned.record();
+    thread::sleep(Duration::from_secs(2));
+    assert!(
+        !probe.workspace.join("marker").exists(),
+        "the Bash call ran"
+    );
+    assert_eq!(
+        main_requests(&mock).len(),
+        1,
+        "the call's result was sent: {output:?}"
+    );
+    let record = probe.session(&short).expect("the Session's registration");
+    let worker = worker_of(&probe, &short);
+    let session = processes::children(worker.0, worker.1)
+        .into_iter()
+        .find(|child| child.pid == number(&record["pid"]) as u32)
+        .expect("the Session's process beneath its worker");
+    assert!(
+        processes::running(session.pid, session.started),
+        "the Session ended"
+    );
     owned.end();
 }

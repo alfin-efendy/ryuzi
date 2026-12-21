@@ -52,11 +52,18 @@ impl Launch {
         short_id(&self.session_id)
     }
 
-    /// The arguments the Session's process starts with: its id, its options and its prompt.
+    /// The arguments the Session's process starts with: its id, its options and its prompt. A
+    /// prompt that starts like an option follows `--`, so the Session's process takes it as the
+    /// prompt and never as an option.
     pub fn arguments(&self) -> Vec<String> {
         let mut arguments = vec!["--session-id".to_owned(), self.session_id.clone()];
         arguments.extend(self.options.iter().cloned());
-        arguments.extend(self.prompt.iter().cloned());
+        if let Some(prompt) = &self.prompt {
+            if prompt.starts_with('-') {
+                arguments.push("--".to_owned());
+            }
+            arguments.push(prompt.clone());
+        }
         arguments
     }
 
@@ -185,6 +192,20 @@ mod tests {
                 r#"Say "hello" to C:\Program Files\a & b."#
             ]
         );
+    }
+
+    #[test]
+    fn a_prompt_that_looks_like_an_option_follows_a_double_dash() {
+        assert_eq!(
+            launch(Some("--model sonnet")).arguments(),
+            [
+                "--session-id",
+                "0c12c12c-1111-4222-8333-c12c12c00001",
+                "--",
+                "--model sonnet"
+            ]
+        );
+        assert_eq!(launch(Some("Say -p hello.")).arguments().len(), 3);
     }
 
     #[test]

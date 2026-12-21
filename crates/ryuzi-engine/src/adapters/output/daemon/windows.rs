@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, Write};
+use std::io::{self, Seek, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
@@ -16,19 +16,24 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::pipe::{self, Connection, Listener};
+use super::terminal::Terminal;
 use super::{
     fault, write_json, Accepted, Failure, Holder, Keys, Log, Profile, ACKNOWLEDGEMENT_WAIT,
-    COLD_WAIT, REGISTRATION_WAIT,
+    COLD_WAIT, JOB_VARIABLE, REGISTRATION_WAIT,
 };
 use crate::adapters::output::process;
 use crate::domain::background::Launch;
 use crate::identity::VERSION;
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// A worker has no console of its own and so no window: the pseudo-console it makes is the only
+/// one beneath it.
+const DETACHED_PROCESS: u32 = 0x0000_0008;
 const FILE_SHARE_READ: u32 = 0x0000_0001;
 const ERROR_SHARING_VIOLATION: i32 = 32;
 /// How long either end waits for the other's line on a control connection.
 const LINE_WAIT: Duration = Duration::from_secs(5);
+/// A request for a Session the service no longer holds (chunk-1wrt1neb.js, `ENOJOB`).
+const ENDED: &str = "session not found — it may have already ended";
 
 /// Whether the profile's service runs: the lock names a live process, and that process answers a
 /// ping on the profile's control pipe.
@@ -284,8 +289,11 @@ fn write_lock(mut lock: &File, record: &Value) -> io::Result<()> {
 /// A Session's worker, registered with the service.
 struct Worker {
     child: Child,
-    /// Its input, which the worker reads until the service closes it.
+    /// Its input, which the worker reads until the service closes it: `start` lets the
+    /// Session's process run once the Client has the acknowledgement.
     input: Option<ChildStdin>,
+    /// The Session's terminal: its output, input and size.
+    terminal: Terminal,
     /// Its roster entry.
     entry: Value,
 }
@@ -322,6 +330,9 @@ impl Service {
                 let _ = reply(&mut connection, &answer);
             }
             Some("dispatch") => self.dispatch(connection, &request["d"]),
+            Some("resize") => self.resize(&mut connection, &request),
+            #[cfg(feature = "testing")]
+            Some("terminal") => self.terminal(&mut connection, &request),
             _ => refuse(&mut connection, "EUNKNOWN", "unknown op"),
         }
     }
@@ -405,6 +416,79 @@ impl Service {
             self.log.line(&format!(
                 "bg dispatch {short} was not acknowledged; withdrawn"
             ));
+            return;
+        }
+        // The Client closes the connection once it has the answer, and returns: the Session
+        // runs after that, or after the line's wait when the Client keeps it open.
+        let _ = connection.receive(Instant::now() + LINE_WAIT);
+        self.start(&short);
+    }
+
+    /// Lets the Session of `short` run, now that the service owns it.
+    fn start(&self, short: &str) {
+        let mut workers = self.workers();
+        let started = (workers.get_mut(short))
+            .and_then(|worker| worker.input.as_mut())
+            .map(|input| input.write_all(b"start\n").and_then(|()| input.flush()));
+        if !matches!(started, Some(Ok(()))) {
+            self.log.line(&format!("bg {short} could not be started"));
+        }
+    }
+
+    /// `resize`: gives the terminal of the Session `short` names `cols` by `rows`.
+    fn resize(&self, connection: &mut Connection, request: &Value) {
+        let size = |key: &str| {
+            (request[key].as_u64())
+                .and_then(|value| u16::try_from(value).ok())
+                .filter(|value| *value > 0)
+        };
+        let (Some(columns), Some(rows)) = (size("cols"), size("rows")) else {
+            return refuse(connection, "EPROTO", "the size is not valid");
+        };
+        let workers = self.workers();
+        let Some(worker) = request["short"]
+            .as_str()
+            .and_then(|short| workers.get(short))
+        else {
+            drop(workers);
+            return refuse(connection, "ENOJOB", ENDED);
+        };
+        let resized = worker.terminal.resize(columns, rows);
+        drop(workers);
+        match resized {
+            Ok(()) => {
+                let _ = reply(connection, &json!({"ok": true, "op": "resize"}));
+            }
+            Err(_) => refuse(connection, "ENOJOB", ENDED),
+        }
+    }
+
+    /// `terminal`, in builds made for tests only: types the request's `input`, if any, into the
+    /// Session's terminal and answers with the output the service has kept.
+    #[cfg(feature = "testing")]
+    fn terminal(&self, connection: &mut Connection, request: &Value) {
+        let workers = self.workers();
+        let Some(worker) = request["short"]
+            .as_str()
+            .and_then(|short| workers.get(short))
+        else {
+            drop(workers);
+            return refuse(connection, "ENOJOB", ENDED);
+        };
+        let typed = match request["input"].as_str() {
+            Some(input) => worker.terminal.write(input.as_bytes()),
+            None => Ok(()),
+        };
+        let output = String::from_utf8_lossy(&worker.terminal.output()).into_owned();
+        drop(workers);
+        match typed {
+            Ok(()) => {
+                let _ = reply(
+                    connection,
+                    &json!({"ok": true, "op": "terminal", "output": output}),
+                );
+            }
+            Err(_) => refuse(connection, "ENOJOB", ENDED),
         }
     }
 
@@ -443,10 +527,11 @@ impl Service {
             .arg(&program)
             .args(launch.arguments())
             .current_dir(&launch.workspace)
+            .env(JOB_VARIABLE, short)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
+            .creation_flags(DETACHED_PROCESS)
             .spawn()?;
         let registration = match child.stdout.take() {
             Some(mut output) => pipe::read_line(&mut output, Instant::now() + REGISTRATION_WAIT)
@@ -467,6 +552,14 @@ impl Service {
             ));
         };
         let pid = child.id();
+        let console = match Terminal::connect(&terminal, pid, &self.keys.control) {
+            Ok(console) => console,
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        };
         let entry = json!({
             "pid": pid,
             "procStart": process::started(pid).unwrap_or_default(),
@@ -489,6 +582,7 @@ impl Service {
         Ok(Worker {
             input: child.stdin.take(),
             child,
+            terminal: console,
             entry,
         })
     }
@@ -560,24 +654,10 @@ fn write_text(path: &Path, text: &str) -> io::Result<()> {
     fs::write(path, text)
 }
 
-/// `--bg-pty-host <pipe> <columns> <rows> -- <session command>`: the worker of one Session. It
-/// registers with the service by one line on its output, naming the Session's command as it
-/// received it. Until ticket 63 hosts the Session's process here, it holds the Session without
-/// running a Turn, and it ends when the service closes its input.
-pub fn host(session: &[String]) -> u8 {
-    let registration = json!({"ready": true, "pid": std::process::id(), "session": session});
-    let mut output = io::stdout().lock();
-    if writeln!(output, "{registration}")
-        .and_then(|()| output.flush())
-        .is_err()
-    {
-        return 1;
-    }
-    drop(output);
-    let mut input = io::stdin().lock();
-    let mut buffer = [0; 1024];
-    while matches!(input.read(&mut buffer), Ok(read) if read > 0) {}
-    0
+/// `--bg-pty-host <pipe> <columns> <rows> -- <session command>`: the worker of one Session, which
+/// hosts the Session's process in a pseudo-console of `columns` by `rows` and serves it on `pipe`.
+pub fn host(pipe: &str, columns: u16, rows: u16, session: &[String]) -> u8 {
+    super::terminal::host(pipe, columns, rows, session)
 }
 
 #[cfg(test)]
