@@ -51,6 +51,7 @@ fn websearch_only_sends_the_query_after_approval_and_only_persists_choice_two() 
         let mock = MockProvider::start_with(
             &root,
             &[
+                "--target-tools",
                 "--queue-events",
                 script.to_str().unwrap(),
                 "--reply",
@@ -145,7 +146,13 @@ fn websearch_only_sends_the_query_after_approval_and_only_persists_choice_two() 
             // (fixtures/authorization/web-tools-120x40.json, the WebSearch prompt's row 39).
             assert_eq!(row(approval, 39), " Esc to cancel · Tab to amend");
         }
-        let requests = mock.finish();
+        let mut requests = mock.finish();
+        if openai {
+            let title = Json::parse(requests.remove(0)["bodyUtf8"].str());
+            assert_eq!(title["model"].str(), "gpt-mock");
+            assert!(title.get("tools").is_none());
+            assert!(title["messages"].to_text().contains("Find a bird."));
+        }
         service.check(allowed, None, None);
         assert_eq!(requests.len(), if allowed { 2 } else { 1 });
         if allowed && openai {

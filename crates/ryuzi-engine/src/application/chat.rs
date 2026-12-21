@@ -1044,6 +1044,82 @@ impl Outgoing {
     }
 }
 
+/// The shell owns this receiver for one Turn. A helper cannot delay the main request,
+/// and replies still in flight when the Turn ends cannot rename a later Session.
+pub struct TitleRequests {
+    route: Arc<Outgoing>,
+    send: std::sync::mpsc::Sender<String>,
+    replies: std::sync::mpsc::Receiver<String>,
+    stops: Vec<Interrupt>,
+}
+
+impl TitleRequests {
+    pub fn start(outgoing: &Outgoing, prompt: Message) -> Option<Self> {
+        let route = outgoing.launching()?;
+        // ADR 0007: Anthropic needs a configured helper. Other Providers use
+        // their Active Model, never Anthropic's helper variables.
+        if route.recipient() == "anthropic" && route.anthropic_fetch_model.is_none() {
+            return None;
+        }
+        let (send, replies) = std::sync::mpsc::channel();
+        let mut titles = Self {
+            route: Arc::new(route),
+            send,
+            replies,
+            stops: Vec::new(),
+        };
+        match prompt {
+            Message::User(text) => titles.submit(text),
+            // A replacement batch carries one text block per submitted prompt.
+            Message::UserBlocks(blocks) => {
+                for block in blocks {
+                    if let Content::Text(text) = block {
+                        if text != USER_INTERRUPT {
+                            titles.submit(text);
+                        }
+                    }
+                }
+            }
+            _ => return None,
+        }
+        Some(titles)
+    }
+
+    pub fn submit(&mut self, text: String) {
+        let route = self.route.clone();
+        let send = self.send.clone();
+        let stop = Interrupt::default();
+        self.stops.push(stop.clone());
+        let _ = std::thread::Builder::new().spawn(move || {
+            let prompt = format!(
+                "Name this conversation in a few words in the user's language. \
+                 Return only a JSON object with a single string field called \"title\".\n\n\
+                 User prompt:\n{text}"
+            );
+            let helper = route.helper_for("title", &prompt)?;
+            let reply = helper.send(&stop).ok()?;
+            let value: serde_json::Value = serde_json::from_str(&reply.text).ok()?;
+            let title = value.get("title")?.as_str()?.trim();
+            if !title.is_empty() && !title.contains(char::is_control) {
+                let _ = send.send(title.to_owned());
+            }
+            Some(())
+        });
+    }
+
+    pub fn take_title(&self) -> Option<String> {
+        self.replies.try_iter().last()
+    }
+}
+
+impl Drop for TitleRequests {
+    fn drop(&mut self) {
+        for stop in &self.stops {
+            stop.set();
+        }
+    }
+}
+
 pub struct Helper<'a> {
     turn: Option<Arc<RequestTurn>>,
     prompt: &'a str,

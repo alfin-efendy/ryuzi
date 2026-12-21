@@ -13213,10 +13213,14 @@ fn previous_session_history_waits_for_consent_and_a_new_prompt() {
         // Queued prompts run in order (fixtures/sessions/waiting-prompts-120x40.json,
         // q-text-only). The tick starts B in the current Session before the question.
         assert!(shell.conversation.turn_running());
-        shell.wait(|_| !target.requests().is_empty());
+        // B and its title belong to the fresh Session after /clear. Neither
+        // request may carry the previous Session's history before consent.
+        shell.wait(|_| target.requests().len() >= 2);
         let before = target.requests();
-        assert_eq!(before.len(), 1);
-        assert_eq!(before[0].messages, [user("B")]);
+        assert_eq!(before.len(), 2);
+        assert!(before.iter().any(|r| r.messages == [user("B")]));
+        let is_title = |messages: &[Message], prompt: &str| matches!(messages, [Message::User(text)] if text.contains("title") && text.contains(prompt) && !text.contains("Original."));
+        assert!(before.iter().any(|r| is_title(&r.messages, "B")));
 
         let mut console = terminal::scripted(answer);
         let switched = shell
@@ -13231,12 +13235,13 @@ fn previous_session_history_waits_for_consent_and_a_new_prompt() {
             assert!(shell.composer.draft().is_empty());
             drop(release);
             shell.wait(|s| s.queue.is_empty() && !s.conversation.turn_running());
+            shell.wait(|_| target.requests().len() >= 4);
             let requests = target.requests();
-            assert_eq!(requests.len(), 2);
-            assert_eq!(
-                requests[1].messages,
-                [user("B"), assistant("Reply to B."), user("C")]
-            );
+            assert_eq!(requests.len(), 4);
+            assert!(requests[2..]
+                .iter()
+                .any(|r| r.messages == [user("B"), assistant("Reply to B."), user("C")]));
+            assert!(requests[2..].iter().any(|r| is_title(&r.messages, "C")));
             continue;
         }
 
@@ -13250,9 +13255,10 @@ fn previous_session_history_waits_for_consent_and_a_new_prompt() {
         shell.key(Key::Enter);
         shell.wait(|s| !s.conversation.turn_running());
         let requests = target.requests();
-        assert_eq!(requests.len(), 2);
+        // C in a reopened Session has no title request.
+        assert_eq!(requests.len(), 3);
         assert_eq!(
-            requests[1].messages,
+            requests[2].messages,
             [
                 user("Original."),
                 Message::AssistantBlocks(text("Anthropic reply 1.")),
