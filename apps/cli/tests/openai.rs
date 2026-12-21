@@ -208,7 +208,10 @@ fn assert_chat_request(request: &Json, model: &str, workspace: &Path, prompt: &s
         let schema = &function["parameters"];
         assert_eq!(schema["type"].str(), "object");
         assert_eq!(schema["additionalProperties"], Json::Bool(false));
-        for required in schema["required"].array() {
+        // Workflow's recorded schema requires no member
+        // (fixtures/background/workflow-inline-print.json, wf-quick).
+        let required = schema.get("required").map_or(&[][..], Json::array);
+        for required in required {
             assert!(schema["properties"].get(required.str()).is_some());
         }
     }
