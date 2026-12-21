@@ -268,7 +268,7 @@ fn main_is_offered_list_agents_and_send_message_answers_through_the_actions() {
         .starts_with(r#"{"success":false,"message":"No agent named 'nobody' is reachable.\n"#));
 
     let mut memory = Memory::default();
-    let mut child = Actions::new(Policy::default(), places(), &mut memory);
+    let child = Actions::new(Policy::default(), places(), &mut memory);
     child.judged().agents = agent::Scope::Child(Vec::new());
     assert!(!has(child.offered(), "ListAgents"));
     assert!(!has(child.offered(), "SendMessage"));
