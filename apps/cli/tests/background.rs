@@ -1,6 +1,6 @@
 //! Background Sessions at seam AS4: a piped `--bg` launch in a temporary profile and Workspace,
 //! the background service it starts or reuses, and the files and processes it leaves, against
-//! tests/fixtures/background/bg-launch-piped.json and ADR 0091.
+//! tests/fixtures/background/bg-launch-piped.json and ADR 0089.
 //!
 //! Each test has its own profile, so its own service, and reaches no other. It ends the service
 //! and the workers its profile records (daemon.lock and the roster, each process by its id and

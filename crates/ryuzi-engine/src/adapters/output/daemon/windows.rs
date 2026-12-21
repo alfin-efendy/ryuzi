@@ -1,5 +1,5 @@
 //! The background service on Windows: the Client's start and launch, the service's loop over its
-//! control pipe, and the worker it starts for each Session (ADR 0091).
+//! control pipe, and the worker it starts for each Session (ADR 0089).
 
 use std::collections::BTreeMap;
 use std::env;

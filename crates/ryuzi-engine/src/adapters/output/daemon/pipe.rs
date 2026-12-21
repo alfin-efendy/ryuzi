@@ -1,4 +1,4 @@
-//! The named pipes of the background service (ADR 0091): one request line and one answer line
+//! The named pipes of the background service (ADR 0089): one request line and one answer line
 //! per connection, each read before a deadline, on pipes no remote client may open.
 
 use std::ffi::{c_void, OsStr};

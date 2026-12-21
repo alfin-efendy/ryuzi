@@ -1,4 +1,4 @@
-//! The background service of a profile (ADR 0091): its files in the profile, its lock, the
+//! The background service of a profile (ADR 0089): its files in the profile, its lock, the
 //! Client's side of a launch, the service's loop and the worker it starts for each Session.
 //! The service is built for Windows; elsewhere a launch is refused.
 #![cfg_attr(not(windows), allow(dead_code))]

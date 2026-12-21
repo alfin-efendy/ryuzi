@@ -1,5 +1,5 @@
 //! `--bg`: a new Session handed to the profile's background service, and the service's own roles
-//! in the one executable (ADR 0091). What the launch prints follows the recording
+//! in the one executable (ADR 0089). What the launch prints follows the recording
 //! (fixtures/background/bg-launch-piped.json) with Ryuzi's name (ADR 0003); the faults no
 //! recording shows are reported in Ryuzi's words.
 
