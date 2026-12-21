@@ -3005,6 +3005,69 @@ fn mermaid_sequence_classic_80() {
     mermaid_sequence_arm("classic", 80);
 }
 
+/// Ticket 92, AC1 (R85): `exchange` of the seeded launch, and `notes` and `self` of the `more`
+/// launch, of `renderer` at `columns` take their recorded rows and cells: the numbered messages
+/// in opposite directions, the frame rules and the note of `exchange`, the note over two
+/// participants of `notes`, the dotted self return and the cross of `self`. Where the recording
+/// is clipped (`exchange` at 80, `more-classic-80/self`) only its visible suffix is compared. The
+/// composer is unchanged and each next request carries the original reply.
+///
+/// The recording sent `exchange` after `flow`, `sequence` and `branch` had scrolled the header
+/// away. Sent first at 80x24, its clipped rows would lie where the header was, and on conhost the
+/// blank cells right of the logo keep the orange the resize left there; after `flow` and `branch`,
+/// which stay source until tickets 93 and 94, a blank cell keeps the white of a bullet the
+/// recording never had there. So `sequence`, which Ryuzi draws as recorded, comes first, as it
+/// did in the recording, and is compared too; `twice` (two flowcharts) is left out of the `more`
+/// launch. In `more-full-80/self` the recording's blank row under the first paragraph keeps a
+/// white foreground in column 1 that Ryuzi's screen does not have, with or without `twice` before
+/// it (a conhost difference the matcher does not admit), so there `self` is compared from its
+/// label on.
+fn mermaid_exchanges_arm(renderer: &str, columns: usize) {
+    for (launch, cases) in [
+        (
+            format!("seed-{renderer}-{columns}"),
+            &["sequence", "exchange"][..],
+        ),
+        (format!("more-{renderer}-{columns}"), &["notes", "self"]),
+    ] {
+        let (capture, requests, composer) = mermaid_launch(&launch, cases);
+        for case in cases {
+            let replay = match (launch.as_str(), *case) {
+                ("more-full-80", "self") => {
+                    mermaid_replay_from(&launch, case, "  mermaid · sequence diagram")
+                }
+                _ => mermaid_replay(&launch, case),
+            };
+            assert_mermaid_rows(&capture, &launch, case, &replay, &composer);
+        }
+        assert_original_replies(&requests, &launch, cases);
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_exchanges_fullscreen_120() {
+    mermaid_exchanges_arm("full", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_exchanges_fullscreen_80() {
+    mermaid_exchanges_arm("full", 80);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_exchanges_classic_120() {
+    mermaid_exchanges_arm("classic", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_exchanges_classic_80() {
+    mermaid_exchanges_arm("classic", 80);
+}
+
 /// The cases the reader arms replay: the four source cases, and a flowchart and a sequence
 /// diagram, which screen-reader mode keeps as source too (D28).
 const MERMAID_READER_CASES: [&str; 6] = [

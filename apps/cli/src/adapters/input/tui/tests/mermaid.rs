@@ -235,9 +235,15 @@ fn assert_fullscreen_rows(launch: &str, case: &str, recorded: Recorded, plain: b
         for (x, cell) in cells.iter().enumerate() {
             let x = u16::try_from(x).unwrap();
             let actual = attributes(&buf, x, y);
-            if (launch, case, offset, x) == ("more-full-80", "mixed", 0, 1) {
+            if matches!(
+                (launch, case, offset, x),
+                ("more-full-80", "mixed" | "notes", 0, 1) | ("more-full-80", "self", 1, 1)
+            ) {
                 // The frame resets after the bullet. On conhost this space is white, checked
-                // separately by terminal_theme::mermaid_mixed_at_the_markdown_boundary_80.
+                // separately by terminal_theme::mermaid_mixed_at_the_markdown_boundary_80 and
+                // terminal_theme::mermaid_exchanges_fullscreen_80 (`notes`). The white second
+                // cell of the blank row under `self`'s paragraph is the recording's alone: Ryuzi's
+                // screen keeps it default (ledger R83).
                 assert_eq!(cell, "fg=#ffffff");
                 assert_eq!(actual, "");
             } else {
@@ -539,6 +545,21 @@ fn the_sequence_diagram_draws_the_recorded_rows() {
     }
     for launch in ["seed-classic-120", "seed-classic-80"] {
         assert_classic(launch, "sequence");
+    }
+}
+
+/// Ticket 92, AC1 (R85): with the real kinds, `exchange` (`seed-*`) and `notes` and `self`
+/// (`more-*`) take the recorded rows and every cell in the fullscreen frame and the classic
+/// renderer at 120x40 and 80x24; where the recording is clipped, its visible suffix.
+#[test]
+fn the_exchange_notes_and_self_draw_the_recorded_rows() {
+    for size in ["120", "80"] {
+        assert_fullscreen(&format!("seed-full-{size}"), "exchange", false);
+        assert_classic(&format!("seed-classic-{size}"), "exchange");
+        for case in ["notes", "self"] {
+            assert_fullscreen(&format!("more-full-{size}"), case, false);
+            assert_classic(&format!("more-classic-{size}"), case);
+        }
     }
 }
 
