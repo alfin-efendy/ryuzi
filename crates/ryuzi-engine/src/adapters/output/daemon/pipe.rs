@@ -111,6 +111,24 @@ fn instance(name: &[u16], flags: u32) -> io::Result<OwnedHandle> {
 pub struct Connection(File);
 
 impl Connection {
+    /// Open the launching Client before sending the acknowledgement, while the connection
+    /// still identifies that process. A closed pipe alone does not imply the Client has exited.
+    pub(super) fn client(&self) -> io::Result<OwnedHandle> {
+        use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
+        let mut pid = 0;
+        // SAFETY: the server end is connected and pid is writable.
+        if unsafe { GetNamedPipeClientProcessId(self.0.as_raw_handle(), &mut pid) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: request only permission to wait. The new handle is owned once on success.
+        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+        if handle.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
+    }
+
     /// The id of the process that serves this connection.
     pub(super) fn server(&self) -> io::Result<u32> {
         use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
@@ -183,6 +201,26 @@ impl Connection {
 /// line's end are dropped: each end sends one line.
 pub fn read_line<R: Read + AsRawHandle>(reader: &mut R, deadline: Instant) -> io::Result<String> {
     let mut line = Vec::new();
+    let mut buffer = [0; 4096];
+    loop {
+        let read = read_before(reader, &mut buffer, deadline)?;
+        let end = buffer[..read].iter().position(|&byte| byte == b'\n');
+        line.extend_from_slice(&buffer[..end.unwrap_or(read)]);
+        if end.is_some() {
+            return String::from_utf8(line).map_err(|_| ErrorKind::InvalidData.into());
+        }
+        if line.len() > LONGEST {
+            return Err(ErrorKind::InvalidData.into());
+        }
+    }
+}
+
+/// A pipe with a single reader. Only issue synchronous reads for bytes already available.
+pub(super) fn read_before<R: Read + AsRawHandle>(
+    reader: &mut R,
+    buffer: &mut [u8],
+    deadline: Instant,
+) -> io::Result<usize> {
     loop {
         let mut available = 0u32;
         // SAFETY: the handle is open, and only the count of bytes available is written.
@@ -200,20 +238,12 @@ pub fn read_line<R: Read + AsRawHandle>(reader: &mut R, deadline: Instant) -> io
             return Err(ErrorKind::UnexpectedEof.into());
         }
         if available > 0 {
-            let mut buffer = vec![0; available.min(4096) as usize];
-            let read = reader.read(&mut buffer)?;
+            let count = buffer.len().min(available as usize);
+            let read = reader.read(&mut buffer[..count])?;
             if read == 0 {
                 return Err(ErrorKind::UnexpectedEof.into());
             }
-            if let Some(end) = buffer[..read].iter().position(|&byte| byte == b'\n') {
-                line.extend_from_slice(&buffer[..end]);
-                return String::from_utf8(line).map_err(|_| ErrorKind::InvalidData.into());
-            }
-            line.extend_from_slice(&buffer[..read]);
-            if line.len() > LONGEST {
-                return Err(ErrorKind::InvalidData.into());
-            }
-            continue;
+            return Ok(read);
         }
         if Instant::now() >= deadline {
             return Err(ErrorKind::TimedOut.into());

@@ -67,11 +67,39 @@ fn hello(role: u8, key: &str) -> Vec<u8> {
     frame(HELLO, &payload)
 }
 
+/// An established stream may be idle indefinitely. Once a frame starts, give the rest of the
+/// frame one deadline. Handshakes have a deadline even before the first byte.
+fn receive(file: &mut File, deadline: Option<Instant>) -> io::Result<(u8, Vec<u8>)> {
+    struct Incoming<'a> {
+        file: &'a mut File,
+        deadline: Option<Instant>,
+    }
+
+    impl Read for Incoming<'_> {
+        fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+            match self.deadline {
+                Some(deadline) => super::pipe::read_before(self.file, bytes, deadline),
+                None => {
+                    let n = self.file.read(bytes)?;
+                    self.deadline = Some(Instant::now() + CONNECT_WAIT);
+                    Ok(n)
+                }
+            }
+        }
+    }
+    read_frame(&mut Incoming { file, deadline })
+}
+
 /// Appends `bytes` to `kept`, keeping only the last [`KEPT`] bytes.
 fn keep(kept: &mut VecDeque<u8>, bytes: &[u8]) {
-    kept.extend(bytes);
-    let excess = kept.len().saturating_sub(KEPT);
+    let bytes = &bytes[bytes.len().saturating_sub(KEPT)..];
+    let excess = (kept.len() + bytes.len()).saturating_sub(KEPT);
     kept.drain(..excess);
+    // A full ring must never grow to accommodate a write, even temporarily.
+    if kept.capacity() < kept.len() + bytes.len() {
+        kept.reserve_exact(KEPT - kept.len());
+    }
+    kept.extend(bytes);
 }
 
 /// What the worker's loop is told.
@@ -134,7 +162,7 @@ pub(super) fn host(pipe: &str, columns: u16, rows: u16, session: &[String]) -> u
     else {
         return 1;
     };
-    let registration = json!({"ready": true, "pid": std::process::id(), "session": session});
+    let registration = json!({"ready": true, "pid": std::process::id(), "session": session, "sessionPid": console.pid()});
     let mut stdout = io::stdout().lock();
     if writeln!(stdout, "{registration}")
         .and_then(|()| stdout.flush())
@@ -147,7 +175,13 @@ pub(super) fn host(pipe: &str, columns: u16, rows: u16, session: &[String]) -> u
     let (events, received) = mpsc::channel();
     thread::spawn({
         let reader = Arc::clone(&reader);
-        move || pump(output, &reader)
+        let events = events.clone();
+        move || {
+            pump(output, &reader);
+            // The console host can die before the suspended shell has run a single
+            // instruction. Waiting for the shell alone would strand both processes.
+            let _ = events.send(Event::Stop);
+        }
     });
     thread::spawn({
         let events = events.clone();
@@ -162,10 +196,14 @@ pub(super) fn host(pipe: &str, columns: u16, rows: u16, session: &[String]) -> u
                 }
             }
             Ok(Event::Input(bytes)) => {
-                let _ = console.write(&bytes);
+                if console.write(&bytes).is_err() {
+                    break 1;
+                }
             }
             Ok(Event::Resize(columns, rows)) => {
-                let _ = console.resize(columns, rows);
+                if console.resize(columns, rows).is_err() {
+                    break 1;
+                }
             }
             Ok(Event::Stop) | Err(RecvTimeoutError::Disconnected) => break 0,
             Err(RecvTimeoutError::Timeout) => {}
@@ -204,30 +242,37 @@ fn lifecycle(events: &Sender<Event>) {
     let _ = events.send(Event::Stop);
 }
 
-/// Serves the terminal pipe: each connection that opens with the service's key reads the
-/// console's output or drives its input and size.
+/// The service takes each role once, in order. A rejected or incomplete hello closes only
+/// that connection. Close the listener before confirming the last role.
 fn serve(mut listener: Listener, key: &str, reader: &Arc<Reader>, events: &Sender<Event>) {
-    while let Ok(connection) = listener.accept() {
-        let key = key.to_owned();
-        let reader = Arc::clone(reader);
-        let events = events.clone();
-        thread::spawn(move || {
-            let mut file = connection.into_file();
-            let role = match read_frame(&mut file) {
-                Ok((HELLO, payload)) if payload.get(1..) == Some(key.as_bytes()) => payload[0],
-                _ => return,
-            };
-            match role {
-                READS => reader.connect(file),
-                DRIVES => drive(&mut file, &events),
-                _ => {}
+    let mut accept = |role| -> io::Result<File> {
+        loop {
+            let mut file = listener.accept()?.into_file();
+            if let Ok((HELLO, payload)) = receive(&mut file, Some(Instant::now() + CONNECT_WAIT)) {
+                if payload.first() == Some(&role) && payload.get(1..) == Some(key.as_bytes()) {
+                    return Ok(file);
+                }
             }
-        });
+        }
+    };
+    let Ok(mut output) = accept(READS) else {
+        return;
+    };
+    if output.write_all(&frame(HELLO, &[READS])).is_err() {
+        return;
+    }
+    reader.connect(output);
+    let Ok(mut input) = accept(DRIVES) else {
+        return;
+    };
+    drop(listener);
+    if input.write_all(&frame(HELLO, &[DRIVES])).is_ok() {
+        drive(&mut input, events);
     }
 }
 
 fn drive(file: &mut File, events: &Sender<Event>) {
-    while let Ok((kind, payload)) = read_frame(file) {
+    while let Ok((kind, payload)) = receive(file, None) {
         let event = match (kind, payload.as_slice()) {
             (INPUT, bytes) => Event::Input(bytes.to_vec()),
             (RESIZE, [c0, c1, r0, r1]) => Event::Resize(
@@ -246,14 +291,16 @@ fn drive(file: &mut File, events: &Sender<Event>) {
 /// size.
 pub(super) struct Terminal {
     input: Mutex<File>,
+    #[cfg(feature = "testing")]
     output: Arc<Mutex<VecDeque<u8>>>,
 }
 
 impl Terminal {
     /// Connects to the terminal pipe `name` that the worker `worker` serves, with `key`.
     pub(super) fn connect(name: &str, worker: u32, key: &str) -> io::Result<Terminal> {
+        let deadline = Instant::now() + CONNECT_WAIT;
         let open = |role| -> io::Result<File> {
-            let connection = Connection::connect(name, Instant::now() + CONNECT_WAIT)?;
+            let connection = Connection::connect(name, deadline)?;
             if connection.server()? != worker {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
@@ -262,6 +309,13 @@ impl Terminal {
             }
             let mut file = connection.into_file();
             file.write_all(&hello(role, key))?;
+            let (kind, payload) = receive(&mut file, Some(deadline))?;
+            if kind != HELLO || payload != [role] {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "the worker did not accept the terminal role",
+                ));
+            }
             Ok(file)
         };
         let mut reading = open(READS)?;
@@ -270,7 +324,7 @@ impl Terminal {
         thread::spawn({
             let output = Arc::clone(&output);
             move || {
-                while let Ok((kind, payload)) = read_frame(&mut reading) {
+                while let Ok((kind, payload)) = receive(&mut reading, None) {
                     if kind == OUTPUT {
                         keep(
                             &mut output.lock().unwrap_or_else(PoisonError::into_inner),
@@ -282,11 +336,13 @@ impl Terminal {
         });
         Ok(Terminal {
             input: Mutex::new(input),
+            #[cfg(feature = "testing")]
             output,
         })
     }
 
     /// Types `bytes` into the console.
+    #[cfg(feature = "testing")]
     pub(super) fn write(&self, bytes: &[u8]) -> io::Result<()> {
         let mut input = self.input.lock().unwrap_or_else(PoisonError::into_inner);
         for chunk in bytes.chunks(LONGEST) {
@@ -304,6 +360,7 @@ impl Terminal {
     }
 
     /// The console's output the service has kept, oldest first.
+    #[cfg(feature = "testing")]
     pub(super) fn output(&self) -> Vec<u8> {
         let output = self.output.lock().unwrap_or_else(PoisonError::into_inner);
         output.iter().copied().collect()
@@ -340,5 +397,75 @@ mod tests {
             kept.iter().rev().take(3).copied().collect::<Vec<_>>(),
             [3, 2, 1]
         );
+        assert_eq!(kept.capacity(), KEPT);
+        keep(&mut kept, &vec![4; KEPT + 1]);
+        assert_eq!(kept.len(), KEPT);
+        assert!(kept.iter().all(|&byte| byte == 4));
+        assert_eq!(kept.capacity(), KEPT);
+    }
+
+    #[test]
+    fn frame_lengths_are_checked_before_reading_the_payload() {
+        let max = vec![7; 1 << 20];
+        let bytes = frame(INPUT, &max);
+        assert_eq!(read_frame(&mut bytes.as_slice()).unwrap(), (INPUT, max));
+        for length in [1_048_577u32, u32::MAX] {
+            let mut header = vec![INPUT];
+            header.extend(length.to_le_bytes());
+            assert_eq!(
+                read_frame(&mut header.as_slice()).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+        for cut in [1, 4, 5, bytes.len() - 1] {
+            assert_eq!(
+                read_frame(&mut &bytes[..cut]).unwrap_err().kind(),
+                io::ErrorKind::UnexpectedEof
+            );
+        }
+    }
+
+    #[test]
+    fn the_service_requires_both_hellos_from_the_worker() {
+        for wrong in [READS, DRIVES] {
+            let name = format!(
+                r"\\.\pipe\ryuzi-test-{}",
+                crate::adapters::output::history::new_session_id()
+            );
+            let mut listener = Listener::bind(&name).unwrap();
+            let (done, wait) = mpsc::channel();
+            thread::spawn(move || {
+                let mut connections = Vec::new();
+                for role in [READS, DRIVES] {
+                    let mut file = listener.accept().unwrap().into_file();
+                    assert_eq!(
+                        read_frame(&mut file).unwrap(),
+                        (HELLO, [role, b'k'].to_vec())
+                    );
+                    let response = if role == wrong { b'?' } else { role };
+                    let _ = file.write_all(&frame(HELLO, &[response]));
+                    connections.push(file);
+                    if role == wrong {
+                        break;
+                    }
+                }
+                done.send(()).unwrap();
+            });
+            let connected = Terminal::connect(&name, std::process::id(), "k");
+            assert!(connected.is_err(), "accepted a wrong hello for {wrong}");
+            wait.recv_timeout(CONNECT_WAIT).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_terminal_checks_the_worker_pid_before_sending_a_hello() {
+        let name = format!(
+            r"\\.\pipe\ryuzi-test-{}",
+            crate::adapters::output::history::new_session_id()
+        );
+        let listener = Listener::bind(&name).unwrap();
+        let result = Terminal::connect(&name, 0, "k");
+        assert!(matches!(result,Err(error) if error.kind()==io::ErrorKind::PermissionDenied));
+        drop(listener);
     }
 }

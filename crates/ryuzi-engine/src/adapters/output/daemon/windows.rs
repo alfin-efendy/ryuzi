@@ -6,6 +6,7 @@ use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Seek, Write};
 use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -139,6 +140,11 @@ pub fn dispatch(profile: &Profile, launch: &Launch) -> Result<Accepted, Failure>
         }
         Err(error) => return Err(Failure::Unreachable(error)),
     };
+    // Model a Client descheduled after closing the pipe but before printing its block.
+    #[cfg(feature = "testing")]
+    if fault("slow-client") {
+        thread::sleep(Duration::from_secs(2));
+    }
     accepted(launch, &answer)
 }
 
@@ -288,7 +294,7 @@ fn write_lock(mut lock: &File, record: &Value) -> io::Result<()> {
 
 /// A Session's worker, registered with the service.
 struct Worker {
-    child: Child,
+    session_pid: u32,
     /// Its input, which the worker reads until the service closes it: `start` lets the
     /// Session's process run once the Client has the acknowledgement.
     input: Option<ChildStdin>,
@@ -363,7 +369,7 @@ impl Service {
             };
             return refuse(&mut connection, "ETAKEN", &error);
         }
-        let mut worker = match self.start_worker(&launch) {
+        let (worker, mut child) = match self.start_worker(&launch) {
             Ok(worker) => worker,
             Err(error) => {
                 let _ = fs::remove_dir_all(&job);
@@ -376,11 +382,12 @@ impl Service {
                 );
             }
         };
-        let worker_pid = worker.child.id();
+        let worker_pid = child.id();
         let written = write_json(&job.join("state.json"), &launch.job(process::now_ms()))
             .and_then(|()| write_text(&self.profile.pid_file(&short), &worker_pid.to_string()));
         if let Err(error) = written {
-            end(&mut worker);
+            drop(worker);
+            end(&mut child);
             let _ = fs::remove_file(self.profile.pid_file(&short));
             let _ = fs::remove_dir_all(&job);
             return refuse(
@@ -394,7 +401,7 @@ impl Service {
             workers.insert(short.clone(), worker);
             if let Err(error) = self.write_registrations(&workers) {
                 drop(workers);
-                self.withdraw(&short);
+                self.withdraw(&short, &mut child);
                 return refuse(
                     &mut connection,
                     "EREGISTER",
@@ -411,17 +418,40 @@ impl Service {
             "sessionId": launch.session_id,
             "pid": worker_pid,
         });
-        if reply(&mut connection, &answer).is_err() {
-            self.withdraw(&short);
+        #[cfg(feature = "testing")]
+        if fault("before-ack") {
+            let deadline = Instant::now() + LINE_WAIT;
+            while !self.profile.root.join("release").exists() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        let client = connection.client();
+        if client.is_err() || reply(&mut connection, &answer).is_err() {
+            self.withdraw(&short, &mut child);
             self.log.line(&format!(
                 "bg dispatch {short} was not acknowledged; withdrawn"
             ));
             return;
         }
-        // The Client closes the connection once it has the answer, and returns: the Session
-        // runs after that, or after the line's wait when the Client keeps it open.
-        let _ = connection.receive(Instant::now() + LINE_WAIT);
+        // The Client closes the pipe before it prints the block. Wait for its actual exit,
+        // bounded by the same five seconds for a dispatcher that stays alive.
+        if let Ok(client) = client {
+            // SAFETY: this handle belongs to the process that opened the pipe.
+            unsafe {
+                windows_sys::Win32::System::Threading::WaitForSingleObject(
+                    client.as_raw_handle(),
+                    LINE_WAIT.as_millis() as u32,
+                )
+            };
+        }
+        drop(connection);
         self.start(&short);
+        // This dispatch thread owns the child handle. Wait outside the workers lock so other
+        // Sessions and requests keep running. The job survives the worker (ADR 0089).
+        match child.wait() {
+            Ok(_) => self.unregister(&short),
+            Err(error) => self.log.line(&format!("bg {short} wait failed: {error}")),
+        }
     }
 
     /// Lets the Session of `short` run, now that the service owns it.
@@ -437,19 +467,33 @@ impl Service {
 
     /// `resize`: gives the terminal of the Session `short` names `cols` by `rows`.
     fn resize(&self, connection: &mut Connection, request: &Value) {
+        // chunk-fhsb242g.js sOa, chunk-t8487kje.js Mxt.
         let size = |key: &str| {
             (request[key].as_u64())
                 .and_then(|value| u16::try_from(value).ok())
-                .filter(|value| *value > 0)
+                .filter(|value| (1..=10_000).contains(value))
+        };
+        let Some(short) = request["short"].as_str().filter(|short| {
+            short.len() == 8
+                && short
+                    .bytes()
+                    .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+        }) else {
+            return refuse(
+                connection,
+                "EUNKNOWN",
+                "malformed request: invalid short id",
+            );
         };
         let (Some(columns), Some(rows)) = (size("cols"), size("rows")) else {
-            return refuse(connection, "EPROTO", "the size is not valid");
+            return refuse(
+                connection,
+                "EUNKNOWN",
+                "malformed request: dimensions must be integers from 1 to 10000",
+            );
         };
         let workers = self.workers();
-        let Some(worker) = request["short"]
-            .as_str()
-            .and_then(|short| workers.get(short))
-        else {
+        let Some(worker) = workers.get(short) else {
             drop(workers);
             return refuse(connection, "ENOJOB", ENDED);
         };
@@ -493,25 +537,41 @@ impl Service {
     }
 
     /// Ends the worker of `short` and removes its job and registration.
-    fn withdraw(&self, short: &str) {
-        let worker = {
-            let mut workers = self.workers();
-            let worker = workers.remove(short);
-            if let Err(error) = self.write_registrations(&workers) {
-                self.log
-                    .line(&format!("could not restore registrations: {error}"));
-            }
-            worker
-        };
-        if let Some(mut worker) = worker {
-            end(&mut worker);
-        }
-        let _ = fs::remove_file(self.profile.pid_file(short));
+    fn withdraw(&self, short: &str, child: &mut Child) {
+        self.unregister(short);
+        end(child);
         let _ = fs::remove_dir_all(self.profile.job(short));
     }
 
+    fn unregister(&self, short: &str) {
+        let mut workers = self.workers();
+        let Some(worker) = workers.remove(short) else {
+            return;
+        };
+        // A normal shell removes its own registration. A hard stop bypasses Drop. Check the
+        // Session id before deleting a file whose process id could have been reused.
+        let path = self
+            .profile
+            .root
+            .join("sessions")
+            .join(format!("{}.json", worker.session_pid));
+        if fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .is_some_and(|record| record["sessionId"] == worker.entry["sessionId"])
+        {
+            let _ = fs::remove_file(path);
+        }
+        drop(worker);
+        let _ = fs::remove_file(self.profile.pid_file(short));
+        if let Err(error) = self.write_registrations(&workers) {
+            self.log
+                .line(&format!("could not restore registrations: {error}"));
+        }
+    }
+
     /// Starts the worker of `launch` and waits for its registration line.
-    fn start_worker(&self, launch: &Launch) -> io::Result<Worker> {
+    fn start_worker(&self, launch: &Launch) -> io::Result<(Worker, Child)> {
         let program = env::current_exe()?;
         let worker = if fault("worker") {
             self.profile.root.join("no-such-worker.exe")
@@ -544,7 +604,15 @@ impl Service {
             .filter(|line| line["ready"] == true && line["pid"] == child.id())
             .and_then(|line| line["session"].as_array())
             .and_then(|session| session.get(1..));
-        let Some(arguments) = arguments.filter(|args| *args == launch.arguments()) else {
+        let session_pid = registration
+            .as_ref()
+            .and_then(|line| line["sessionPid"].as_u64())
+            .and_then(|pid| u32::try_from(pid).ok())
+            .filter(|pid| *pid != 0);
+        let Some((arguments, session_pid)) = arguments
+            .filter(|args| *args == launch.arguments())
+            .zip(session_pid)
+        else {
             let _ = child.kill();
             let _ = child.wait();
             return Err(io::Error::other(
@@ -579,12 +647,15 @@ impl Service {
                 "launch": {"mode": "prompt", "args": arguments},
             },
         });
-        Ok(Worker {
-            input: child.stdin.take(),
+        Ok((
+            Worker {
+                input: child.stdin.take(),
+                session_pid,
+                terminal: console,
+                entry,
+            },
             child,
-            terminal: console,
-            entry,
-        })
+        ))
     }
 
     /// Writes the roster and the status from `workers`.
@@ -640,11 +711,10 @@ fn refuse(connection: &mut Connection, code: &str, error: &str) {
     );
 }
 
-/// Ends `worker`: its input closes and its process is ended and waited for.
-fn end(worker: &mut Worker) {
-    drop(worker.input.take());
-    let _ = worker.child.kill();
-    let _ = worker.child.wait();
+/// Ends a worker whose dispatch failed, after its input closed.
+fn end(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn write_text(path: &Path, text: &str) -> io::Result<()> {
@@ -680,6 +750,38 @@ mod tests {
         let scratch = Scratch::new("private-lock");
         let lock = hold(&scratch.0.join("daemon.lock")).unwrap().unwrap();
         super::super::private::check_private(&lock);
+    }
+
+    /// Exercise the actual dispatcher in the engine build without the CLI's dev-dependency.
+    #[cfg(not(feature = "testing"))]
+    #[test]
+    fn the_published_service_does_not_recognize_terminal() {
+        let scratch = Scratch::new("no-terminal");
+        let profile = Profile {
+            root: scratch.0.clone(),
+        };
+        let keys = Keys::load(&profile).unwrap();
+        let name = keys.pipe("control");
+        let mut listener = Listener::bind(&name).unwrap();
+        let mut client = Connection::connect(&name, Instant::now() + LINE_WAIT).unwrap();
+        let connection = listener.accept().unwrap();
+        let request = json!({"proto":1,"op":"terminal","auth":keys.control,"short":"12345678"});
+        let service = Service {
+            log: Log(profile.log()),
+            profile,
+            keys,
+            pid: std::process::id(),
+            started: 0,
+            workers: Mutex::new(BTreeMap::new()),
+        };
+        let serving = thread::spawn(move || service.serve(connection));
+        client.send(&request).unwrap();
+        let line = client.receive(Instant::now() + LINE_WAIT).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&line).unwrap(),
+            json!({"ok":false,"code":"EUNKNOWN","error":"unknown op"})
+        );
+        serving.join().unwrap();
     }
 
     #[test]

@@ -15,16 +15,16 @@ use windows_sys::Win32::System::Console::{
     ClosePseudoConsole, CreatePseudoConsole, ResizePseudoConsole, COORD, HPCON,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
-    SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+    TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
-    InitializeProcThreadAttributeList, ResumeThread, TerminateProcess, UpdateProcThreadAttribute,
+    InitializeProcThreadAttributeList, ResumeThread, UpdateProcThreadAttribute,
     WaitForSingleObject, CREATE_SUSPENDED, EXTENDED_STARTUPINFO_PRESENT, PROCESS_INFORMATION,
-    PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, STARTF_USESTDHANDLES,
+    STARTUPINFOEXW,
 };
 
 /// A pseudo-console, closed when dropped.
@@ -37,17 +37,17 @@ impl Drop for Pseudo {
     }
 }
 
-/// A process thread attribute list holding the pseudo-console, deleted when dropped.
+/// A process thread attribute list holding the pseudo-console and job, deleted when dropped.
 struct Attributes(Vec<usize>);
 
 impl Attributes {
-    fn pseudo_console(console: &Pseudo) -> io::Result<Attributes> {
+    fn new(console: &Pseudo, job: &std::os::windows::io::RawHandle) -> io::Result<Attributes> {
         let mut size = 0;
-        // SAFETY: a null list asks only for the size of one attribute's list.
-        unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), 1, 0, &mut size) };
+        // SAFETY: a null list asks only for the size of the two attributes.
+        unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), 2, 0, &mut size) };
         let mut list = Attributes(vec![0; size.div_ceil(size_of::<usize>())]);
         // SAFETY: the buffer holds `size` bytes, aligned for a pointer.
-        if unsafe { InitializeProcThreadAttributeList(list.raw(), 1, 0, &mut size) } == 0 {
+        if unsafe { InitializeProcThreadAttributeList(list.raw(), 2, 0, &mut size) } == 0 {
             let error = io::Error::last_os_error();
             list.0.clear();
             return Err(error);
@@ -66,6 +66,23 @@ impl Attributes {
             )
         };
         if updated == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // Assign the child at creation. Even a worker killed immediately after CreateProcessW
+        // must leave no suspended process outside its kill-on-close job.
+        // SAFETY: job points to one handle that lives through deletion of the attribute list.
+        if unsafe {
+            UpdateProcThreadAttribute(
+                list.raw(),
+                0,
+                PROC_THREAD_ATTRIBUTE_JOB_LIST as usize,
+                std::ptr::from_ref(job).cast(),
+                size_of_val(job),
+                ptr::null_mut(),
+                ptr::null(),
+            )
+        } == 0
+        {
             return Err(io::Error::last_os_error());
         }
         Ok(list)
@@ -146,6 +163,11 @@ pub(super) struct Console {
 }
 
 impl Console {
+    pub(super) fn pid(&self) -> u32 {
+        // SAFETY: the process handle remains open for the lifetime of this console.
+        unsafe { windows_sys::Win32::System::Threading::GetProcessId(self.process.as_raw_handle()) }
+    }
+
     /// Starts `program` with `arguments` in a new pseudo-console of `columns` by `rows`, held
     /// before its first instruction until [`Console::resume`]. Returns the console and the read
     /// end of its output, which must be read for as long as the process runs. Every handle and
@@ -157,7 +179,11 @@ impl Console {
         rows: u16,
     ) -> io::Result<(Console, File)> {
         let (input_read, input_write) = pipe()?;
+        #[cfg(test)]
+        tests::fail_at("output pipe")?;
         let (output_read, output_write) = pipe()?;
+        #[cfg(test)]
+        tests::fail_at("pseudo-console")?;
         let mut console = 0;
         // SAFETY: both ends are open; the pseudo-console keeps its own duplicates of them.
         let created = unsafe {
@@ -177,7 +203,9 @@ impl Console {
         let pseudo = Pseudo(console);
         drop((input_read, output_write));
         let output = File::from(output_read);
-        let mut attributes = Attributes::pseudo_console(&pseudo)?;
+        let job = new_job()?;
+        let job_handle = job.as_raw_handle();
+        let mut attributes = Attributes::new(&pseudo, &job_handle)?;
         let mut startup = STARTUPINFOEXW::default();
         startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
         // Null standard handles: the process takes the pseudo-console's, never the worker's.
@@ -220,15 +248,12 @@ impl Console {
                 OwnedHandle::from_raw_handle(info.hThread),
             )
         };
-        let job = match job_for(&process) {
-            Ok(job) => job,
-            Err(error) => {
-                // SAFETY: the process is ours and has not run an instruction yet.
-                unsafe { TerminateProcess(process.as_raw_handle(), 1) };
-                drop(output);
-                return Err(error);
-            }
-        };
+        #[cfg(feature = "testing")]
+        if super::fault("just-created") {
+            // Hold at the first opportunity to interrupt the worker after CreateProcessW.
+            std::fs::write("created", info.dwProcessId.to_string())?;
+            std::thread::sleep(std::time::Duration::from_secs(30));
+        }
         let console = Console {
             input: Some(File::from(input_write)),
             pseudo: Some(pseudo),
@@ -299,9 +324,9 @@ impl Drop for Console {
     }
 }
 
-/// A job that ends `process` and its descendants once its last handle closes, so a Session never
+/// A job that ends the process and its descendants once its last handle closes, so a Session never
 /// outlives its worker.
-fn job_for(process: &OwnedHandle) -> io::Result<OwnedHandle> {
+fn new_job() -> io::Result<OwnedHandle> {
     // SAFETY: no name and default security; the handle is owned at once.
     let job = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
     if job.is_null() {
@@ -309,6 +334,8 @@ fn job_for(process: &OwnedHandle) -> io::Result<OwnedHandle> {
     }
     // SAFETY: the handle is new and nothing else owns it.
     let job = unsafe { OwnedHandle::from_raw_handle(job) };
+    #[cfg(test)]
+    tests::fail_at("job limits")?;
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     // SAFETY: the limits structure lives through the call and its size is given.
@@ -320,10 +347,7 @@ fn job_for(process: &OwnedHandle) -> io::Result<OwnedHandle> {
             size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
         )
     } != 0;
-    // SAFETY: both handles are open.
-    if !limited
-        || unsafe { AssignProcessToJobObject(job.as_raw_handle(), process.as_raw_handle()) } == 0
-    {
+    if !limited {
         return Err(io::Error::last_os_error());
     }
     Ok(job)
@@ -333,12 +357,20 @@ fn job_for(process: &OwnedHandle) -> io::Result<OwnedHandle> {
 mod tests {
     use super::*;
     use std::io::Read;
-    use std::sync::Mutex;
     use std::time::{Duration, Instant};
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
 
-    /// One pseudo-console test at a time, so that a handle count sees only its own.
-    static ONE: Mutex<()> = Mutex::new(());
+    thread_local! {
+        static FAILURE: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") };
+    }
+
+    pub(super) fn fail_at(step: &'static str) -> io::Result<()> {
+        if FAILURE.get() == step {
+            Err(io::Error::other(step))
+        } else {
+            Ok(())
+        }
+    }
 
     fn handles() -> u32 {
         let mut count = 0;
@@ -347,23 +379,58 @@ mod tests {
         count
     }
 
-    /// AC1: a start that fails after the pipes and the pseudo-console were made closes them all.
-    /// Fifty failed starts would leave at least two hundred handles if any of the four pipe ends
-    /// stayed open; the bound leaves room for what other tests open meanwhile.
+    /// Count in a separate test process so unrelated parallel tests cannot hide a single leak.
     #[test]
     fn a_start_that_fails_closes_every_handle_and_the_pseudo_console() {
-        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-        let missing = std::env::temp_dir().join("ryuzi-no-such-program.exe");
-        assert!(Console::start(&missing, &[], 200, 50).is_err());
-        let before = handles();
-        for _ in 0..50 {
-            assert!(Console::start(&missing, &[], 200, 50).is_err());
+        use std::os::windows::process::CommandExt;
+        const ISOLATED: &str = "RYUZI_TEST_CONSOLE_HANDLES";
+        if std::env::var_os(ISOLATED).is_none() {
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+                .env(ISOLATED, "1")
+                .arg("a_start_that_fails_closes_every_handle_and_the_pseudo_console")
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{} {}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+            assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
+            return;
         }
-        let after = handles();
-        assert!(
-            after < before + 50,
-            "{before} handles before fifty failed starts, {after} after"
-        );
+        let missing = std::env::temp_dir().join("ryuzi-no-such-program.exe");
+        let exe = std::env::current_exe().unwrap();
+        for step in [
+            "output pipe",
+            "pseudo-console",
+            "job limits",
+            "process creation",
+        ] {
+            FAILURE.set(step);
+            let fail = || {
+                let program = if step == "process creation" {
+                    &missing
+                } else {
+                    &exe
+                };
+                let Err(error) = Console::start(program, &[], 200, 50) else {
+                    panic!("start succeeded at {step}");
+                };
+                if step == "process creation" {
+                    assert_eq!(error.kind(), io::ErrorKind::NotFound);
+                } else {
+                    assert_eq!(error.to_string(), step);
+                }
+            };
+            fail();
+            let before = handles();
+            for _ in 0..50 {
+                fail();
+            }
+            assert_eq!(handles(), before, "handles after fifty failures at {step}");
+        }
     }
 
     #[test]
@@ -378,7 +445,6 @@ mod tests {
     /// The process runs only once resumed, at the console's size, and its output is read.
     #[test]
     fn a_resumed_process_writes_to_the_console_output() {
-        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let cmd = Path::new(&std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()))
             .join(r"System32\cmd.exe");
         let arguments = [

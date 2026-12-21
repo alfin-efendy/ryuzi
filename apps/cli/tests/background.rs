@@ -213,7 +213,11 @@ impl Probe {
 
     /// Sends `request` with the profile's control key on its service's control pipe and returns
     /// the answer.
-    fn control(&self, mut request: Value) -> Value {
+    fn control(&self, request: Value) -> Value {
+        self.control_open(request).0
+    }
+
+    fn control_open(&self, mut request: Value) -> (Value, fs::File) {
         let key = |name: &str| fs::read_to_string(self.profile.join("daemon").join(name)).unwrap();
         let name = format!(r"\\.\pipe\ryuzi-daemon-{}-control", key("pipe.key").trim());
         request["proto"] = 1.into();
@@ -228,8 +232,8 @@ impl Probe {
         };
         writeln!(pipe, "{request}").unwrap();
         let mut line = String::new();
-        BufReader::new(pipe).read_line(&mut line).unwrap();
-        serde_json::from_str(&line).unwrap()
+        BufReader::new(&pipe).read_line(&mut line).unwrap();
+        (serde_json::from_str(&line).unwrap(), pipe)
     }
 
     /// The output of the Session `short`'s pseudo-console that its service has kept.
@@ -667,6 +671,9 @@ impl Owned {
             .collect();
         // The pseudo-console and the Session's process beneath each worker, and theirs.
         for (pid, started) in found.clone().into_iter().chain(self.recorded.clone()) {
+            if !processes::running(pid, started) {
+                continue;
+            }
             let beneath = processes::descendants(pid, started);
             found.extend(beneath.into_iter().map(|child| (child.pid, child.started)));
         }
@@ -1332,6 +1339,475 @@ fn registered(probe: &Probe, short: &str) -> Value {
     )
 }
 
+/// The worker and both children, identified before any of them is asked to end.
+struct Tree {
+    worker: (u32, u64),
+    console: (u32, u64),
+    shell: (u32, u64),
+    pipe: String,
+}
+
+impl Tree {
+    fn record(probe: &Probe, short: &str, owned: &mut Owned) -> Self {
+        let worker = worker_of(probe, short);
+        let roster = probe.read("daemon/roster.json");
+        let pipe = roster["workers"][short]["ptySock"].as_str().unwrap().into();
+        Self::beneath(worker, pipe, owned)
+    }
+
+    fn beneath(worker: (u32, u64), pipe: String, owned: &mut Owned) -> Self {
+        let children = processes::children(worker.0, worker.1);
+        let child = |exe: &str| {
+            let child = children.iter().find(|child| child.exe == exe).unwrap();
+            (child.pid, child.started)
+        };
+        let console = child("conhost.exe");
+        let shell = child("ryuzi.exe");
+        owned.recorded.extend([worker, console, shell]);
+        Self {
+            worker,
+            console,
+            shell,
+            pipe,
+        }
+    }
+
+    fn gone(&self) {
+        for (pid, started) in [self.worker, self.console, self.shell] {
+            assert!(
+                processes::ends_within(pid, started, Duration::from_secs(15)),
+                "{pid} still runs"
+            );
+        }
+        wait_for(
+            Duration::from_secs(15),
+            "the terminal pipe to close",
+            || {
+                let result = fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(&self.pipe);
+                result
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                    .then_some(())
+            },
+        );
+    }
+}
+
+fn check_end(first: &str) {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let launch = || {
+        let run = probe.bg(&["--bg"], &mock);
+        assert!(run.status.success(), "{}", run.stderr);
+        let short = short_of(&run.stdout);
+        registered(&probe, &short);
+        short
+    };
+    let short = launch();
+    let other = launch();
+    let tree = Tree::record(&probe, &short, &mut owned);
+    let survivor = Tree::record(&probe, &other, &mut owned);
+    match first {
+        "shell" => {
+            wait_for(Duration::from_secs(30), "composer", || {
+                (longest_rule(&text_of(&probe.screen_output(&short))) == 200).then_some(())
+            });
+            let type_keys = |input: &str| {
+                let answer = probe.control(json!({"op":"terminal","short":short,"input":input}));
+                assert_eq!(answer["ok"], true);
+            };
+            type_keys("/exit");
+            wait_for(Duration::from_secs(30), "exit command", || {
+                text_of(&probe.screen_output(&short))
+                    .contains("/exit")
+                    .then_some(())
+            });
+            type_keys("\r");
+        }
+        "worker" => assert!(processes::end(tree.worker.0, tree.worker.1)),
+        "console" => assert!(processes::end(tree.console.0, tree.console.1)),
+        _ => unreachable!(),
+    }
+    tree.gone();
+    wait_for(
+        Duration::from_secs(10),
+        "the worker to leave the roster",
+        || {
+            probe.read("daemon/roster.json")["workers"][&short]
+                .is_null()
+                .then_some(())
+        },
+    );
+    assert!(!probe.exists(&format!("daemon/pty-pids/{short}.pid")));
+    assert!(probe.read("daemon.status.json")["workers"][&short].is_null());
+    assert!(probe.session(&short).is_none());
+    assert_eq!(
+        probe.control(json!({"op":"terminal","short":short}))["code"],
+        "ENOJOB"
+    );
+    assert!(probe.exists(&format!("jobs/{short}/state.json")));
+    for (pid, started) in [survivor.worker, survivor.shell, survivor.console] {
+        assert!(processes::running(pid, started));
+    }
+    assert_eq!(
+        probe.control(json!({"op":"resize","short":other,"cols":120,"rows":40}))["ok"],
+        true
+    );
+    let lock = probe.read("daemon.lock");
+    assert!(processes::end(
+        number(&lock["pid"]) as u32,
+        number(&lock["procStartFt"])
+    ));
+    survivor.gone();
+    owned.end();
+}
+
+#[test]
+fn ending_the_shell_releases_only_its_terminal() {
+    check_end("shell");
+}
+
+#[test]
+fn ending_the_worker_releases_only_its_terminal() {
+    check_end("worker");
+}
+
+#[test]
+fn ending_the_console_host_releases_only_its_terminal() {
+    check_end("console");
+}
+
+fn interrupted_launch(end_service: bool) {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.held_mock();
+    let mut client = probe
+        .command(&probe.workspace, &["--bg", "Say hello."], &mock)
+        .env("RYUZI_TEST_DAEMON_FAULT", "before-ack")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = client.id();
+    owned.recorded.push((pid, processes::started(pid).unwrap()));
+    let short = wait_for(Duration::from_secs(40), "a suspended Session", || {
+        if let Some(status) = client.try_wait().unwrap() {
+            panic!("Client exited early: {status}");
+        }
+        let text = fs::read_to_string(probe.profile.join("daemon/roster.json")).ok()?;
+        let roster: Value = serde_json::from_str(&text).ok()?;
+        roster["workers"].as_object()?.keys().next().cloned()
+    });
+    let tree = Tree::record(&probe, &short, &mut owned);
+    let lock = probe.read("daemon.lock");
+    let service = (number(&lock["pid"]) as u32, number(&lock["procStartFt"]));
+    assert!(probe.session(&short).is_none());
+    if end_service {
+        assert!(processes::end(service.0, service.1));
+    } else {
+        client.kill().unwrap();
+        client.wait().unwrap();
+        fs::write(probe.profile.join("release"), "").unwrap();
+    }
+    let result = client.wait_with_output().unwrap();
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    tree.gone();
+    assert!(main_requests(&mock).is_empty());
+    assert!(probe.session(&short).is_none());
+    if !end_service {
+        wait_for(Duration::from_secs(10), "withdrawal", || {
+            (!probe.exists(&format!("jobs/{short}"))).then_some(())
+        });
+        nothing_transferred(&probe);
+        assert_eq!(probe.control(json!({"op":"ping"}))["ok"], true);
+    }
+    owned.end();
+}
+
+#[test]
+fn ending_the_service_during_dispatch_leaves_no_suspended_session() {
+    interrupted_launch(true);
+}
+
+#[test]
+fn ending_the_client_before_acknowledgement_withdraws_the_session() {
+    interrupted_launch(false);
+}
+
+/// Keep a real control connection open after delivery. Ownership already passed, but the
+/// Session is still suspended. A second dispatch cannot claim its journal.
+#[test]
+fn ending_the_service_after_acknowledgement_releases_the_suspended_session() {
+    let probe = Probe::seeded();
+    let mock = probe.held_mock();
+    let mut owned = Owned::new(&probe);
+    let first = probe.bg(&["--bg"], &mock);
+    assert!(first.status.success(), "{}", first.stderr);
+    let first = short_of(&first.stdout);
+    registered(&probe, &first);
+    let running = Tree::record(&probe, &first, &mut owned);
+    let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+    let short = &id[..8];
+    let request = json!({"op":"dispatch","d":{"proto":1,"short":short,"sessionId":id,
+        "cwd":probe.workspace,"prompt":"Say hello.","options":[],"createdAt":1,"source":"shell"}});
+    let (answer, connection) = probe.control_open(request.clone());
+    assert_eq!(answer["ok"], true, "{answer}");
+    let suspended = Tree::record(&probe, short, &mut owned);
+    assert_eq!(answer["pid"], suspended.worker.0);
+    assert_eq!(probe.control(request)["code"], "ETAKEN");
+    assert!(probe.session(short).is_none());
+    let lock = probe.read("daemon.lock");
+    assert!(processes::end(
+        number(&lock["pid"]) as u32,
+        number(&lock["procStartFt"])
+    ));
+    drop(connection);
+    suspended.gone();
+    running.gone();
+    assert!(main_requests(&mock).is_empty());
+    assert!(probe.journal(id).is_none());
+    owned.end();
+}
+
+/// Run only the worker, controlling its two connections and lifetime as the service does.
+fn suspended_worker(
+    probe: &Probe,
+    mock: &MockProvider,
+    owned: &mut Owned,
+    fault: &str,
+) -> (std::process::Child, Tree) {
+    use std::os::windows::process::CommandExt;
+    let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+    let pipe = format!(r"\\.\pipe\ryuzi-test-{}-{fault}", std::process::id());
+    let mut child = probe
+        .command(
+            &probe.workspace,
+            &[
+                "--bg-pty-host",
+                &pipe,
+                "200",
+                "50",
+                "--",
+                env!("CARGO_BIN_EXE_ryuzi"),
+                "--session-id",
+                id,
+            ],
+            mock,
+        )
+        .env("RYUZI_BACKGROUND_JOB", &id[..8])
+        .env("RYUZI_TEST_DAEMON_FAULT", fault)
+        .creation_flags(8) // DETACHED_PROCESS
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let worker = (child.id(), processes::started(child.id()).unwrap());
+    owned.recorded.push(worker);
+    if fault == "just-created" {
+        wait_for(Duration::from_secs(20), "the suspended child", || {
+            assert!(child.try_wait().unwrap().is_none());
+            probe.workspace.join("created").exists().then_some(())
+        });
+    } else {
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["ready"], true);
+    }
+    let tree = Tree::beneath(worker, pipe, owned);
+    (child, tree)
+}
+
+#[test]
+fn losing_the_worker_at_process_creation_cannot_strand_a_suspended_shell() {
+    let probe = Probe::seeded();
+    let mock = probe.mock();
+    let mut owned = Owned::new(&probe);
+    let (mut child, tree) = suspended_worker(&probe, &mock, &mut owned, "just-created");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    tree.gone();
+    owned.end();
+}
+
+#[test]
+fn losing_the_console_before_resume_cannot_strand_a_suspended_shell() {
+    let probe = Probe::seeded();
+    let mock = probe.mock();
+    let mut owned = Owned::new(&probe);
+    let (mut child, tree) = suspended_worker(&probe, &mock, &mut owned, "suspended");
+    assert!(processes::end(tree.console.0, tree.console.1));
+    tree.gone();
+    child.wait().unwrap();
+    owned.end();
+}
+
+#[test]
+fn the_worker_accepts_only_one_connection_per_role_and_bounds_partial_frames() {
+    let probe = Probe::seeded();
+    let mock = probe.mock();
+    let mut owned = Owned::new(&probe);
+    let (mut child, tree) = suspended_worker(&probe, &mock, &mut owned, "hello");
+    let key = fs::read_to_string(probe.profile.join("daemon/control.key")).unwrap();
+    let connect = |frame: &[u8]| {
+        let mut pipe = wait_for(Duration::from_secs(10), "terminal connection", || {
+            fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&tree.pipe)
+                .ok()
+        });
+        pipe.write_all(frame).unwrap();
+        pipe
+    };
+    let hello = |role, key: &str| {
+        let mut bytes = vec![b'h', 33, 0, 0, 0, role];
+        bytes.extend(key.as_bytes());
+        bytes
+    };
+    let read = |mut pipe: fs::File| {
+        let (send, receive) = mpsc::channel();
+        thread::spawn(move || {
+            let mut reply = [0; 6];
+            let ok = pipe.read_exact(&mut reply).is_ok();
+            let _ = send.send((pipe, ok.then_some(reply)));
+        });
+        receive
+            .recv_timeout(Duration::from_secs(12))
+            .expect("worker stuck on a partial frame")
+    };
+    for bad in [
+        hello(b'?', &key),
+        hello(b'o', &"z".repeat(32)),
+        vec![b'?', 0, 0, 0, 0],
+        vec![b'h', 0xff, 0xff, 0xff, 0xff],
+        vec![b'h', 33, 0, 0, 0, b'o'],
+    ] {
+        assert!(read(connect(&bad)).1.is_none());
+    }
+    let (output, reply) = read(connect(&hello(b'o', &key)));
+    assert_eq!(reply, Some([b'h', 1, 0, 0, 0, b'o']));
+    assert!(read(connect(&hello(b'o', &key))).1.is_none());
+    let (mut input, reply) = read(connect(&hello(b'i', &key)));
+    assert_eq!(reply, Some([b'h', 1, 0, 0, 0, b'i']));
+    // Both roles are taken. No instance remains for a second driver.
+    assert!(fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&tree.pipe)
+        .is_err());
+    input
+        .write_all(&[b'?', 0, 0, 0, 0, b'i', 5, 0, 0, 0, 1])
+        .unwrap();
+    assert!(read(input).1.is_none());
+    drop(output);
+    drop(child.stdin.take());
+    tree.gone();
+    child.wait().unwrap();
+    owned.end();
+}
+
+#[test]
+fn bash_in_a_hosted_session_has_no_background_job_variable() {
+    let probe = Probe::seeded();
+    let owned = Owned::new(&probe);
+    let script = probe.dirs.harness().join("environment.sse");
+    let input = json!({"command":r#"printf "checked:%s" "${RYUZI_BACKGROUND_JOB+present}" > job-environment"#,"description":"Check the tool environment"});
+    fs::write(
+        &script,
+        common::mock::tool_use_script("msg_env", "toolu_env", "Bash", &input.to_string()),
+    )
+    .unwrap();
+    let mock = MockProvider::start_with(
+        probe.dirs.harness(),
+        &[
+            "--target-model",
+            MAIN_MODEL,
+            "--reply",
+            "Probe greeting",
+            "--queue-events",
+            script.to_str().unwrap(),
+        ],
+    );
+    let run = probe.bg(&["--bg", "Check the tool environment."], &mock);
+    assert!(run.status.success(), "{}", run.stderr);
+    let short = short_of(&run.stdout);
+    wait_for(
+        Duration::from_secs(60),
+        "the Bash permission prompt",
+        || {
+            text_of(&probe.screen_output(&short))
+                .contains("Do you want to proceed?")
+                .then_some(())
+        },
+    );
+    let answer = probe.control(json!({"op":"terminal","short":short,"input":"\r"}));
+    assert_eq!(answer["ok"], true);
+    wait_for(Duration::from_secs(60), "Bash to write the result", || {
+        fs::read_to_string(probe.workspace.join("job-environment"))
+            .ok()
+            .filter(|text| !text.is_empty())
+    });
+    assert_eq!(
+        fs::read_to_string(probe.workspace.join("job-environment")).unwrap(),
+        "checked:"
+    );
+    owned.end();
+}
+
+#[test]
+fn resize_rejects_malformed_sizes_without_changing_the_console() {
+    let probe = Probe::seeded();
+    let owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let run = probe.bg(&["--bg"], &mock);
+    assert!(run.status.success(), "{}", run.stderr);
+    let short = short_of(&run.stdout);
+    registered(&probe, &short);
+    wait_for(Duration::from_secs(30), "composer", || {
+        (longest_rule(&text_of(&probe.screen_output(&short))) == 200).then_some(())
+    });
+    let before = settled_output(&probe, &short);
+    for field in ["cols", "rows"] {
+        for value in [
+            json!(0),
+            json!(-1),
+            json!(10001),
+            json!(65536),
+            json!("80"),
+            json!(1.5),
+        ] {
+            let mut request = json!({"op":"resize","short":short,"cols":80,"rows":24});
+            request[field] = value;
+            let answer = probe.control(request);
+            assert_eq!(answer["ok"], false, "{answer}");
+            assert_eq!(answer["code"], "EUNKNOWN", "{answer}");
+            assert!(answer["error"]
+                .as_str()
+                .unwrap()
+                .starts_with("malformed request: "));
+        }
+    }
+    let unknown = if short == "00000000" {
+        "11111111"
+    } else {
+        "00000000"
+    };
+    assert_eq!(
+        probe.control(json!({"op":"resize","short":unknown,"cols":80,"rows":24})),
+        json!({"ok":false,"code":"ENOJOB","error":"session not found — it may have already ended"})
+    );
+    assert_eq!(settled_output(&probe, &short), before);
+    owned.end();
+}
+
 /// Waits until the output of `short`'s console has stopped growing for a second, and returns it.
 fn settled_output(probe: &Probe, short: &str) -> String {
     let mut last = probe.screen_output(short);
@@ -1494,9 +1970,9 @@ fn a_session_runs_its_prompt_after_the_client_exits_and_waits_idle() {
     let probe = Probe::seeded();
     let mut owned = Owned::new(&probe);
     let mock = probe.held_mock();
-    let run = probe.bg(&["--bg", "Say hello."], &mock);
+    let run = faulty(&probe, "slow-client", &mock);
     owned.record();
-    assert_eq!(run.status.code(), Some(0));
+    assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
     assert_eq!(run.stderr, ryuzi(&launch["stderrUtf8"]));
     let short = short_of(&run.stdout);
     assert_eq!(run.stdout, block("ryuzi", &short, None));
