@@ -1915,9 +1915,20 @@ mod tests {
         let file = Path::new(r"D:\t\a1.output");
         // Delivery can happen on a later request of this same Turn (in-turn-tool).
         let launch = launch_text("a1", file);
-        let specs = [SPEC, WITHOUT_FORK, APART, REQUIRED[0], REQUIRED[1], REQUIRED[2]];
+        let specs = [
+            SPEC,
+            WITHOUT_FORK,
+            APART,
+            REQUIRED[0],
+            REQUIRED[1],
+            REQUIRED[2],
+        ];
         for spec in specs {
-            assert!(!spec.description.contains("after your turn"), "{}", spec.description);
+            assert!(
+                !spec.description.contains("after your turn"),
+                "{}",
+                spec.description
+            );
             assert!(spec.description.contains("notification"));
         }
         assert!(!launch.contains("after this turn"));

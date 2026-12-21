@@ -802,7 +802,10 @@ fn with_the_fork_variable_set_every_sub_agent_runs_in_the_background() {
         let fork = body(&run, launched_at(&run, FORK_REQUEST, true));
         check_fork(&recorded_case, &first, &fork, 2);
         let told = body(&run, 3)["messages"].to_string();
-        assert!(told.contains(TOLD) && told.contains("FORK_OK done"), "{name}");
+        assert!(
+            told.contains(TOLD) && told.contains("FORK_OK done"),
+            "{name}"
+        );
         let recorded_stats = &recorded_case["expect"]["stdoutJson"]["subagent_stats"];
         let stats = stats(&run);
         for key in ["spawned", "requested", "started_in_background", "by_type"] {
