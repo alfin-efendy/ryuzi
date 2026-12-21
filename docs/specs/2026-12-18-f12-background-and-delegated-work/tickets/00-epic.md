@@ -195,4 +195,5 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 - The hook events of sub-agents, tasks, teammates and worktrees: F10.
 - Reading agent files and plugin agents as contributions: F10.
 - The keybinding actions of the background views: F02.
+- Plugin workflows (F10) and server-only `CLAUDE_WORKFLOW_NAME_ONLY` (R72, deferred).
 - Cloud routines (`/schedule`, RemoteTrigger) and remote Sessions: F14.

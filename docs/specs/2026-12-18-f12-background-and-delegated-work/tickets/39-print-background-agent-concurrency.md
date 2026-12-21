@@ -45,7 +45,7 @@ Produces (exact, because later tickets and the ledger build on it):
 
 Record first through the measurement harness on loopback without sign-in. Run one comparator process at a time. Keep each case entirely print or entirely terminal and prepare files only before its first launch. Save normalized cases under `tests/fixtures/background/`. Follow a recording over the ticket and report the difference. Stop for a conflict with source, two unresolved behaviours or a decision needing an unplanned ADR. Match names, types, parsed text and screen rows exactly after identity substitutions (ADRs 0001, 0003–0005). Compare Model guidance by the facts specified here, using Ryuzi's own wording per Provider (ADRs 0025 and 0079).
 
-Record AC1–AC4 as separate print cases. Use distinguishable prompts and the shared mock queue. Check timestamps to prove overlap. The harness has timed holds only. Mark the Stop command cases for the harness's outside-sandbox run. Compare launch and notice facts including child id, background state, result and whether to wait.
+Record AC1–AC4 as separate print cases. Use distinguishable prompts and the shared mock queue. Check timestamps to prove overlap. Use timed holds on the harness and require evidence that the second request arrived before release. Mark any order the mock could not force as unmeasured. Mark the Stop command cases for the harness's outside-sandbox run. Compare launch and notice facts including child id, background state, result and whether to wait.
 
 ## Scope
 

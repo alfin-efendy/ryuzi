@@ -44,7 +44,7 @@ Produces (exact, because later tickets and the ledger build on it):
 
 Record first through the measurement harness on loopback without sign-in. Run one comparator process at a time. Keep each case entirely print or entirely terminal and prepare files only before its first launch. Save normalized cases under `tests/fixtures/background/`. Follow a recording over the ticket and report the difference. Stop for a conflict with source, two unresolved behaviours or a decision needing an unplanned ADR. Match names, types, parsed text and screen rows exactly after identity substitutions (ADRs 0001, 0003–0005). Compare Model guidance by the facts specified here, using Ryuzi's own wording per Provider (ADRs 0025 and 0079). Use an allow rule for Workflow except in permission cases. The mock shares one reply queue. Use interchangeable replies for concurrent requests, compare them as a set and assert order only where the script orders it.
 
-Record the print cases above separately. The harness forwards only a Session id, cannot substitute a generated run id and permits no file edit between launches. Use source-based Ryuzi replays for actual resume, including edited paths and busy states. Record these as unmeasured. Apply any available recording first.
+Record the print cases above separately. The harness forwards only a Session id, cannot substitute a generated run id and permits no file edit between launches. The accepted id pattern is `^wf_[a-z0-9-]{6,}$` (`Vht`), distinct from how 43 generates ids. Use source-based Ryuzi replays for actual resume, including edited paths and busy states. Record these as unmeasured. Apply any available recording first.
 
 ## Scope
 
