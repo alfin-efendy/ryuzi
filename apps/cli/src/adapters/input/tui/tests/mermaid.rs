@@ -434,6 +434,26 @@ fn the_flowchart_draws_the_recorded_return_path_and_group_summary() {
 }
 
 #[test]
+fn reader_and_exports_keep_return_and_group_source() {
+    for case in ["cycle", "group"] {
+        let reply = recorded("more-full-120", case).reply;
+        let source = reply.split("```").nth(1).unwrap().trim_end().to_owned();
+        let transcript = [Entry::reply(reply)];
+        let frame = Frame {
+            transcript: &transcript,
+            ..Default::default()
+        };
+        for columns in [80, 120] {
+            let lines = reader::lines(&frame, &reader::Extra::default(), columns).0;
+            assert!(lines.join("\n").contains(&source), "{case}: {lines:?}");
+        }
+        let exported = view::export("workspace", None, &transcript, &Default::default());
+        let expected = source.replace('\n', "\n  ");
+        assert!(exported.contains(&format!("  {expected}")), "{exported}");
+    }
+}
+
+#[test]
 fn the_reader_and_exports_keep_the_branch_source() {
     let source = recorded("default-full-80", "branch");
     let transcript = [Entry::reply(source.reply)];

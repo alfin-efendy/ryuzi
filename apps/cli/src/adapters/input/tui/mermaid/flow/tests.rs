@@ -1164,6 +1164,12 @@ fn a_return_link_spans_two_ranks_toward_the_1000() {
     // 17 self links and a link of two ranks: 1,000; of three ranks: 1,001.
     assert!(diagram(&with(17, Some("N0 --> N2")), 100_000).is_some());
     assert_eq!(diagram(&with(17, Some("N0 --> N3")), 100_000), None);
+    // A return to an active ancestor ten ranks away also costs exactly two.
+    for (distance, fits) in [(2, true), (3, false)] {
+        let mut statements = with(16, Some("N10 --> N0"));
+        statements.push(format!("N0 --> N{distance}"));
+        assert_eq!(diagram(&statements, 100_000).is_some(), fits);
+    }
 }
 
 #[test]
@@ -1496,6 +1502,76 @@ fn summary_rows_count_toward_the_300_rows() {
 }
 
 #[test]
+fn an_invalid_group_keeps_the_whole_fence() {
+    for invalid in [
+        "subgraph outer\nsubgraph inner\nend\nend",
+        "end",
+        "subgraph unclosed",
+        "subgraph not-valid[Title]\nend",
+        "subgraph A\nend",
+        "subgraph g\nA\nend\nsubgraph g\nA\nend",
+    ] {
+        let fence = format!("Before\n```mermaid\ngraph TD\nA --> B --> A\n{invalid}\n```\nAfter");
+        assert_eq!(
+            super::super::rewrite(&fence, 80, &super::super::diagram),
+            fence
+        );
+    }
+}
+
+/// Count centre matches between bent segments in one gap, separately at the
+/// box ends and at the channel ends of returns (`xt`).
+fn return_matches(placed: &layout::Layout) -> (usize, usize, usize) {
+    use layout::Route::{In, Out};
+
+    let mut boxes = 0;
+    let mut channels = 0;
+    let mut distinct = 0;
+    let centre = |index: usize| placed.items[index].centre;
+    for start in &placed.segments {
+        if start.track.is_none() {
+            continue;
+        }
+        for end in &placed.segments {
+            if end.track.is_none() || start.gap != end.gap || centre(start.from) != centre(end.to) {
+                continue;
+            }
+            distinct += usize::from(start.route == Out && end.route == In && start.to != end.from);
+            boxes += usize::from(start.route == Out || end.route == In);
+            channels += usize::from(start.route == In || end.route == Out);
+        }
+    }
+    (boxes, channels, distinct)
+}
+
+#[test]
+fn adjacent_self_links_meet_at_the_boxes_but_use_separate_channels() {
+    // A's exit starts on the centre where B's entry ends in gap zero.
+    // The entry must wait for the exit. Neither channel end matches (`xt`).
+    let fence = "```mermaid\ngraph TD\nA --> A --> B --> B\n```";
+    let shown = super::super::rewrite(fence, 80, &super::super::diagram);
+    let expected = [
+        "```mermaid · flowchart",
+        "  ┌───┐",
+        "  ▼   │",
+        "┌───┐ │",
+        "│ A │ │",
+        "└─┬─┘ │",
+        "  │   │",
+        "  ├───┘",
+        "  ├─────┐",
+        "  ▼     │",
+        "┌───┐   │",
+        "│ B │   │",
+        "└─┬─┘   │",
+        "  │     │",
+        "  └─────┘",
+        "```",
+    ];
+    assert_eq!(shown, expected.join("\n"));
+}
+
+#[test]
 fn generated_returns_and_groups_decline_or_fit_the_offered_columns() {
     use std::time::{Duration, Instant};
 
@@ -1509,24 +1585,45 @@ fn generated_returns_and_groups_decline_or_fit_the_offered_columns() {
     let directions = ["TD", "BT", "LR", "RL"];
     let arrows = ["-->", "==>", "-.->", "---", "-->|中|", "-- back -->"];
     let (mut drawn, mut grouped) = (0, 0);
+    let (mut boxes, mut channels, mut distinct) = (0, 0, 0);
     let mut slowest = Duration::ZERO;
-    for case in 0..2_020 {
+    for case in 0..3_040 {
         let direction = directions[case % directions.len()];
         let mut statements = vec![format!("graph {direction}")];
-        let limits = case >= 2_000;
+        let limits = case >= 3_000;
         let columns = if limits { 600 } else { case % 300 + 1 };
         if limits {
-            // 200 nodes in a chain and 201 links back: 199 + 2 x 201 = 601 spans, 400 pairs.
+            // A chain of 200 nodes plus 201 more links, 400 pairs in all.
             statements.push(
                 (0..200)
                     .map(|n| format!("N{n}"))
                     .collect::<Vec<_>>()
                     .join(" --> "),
             );
-            statements.extend((0..200).map(|n| format!("N{n} --> N{}", n / 2)));
-            statements.push("N199 --> N0".into());
+            if case < 3_020 {
+                // 199 + 2 x 201 = 601 spans.
+                statements.extend((0..200).map(|n| format!("N{n} --> N{}", n / 2)));
+                statements.push("N199 --> N0".into());
+            } else {
+                // 199 + 2 x 197 + 100 + 101 + 102 + 104 = 1,000 spans.
+                statements.extend((0..197).map(|n| format!("N{n} --> N{}", n / 2)));
+                statements.extend([100, 101, 102, 104].map(|n| format!("N0 --> N{n}")));
+            }
             let chart = chart(&statements).unwrap();
             assert_eq!((chart.nodes.len(), chart.links.len()), (200, 400));
+        } else if case >= 2_000 {
+            let arrow = arrows[pick(4)];
+            statements.push(format!("A {arrow} A --> B {arrow} B"));
+            match pick(8) {
+                0 => statements.push("B --> A".into()),
+                1 => statements.extend(owned(&["subgraph g", "A", "end"])),
+                2 => statements.extend(owned(&["subgraph g[Title]", "B", "end"])),
+                3 => statements.extend(owned(&["subgraph g", "end", "subgraph g", "end"])),
+                4 => statements.extend(owned(&["subgraph g", "subgraph h", "end", "end"])),
+                5 => statements.push("subgraph g".into()),
+                6 => statements.push("B --> C --> A".into()),
+                _ => statements.push("A --> C --> C".into()),
+            }
         } else {
             let count = 1 + pick(12);
             let mut open = false;
@@ -1557,6 +1654,28 @@ fn generated_returns_and_groups_decline_or_fit_the_offered_columns() {
         if limits {
             slowest = slowest.max(start.elapsed());
         }
+        // The flow layout can exceed 300 rows (ticket 94's area tests).
+        // The fence applies the height limit to all rows, summaries included.
+        let rendered =
+            super::super::render(&statements.join("\n"), columns, &super::super::diagram);
+        assert_eq!(
+            rendered.as_ref().map(|drawing| &drawing.rows),
+            result.as_ref().filter(|rows| rows.len() <= 300),
+            "case {case}"
+        );
+        if let Some(drawing) = rendered {
+            assert!(drawing.rows.len() <= 300, "case {case}");
+        }
+        if let Some(graph) = chart(&statements) {
+            for spacing in [layout::Spacing::Normal, layout::Spacing::Compact] {
+                if let Ok(placed) = layout::layout(&graph, spacing, columns) {
+                    let (at_box, at_channel, different) = return_matches(&placed);
+                    boxes += at_box;
+                    channels += at_channel;
+                    distinct += different;
+                }
+            }
+        }
         if let Some(rows) = result {
             drawn += 1;
             grouped += usize::from(statements.iter().any(|s| s.starts_with("subgraph")));
@@ -1573,6 +1692,9 @@ fn generated_returns_and_groups_decline_or_fit_the_offered_columns() {
         "{drawn} drawings, {grouped} grouped"
     );
     eprintln!(
-        "{drawn} drawings, {grouped} grouped, slowest of 20 calls at the limits: {slowest:?}"
+        "{drawn} drawings, {grouped} grouped, slowest of 40 calls at the limits: {slowest:?}"
     );
+    eprintln!("{boxes} box matches, {channels} channel matches, {distinct} with two loops");
+    assert!(boxes >= distinct && distinct > 0);
+    assert_eq!(channels, 0);
 }
