@@ -350,6 +350,7 @@ impl Conversation {
                         mode: tools::judged(&self.judgement).shell_mode(),
                         mcp: &self.mcp,
                         flat: self.flat,
+                        preferences: &self.preferences,
                     },
                     transcript,
                     &mut self.usage,

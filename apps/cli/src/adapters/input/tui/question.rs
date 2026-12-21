@@ -606,6 +606,16 @@ impl Dialog {
             {
                 self.move_to(self.page + 1);
             }
+            Key::Meta('b') if in_other => {
+                let state = &mut self.states[self.page];
+                state.other_cursor =
+                    super::draft::previous_word_start(&state.other[..state.other_cursor]);
+            }
+            Key::Meta('f') if in_other => {
+                let state = &mut self.states[self.page];
+                state.other_cursor +=
+                    super::draft::next_word_end(&state.other[state.other_cursor..]);
+            }
             Key::Char(c) if in_other => {
                 let state = &mut self.states[self.page];
                 state.other.insert(state.other_cursor, c);
@@ -2453,6 +2463,29 @@ mod tests {
                 false => Answer::Pasted(Box::new(Answer::Selected(answers)), images),
             };
             assert_eq!(rx.recv().unwrap(), answer, "{name}");
+        }
+    }
+
+    #[test]
+    fn word_keys_move_within_the_other_answer() {
+        use super::super::keys::{Input, Parser};
+
+        let (tx, _rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&sample_items(), tx);
+        dialog.drawn = true;
+        dialog.paste("alpha beta gamma delta");
+        let mut transcript = Vec::new();
+        for (sequence, column) in [
+            ("\x1b[1;5D", 22),
+            ("\x1b[1;3D", 16),
+            ("\x1b[1;5C", 21),
+            ("\x1b[1;3C", 27),
+        ] {
+            let [Input::Key(key)] = Parser::default().push(sequence)[..] else {
+                panic!("{sequence:?}");
+            };
+            assert!(!dialog.key(key.unbound(), (120, 40), &mut transcript));
+            assert_eq!(dialog.cursor(120, false), Some((9, column)));
         }
     }
 

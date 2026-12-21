@@ -434,13 +434,10 @@ pub(super) fn session<P: Profile>(
         .map(|skills| skills.catalog.clone())
         .unwrap_or_default();
     let paths = WorkspaceFiles(workspace.clone());
-    // The reference reads CLAUDE_CODE_HIDE_CWD as a boolean after JavaScript's trim,
-    // which removes U+FEFF and keeps U+0085 (ADR 0004, header-hidden-path-120x40.json).
-    let hide = std::env::var("RYUZI_HIDE_CWD").unwrap_or_default();
-    let hide = hide.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}');
-    let shown = match hide.to_ascii_lowercase().as_str() {
-        "1" | "true" | "yes" | "on" => String::new(),
-        _ => view::shown_workspace(&workspace, home.as_deref()),
+    let shown = if hides_path(&std::env::var("RYUZI_HIDE_CWD").unwrap_or_default()) {
+        String::new()
+    } else {
+        view::shown_workspace(&workspace, home.as_deref())
     };
     let save: Save = Box::new(move |edit| {
         let file = settings::user_settings_file().ok_or("No user settings folder.")?;
@@ -859,4 +856,27 @@ pub(super) fn approved_with(
         let _ = profile::record_key_response(&print, approved);
     }
     Ok(Ok(approved))
+}
+
+/// Whether `RYUZI_HIDE_CWD` hides the header's path. The reference reads CLAUDE_CODE_HIDE_CWD as
+/// a boolean after JavaScript's trim, which removes U+FEFF and keeps U+0085 (ADR 0004,
+/// header-hidden-path-120x40.json).
+fn hides_path(value: &str) -> bool {
+    let value =
+        value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}');
+    crate::adapters::input::variable::spelled(value) == Some(true)
+}
+
+#[test]
+fn the_header_path_reads_the_shared_table_after_javascripts_trim() {
+    for &(value, expected) in crate::adapters::input::variable::CASES {
+        let Some(value) = value else { continue };
+        // JavaScript's trim keeps U+0085 and removes U+FEFF; Rust's does the opposite.
+        let expected = match value {
+            "\u{85}1" => false,
+            "1\u{feff}" => true,
+            _ => expected == Some(true),
+        };
+        assert_eq!(hides_path(value), expected, "{value:?}");
+    }
 }

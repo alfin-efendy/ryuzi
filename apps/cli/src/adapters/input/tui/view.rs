@@ -1424,7 +1424,13 @@ impl Frame<'_> {
                 }
             }
         };
-        let (above, prompts, entry_ends, above_roles, marks) = self.above(width);
+        let Above {
+            rows: above,
+            prompts,
+            entry_ends,
+            roles: above_roles,
+            marks,
+        } = self.above(width);
         let height = usize::from(area.height);
         // The consent panel takes the place of the composer and its footer, showing its end when
         // it is taller than the screen ([`fitted`]); the detailed transcript leaves only the
@@ -1731,37 +1737,29 @@ pub(super) fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usiz
     (rows.split_off(hidden), hidden)
 }
 
+/// The rows above the composer, with what [`Frame::above`] knows of each.
+struct Above {
+    rows: Vec<String>,
+    /// The rows of submitted lines.
+    prompts: Vec<usize>,
+    /// Each transcript entry's exclusive end.
+    entry_ends: Vec<usize>,
+    /// What each row is, for its colours.
+    roles: Vec<Role>,
+    /// The marked spans of each row.
+    marks: Vec<Vec<Marked>>,
+}
+
 impl Frame<'_> {
     /// The rows above the composer: a blank row, the header, a blank row, the message, the notice
     /// under the header, each transcript entry after a blank row and the running Turn's thinking
     /// group after one; the rows of submitted lines and each entry's exclusive end.
-    #[allow(clippy::type_complexity)]
-    fn above(
-        &self,
-        width: usize,
-    ) -> (
-        Vec<String>,
-        Vec<usize>,
-        Vec<usize>,
-        Vec<Role>,
-        Vec<Vec<Marked>>,
-    ) {
+    fn above(&self, width: usize) -> Above {
         self.above_with(width, hidden::shown())
     }
 
     /// [`Frame::above`], with a reply's hidden characters shown as markers when `reveal`.
-    #[allow(clippy::type_complexity)]
-    fn above_with(
-        &self,
-        width: usize,
-        reveal: bool,
-    ) -> (
-        Vec<String>,
-        Vec<usize>,
-        Vec<usize>,
-        Vec<Role>,
-        Vec<Vec<Marked>>,
-    ) {
+    fn above_with(&self, width: usize, reveal: bool) -> Above {
         let mut above = vec![String::new()];
         let header = header(width, self.workspace, self.model.as_deref());
         let mut roles: Vec<Role> = std::iter::once(Role::Plain)
@@ -1957,7 +1955,13 @@ impl Frame<'_> {
         }
         roles.resize(above.len(), Role::Plain);
         marks.resize(above.len(), Vec::new());
-        (above, prompts, entry_ends, roles, marks)
+        Above {
+            rows: above,
+            prompts,
+            entry_ends,
+            roles,
+            marks,
+        }
     }
 
     /// On a screen `width` x `height`: how many of the draft's rows its area shows, how many rows
@@ -2060,7 +2064,7 @@ impl Frame<'_> {
         } else {
             self.room(width, height)?.1
         };
-        let (above, ..) = self.above(width);
+        let above = self.above(width).rows;
         let skipped = self.scroll_start(above.len().saturating_sub(room));
         Some((above, skipped, room))
     }
@@ -2070,7 +2074,7 @@ impl Frame<'_> {
     pub fn scroll_bounds(&self, width: usize, height: usize) -> Option<(usize, usize)> {
         if let (Some(panel), Some(_)) = (&self.panel, self.scroll_test) {
             let room = height.saturating_sub(panel.len());
-            let (above, ..) = self.above(width);
+            let above = self.above(width).rows;
             return Some((room, above.len().saturating_sub(room)));
         }
         if let Some(panel) = &self.panel {
@@ -2081,7 +2085,7 @@ impl Frame<'_> {
         } else {
             self.room(width, height)?.1
         };
-        let (above, ..) = self.above(width);
+        let above = self.above(width).rows;
         Some((room, above.len().saturating_sub(room)))
     }
 }
@@ -2275,7 +2279,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             ..frame.clone()
         };
         // The classic renderer's hidden characters are not measured: no markers there.
-        let (mut rows, ..) = capped.above_with(width, false);
+        let mut rows = capped.above_with(width, false).rows;
         rows.remove(0);
         if hidden > 0 {
             let action = if frame.show_all { "hide" } else { "show" };

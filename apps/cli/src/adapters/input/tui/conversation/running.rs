@@ -309,6 +309,8 @@ pub(super) struct CallContext<'a> {
     pub(super) mcp: &'a McpTools,
     /// The screen-reader mode draws the Turn ([`Call::flat`]).
     pub(super) flat: bool,
+    /// The clock the detailed view stamps replies and Agent calls with.
+    pub(super) preferences: &'a Preferences,
 }
 
 impl Running {
@@ -346,10 +348,8 @@ impl Running {
                 if call.name == "Agent" {
                     let prompt = web_permission_text(call.text("prompt").unwrap_or(""), true);
                     let model = context.model.unwrap_or_default();
-                    shown.agent = Some((
-                        prompt.into_owned(),
-                        format!("{:0>8} {model}", process::clock()),
-                    ));
+                    let label = format!("{} {model}", context.preferences.clock(true));
+                    shown.agent = Some((prompt.into_owned(), label));
                 }
                 // A pending Write can be rejected before it gets a prompt of its own.
                 if call.name == "Write" {

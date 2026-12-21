@@ -510,6 +510,7 @@ impl Conversation {
                     mode: self.mode(),
                     mcp: &self.mcp,
                     flat: self.flat,
+                    preferences: &self.preferences,
                 },
                 transcript,
                 &mut self.usage,

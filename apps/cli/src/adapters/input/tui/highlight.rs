@@ -8,12 +8,7 @@
 //! reference's reply colours.
 
 pub(super) mod edit;
-// Edit results (ticket 66) and replies (ticket 64) draw with the bounded tokenizer. What is left
-// without a caller outside the tests keeps the allowances below.
-#[cfg_attr(not(test), allow(dead_code))]
 mod grammars;
-#[cfg_attr(not(test), allow(dead_code))]
 pub(super) mod registry;
 pub(super) mod reply;
-#[cfg_attr(not(test), allow(dead_code))]
 pub(super) mod runtime;
