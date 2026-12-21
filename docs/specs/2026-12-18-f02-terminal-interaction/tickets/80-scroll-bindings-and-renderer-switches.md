@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/80
 type: story
 title: "Keep paging and selection keys with the active renderer"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R7, R20, R22, R58]
 areas: [screen/scroll-dispatch]

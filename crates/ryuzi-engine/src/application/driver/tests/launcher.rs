@@ -46,10 +46,16 @@ fn interrupting_print_mode_ends_the_main_and_child_requests() {
     held_print_request(Stop::Interrupt);
 }
 
+#[test]
+fn interrupting_print_mode_releases_the_isolated_workers_lock_once() {
+    held_print_request(Stop::IsolatedInterrupt);
+}
+
 enum Stop {
     Exit,
     Task,
     Interrupt,
+    IsolatedInterrupt,
 }
 
 fn held_print_request(stop: Stop) {
@@ -58,12 +64,23 @@ fn held_print_request(stop: Stop) {
     let _held = provider.conversation("Say A.");
     let mut chat = signed_in_to(provider.clone());
     let mut handle = Handle::new(environment());
-    let ran = Ran::default();
+    let isolated = matches!(stop, Stop::IsolatedInterrupt);
+    let interrupted = matches!(stop, Stop::Interrupt | Stop::IsolatedInterrupt);
+    let ran = Ran {
+        3: isolated,
+        ..Ran::default()
+    };
+    let log = ran.0.clone();
     let actions = print_actions(&ran);
     handle.actions = Some(actions.clone());
     handle.start_agents_at_launch(move || ran.clone(), || {});
-    main.send((vec![agent("a", "A", "Say A.")], Usage::default()))
-        .unwrap();
+    let mut launch = agent("a", "A", "Say A.");
+    if let Content::ToolUse(call) = &mut launch {
+        if isolated {
+            call.input.insert("isolation".into(), "worktree".into());
+        }
+    }
+    main.send((vec![launch], Usage::default())).unwrap();
     let interrupt = Interrupt::default();
     let mut launch = turn(
         &mut chat,
@@ -75,13 +92,13 @@ fn held_print_request(stop: Stop) {
     let submitted = handle.submit(launch);
     let waiting = provider.conversations.lock().unwrap()["Say A."].clone();
     until(|| provider.sent("Launch.") == 2 && waiting.try_lock().is_err());
-    if matches!(stop, Stop::Interrupt) {
+    if interrupted {
         interrupt.set();
     } else {
         main.send((vec![text("Done.")], Usage::default())).unwrap();
     }
     let (_, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
-    if matches!(stop, Stop::Interrupt) {
+    if interrupted {
         assert!(matches!(result, Err(TurnError::Interrupted)));
     } else {
         result.unwrap();
@@ -127,6 +144,12 @@ fn held_print_request(stop: Stop) {
         "request still pending at shutdown"
     );
     assert!(actions.lock().unwrap().notification().is_none());
+    if isolated {
+        let log = log.lock().unwrap();
+        let name = log[0].strip_prefix("locked ").unwrap();
+        assert!(name.starts_with("agent-"));
+        assert_eq!(&log[1..], &[format!("unlocked {name}")]);
+    }
 }
 
 /// A conversation's replies, as the test hands them over.

@@ -176,6 +176,17 @@ impl Composer {
         &self.draft
     }
 
+    /// A click on cell `column` of the draft's `row`, its text wrapped at `width` cells: the
+    /// cursor goes to the character there ([`Draft::offset_at`]), and Vim forgets the column it
+    /// kept (fixtures/terminal/draft-clicks-120x40.json).
+    pub(in super::super) fn click_draft(&mut self, row: usize, column: usize, width: usize) {
+        let at = self.draft.offset_at(width, row, column);
+        self.draft.set_cursor(at);
+        if let Some(vim) = self.vim.as_mut() {
+            vim.forget_column();
+        }
+    }
+
     /// The shortcuts footer gets first refusal on composer input, even before
     /// Escape can interrupt a running Turn. Other keys keep their usual handling.
     pub(in super::super) fn shortcut_input(&mut self, input: &Input, has_room: bool) -> bool {

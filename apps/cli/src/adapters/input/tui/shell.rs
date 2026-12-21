@@ -20,6 +20,7 @@ use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
 use super::menu::Menu;
 use super::question::Route;
+use super::result_clicks::{Hover, Target};
 use super::selection::{self, Cell, Selection};
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::spelling::Spelling;
@@ -37,7 +38,7 @@ use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
 use crate::adapters::input::session::{self as sessions, Opened};
 use crate::adapters::output::frame_timing::{self, Phases};
-use crate::adapters::output::{clipboard, commands, history, process, profile, settings};
+use crate::adapters::output::{clipboard, commands, daemon, history, process, profile, settings};
 use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
 use crate::application::tools::bash::AfterMove;
@@ -113,10 +114,15 @@ pub(super) struct Shell<'a> {
     pub(super) images: clipboard::StoredImages,
     /// Spell checking of the draft, off until the composer runs.
     pub(super) spelling: Spelling,
+    /// A background Session's registration, which follows whether the Session is busy.
+    pub(super) registration: Option<daemon::Registration>,
     /// The transcript text selected with the mouse.
     pub(super) selection: Selection,
     /// The grouped rows a click opened.
     pub(super) expanded: super::result_clicks::Expanded,
+    /// The screen cell, as row and column, of a press on the draft's text while the button is
+    /// held there: a release on it is a click.
+    pub(super) draft_press: Option<(usize, usize)>,
 }
 
 /// What the screen-reader mode keeps between frames: the digits typed into a numbered prompt,
@@ -247,6 +253,7 @@ pub(super) struct Shown {
     panel_styles: Vec<theme::Span>,
     selection: Option<(Cell, Cell)>,
     opened: Vec<usize>,
+    hover: Hover,
 }
 
 impl Shell<'_> {
@@ -726,6 +733,11 @@ impl Shell<'_> {
                     if self.composer.set_renderer(target) {
                         self.conversation.renderer_changed();
                     }
+                    // The relaunch and the result of /tui naming the running renderer both show
+                    // the transcript's bottom (fixtures/terminal/scroll-bindings-120x40.json,
+                    // switch).
+                    self.scroll = 0;
+                    self.anchor = None;
                     effects.push(Effect::Switch(target, command));
                 }
                 effect => effects.push(effect),
@@ -1078,10 +1090,11 @@ impl Shell<'_> {
         })
     }
 
-    /// A report of the left mouse button: in the fullscreen transcript a press starts a
+    /// A motion with no button tracks hover. In the fullscreen transcript a press starts a
     /// selection, or selects a word or a row as a second or third press, a motion moves its end,
-    /// and the release copies it unless `copyOnSelect` is false. Reports elsewhere, and all of them
-    /// while `RYUZI_DISABLE_MOUSE_CLICKS` leaves the wheel's only, do nothing
+    /// and the release copies it unless `copyOnSelect` is false. A click on the draft's text moves
+    /// its cursor ([`Self::draft_mouse`]). Reports elsewhere, and all of them while
+    /// `RYUZI_DISABLE_MOUSE_CLICKS` leaves the wheel's only, do nothing
     /// (fixtures/terminal/mouse-selection-120x40.json).
     fn mouse(&mut self, mouse: Mouse, now: Instant, width: usize, height: usize) {
         if self.composer.classic
@@ -1090,27 +1103,47 @@ impl Shell<'_> {
         {
             return;
         }
-        let view = self
-            .mouse_frame(width, height)
-            .transcript_view(width, height);
-        let Some((rows, skipped, shown)) = view.filter(|view| view.2 > 0) else {
+        let frame = self.mouse_frame(width, height);
+        let draft = frame.draft_cell(width, height, mouse.row, mouse.column);
+        // Under a panel no report selects: the reference's drag under the question dialog
+        // (scroll-bindings-120x40.json, under-false) is not built.
+        let view = frame
+            .panel
+            .is_none()
+            .then(|| frame.transcript_view(width, height))
+            .flatten();
+        let target = view
+            .as_ref()
+            .and_then(|view| frame.target(view, width, height, mouse));
+        if mouse.action == MouseAction::Move {
+            self.expanded.hover.update(target);
+            return;
+        }
+        self.draft_mouse(mouse, draft, width);
+        let Some((above, skipped, shown)) = view.filter(|view| view.2 > 0) else {
             return;
         };
+        let rows = &above.rows;
         let cell = Cell {
             row: skipped + mouse.row.min(shown - 1),
             column: mouse.column.min(width.saturating_sub(1)),
         };
         match mouse.action {
+            MouseAction::Move => unreachable!(),
             MouseAction::Press if mouse.row < shown => {
+                self.expanded.pressed_on_selection = self.selection.shown();
                 self.selection.copy_on_select = profile::copy_on_select();
-                self.selection.press(cell, now, &rows, (width, height));
+                self.selection.press(cell, now, rows, (width, height));
+                if matches!(target, Some(Target::Result(_))) {
+                    self.selection.select_padding(cell, &rows[cell.row]);
+                }
             }
             MouseAction::Press => self.selection.clear(),
             MouseAction::Drag => self.selection.drag(cell),
             MouseAction::Release => {
                 let pressed = self.selection.held();
                 if self.selection.release() && self.selection.copy_on_select != Some(false) {
-                    let text = self.selection.text(&rows);
+                    let text = self.selection.text(rows);
                     if !text.trim().is_empty() {
                         self.copy_selected(&text, true, now);
                         self.selection.copied = Some(text);
@@ -1118,12 +1151,41 @@ impl Shell<'_> {
                 }
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
                 if pressed && !self.selection.shown() && mouse.row < shown {
-                    self.click_result(cell.row, cell.column, &rows, now, (width, height));
+                    match target {
+                        Some(Target::Result(entry)) => {
+                            self.click_result(entry, now, (width, height))
+                        }
+                        Some(Target::Jump) if !self.expanded.pressed_on_selection => {
+                            self.expanded.hover.update(None);
+                            self.set_scroll(0, 0);
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
         if self.selection.shown() {
             self.expanded.cancel();
+        }
+    }
+
+    /// A report on the draft's text, at the draft's row and text column `draft` (R81): a press
+    /// there and a release on the same cell are a click, which puts the cursor at the character
+    /// under it; a press moved off its cell is a drag and moves nothing
+    /// (fixtures/terminal/draft-clicks-120x40.json, drag). Every report also goes on to the
+    /// transcript's selection, which a press on the draft clears.
+    fn draft_mouse(&mut self, mouse: Mouse, draft: Option<(usize, usize)>, width: usize) {
+        let cell = Some((mouse.row, mouse.column));
+        match mouse.action {
+            MouseAction::Press => self.draft_press = cell.filter(|_| draft.is_some()),
+            MouseAction::Drag if self.draft_press != cell => self.draft_press = None,
+            MouseAction::Move | MouseAction::Drag => {}
+            MouseAction::Release => {
+                if let (true, Some((row, column))) = (self.draft_press.take() == cell, draft) {
+                    self.composer
+                        .click_draft(row, column, view::text_width(width));
+                }
+            }
         }
     }
 
@@ -1133,7 +1195,7 @@ impl Shell<'_> {
         let (_, frame) = self.frame(None, width, height);
         frame
             .transcript_view(width, height)
-            .map_or_else(String::new, |(rows, ..)| self.selection.text(&rows))
+            .map_or_else(String::new, |(above, ..)| self.selection.text(&above.rows))
     }
 
     /// Copies the selection and clears it: Ctrl+Shift+C and Cmd+C (`selection:copy`).
@@ -1692,6 +1754,9 @@ impl Shell<'_> {
         let offset = limit - frame.scroll_start(limit);
         // A full page keeps one row of overlap (transcript-keys-120x40.json).
         let full = rows.saturating_sub(1);
+        // The page actions move as PageUp and PageDown do, also when bound to other keys
+        // (chunk-7efwbsvy.js `IB`; scroll-bindings-120x40.json, bound-fs).
+        let page = (rows / 2).max(1);
         let offset = match action {
             "scroll:top" => limit,
             "scroll:bottom" => 0,
@@ -1701,6 +1766,8 @@ impl Shell<'_> {
             "scroll:halfPageDown" => offset.saturating_sub(rows / 2),
             "scroll:fullPageUp" => offset.saturating_add(full).min(limit),
             "scroll:fullPageDown" => offset.saturating_sub(full),
+            "scroll:pageUp" => offset.saturating_add(page).min(limit),
+            "scroll:pageDown" => offset.saturating_sub(page),
             _ => offset,
         };
         self.set_scroll(offset, limit);
@@ -1742,6 +1809,11 @@ impl Shell<'_> {
             self.list_start = key.scroll(first, height, limit);
             return true;
         };
+        // The classic renderer has no transcript view to page: its keys leave the fullscreen
+        // view's offset alone (fixtures/terminal/scroll-bindings-120x40.json, switch).
+        if self.composer.classic && !panel {
+            return false;
+        }
         let start = frame.scroll_start(limit);
         // A notch moves the rows the wheel's speed and acceleration give
         // (fixtures/terminal/wheel-scroll-120x40.json).
@@ -2081,6 +2153,9 @@ impl Shell<'_> {
                     *first = false;
                 }
             }
+        }
+        if let Some(registration) = &mut self.registration {
+            registration.update(self.conversation.busy());
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {
@@ -2459,7 +2534,11 @@ impl Shell<'_> {
                 drop(terminal);
                 console.leave_alternate()?;
                 self.boot.end();
-                self.open(console, Renderer::Classic, Some(view::CLASSIC_ON))
+                // The comparator relaunches itself here and prints the resumed conversation below
+                // its header (fixtures/terminal/scroll-bindings-120x40.json, switch).
+                let mut drawing = self.open(console, Renderer::Classic, Some(view::CLASSIC_ON))?;
+                drawing.printed = 0;
+                Ok(drawing)
             }
             (Screen::Classic(mut drawn), Renderer::Fullscreen) => {
                 // The comparator relaunches itself here. The main screen keeps its last classic
@@ -2805,6 +2884,7 @@ impl Shell<'_> {
             panel_styles,
             selection: self.selection.range(),
             opened: self.expanded.opened().to_vec(),
+            hover: self.expanded.hover,
         };
         // Without a copy on release, the footer says how to copy a selection
         // (fixtures/terminal/mouse-selection-120x40.json, false).
@@ -2858,6 +2938,8 @@ impl Shell<'_> {
             selection: shown.selection,
             scroll_test: shown.scroll_test,
             opened: shown.opened.clone(),
+            hover: shown.hover,
+            layout: Some(&self.expanded.layout),
         };
         (shown, frame)
     }
@@ -2910,33 +2992,20 @@ impl Shell<'_> {
             .filter(|_| !self.status_line.as_ref().is_some_and(StatusLine::hide_vim));
         let empty = self.composer.draft().is_empty();
         let taken = self.composer.vim_editing();
-        let busy = (switching || self.conversation.busy()) && empty && !taken;
-        let footer = match (self.conversation.mode(), busy) {
-            (Mode::Default, true) if switching => "  ⏸ manual mode on · esc to interrupt",
-            (Mode::Default, _) => {
-                let mut footer = self.conversation.shell_footer(empty, width);
-                if self.status_line.is_some() {
-                    footer = footer.replacen(" · ? for shortcuts", "", 1);
-                }
-                if taken {
-                    footer = footer.replacen(" · esc to interrupt", "", 1);
-                }
-                return Some(composer::indicated(&footer, indicator));
-            }
-            (Mode::BypassPermissions, false) => "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
-            (Mode::BypassPermissions, true) => {
-                "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt"
-            }
-            (Mode::AcceptEdits, false) => "  ⏵⏵ accept edits on (shift+tab to cycle)",
-            (Mode::AcceptEdits, true) => {
-                "  ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt"
-            }
-            (Mode::Plan, false) => "  ⏸ plan mode on (shift+tab to cycle)",
-            (Mode::Plan, true) => "  ⏸ plan mode on (shift+tab to cycle) · esc to interrupt",
-            (Mode::DontAsk, false) => "  ⏵⏵ don't ask on (shift+tab to cycle)",
-            (Mode::DontAsk, true) => "  ⏵⏵ don't ask on (shift+tab to cycle) · esc to interrupt",
+        let mode = self.conversation.mode();
+        let mut footer = if switching && mode == Mode::Default && empty && !taken {
+            "  ⏸ manual mode on · esc to interrupt".to_owned()
+        } else {
+            self.conversation
+                .shell_footer(mode, empty, width, switching)
         };
-        Some(composer::indicated(footer, indicator))
+        if self.status_line.is_some() || mode != Mode::Default {
+            footer = footer.replacen(" · ? for shortcuts", "", 1);
+        }
+        if taken {
+            footer = footer.replacen(" · esc to interrupt", "", 1);
+        }
+        Some(composer::indicated(&footer, indicator))
     }
 
     /// Draws the composer when anything it shows changed. The screen then shows any open panel,

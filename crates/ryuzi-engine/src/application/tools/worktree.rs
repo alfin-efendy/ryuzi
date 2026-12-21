@@ -118,6 +118,9 @@ impl<E: Effects> Actions<E> {
                 (None, _) => Check::Run(Grant::Workspace),
             }
         };
+        // A sub-agent never moves: the worktree tools would move the Session it works for
+        // (fixtures/background/subagent-worktree-print.json, child-enter).
+        let child = matches!(judged.agents, agent::Scope::Child(_));
         if name == ENTER.name {
             let input = match worktree::enter_input(&call.input) {
                 Ok(input) => input,
@@ -128,6 +131,7 @@ impl<E: Effects> Actions<E> {
                 return invalid();
             };
             return match input {
+                Enter::New(_) if child => refused(worktree::CHILD_CREATE),
                 Enter::New(_) if self.worktree.is_some() => refused(worktree::ALREADY),
                 Enter::New(_) => allowed(self),
                 Enter::Existing(path) => {
@@ -142,6 +146,9 @@ impl<E: Effects> Actions<E> {
         let Some(input) = worktree::exit_input(&call.input) else {
             return invalid();
         };
+        if child {
+            return refused(worktree::CHILD_EXIT);
+        }
         let Some(entered) = &self.worktree else {
             return refused(worktree::NOTHING_TO_EXIT);
         };
@@ -187,7 +194,11 @@ impl<E: Effects> Actions<E> {
             return match worktree::enter_input(&call.input) {
                 Ok(Enter::Existing(path)) => {
                     let path = self.judged().places.resolve(Path::new(&path));
+                    let child = matches!(self.judged().agents, agent::Scope::Child(_));
                     match self.effects.find_worktree(&root, &path) {
+                        Some(found) if found.managed && child => {
+                            failed(self.child_switch(&root, &found.path))
+                        }
                         Some(found) if found.managed => self.enter(call, grant, &root, found),
                         Some(_) => failed(worktree::question(&path)),
                         None => failed(format!("No worktree at {}", path.display())),
@@ -261,6 +272,17 @@ impl<E: Effects> Actions<E> {
         });
         self.move_out(&entered);
         (ToolResult::ran(&call.id, text, None), report(record))
+    }
+
+    /// Why a sub-agent working in `cwd` does not switch into the worktree at `path`: from the main
+    /// checkout there is no worktree to switch from, and from a worktree its writes stay there
+    /// (fixtures/background/subagent-worktree-print.json, plain-child-switch, child-switch and
+    /// plain-child-in-wt).
+    fn child_switch(&self, cwd: &Path, path: &Path) -> String {
+        match self.effects.find_worktree(cwd, cwd) {
+            Some(_) => worktree::child_elsewhere(path, cwd),
+            None => worktree::child_at_root(cwd),
+        }
     }
 
     /// Moves the Session into the worktree `found`, which exists; a worktree the Session made
