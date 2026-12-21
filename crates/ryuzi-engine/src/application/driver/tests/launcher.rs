@@ -91,6 +91,9 @@ impl Provider for Loopback {
             }
             match replies.recv_timeout(Duration::from_millis(10)) {
                 Ok(reply) => break reply,
+                Err(RecvTimeoutError::Timeout) if sent.elapsed() >= WAIT => {
+                    return Err(TurnError::Failed(format!("no reply for {prompt}")));
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => panic!("no reply for {prompt}"),
             }
@@ -330,6 +333,70 @@ fn counted(actions: &SharedActions<Ran>) -> (usize, usize, usize) {
     (stats.launched, stats.completed, stats.failed)
 }
 
+/// Launch C after two priced main replies, leaving its requests under the test's control.
+fn launch_one(
+    provider: &Arc<Loopback>,
+    handle: &mut Handle<Ran>,
+    actions: &SharedActions<Ran>,
+    ran: &Ran,
+) -> (Launched, Receiver<Asked>) {
+    let first = provider.conversation("Launch one.");
+    let mut chat = signed_in_to(provider.clone());
+    handle.price_with(prices(false));
+    first
+        .send((vec![agent("call-c", "C", "Say C.")], used(12, 5)))
+        .unwrap();
+    first.send((vec![text("Launched.")], used(12, 5))).unwrap();
+    let outgoing = queue(handle, &mut chat, "Launch one.", actions);
+    let launcher = handle.launcher(actions, outgoing);
+    let (ask, asked) = mpsc::channel();
+    let mut launched = launch_all(&launcher, actions, ran, &ask);
+    assert_eq!(launched.len(), 1);
+    (launched.pop().unwrap(), asked)
+}
+
+/// TaskStop takes up the end of the child's background command before the child answers.
+/// Its parent still gets the child's own completion, notification and count.
+#[test]
+fn a_sub_agents_command_ending_first_keeps_the_agents_own_completion() {
+    let provider = Arc::new(Loopback::default());
+    let c = provider.conversation("Say C.");
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = launching(&ran);
+    let ((id, done, _), asked) = launch_one(&provider, &mut handle, &actions, &ran);
+    let start = call(
+        "start",
+        "Bash",
+        serde_json::json!({"command":"npm install","run_in_background":true}),
+    );
+    let search = call(
+        "find",
+        "ToolSearch",
+        serde_json::json!({"query":"select:TaskStop"}),
+    );
+    let stop = call("stop", "TaskStop", serde_json::json!({"task_id":"b1"}));
+    c.send((vec![start, search], used(25, 0))).unwrap();
+    c.send((vec![stop], used(50, 10))).unwrap();
+    c.send((vec![text("C done.")], used(12, 5))).unwrap();
+    let (_, Event::Ask(_, _, reply)) = asked.recv_timeout(WAIT).expect("permission") else {
+        panic!("a permission question");
+    };
+    reply.send(Answer::Yes).unwrap();
+    let end = done.recv_timeout(WAIT).expect("completion");
+    assert_eq!(*ran.0.lock().unwrap(), ["npm install"]);
+    assert_eq!(end.usage, used(87, 15));
+    assert_eq!(handle.total(), usd("0.000944"));
+    let Outcome::Completed(report) = end.outcome else {
+        panic!("expected the agent's completion, got {:?}", end.outcome);
+    };
+    assert_eq!(report.text, "C done.");
+    assert_eq!(counted(&actions), (1, 1, 0));
+    let told = actions.lock().unwrap().notification_batch();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].ended.task.id, id);
+}
+
 /// AC3: two sub-agents with known usage of their own, A's reply 25 input tokens ($0.0001) and B's
 /// 50 input and 10 output tokens ($0.0004), and the main conversation's replies 12 input and 5
 /// output tokens each ($0.000148): whichever ends first, the Session's running total and its
@@ -407,24 +474,11 @@ fn each_sub_agents_usage_reaches_the_session_once_in_either_order() {
 #[test]
 fn a_cancelled_sub_agents_reported_usage_stays_charged_once() {
     let provider = Arc::new(Loopback::default());
-    let first = provider.conversation("Launch one.");
     let c = provider.conversation("Say C.");
-    let mut chat = signed_in_to(provider.clone());
     let mut handle = Handle::new(environment());
-    handle.price_with(prices(false));
     let ran = Ran::default();
     let actions = launching(&ran);
-    first
-        .send((vec![agent("call-c", "C", "Say C.")], used(12, 5)))
-        .unwrap();
-    first.send((vec![text("Launched.")], used(12, 5))).unwrap();
-    let outgoing = queue(&mut handle, &mut chat, "Launch one.", &actions);
-    let launcher = handle.launcher(&actions, outgoing);
-    let (ask, _asked) = mpsc::channel();
-    let launched = launch_all(&launcher, &actions, &ran, &ask);
-    let [(_, done, cancel)] = &launched[..] else {
-        panic!("one sub-agent launched: {}", launched.len());
-    };
+    let ((_, done, cancel), _asked) = launch_one(&provider, &mut handle, &actions, &ran);
     assert_eq!(handle.total(), usd("0.000296"));
     c.send((vec![glob()], used(25, 0))).unwrap();
     // Its second request is held: the first reply has been taken up.
@@ -437,6 +491,54 @@ fn a_cancelled_sub_agents_reported_usage_stays_charged_once() {
     assert_eq!(completion.usage, used(25, 0));
     assert_eq!(handle.total(), usd("0.000396"));
     assert_eq!(counted(&actions), (1, 0, 0));
+}
+
+/// A failure after a priced reply leaves the charge in place. Closing the Session while
+/// the child awaits permission also keeps the charge, with no end to tell another Session.
+#[test]
+fn a_reported_reply_is_charged_once_on_failure_or_session_exit() {
+    for leaving in [false, true] {
+        let provider = Arc::new(Loopback::default());
+        let c = provider.conversation("Say C.");
+        let mut handle = Handle::new(environment());
+        let ran = Ran::default();
+        let actions = launching(&ran);
+        actions
+            .lock()
+            .unwrap()
+            .enable_agents(&Default::default(), Vec::new(), Some(1));
+        let ((_, done, _), asked) = launch_one(&provider, &mut handle, &actions, &ran);
+        c.send((vec![bash("install", "npm install")], used(25, 0)))
+            .unwrap();
+        let (_, Event::Ask(_, _, reply)) = asked.recv_timeout(WAIT).expect("permission") else {
+            panic!("a permission question");
+        };
+        assert_eq!(handle.total(), usd("0.000396"));
+        if leaving {
+            actions.lock().unwrap().leave_session();
+        } else {
+            reply.send(Answer::Yes).unwrap();
+        }
+        let end = done.recv_timeout(WAIT).expect("completion");
+        assert_eq!(end.usage, used(25, 0));
+        assert_eq!(handle.total(), usd("0.000396"));
+        let stats = counted(&actions);
+        let mut actions = actions.lock().unwrap();
+        assert_eq!(actions.agents.active().count(), 0);
+        if leaving {
+            assert_eq!(end.outcome, Outcome::Stopped);
+            assert_eq!(stats, (1, 0, 0));
+            assert!(actions.notification_batch().is_empty());
+            assert!(ran.0.lock().unwrap().is_empty());
+        } else {
+            assert_eq!(
+                end.outcome,
+                Outcome::Failed("Error: Reached max turns (1)".into())
+            );
+            assert_eq!(stats, (1, 0, 1));
+            assert_eq!(actions.notification_batch().len(), 1);
+        }
+    }
 }
 
 /// A transcript that cannot be opened, and keeps what it was asked to do.

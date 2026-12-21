@@ -210,7 +210,9 @@ impl<E: Effects> Actions<E> {
             ask,
             record,
         );
-        self.taken.pop_front()
+        // TaskStop may already have taken up the end of a command the worker started.
+        // run_launched appends the agent's own notification last, unless it was stopped.
+        self.taken.pop_back_if(|end| end.ended.launched.is_some())
     }
 }
 
