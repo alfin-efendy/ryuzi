@@ -514,11 +514,16 @@ fn a_file_agent_named_explore_replaces_the_built_in_type() {
     assert!(instructions.starts_with(recorded_child["instructionOpens"].as_str().unwrap()));
     assert_eq!(child["messages"][0]["content"], "Say EXPLORE_OK.");
     let (text, _) = result_text(&run, 2);
+    let hand_back = &recorded(&recorded_case, 3)["toolResults"][0]["handBack"];
     assert_eq!(
         text.lines().count(),
-        6,
-        "a file's agent has its ID and usage"
+        hand_back["lines"].as_u64().unwrap() as usize,
+        "a type named Explore hands back its final message alone: {text}"
     );
+    assert!(text.ends_with(&format!(
+        "\n{}",
+        hand_back["afterMarker"][0].as_str().unwrap()
+    )));
 }
 
 /// AC3: RYUZI_DISABLE_EXPLORE_PLAN_AGENTS takes Explore and Plan out of the list, and refuses a

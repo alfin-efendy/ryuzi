@@ -2970,12 +2970,10 @@ fn mermaid_replay_from(launch: &str, case: &str, label: &str) -> MermaidReplay {
     replay
 }
 
-/// Ticket 91, AC1 (R85, R86): `sequence` takes its recorded rows and cells, and the sequence part
-/// of `pair`, from its label to the last paragraph, its own, aligned apart from the flowchart
-/// above it (ticket 93's; at 80 the recording shows only `pair`'s end), in the seeded launch of
-/// `renderer` at `columns`. The composer is unchanged and each next request carries the original
-/// reply. The classic sequence label keeps its recorded plain spaces even when the flowchart
-/// label has scrolled off the screen.
+/// Ticket 91, AC1 (R85, R86). Compare all styles in `sequence` and from the sequence label of
+/// `pair` through its last paragraph, including the classic label's plain spaces. Both diagrams
+/// of `pair` now draw, so also check the entire recorded reply with the flowchart comparison
+/// (only the visible suffix at 80). Check the composer and original replies in later requests.
 fn mermaid_sequence_arm(renderer: &str, columns: usize) {
     let launch = format!("seed-{renderer}-{columns}");
     let label = "  mermaid · sequence diagram";
@@ -3026,6 +3024,48 @@ fn mermaid_sequence_classic_120() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn mermaid_sequence_classic_80() {
     mermaid_sequence_arm("classic", 80);
+}
+
+/// Ticket 92, AC1 (R85): `exchange` of the seeded launch, and `notes` and `self` of the `more`
+/// launch, of `renderer` at `columns` take their recorded rows and cells: the numbered messages
+/// in opposite directions, the frame rules and the note of `exchange`, the note over two
+/// participants of `notes`, the dotted self return and the cross of `self`. Where the recording
+/// is clipped (`exchange` at 80, `more-classic-80/self`) only its visible suffix is compared. The
+/// composer is unchanged and each next request carries the original reply.
+///
+/// Use the same comparison as the flowcharts. Conhost can keep an earlier foreground
+/// on blanks. The frame and classic printer pin all their attributes in process.
+fn mermaid_exchanges_arm(renderer: &str, columns: usize) {
+    let more = format!("more-{renderer}-{columns}");
+    mermaid_drawings_arm(&[
+        (format!("seed-{renderer}-{columns}"), "exchange"),
+        (more.clone(), "notes"),
+        (more, "self"),
+    ]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_exchanges_fullscreen_120() {
+    mermaid_exchanges_arm("full", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_exchanges_fullscreen_80() {
+    mermaid_exchanges_arm("full", 80);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_exchanges_classic_120() {
+    mermaid_exchanges_arm("classic", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_exchanges_classic_80() {
+    mermaid_exchanges_arm("classic", 80);
 }
 
 /// The cases the reader arms replay: the four source cases, and a flowchart and a sequence

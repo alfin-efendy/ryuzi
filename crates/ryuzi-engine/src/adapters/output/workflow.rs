@@ -430,12 +430,18 @@ impl<'a, 'js> Run<'a, 'js> {
                         Err(Exception::from_message(ctx.clone(), &message)?.throw())
                     }
                 },
-                Returns::Promise => {
+                Returns::Promise | Returns::Deferred => {
                     let (promise, resolve, reject) = ctx.promise()?;
                     match call.returned(Some(&later)) {
-                        Some(settlement) => settle(&ctx, &resolve, &reject, settlement)?,
-                        None => {
+                        Some(settlement) if returns == Returns::Promise => {
+                            settle(&ctx, &resolve, &reject, settlement)?;
+                        }
+                        answer => {
                             calls.borrow_mut().waiting.insert(id, (resolve, reject));
+                            if let Some(settlement) = answer {
+                                // The run owns the receiver until it finishes driving this body.
+                                let _ = later.send((id, settlement));
+                            }
                         }
                     }
                     Ok(promise.into_value())
@@ -448,6 +454,7 @@ impl<'a, 'js> Run<'a, 'js> {
     /// Runs the body and its jobs, stretch after stretch, until its promise settles or the run
     /// ends otherwise.
     fn drive(&self, main: Function<'js>) -> Result<Outcome, Outcome> {
+        self.introduce()?;
         let promise = main
             .call::<_, rquickjs::Promise>(())
             .map_err(|error| self.failed(error))?;
@@ -484,6 +491,19 @@ impl<'a, 'js> Run<'a, 'js> {
                 settle(self.ctx, &resolve, &reject, settlement)
                     .map_err(|error| self.failed(error))?;
             }
+        }
+    }
+
+    /// Runs the host's prelude, if it has one, once the body compiled and before it runs.
+    fn introduce(&self) -> Result<(), Outcome> {
+        // The prelude calls the host: the borrow ends before it runs.
+        let prelude = self.calls.borrow().host.prelude().map(str::to_owned);
+        match prelude {
+            Some(prelude) => self
+                .ctx
+                .eval::<(), _>(prelude)
+                .map_err(|error| self.failed(error)),
+            None => Ok(()),
         }
     }
 
@@ -559,6 +579,15 @@ fn to_json<'js>(
     ctx: &Ctx<'js>,
     arguments: Vec<Value<'js>>,
 ) -> rquickjs::Result<Vec<serde_json::Value>> {
+    // A single numeric handle can be released even when the script has made writes to
+    // array indices throw. Do not build a script array for this scalar.
+    if let [value] = arguments.as_slice() {
+        if let Some(number) = value.as_number() {
+            if number.fract() == 0.0 && number.abs() < (1_u64 << 53) as f64 {
+                return Ok(vec![serde_json::Value::from(number as i64)]);
+            }
+        }
+    }
     let Some(json) = ctx.json_stringify(arguments)? else {
         return Ok(Vec::new());
     };

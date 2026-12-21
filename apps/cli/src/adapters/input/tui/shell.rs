@@ -698,6 +698,7 @@ impl Shell<'_> {
                 | Effect::PluginPanel(_)
                 | Effect::Hooks
                 | Effect::Tasks
+                | Effect::Subtask { .. }
                 | Effect::Mcp
                 | Effect::Powerup
                 | Effect::SkillPanel(_)
@@ -1301,6 +1302,9 @@ impl Shell<'_> {
                     ))
                 }
                 Effect::Tasks => self.conversation.show_tasks(now),
+                Effect::Subtask { line, task } => {
+                    self.conversation.subtask(line, &task, &mut self.transcript)
+                }
                 Effect::Hooks => {
                     let mut hooks =
                         settings::hooks::read(&self.workspace, self.session_data.as_deref());
@@ -2357,6 +2361,7 @@ impl Shell<'_> {
                         | Effect::PluginPanel(_)
                         | Effect::Hooks
                         | Effect::Tasks
+                        | Effect::Subtask { .. }
                         | Effect::Mcp
                         | Effect::Powerup
                         | Effect::SkillPanel(_)
