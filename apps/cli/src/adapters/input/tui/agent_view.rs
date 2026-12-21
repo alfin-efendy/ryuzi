@@ -317,7 +317,7 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
         if members.is_empty() {
             continue;
         }
-        members.sort_by(|a, b| b.created.cmp(&a.created));
+        members.sort_by_key(|row| std::cmp::Reverse(row.created));
         if !body.is_empty() {
             body.push(String::new());
         }
