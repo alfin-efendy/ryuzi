@@ -53,16 +53,27 @@ fn path_with_git() -> String {
     format!(r"{system}\System32;{system};{}", git_folder().display())
 }
 
-/// Runs git in `dir` with the run's environment (no account configuration; git's own system
-/// configuration, as in the recording) and a fixed author, and returns what it printed; fails
-/// when git fails.
+/// Use the same line endings for preparation, the Session and inspection, without loading
+/// machine-wide settings such as a hooks directory or URL rewrites.
+fn git_environment(dirs: &FreshDirs) -> Vec<(&'static str, String)> {
+    let mut vars = dirs.git_guard();
+    vars.extend([
+        ("GIT_CONFIG_NOSYSTEM", "1".into()),
+        ("GIT_CONFIG_COUNT", "1".into()),
+        ("GIT_CONFIG_KEY_0", "core.autocrlf".into()),
+        ("GIT_CONFIG_VALUE_0", "true".into()),
+    ]);
+    vars
+}
+
+/// Runs git in `dir` with the run's environment and a fixed author.
 fn git(dirs: &FreshDirs, dir: &Path, args: &[&str]) -> String {
     let output = Command::new(git_folder().join("git.exe"))
         .args(args)
         .current_dir(dir)
         .env_clear()
         .envs(dirs.environment())
-        .envs(dirs.git_guard())
+        .envs(git_environment(dirs))
         .env("GIT_AUTHOR_NAME", "Probe")
         .env("GIT_AUTHOR_EMAIL", "probe@example.invalid")
         .env("GIT_COMMITTER_NAME", "Probe")
@@ -236,7 +247,7 @@ fn replay(fixture: &str, name: &str) {
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
         .env("ANTHROPIC_BASE_URL", mock.base_url())
         .env("PATH", path_with_git())
-        .envs(dirs.git_guard());
+        .envs(git_environment(&dirs));
     if let Some(vars) = case["env"].as_object() {
         for (name, value) in vars {
             let ours = name.replace("CLAUDE_CODE_", "RYUZI_");
@@ -299,6 +310,13 @@ fn replay(fixture: &str, name: &str) {
     };
     assert_eq!(dirs.ssh_log(), "", "git tried ssh");
     check(&dirs, name, case, &run, &shas);
+    // The checkout, .git (including branch and lock), seed and origin all live under this root.
+    let root = dirs.harness().to_owned();
+    drop(dirs);
+    assert!(
+        !root.try_exists().unwrap(),
+        "{name}: test repository left behind"
+    );
 }
 
 /// The text with the run's paths, commits, process id and generated name written as the
@@ -618,6 +636,17 @@ fn collect(root: &Path, dir: &Path, entries: &mut Vec<Value>) {
             entries.push(json!({"path": rel, "kind": "file"}));
         }
     }
+}
+
+#[test]
+fn worktree_git_uses_only_the_tests_configuration() {
+    let dirs = FreshDirs::new();
+    let keys = git(
+        &dirs,
+        &dirs.workspace,
+        &["config", "--show-scope", "--name-only", "--list"],
+    );
+    assert!(!keys.lines().any(|line| line.starts_with("system")));
 }
 
 /// AC1: `-w c12wt` with a Bash call; the Session works in the new worktree.

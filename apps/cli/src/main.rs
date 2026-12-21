@@ -46,6 +46,23 @@ fn main() -> ExitCode {
         }
         invocation => invocation,
     };
+    // Both Clients must enter the worktree before opening the Workspace. A piped launch
+    // without a print request cannot start the shell and must leave the repository alone.
+    let worktree = match &invocation {
+        Ok(Invocation::Interactive { worktree, .. }) => {
+            if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+                return cli::unsupported();
+            }
+            worktree.as_ref()
+        }
+        Ok(Invocation::Print(options)) => options.worktree.as_ref(),
+        _ => None,
+    };
+    if let Some(name) = worktree {
+        if let Err(code) = enter_worktree(name.as_deref()) {
+            return code;
+        }
+    }
     match invocation {
         Ok(Invocation::Mcp(command)) => match command.run() {
             Ok(message) => cli::answer(&message),
@@ -77,6 +94,7 @@ fn main() -> ExitCode {
             strict_mcp_config,
             spinner_settings,
             prefill,
+            worktree: _,
         }) => match open_workspace() {
             // Reopening a Session requires an onboarded profile, as before first-run setup.
             Some(opening)
@@ -205,11 +223,6 @@ fn main() -> ExitCode {
         Ok(Invocation::Print(mut options)) => {
             let _debug = debug::start(&options.debug, |name| env::var(name).ok());
             debug::log(Level::Debug, "[STARTUP] Print mode started");
-            if let Some(name) = options.worktree.take() {
-                if let Err(code) = enter_worktree(name.as_deref()) {
-                    return code;
-                }
-            }
             let servers = match mcp::config(options.limits.mcp_config.as_deref()) {
                 Ok(servers) => servers,
                 Err(message) => return cli::refuse(&format!("Error: --mcp-config: {message}"), 1),
@@ -879,13 +892,9 @@ pub(crate) fn workspace_trusted() -> bool {
         .is_some_and(|state| root.trusts(&workspace, |folder| state.accepted(folder)))
 }
 
-/// The current directory as a Workspace to open in the shell. `None` when stdin or stdout is not
-/// a terminal, or when the global state file cannot be read as a JSON object. A profile without
-/// one onboards first.
+/// The current directory as a Workspace to open in the shell. A profile without a global
+/// state file onboards first.
 fn open_workspace() -> Option<Opening<GlobalState>> {
-    if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
-        return None;
-    }
     let workspace = env::current_dir().ok()?;
     let settings = settings::project_settings(&workspace);
     let home = profile::home_dir();

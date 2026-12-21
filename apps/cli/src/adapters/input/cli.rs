@@ -57,6 +57,7 @@ pub enum Invocation {
         spinner_settings: Option<String>,
         /// The text of `--prefill`, the draft at launch.
         prefill: Option<String>,
+        worktree: Option<Option<String>>,
     },
     /// One prompt, answered on stdout in a Session.
     Print(PrintOptions),
@@ -394,6 +395,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
             strict_mcp_config: false,
             spinner_settings: None,
             prefill: None,
+            worktree: None,
         })
     };
     match Some(args) {
@@ -413,6 +415,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
             strict_mcp_config: false,
             spinner_settings: None,
             prefill: None,
+            worktree: None,
         }),
         Some(args) if let Some(plugin_dirs) = plugin::dirs_only(args) => {
             Ok(Invocation::Interactive {
@@ -427,6 +430,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
                 strict_mcp_config: false,
                 spinner_settings: None,
                 prefill: None,
+                worktree: None,
             })
         }
         Some(["--no-session-persistence"]) => shell_refused(PERSISTENCE_NEEDS_PRINT),
@@ -909,6 +913,15 @@ fn help_prompt() -> Result<Invocation, UsageError> {
     }
 }
 
+fn worktree_name<'a>(
+    words: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>,
+) -> Option<String> {
+    words
+        .next_if(|value| !value.starts_with('-'))
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+}
+
 /// Print options may come before or after the prompt. The comparator registers `-p, --print`
 /// as one option (chunk-ht86dyvc.js, EAl and ekt.parseOptions). Check format values as they
 /// arrive, then check their combination once all options, including `--verbose`, are known.
@@ -1088,8 +1101,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
             // The name is optional: a following option, or none, leaves it out, and an empty one
             // asks for a generated name (fixtures/background/worktree-print.json, unnamed).
             "-w" | "--worktree" => {
-                let name = words.next_if(|value| !value.starts_with('-'));
-                worktree = Some(name.filter(|name| !name.is_empty()).map(str::to_owned));
+                worktree = Some(worktree_name(&mut words));
                 continue;
             }
             "--fork-session" if !fork => {
@@ -1411,6 +1423,7 @@ fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, Usage
         strict_mcp_config: false,
         spinner_settings: None,
         prefill: None,
+        worktree: None,
     }))
 }
 
@@ -1429,13 +1442,15 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let has_turn_options = args
         .iter()
         .any(|arg| matches!(*arg, "--betas" | "--fallback-model"));
-    if (has_mcp || has_settings || has_system || has_turn_options)
+    let has_worktree = args.iter().any(|arg| matches!(*arg, "-w" | "--worktree"));
+    if (has_mcp || has_settings || has_system || has_turn_options || has_worktree)
         && args.iter().any(|arg| matches!(*arg, "-p" | "--print"))
     {
         return None;
     }
     let bypass = args.iter().any(|arg| BYPASS_OPTIONS.contains(arg));
     if !has_mcp
+        && !has_worktree
         && !has_system
         && !has_turn_options
         && !bypass
@@ -1450,8 +1465,13 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let mut model = None;
     let mut fallback = None;
     let mut saw_betas = false;
-    let extended =
-        has_mcp || has_system || has_turn_options || bypass || args.contains(&"--permission-mode");
+    let mut worktree = None;
+    let extended = has_worktree
+        || has_mcp
+        || has_system
+        || has_turn_options
+        || bypass
+        || args.contains(&"--permission-mode");
     let mut slash_commands = true;
     let mut plugin_dirs = Vec::new();
     let mut session_args = Vec::new();
@@ -1463,6 +1483,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         match word {
+            "-w" | "--worktree" => worktree = Some(worktree_name(&mut words)),
             "--strict-mcp-config" => strict_mcp_config = true,
             _ if SYSTEM_PROMPT_OPTIONS.contains(&word) => {
                 if let Err(error) = system_prompt_option(word, &mut words, &mut system) {
@@ -1553,6 +1574,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
             strict_mcp_config,
             spinner_settings,
             prefill: None,
+            worktree,
         }),
         Err(message) => shell_refused(message),
     }))
@@ -1991,6 +2013,24 @@ mod tests {
     fn parsed(args: &[&str]) -> Result<Invocation, UsageError> {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         parse(&args)
+    }
+
+    #[test]
+    fn interactive_worktree_launch() {
+        for (args, expected) in [
+            (&["-w"][..], None),
+            (&["--worktree", "feat/c12"], Some("feat/c12")),
+            (&["-w", "c12wt", "--model", "sample"], Some("c12wt")),
+        ] {
+            let Ok(Invocation::Interactive {
+                worktree: Some(name),
+                ..
+            }) = parsed(args)
+            else {
+                panic!("no shell worktree for {args:?}");
+            };
+            assert_eq!(name.as_deref(), expected);
+        }
     }
 
     #[test]
