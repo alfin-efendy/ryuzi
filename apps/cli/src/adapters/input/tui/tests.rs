@@ -75,6 +75,7 @@ mod mermaid;
 mod model_picker;
 mod panel;
 mod permission_recordings;
+mod pointer;
 mod powerup;
 mod project_mcp;
 mod question_recordings;
@@ -14911,6 +14912,7 @@ fn a_click_after_scrolling_past_a_wrapped_row_opens_the_group_under_it() {
         let (_, frame) = shell.frame(None, WIDTH, HEIGHT);
         frame.transcript_view(WIDTH, HEIGHT).unwrap()
     };
+    let rows = &rows.rows;
     assert_eq!(skipped + shown, rows.len());
     let group = rows
         .iter()

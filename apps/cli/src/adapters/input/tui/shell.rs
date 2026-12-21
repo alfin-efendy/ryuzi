@@ -20,6 +20,7 @@ use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
 use super::menu::Menu;
 use super::question::Route;
+use super::result_clicks::{Hover, Target};
 use super::selection::{self, Cell, Selection};
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::spelling::Spelling;
@@ -252,6 +253,7 @@ pub(super) struct Shown {
     panel_styles: Vec<theme::Span>,
     selection: Option<(Cell, Cell)>,
     opened: Vec<usize>,
+    hover: Hover,
 }
 
 impl Shell<'_> {
@@ -1088,7 +1090,7 @@ impl Shell<'_> {
         })
     }
 
-    /// A report of the left mouse button: in the fullscreen transcript a press starts a
+    /// A motion with no button tracks hover. In the fullscreen transcript a press starts a
     /// selection, or selects a word or a row as a second or third press, a motion moves its end,
     /// and the release copies it unless `copyOnSelect` is false. A click on the draft's text moves
     /// its cursor ([`Self::draft_mouse`]). Reports elsewhere, and all of them while
@@ -1110,25 +1112,38 @@ impl Shell<'_> {
             .is_none()
             .then(|| frame.transcript_view(width, height))
             .flatten();
+        let target = view
+            .as_ref()
+            .and_then(|view| frame.target(view, width, height, mouse));
+        if mouse.action == MouseAction::Move {
+            self.expanded.hover.update(target);
+            return;
+        }
         self.draft_mouse(mouse, draft, width);
-        let Some((rows, skipped, shown)) = view.filter(|view| view.2 > 0) else {
+        let Some((above, skipped, shown)) = view.filter(|view| view.2 > 0) else {
             return;
         };
+        let rows = &above.rows;
         let cell = Cell {
             row: skipped + mouse.row.min(shown - 1),
             column: mouse.column.min(width.saturating_sub(1)),
         };
         match mouse.action {
+            MouseAction::Move => unreachable!(),
             MouseAction::Press if mouse.row < shown => {
+                self.expanded.pressed_on_selection = self.selection.shown();
                 self.selection.copy_on_select = profile::copy_on_select();
-                self.selection.press(cell, now, &rows, (width, height));
+                self.selection.press(cell, now, rows, (width, height));
+                if matches!(target, Some(Target::Result(_))) {
+                    self.selection.select_padding(cell, &rows[cell.row]);
+                }
             }
             MouseAction::Press => self.selection.clear(),
             MouseAction::Drag => self.selection.drag(cell),
             MouseAction::Release => {
                 let pressed = self.selection.held();
                 if self.selection.release() && self.selection.copy_on_select != Some(false) {
-                    let text = self.selection.text(&rows);
+                    let text = self.selection.text(rows);
                     if !text.trim().is_empty() {
                         self.copy_selected(&text, true, now);
                         self.selection.copied = Some(text);
@@ -1136,7 +1151,16 @@ impl Shell<'_> {
                 }
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
                 if pressed && !self.selection.shown() && mouse.row < shown {
-                    self.click_result(cell.row, cell.column, &rows, now, (width, height));
+                    match target {
+                        Some(Target::Result(entry)) => {
+                            self.click_result(entry, now, (width, height))
+                        }
+                        Some(Target::Jump) if !self.expanded.pressed_on_selection => {
+                            self.expanded.hover.update(None);
+                            self.set_scroll(0, 0);
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
@@ -1155,7 +1179,7 @@ impl Shell<'_> {
         match mouse.action {
             MouseAction::Press => self.draft_press = cell.filter(|_| draft.is_some()),
             MouseAction::Drag if self.draft_press != cell => self.draft_press = None,
-            MouseAction::Drag => {}
+            MouseAction::Move | MouseAction::Drag => {}
             MouseAction::Release => {
                 if let (true, Some((row, column))) = (self.draft_press.take() == cell, draft) {
                     self.composer
@@ -1171,7 +1195,7 @@ impl Shell<'_> {
         let (_, frame) = self.frame(None, width, height);
         frame
             .transcript_view(width, height)
-            .map_or_else(String::new, |(rows, ..)| self.selection.text(&rows))
+            .map_or_else(String::new, |(above, ..)| self.selection.text(&above.rows))
     }
 
     /// Copies the selection and clears it: Ctrl+Shift+C and Cmd+C (`selection:copy`).
@@ -2860,6 +2884,7 @@ impl Shell<'_> {
             panel_styles,
             selection: self.selection.range(),
             opened: self.expanded.opened().to_vec(),
+            hover: self.expanded.hover,
         };
         // Without a copy on release, the footer says how to copy a selection
         // (fixtures/terminal/mouse-selection-120x40.json, false).
@@ -2913,6 +2938,8 @@ impl Shell<'_> {
             selection: shown.selection,
             scroll_test: shown.scroll_test,
             opened: shown.opened.clone(),
+            hover: shown.hover,
+            layout: Some(&self.expanded.layout),
         };
         (shown, frame)
     }
