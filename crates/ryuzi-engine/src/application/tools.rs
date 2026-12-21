@@ -2645,9 +2645,11 @@ mod tests {
                     "ExitWorktree",
                     "Glob",
                     "Grep",
+                    "ListAgents",
                     "Monitor",
                     "NotebookEdit",
                     "Read",
+                    "SendMessage",
                     "TaskStop",
                     "WebFetch",
                     "WebSearch",
@@ -3007,6 +3009,7 @@ mod tests {
                 "EnterWorktree",
                 "ExitWorktree",
                 "Monitor",
+                "SendMessage",
                 "TaskStop",
                 "WebFetch"
             ]
@@ -3051,6 +3054,7 @@ mod tests {
         add(&actions, Kind::Deny, "Monitor");
         add(&actions, Kind::Deny, "EnterWorktree");
         add(&actions, Kind::Deny, "ExitWorktree");
+        add(&actions, Kind::Deny, "SendMessage");
         assert!(!actions.offered().iter().any(|t| t.name == "ToolSearch"));
         assert_eq!(actions.judged().announcement(), None);
         assert!(
