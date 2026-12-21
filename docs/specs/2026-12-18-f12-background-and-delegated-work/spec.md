@@ -5,7 +5,7 @@ status: in-progress
 size: standard
 created: 2026-12-18
 approved: "2026-12-21 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:845764ee5db8dfe270a080af8b07bfae838ad4ed6c8ec502bb81a4d0a7e09af9"
+approved_digest: "sha256:45dd7bfbfc77c25bdb264f7b5976df02a8742e99bb9045b1236f3928d59deee5"
 language: id
 published: []
 tickets: docs/specs/2026-12-18-f12-background-and-delegated-work/tickets/
